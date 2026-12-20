@@ -3,3 +3,6 @@ Copyright Alpha Cephei, https://alphacephei.com/vosk/
 Java Native Access 5.18.1
 Copyright JNA contributors, https://github.com/java-native-access/jna
 Used under the Apache License 2.0. See Apache-2.0.txt.
+
+Sunaro distribution modification (2026): build-machine path prefixes in the packaged
+Vosk and JNA native libraries are replaced with generic paths before signing.

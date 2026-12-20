@@ -27,7 +27,9 @@ jobs:
           test "v$("$analyzer" manifest version-name "$apk")" = "$GITHUB_REF_NAME"
           grep -Fq -- "$GITHUB_REF_NAME" RELEASE_NOTES.md
           mkdir unsigned
-          cp "$apk" RELEASE_NOTES.md unsigned/
+          python3 scripts/prepare_dev_apk.py "$apk" sanitized.apk
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -P 16 4 sanitized.apk unsigned/app-release-unsigned.apk
+          cp RELEASE_NOTES.md unsigned/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-dev

@@ -55,3 +55,8 @@ jobs:
         run: sh ./gradlew :app:assembleDebug -PsunaroPreview=true --stacktrace
       - name: Check optimized Sunaro Dev
         run: sh ./gradlew :app:assembleRelease --stacktrace
+      - name: Verify release packaging without signing keys
+        run: |
+          python3 scripts/prepare_dev_apk.py app/build/outputs/apk/release/app-release-unsigned.apk sanitized.apk
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -P 16 4 sanitized.apk aligned.apk
+          sh ./gradlew :app:checkArchivedFeatures -ParchivedApk="$PWD/aligned.apk"
