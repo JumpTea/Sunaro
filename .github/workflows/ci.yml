@@ -42,7 +42,7 @@ jobs:
           java-version: "21"
       - uses: android-actions/setup-android@v3
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Cache verified offline speech model
         uses: actions/cache@v4
         with:
