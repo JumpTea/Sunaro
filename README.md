@@ -168,9 +168,9 @@ flowchart TD
 |---|---|---|---|
 | Kotlin & AGP | `2.2.21` / `8.13.1` | Apache-2.0 | Native Android build & language runtime |
 | Jetpack Compose BOM & Material 3 | `2025.06.01` | Apache-2.0 | Declarative UI, Dusk/Daylight themes & motion |
-| AndroidX Lifecycle / WorkManager / Glance | `2.9.1` / `2.10.1` / `1.1.1` | Apache-2.0 | Lifecycle state, low-power scheduling & desk widget |
+| AndroidX Lifecycle / WorkManager / Glance | `2.9.1` / `2.12.0` / `1.1.1` | Apache-2.0 | Lifecycle state, low-power scheduling & desk widget |
 | OkHttp & OkHttp-SSE | `4.12.0` | Apache-2.0 | HTTP, streaming SSE, MCP & OAuth transport |
-| kotlinx.coroutines & serialization | `1.10.2` / `1.9.0` | Apache-2.0 | Structured concurrency & atomic JSON storage |
+| kotlinx.coroutines & serialization | `1.11.0` / `1.9.0` | Apache-2.0 | Structured concurrency & atomic JSON storage |
 | Coil 3 (`coil-compose` / `coil-video`) | `3.1.0` | Apache-2.0 | Gallery image & video thumbnail loading |
 | Vosk Android & JNA | `0.3.75` / `5.18.1` | Apache-2.0 | Offline Mandarin speech recognition fallback |
 | Shizuku API & Provider | `13.1.5` | MIT | Optional hidden L2 advanced system bridge |

@@ -5,7 +5,11 @@ import re
 import sys
 import zipfile
 
-PREFIX = re.compile(rb"/(?:home|Users)/[A-Za-z0-9_.-]+/")
+PREFIX = re.compile(
+    rb"(?:/(?:home|Users)/[A-Za-z0-9_.-]+/"
+    rb"|[A-Za-z]:\\(?:[A-Za-z0-9_.-]+\\)+"
+    rb"|[A-Za-z]:/(?:Users|home)/[A-Za-z0-9_.-]+/)"
+)
 REPLACEMENTS = {"libvosk.so": b"/build/native/", "libjnidispatch.so": b"/build/android/"}
 EXPECTED = {
     "libvosk.so": (b"travis/vosk-api/", 11, {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}),
@@ -47,4 +51,6 @@ def prepare(source, destination):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit("usage: prepare_dev_apk.py SOURCE_APK DESTINATION_APK")
     prepare(Path(sys.argv[1]), Path(sys.argv[2]))

@@ -30,7 +30,7 @@ body:
         - "area:memory (本地记忆与自进化)"
         - "area:world-device (设备控制与智能家居)"
         - "area:ui-theme (界面交互与主题)"
-        - "area:docs-dx (文档与开发者生态)"
+        - "type:docs (文档与开发者生态)"
     validations:
       required: true
   - type: checkboxes

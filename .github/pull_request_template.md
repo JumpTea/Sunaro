@@ -8,7 +8,7 @@
 - [ ] 新功能 (`type:feature`)
 - [ ] 架构 / 重构 (`type:refactor`)
 - [ ] 文档 / 翻译 (`type:docs`)
-- [ ] 测试 / CI (`type:test`)
+- [ ] 测试 / CI (`area:build-ci`)
 
 ## 验证方式 · Verification
 

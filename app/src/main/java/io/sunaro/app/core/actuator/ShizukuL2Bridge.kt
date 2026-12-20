@@ -2,6 +2,7 @@
 package io.sunaro.app.core.actuator
 
 import android.content.pm.PackageManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -110,7 +111,10 @@ class ShizukuL2Bridge(
 
         customHandlers[command.target]?.let { handler ->
             return runCatching { handler(command) }
-                .getOrElse { ActuatorResult.Failed(it.message ?: "L2 扩展指令执行失败") }
+                .getOrElse {
+                    if (it is CancellationException) throw it
+                    ActuatorResult.Failed(it.message ?: "L2 扩展指令执行失败")
+                }
         }
 
         return when (command.verb.lowercase()) {

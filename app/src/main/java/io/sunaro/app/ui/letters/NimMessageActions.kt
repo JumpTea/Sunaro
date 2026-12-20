@@ -12,7 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -79,8 +80,10 @@ internal fun MessageActions(state: NimMessageActions, key: MessageKey, open: Boo
         Text("↳ 「" + preview + suffix + "」", style = style, color = color)
         Text(reply, Modifier.padding(vertical = 4.dp))
     }
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val menuWidth = (screenWidthDp - 24).coerceIn(1, 264).dp
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    val menuWidth = with(LocalDensity.current) {
+        (windowWidth.toDp() - 24.dp).coerceIn(1.dp, 264.dp)
+    }
     val colors = MaterialTheme.colorScheme
     val itemPadding = PaddingValues(horizontal = 20.dp)
     val reactions = listOf(

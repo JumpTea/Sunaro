@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Sunaro</string>
     <string name="app_label_dev">Sunaro Dev</string>
-    <string name="app_label_dev_preview">Sunaro Test</string>
+    <string name="app_label_dev_preview" tools:ignore="UnusedResources">Sunaro Test</string>
     <string name="service_notification_tap">Sunaro 消息摘要监听</string>
 
     <!-- Widget -->
