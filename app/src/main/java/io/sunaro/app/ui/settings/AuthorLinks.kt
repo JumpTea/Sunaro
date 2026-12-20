@@ -2,7 +2,11 @@
 package io.sunaro.app.ui.settings
 
 import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -73,6 +77,18 @@ private val authorProfiles = listOf(
         valueRes = R.string.author_github_handle,
         url = "https://github.com/JumpTea"
     ),
+    AuthorProfileLink(
+        icon = SunaroIcons.Play,
+        labelRes = R.string.author_bilibili,
+        valueRes = R.string.author_bilibili_handle,
+        url = "https://space.bilibili.com/3707052255873980"
+    ),
+    AuthorProfileLink(
+        icon = SunaroIcons.Share,
+        labelRes = R.string.author_x,
+        valueRes = R.string.author_x_hint,
+        url = "https://x.com/shane_tian13"
+    )
 )
 
 @Composable
@@ -124,11 +140,11 @@ internal fun AuthorLinks(
                         .border(0.6.dp, primary.copy(alpha = 0.30f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    SunaroIcon(
-                        icon = SunaroIcons.Sparkle,
+                    Image(
+                        painter = painterResource(R.drawable.ic_sunaro_author_avatar),
                         contentDescription = null,
-                        tint = lensAccent(),
-                        size = 20.dp
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().clip(CircleShape)
                     )
                 }
 

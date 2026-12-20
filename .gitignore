@@ -59,3 +59,4 @@ build/outputs/bundle/
 .cursor/
 .windsurf/
 .codex/
+**/ic_*_author_avatar.jpg

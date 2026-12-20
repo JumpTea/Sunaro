@@ -42,7 +42,7 @@ internal object PublicResearch {
                 if (lastPaper != 0L) delay(3100L - (now - lastPaper) / 1_000_000)
             }
             val request = Request.Builder().url(endpoint)
-                .header("User-Agent", "CommunityAssistant/1.0").build()
+                .header("User-Agent", "Sunaro/1.0 (https://github.com/JumpTea/Sunaro)").build()
             // A project can be removed or paused while waiting for the queue or site limit.
             check(authorized())
             currentCoroutineContext().ensureActive()

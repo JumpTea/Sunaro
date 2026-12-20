@@ -17,7 +17,21 @@ jobs:
           java-version: "21"
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
       - run: python3 scripts/pr_guardrails.py
-      - run: sh ./gradlew :app:testDebugUnitTest :app:assembleRelease
+      - name: Restore distribution artwork from an approved signed APK
+        env:
+          SOURCE: ${{ vars.SUNARO_ARTWORK_RELEASE }}
+          EXPECTED: ${{ vars.SUNARO_ARTWORK_APK_SHA256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE" =~ ^v[0-9][A-Za-z0-9.-]+$ && "$EXPECTED" =~ ^[a-f0-9]{64}$ ]] || {
+            echo "No approved artwork source. Prepare the first signed distribution offline."
+            exit 1
+          }
+          gh release download "$SOURCE" --repo "$GITHUB_REPOSITORY" --pattern "Sunaro-${SOURCE#v}.apk" --output "$RUNNER_TEMP/source.apk"
+          echo "$EXPECTED  $RUNNER_TEMP/source.apk" | sha256sum -c -
+          python3 scripts/verify_release_artwork.py --extract "$RUNNER_TEMP/source.apk" "$RUNNER_TEMP/artwork"
+      - run: sh ./gradlew :app:testDebugUnitTest :app:assembleRelease "-PsunaroArtworkRes=$RUNNER_TEMP/artwork"
       - name: Verify package and source tag
         run: |
           analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
@@ -26,6 +40,7 @@ jobs:
           test "$("$analyzer" manifest debuggable "$apk")" = false
           test "v$("$analyzer" manifest version-name "$apk")" = "$GITHUB_REF_NAME"
           grep -Fq -- "$GITHUB_REF_NAME" RELEASE_NOTES.md
+          python3 scripts/verify_release_artwork.py "$apk" "$RUNNER_TEMP/artwork"
           mkdir unsigned
           python3 scripts/prepare_dev_apk.py "$apk" sanitized.apk
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -P 16 4 sanitized.apk unsigned/app-release-unsigned.apk

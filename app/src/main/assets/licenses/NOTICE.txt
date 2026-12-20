@@ -36,6 +36,6 @@ Sunaro 自有核心程序、通用交互、连接器、自动化引擎、构建�
 
 ## 第三方材料与开源依赖
 
-- 大肥鱼的对话说明由本项目重新编写，未随附外部角色卡。
-- DSH-GO 由 Chimney 独立开发。转交入口使用通用终端和用户图标，未附带上游标志或作者头像。
+- 大肥鱼的角色风格参考了外部创作，未附带外部角色卡。相关权利归原权利人所有。
+- DSH-GO 由 Chimney 独立开发。已安装时可显示系统提供的应用图标。源码包含备用图标。发行包中的作者头像归各自权利人所有，不属于项目代码许可范围。
 - AndroidX、Jetpack Compose、Kotlin/Kotlinx、OkHttp、Coil 3、Vosk Android 与离线中文语音模型、JNA、Shizuku API 等第三方开源组件遵循各自原有许可（Apache-2.0 / MIT），详见 app/src/main/assets/licenses/ThirdParty.txt、Speech.txt 与 Apache-2.0.txt。

@@ -68,6 +68,16 @@ tasks.named("preBuild").configure { dependsOn(prepareOfflineSpeech) }
 
 android {
     sourceSets.getByName("main").assets.srcDir(speechAssets)
+    // Optional local artwork overrides for the signed distribution. Never ingest unrelated files.
+    providers.gradleProperty("sunaroArtworkRes").orNull?.let { path ->
+        val root = file(path).canonicalFile
+        val names = setOf("ic_dshgo_author_avatar.jpg", "ic_sunaro_author_avatar.jpg")
+        val expected = names.map { "drawable-nodpi/$it" }.toSet()
+        require(root.isDirectory && !root.toPath().startsWith(rootProject.projectDir.toPath()))
+        require(root.walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.toSet() == expected)
+        require(expected.all { root.resolve(it).let { f -> f.canonicalFile == f && f.length() > 0 } })
+        sourceSets.getByName("release").res.srcDir(root)
+    }
     androidResources.noCompress += "zip"
     namespace = "io.sunaro.app"
     compileSdk = 36
@@ -91,7 +101,7 @@ android {
         targetSdk = 36
         manifestPlaceholders["appLabel"] = "@string/app_label_dev"
         buildConfigField("boolean", "PREVIEW", "false")
-        versionCode = 260132
+        versionCode = 260133
         versionName = "26.1-dev.26"
     }
 

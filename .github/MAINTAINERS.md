@@ -22,10 +22,13 @@ Sunaro is a native Android mobile intelligence hub. Nim, its personal agent, con
 
 ## Offline release packaging
 
+Use an external ARTWORK_RES directory containing only drawable-nodpi/ic_sunaro_author_avatar.jpg and drawable-nodpi/ic_dshgo_author_avatar.jpg. Review the distribution rights and image metadata. Keep originals out of Git. Source-only builds use bundled fallback icons. For later manual draft runs, set SUNARO_ARTWORK_RELEASE and SUNARO_ARTWORK_APK_SHA256 to a previously approved version tag and signed APK digest. The first distribution is built offline.
+
 Build without signing credentials and use the standard full-ABI release output. Run the same packaging checks as CI before signing. The packaging script replaces fixed-length upstream build-directory prefixes in Vosk and JNA. It rejects unexpected paths or library layouts. Use Android Build Tools 36.0.0.
 
 ```sh
-sh ./gradlew :app:testDebugUnitTest :app:assembleRelease
+sh ./gradlew :app:testDebugUnitTest :app:assembleRelease "-PsunaroArtworkRes=$ARTWORK_RES"
+python3 scripts/verify_release_artwork.py app/build/outputs/apk/release/app-release-unsigned.apk "$ARTWORK_RES"
 python3 scripts/prepare_dev_apk.py app/build/outputs/apk/release/app-release-unsigned.apk sanitized.apk
 zipalign -P 16 4 sanitized.apk aligned.apk
 sh ./gradlew :app:checkArchivedFeatures -ParchivedApk="$PWD/aligned.apk"

@@ -20,7 +20,7 @@ Nim is Sunaro’s built-in Personal Agent. With app connectors, Nim can help you
 
 [Privacy](PRIVACY.md) · [Release notes](RELEASE_NOTES.md)
 
-**Softea** · [GitHub @JumpTea](https://github.com/JumpTea)
+**Softea** · [GitHub @JumpTea](https://github.com/JumpTea) · [Bilibili](https://space.bilibili.com/3707052255873980) · [X](https://x.com/shane_tian13)
 
 </div>
 
@@ -186,6 +186,8 @@ flowchart TD
 | `dev` | Sunaro Dev | `26.1-dev.26` | `io.sunaro.app` |
 | `test (optional)` | Sunaro Test | `26.1-dev.26-test` | `io.sunaro.app.preview` |
 
+Source builds use fallback icons for author portraits. The official APK includes offline portraits. See [asset notices](ASSETS.md).
+
 ```bash
 # 1. Run deterministic architecture, dependency & privacy guardrails
 python scripts/pr_guardrails.py
@@ -263,6 +265,4 @@ Sunaro blends utility with warmth: customize companion nicknames and switch betw
 
 Our thanks to Chimney and the open-source projects and contributors behind Sunaro.
 
-Copyright © 2026 [Privacy](PRIVACY.md) · [Release notes](RELEASE_NOTES.md)
-
-**Softea** · [GitHub @JumpTea](https://github.com/JumpTea).
+Copyright © 2026 **Softea** · [GitHub @JumpTea](https://github.com/JumpTea).

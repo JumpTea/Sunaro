@@ -18,5 +18,9 @@
     <string name="author_about_distinction">构建区分说明：官方预发布包仅由 GitHub @JumpTea 仓库发布；第三方基于源码编译或修改的版本应使用自有名称与图标，并保留适用署名与开源许可声明。</string>
     <string name="author_github">GitHub</string>
     <string name="author_github_handle">@JumpTea</string>
+    <string name="author_bilibili">B 站</string>
+    <string name="author_bilibili_handle">个人主页</string>
+    <string name="author_x">X</string>
+    <string name="author_x_hint">个人主页</string>
     <string name="author_open_error">无法打开主页，请检查浏览器设置。</string>
 </resources>

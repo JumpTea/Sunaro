@@ -125,7 +125,7 @@ internal object PublicArticle {
 
     internal fun request(address: ArticleAddress): Request =
         Request.Builder().url(address.url).tag(AtomicBoolean::class.java, AtomicBoolean())
-            .header("User-Agent", "CommunityAssistant/1.0")
+            .header("User-Agent", "Sunaro/1.0 (https://github.com/JumpTea/Sunaro)")
             .header("Accept", "text/html, text/plain")
             .header("Cache-Control", "no-store")
             .build()

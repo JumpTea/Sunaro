@@ -20,7 +20,7 @@ Nim 是 Sunaro 内置的个人智能体（Personal Agent）。通过应用连接
 
 [隐私说明](PRIVACY.md) · [首发说明](RELEASE_NOTES.md)
 
-**Softea** · [GitHub @JumpTea](https://github.com/JumpTea)
+**Softea** · [GitHub @JumpTea](https://github.com/JumpTea) · [B 站](https://space.bilibili.com/3707052255873980) · [X](https://x.com/shane_tian13)
 
 </div>
 
@@ -186,6 +186,8 @@ flowchart TD
 | `dev` | Sunaro Dev | `26.1-dev.26` | `io.sunaro.app` |
 | `test (optional)` | Sunaro Test | `26.1-dev.26-test` | `io.sunaro.app.preview` |
 
+源码独立构建时使用备用图标。官方 APK 内置两张作者头像，离线也能显示。详见[素材说明](ASSETS.md)。
+
 ```bash
 # 1. 运行架构边界、禁引依赖与隐私守卫检查
 python scripts/pr_guardrails.py
@@ -263,6 +265,4 @@ Android 要求同包名覆盖升级必须使用同一签名证书。自行源码
 
 感谢 Chimney 和所有支持 Sunaro 的开源项目与贡献者。
 
-Copyright © 2026 [隐私说明](PRIVACY.md) · [首发说明](RELEASE_NOTES.md)
-
-**Softea** · [GitHub @JumpTea](https://github.com/JumpTea).
+Copyright © 2026 **Softea** · [GitHub @JumpTea](https://github.com/JumpTea).
