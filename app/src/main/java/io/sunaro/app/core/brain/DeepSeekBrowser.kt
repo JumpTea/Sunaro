@@ -87,7 +87,9 @@ internal class DeepSeekBrowser(
         val grant = issued ?: return
         issued = null
         withContext(NonCancellable + Dispatchers.IO) {
-            withTimeoutOrNull(4000) { runCatching { revoke(grant) } }
+            withTimeoutOrNull(4000) {
+                runCatching { revoke(grant) }.onFailure { if (it is CancellationException) throw it }
+            }
         }
     }
 
@@ -99,7 +101,7 @@ internal class DeepSeekBrowser(
                 runCatching { post("dsh/auth_cancel", buildJsonObject {
                     put("authorize_id", id)
                     put("code_verifier", verifier)
-                }) }
+                }) }.onFailure { if (it is CancellationException) throw it }
             }
         }
     }

@@ -2,11 +2,17 @@
 """DeepSeek-powered automated PR review script for Sunaro GitHub Actions."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import subprocess
 import sys
+import urllib.error
+import urllib.parse
 import urllib.request
+
+DEFAULT_BASE_URL = "https://api.deepseek.com"
+MAX_DIFF_CHARS = 36000
 
 SYSTEM_PROMPT = (
     "You are Sunaro's automated open-source PR reviewer. Review the git diff strictly against Sunaro's sanitized standards:\n"
@@ -24,26 +30,80 @@ SYSTEM_PROMPT = (
 )
 
 
+class ReviewError(Exception):
+    """A review failure whose message is safe to print or write to the report."""
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse every HTTP redirect before a redirected request can be built."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(
+            req.full_url,
+            code,
+            "HTTP redirects are not allowed.",
+            headers,
+            fp,
+        )
+
+
+def validate_base_url(raw: str | None) -> str:
+    """Return a validated HTTPS base URL, using the DeepSeek default when unset."""
+    value = (raw or "").strip() or DEFAULT_BASE_URL
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        raise ReviewError("DEEPSEEK_BASE_URL is not a valid https:// URL.")
+
+    try:
+        parsed = urllib.parse.urlsplit(value)
+        hostname = parsed.hostname
+        _ = parsed.port
+        has_userinfo = parsed.username is not None or parsed.password is not None
+    except ValueError:
+        raise ReviewError("DEEPSEEK_BASE_URL is not a valid https:// URL.") from None
+
+    if (
+        parsed.scheme != "https"
+        or not value.lower().startswith("https://")
+        or not hostname
+        or has_userinfo
+        or "?" in value
+        or "#" in value
+        or "\\" in value
+    ):
+        raise ReviewError(
+            "DEEPSEEK_BASE_URL must be an https:// URL with a host and no credentials, query, or fragment."
+        )
+
+    return value.rstrip("/")
+
+
 def get_diff() -> str:
     base = os.environ.get("PR_BASE_SHA", "HEAD~1")
     head = os.environ.get("PR_HEAD_SHA", "HEAD")
-    diff = subprocess.check_output(
-        ["git", "diff", "--no-ext-diff", "--no-textconv", "--unified=3", f"{base}...{head}"],
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    if len(diff) > 36000:
-        raise ValueError("Diff exceeds review limit. Manual review required.")
+    try:
+        diff = subprocess.check_output(
+            ["git", "diff", "--no-ext-diff", "--no-textconv", "--unified=3", f"{base}...{head}"],
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except (subprocess.CalledProcessError, OSError):
+        raise ReviewError("Unable to read the pull request diff.") from None
+
+    if len(diff) > MAX_DIFF_CHARS:
+        raise ReviewError(
+            "The pull request diff exceeds the 36000-character automated review limit."
+        )
     return diff
 
 
 def call_deepseek(diff: str) -> str:
     review_api_key = os.getenv("DEEPSEEK_API_KEY", "").strip()
     if not review_api_key:
-        raise RuntimeError("DEEPSEEK_API_KEY is not configured in GitHub Secrets.")
-    base_url = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
-    model = os.environ.get("DEEPSEEK_MODEL", "deepseek-flash")
+        raise ReviewError("DEEPSEEK_API_KEY is not configured in GitHub Secrets.")
+
+    base_url = validate_base_url(os.environ.get("DEEPSEEK_BASE_URL"))
+    model = (os.environ.get("DEEPSEEK_MODEL") or "").strip() or "deepseek-flash"
 
     payload = {
         "model": model,
@@ -62,20 +122,84 @@ def call_deepseek(diff: str) -> str:
         },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=120) as resp:
-        body = json.loads(resp.read().decode("utf-8"))
-    return body["choices"][0]["message"]["content"].strip()
+
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    try:
+        with opener.open(req, timeout=120) as resp:
+            raw_body = resp.read()
+    except urllib.error.HTTPError as exc:
+        status = exc.code if isinstance(exc.code, int) else None
+        try:
+            exc.close()
+        except OSError:
+            pass
+        if status is None:
+            raise ReviewError("DeepSeek API returned an HTTP error.") from None
+        raise ReviewError(f"DeepSeek API returned HTTP {status}.") from None
+    except TimeoutError:
+        raise ReviewError("DeepSeek API request timed out.") from None
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            raise ReviewError("DeepSeek API request timed out.") from None
+        raise ReviewError("Could not reach the DeepSeek API.") from None
+    except (OSError, http.client.HTTPException):
+        raise ReviewError("DeepSeek API connection failed.") from None
+
+    try:
+        body = json.loads(raw_body.decode("utf-8"))
+    except UnicodeDecodeError:
+        raise ReviewError("DeepSeek API returned an invalid response encoding.") from None
+    except json.JSONDecodeError:
+        raise ReviewError("DeepSeek API returned malformed JSON.") from None
+
+    try:
+        content = body["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise ReviewError("DeepSeek API returned an unexpected response structure.") from None
+
+    if not isinstance(content, str) or not content.strip():
+        raise ReviewError("DeepSeek API returned an empty review.")
+    return content.strip()
+
+
+def _write_failure_report(out_path: str, reason: str) -> int:
+    report = (
+        "# DeepSeek PR Review\n\n"
+        "Automated review was not completed.\n\n"
+        f"**Reason:** {reason}\n\n"
+        "Please review this pull request manually.\n"
+    )
+    print(f"DeepSeek review not completed: {reason}", file=sys.stderr)
+    try:
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write(report)
+    except OSError:
+        print("DeepSeek review failed: unable to write the review report.", file=sys.stderr)
+    return 2
 
 
 def main() -> int:
-    diff = get_diff()
-    if not diff.strip():
-        return 2
-    else:
-        review = call_deepseek(diff)
     out_path = os.environ.get("REVIEW_OUTPUT_FILE", "deepseek-pr-review.md")
-    with open(out_path, "w", encoding="utf-8") as f:
-        f.write(review + "\n")
+
+    try:
+        diff = get_diff()
+        if not diff.strip():
+            return _write_failure_report(out_path, "The pull request diff is empty.")
+        review = call_deepseek(diff)
+    except ReviewError as exc:
+        return _write_failure_report(out_path, str(exc))
+    except Exception:
+        return _write_failure_report(
+            out_path,
+            "An unexpected internal error occurred while preparing the review.",
+        )
+
+    try:
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write(review + "\n")
+    except OSError:
+        print("DeepSeek review failed: unable to write the review report.", file=sys.stderr)
+        return 2
 
     approved = review.strip().endswith("\nVERDICT: APPROVE") and review.count("VERDICT:") == 1
     return 0 if approved else 2

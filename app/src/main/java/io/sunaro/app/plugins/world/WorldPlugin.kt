@@ -8,6 +8,7 @@ import io.sunaro.app.core.plugin.SunaroPlugin
 import io.sunaro.app.core.plugin.PluginCategory
 import io.sunaro.app.core.plugin.PluginContext
 import io.sunaro.app.core.plugin.PluginDescriptor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -36,6 +37,7 @@ class WorldPlugin : SunaroPlugin {
 
         ctx.scope.launch {
             runCatching { ctx.world.refreshNodes() }
+                .onFailure { if (it is CancellationException) throw it }
         }
 
         nfcListenerJob?.cancel()

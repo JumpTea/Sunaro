@@ -530,7 +530,11 @@ class ConversationEngine(
                 } else {
                     val rawFinal = acc.toString().ifBlank { "我在这里。" }
                     val dispatched = localLight ?: if (completed && !errorOccurred && current()) {
-                        controlDispatcher?.let { runCatching { it.processModelReply(text, rawFinal) }.getOrNull() }
+                        controlDispatcher?.let {
+                            runCatching { it.processModelReply(text, rawFinal) }
+                                .onFailure { e -> if (e is CancellationException) throw e }
+                                .getOrNull()
+                        }
                     } else null
                     val contextReply = MoodTagParser.stripAll(
                         dispatched?.cleanedText?.ifBlank { rawFinal } ?: rawFinal
@@ -589,7 +593,7 @@ class ConversationEngine(
                     launch {
                         if (!temporary && current() && localLight == null && liveCtx.isBlank() && !errorOccurred) runCatching {
                             titleGenerator.generateIfEligible(sessionId, text, contextReply, localOnly = viaAccount || dedicated || offlineReply)
-                        }
+                        }.onFailure { e -> if (e is CancellationException) throw e }
                     }
                 }
             }

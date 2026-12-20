@@ -168,9 +168,9 @@ flowchart TD
 |---|---|---|---|
 | Kotlin & AGP | `2.2.21` / `8.13.1` | Apache-2.0 | Android 原生开发与构建 |
 | Jetpack Compose BOM & Material 3 | `2025.06.01` | Apache-2.0 | 声明式原生 UI、暮色·晨光主题与动效 |
-| AndroidX Lifecycle / WorkManager / Glance | `2.9.1` / `2.10.1` / `1.1.1` | Apache-2.0 | 状态管理、低功耗定时摘要与桌面小组件 |
+| AndroidX Lifecycle / WorkManager / Glance | `2.9.1` / `2.12.0` / `1.1.1` | Apache-2.0 | 状态管理、低功耗定时摘要与桌面小组件 |
 | OkHttp & OkHttp-SSE | `4.12.0` | Apache-2.0 | 网络请求、流式 SSE 与 MCP/OAuth 通信 |
-| kotlinx.coroutines & serialization | `1.10.2` / `1.9.0` | Apache-2.0 | 协程异步与原子化 JSON 存储 |
+| kotlinx.coroutines & serialization | `1.11.0` / `1.9.0` | Apache-2.0 | 协程异步与原子化 JSON 存储 |
 | Coil 3 (`coil-compose` / `coil-video`) | `3.1.0` | Apache-2.0 | 相册图片与视频缩略图加载 |
 | Vosk Android & JNA | `0.3.75` / `5.18.1` | Apache-2.0 | 离线中文语音识别兜底（SHA-256 校验模型） |
 | Shizuku API & Provider | `13.1.5` | MIT | 默认隐藏的可选 L2 高阶系统扩展通道 |

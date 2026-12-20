@@ -11,7 +11,7 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import io.sunaro.app.core.mail.localResult
 import io.sunaro.app.core.mail.HomeMailRequest
@@ -410,7 +410,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         confirmButton = { TextButton({ tap(); voices.clear(); actions.clear(); service.clear(); confirm = false; options = false }) {
             Text(stringResource(R.string.setup_confirm))
         } }, dismissButton = { TextButton({ confirm = false }) { Text(stringResource(R.string.setup_cancel)) } })
-    val narrow = LocalConfiguration.current.screenWidthDp < 350
+    val narrow = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 350.dp.roundToPx() }
     val gutter = if (narrow) 8.dp else 12.dp
     Box(Modifier.fillMaxSize().swipeHome(!embedded && !conversation && !typing && !listening && !connector.busy, back)) {
         Surface(Modifier.fillMaxSize(), color = if (embedded) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background) {
@@ -782,7 +782,8 @@ private fun RowScope.CompactPartnerHeader(config: LetterAccess, box: Mailbox, bu
         pending > 0 -> stringResource(R.string.nim_status_active, pending)
         else -> stringResource(R.string.nim_status_idle)
     }
-    val compact = LocalConfiguration.current.screenWidthDp < 350 || LocalDensity.current.fontScale >= 1.25f
+    val density = LocalDensity.current
+    val compact = LocalWindowInfo.current.containerSize.width < with(density) { 350.dp.roundToPx() } || density.fontScale >= 1.25f
     val colors = MaterialTheme.colorScheme
     val statusColor = when {
         box.paused || !(thinking || busy || decisions > 0 || pending > 0) -> colors.onSurfaceVariant

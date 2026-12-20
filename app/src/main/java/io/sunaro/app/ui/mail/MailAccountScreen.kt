@@ -11,9 +11,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
@@ -102,7 +105,9 @@ internal fun MailAccountScreen(
     }
 
     val config = LocalConfiguration.current
-    val gutter = if (config.screenWidthDp < 360 * config.fontScale) SunaroSpace.md else SunaroSpace.gutter
+    val window = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current
+    val gutter = if (window.width < with(density) { (360 * fontScale).dp.roundToPx() }) SunaroSpace.md else SunaroSpace.gutter
     Column(Modifier.fillMaxSize().verticalScroll(scroll)
         .padding(start = gutter, end = gutter, top = SunaroSpace.xs, bottom = SunaroSpace.xxl),
         verticalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {

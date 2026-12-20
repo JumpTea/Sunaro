@@ -6,6 +6,7 @@ import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.core.world.WorldAction
 import io.sunaro.app.core.world.WorldHub
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 
 class ActuatorHub(
@@ -67,7 +68,10 @@ class ActuatorHub(
                     ActuatorResult.Unavailable("未找到执行器: ${command.target}")
                 } else {
                     runCatching { actuator.execute(command) }
-                        .getOrElse { ActuatorResult.Failed(it.message ?: "执行器异常") }
+                        .getOrElse {
+                            if (it is CancellationException) throw it
+                            ActuatorResult.Failed(it.message ?: "执行器异常")
+                        }
                 }
             }
         }
