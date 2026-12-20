@@ -1,7 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.drawer
 
-import android.graphics.drawable.Drawable
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -40,7 +39,6 @@ fun FullScreenHubDrawer(
     onSearchQueryChange: (String) -> Unit,
     onClose: () -> Unit,
     dshGoInstalled: Boolean,
-    dshGoIcon: Drawable?,
     onShowDshGoDetail: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenHome: () -> Unit,
@@ -128,7 +126,6 @@ fun FullScreenHubDrawer(
                     Spacer(Modifier.height(SunaroSpace.md))
                     DrawerPartner(
                         installed = dshGoInstalled,
-                        icon = dshGoIcon,
                         showDetails = { tap(); onShowDshGoDetail() }
                     )
                 }

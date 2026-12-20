@@ -186,7 +186,7 @@ flowchart TD
 | `dev` | Sunaro Dev | `26.1-dev.26` | `io.sunaro.app` |
 | `test (optional)` | Sunaro Test | `26.1-dev.26-test` | `io.sunaro.app.preview` |
 
-Source builds use fallback icons for author portraits. The official APK includes offline portraits. See [asset notices](ASSETS.md).
+Source builds and release APKs bundle both profile pictures and the DSH-GO logo for offline display. The drawer and details each have a fixed bundled icon, independent of companion installation. See [asset notices](ASSETS.md).
 
 ```bash
 # 1. Run deterministic architecture, dependency & privacy guardrails

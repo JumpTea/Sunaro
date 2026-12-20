@@ -1,4 +1,4 @@
-"""Verify or restore the two offline portraits, even if Android shortens resource paths."""
+"""Check all three offline images in a packaged Android app."""
 import os
 from pathlib import Path
 import re
@@ -6,41 +6,28 @@ import subprocess
 import sys
 from zipfile import ZipFile
 
-PORTRAITS = ("ic_sunaro_author_avatar", "ic_dshgo_author_avatar")
+FILES = ("ic_sunaro_author_avatar.jpg", "ic_dshgo_author_avatar.jpg", "ic_dshgo_logo.png", "ic_dshgo_detail_logo.png")
+RES = Path(__file__).resolve().parents[1] / "app/src/main/res/drawable-nodpi"
 
 
-def read_portraits(apk: Path) -> dict[str, bytes]:
+def verify(apk: Path) -> None:
     exe = "aapt2.exe" if os.name == "nt" else "aapt2"
     tool = Path(os.environ["ANDROID_HOME"]) / "build-tools" / "36.0.0" / exe
     resources = subprocess.check_output([tool, "dump", "resources", apk], encoding="utf-8", errors="replace")
-    images = {}
+    seen = set()
     with ZipFile(apk) as package:
-        for name in PORTRAITS:
-            pattern = rf"drawable/{name}\s+\(nodpi\) \(file\) (res/[a-zA-Z0-9_./-]+\.jpg)"
-            matches = re.findall(pattern, resources)
+        for filename in FILES:
+            path = RES / filename
+            name = re.escape(path.stem)
+            matches = re.findall(rf"drawable/{name}\s+\(nodpi\) \(file\) (res/[a-zA-Z0-9_./-]+{re.escape(path.suffix)})", resources)
             if len(matches) != 1:
-                raise ValueError(f"Missing or ambiguous distribution resource: {name}")
-            images[name] = package.read(matches[0])
-    if len(set(images.values())) != 2 or not all(img.startswith(b"\xff\xd8\xff") for img in images.values()):
-        raise ValueError("Expected two distinct JPEG portraits")
-    return images
-
-
-def verify(apk: Path, artwork: Path, extract: bool = False) -> None:
-    images = read_portraits(apk)
-    directory = artwork / "drawable-nodpi"
-    if extract:
-        directory.mkdir(parents=True, exist_ok=False)
-    for name, image in images.items():
-        path = directory / (name + ".jpg")
-        if extract:
-            path.write_bytes(image)
-        if image != path.read_bytes():
-            raise ValueError(f"Incorrect distribution image: {name}")
-    print("Verified both original author images and their resource assignments")
+                raise ValueError(f"Missing or ambiguous resource: {filename}")
+            image = package.read(matches[0])
+            if image in seen or image != path.read_bytes():
+                raise ValueError(f"Incorrect image: {filename}")
+            seen.add(image)
+    print("Verified both offline portraits and both bundled DSH-GO icons")
 
 
 if __name__ == "__main__":
-    extract = sys.argv[1] == "--extract"
-    apk, directory = sys.argv[2:] if extract else sys.argv[1:]
-    verify(Path(apk), Path(directory), extract)
+    verify(Path(sys.argv[1]))

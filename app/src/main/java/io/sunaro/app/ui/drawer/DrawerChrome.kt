@@ -1,7 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.drawer
 
-import android.graphics.drawable.Drawable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -186,7 +185,7 @@ internal fun DrawerShortcut(
 }
 
 @Composable
-internal fun DrawerPartner(installed: Boolean, icon: Drawable?, showDetails: () -> Unit) {
+internal fun DrawerPartner(installed: Boolean, showDetails: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val visuals = LocalSunaroVisuals.current
     val interaction = remember { MutableInteractionSource() }
@@ -198,7 +197,7 @@ internal fun DrawerPartner(installed: Boolean, icon: Drawable?, showDetails: () 
             onClickLabel = stringResource(R.string.home_partner_details), onClick = showDetails)
         .padding(SunaroSpace.md),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
-        DshGoAppIcon(icon, 28.dp, SunaroRadius.xs, Modifier.clearAndSetSemantics { })
+        DshGoAppIcon(28.dp, SunaroRadius.xs, Modifier.clearAndSetSemantics { })
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
             val title = stringResource(R.string.hub_feature_dshgo_title)
             val titleRes = if (fontScale > 1.5f) R.string.drawer_partner_stack else R.string.drawer_partner_installed

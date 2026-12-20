@@ -211,12 +211,10 @@ fun CapabilityPanel(
         // Ecosystem partner card: DSH-GO
         SectionTitle(stringResource(R.string.section_partner))
         var details by remember { mutableStateOf(false) }
-        val icon = remember(settings.dshGoPackage, dshGoInstalled) { vm.loadDshGoIcon() }
-        DshGoHubCapsuleRow(dshGoInstalled, icon, onDetailClick = { details = true })
+        DshGoHubCapsuleRow(dshGoInstalled, onDetailClick = { details = true })
         if (details) {
             DshGoDetailDialog(
                 installed = dshGoInstalled,
-                appIcon = icon,
                 onOpenApp = { details = false; vm.openDshGo() },
                 onOpenGitHub = { details = false; vm.openDshGoGitHub() },
                 onDismiss = { details = false }

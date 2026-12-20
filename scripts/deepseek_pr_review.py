@@ -43,7 +43,7 @@ def call_deepseek(diff: str) -> str:
     if not review_api_key:
         raise RuntimeError("DEEPSEEK_API_KEY is not configured in GitHub Secrets.")
     base_url = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
-    model = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat")
+    model = os.environ.get("DEEPSEEK_MODEL", "deepseek-flash")
 
     payload = {
         "model": model,

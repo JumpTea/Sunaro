@@ -186,7 +186,7 @@ flowchart TD
 | `dev` | Sunaro Dev | `26.1-dev.26` | `io.sunaro.app` |
 | `test (optional)` | Sunaro Test | `26.1-dev.26-test` | `io.sunaro.app.preview` |
 
-源码独立构建时使用备用图标。官方 APK 内置两张作者头像，离线也能显示。详见[素材说明](ASSETS.md)。
+源码构建版与发行包均内置两张头像和 DSH-GO 标志，首次离线打开即可显示。抽屉和详情页各自拥有固定的内置图标，与配套应用是否安装无关。详见[素材说明](ASSETS.md)。
 
 ```bash
 # 1. 运行架构边界、禁引依赖与隐私守卫检查

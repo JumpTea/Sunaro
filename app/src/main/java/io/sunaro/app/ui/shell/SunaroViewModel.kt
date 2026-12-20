@@ -266,7 +266,6 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
     fun resolvedDshGoPackage(): String? = dshGoBridge()?.resolvedPackage()
     fun openDshGo(): Boolean = dshGoBridge()?.launchPartner() == true
     fun openDshGoGitHub(): Boolean = dshGoBridge()?.openGitHub() == true
-    fun loadDshGoIcon(): android.graphics.drawable.Drawable? = dshGoBridge()?.loadPartnerIcon()
 
     fun setDshGoPackage(pkg: String) {
         core.settings.update { it.copy(dshGoPackage = pkg.trim()) }

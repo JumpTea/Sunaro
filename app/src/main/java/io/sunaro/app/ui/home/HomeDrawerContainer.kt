@@ -67,7 +67,6 @@ internal fun HomeDrawerContainer(
     val allSessions by vm.sessions.collectAsStateWithLifecycle()
     val activeSessionId by vm.activeSessionId.collectAsStateWithLifecycle()
     val dshGoInstalled = remember(settings.dshGoPackage) { vm.isDshGoInstalled() }
-    val dshGoIcon = remember(settings.dshGoPackage, dshGoInstalled) { vm.loadDshGoIcon() }
     var showDshGoDetail by remember { mutableStateOf(false) }
     var voice by remember(activeSessionId) { mutableStateOf(false) }
 
@@ -242,7 +241,6 @@ internal fun HomeDrawerContainer(
                     onSearchQueryChange = { searchQuery = it },
                     onClose = ::closeDrawer,
                     dshGoInstalled = dshGoInstalled,
-                    dshGoIcon = dshGoIcon,
                     onShowDshGoDetail = {
                         showDshGoDetail = true
                     },
@@ -315,7 +313,6 @@ internal fun HomeDrawerContainer(
     if (showDshGoDetail) {
         DshGoDetailDialog(
             installed = dshGoInstalled,
-            appIcon = dshGoIcon,
             onOpenApp = {
                 showDshGoDetail = false
                 closeDrawer()

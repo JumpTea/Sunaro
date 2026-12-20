@@ -1,7 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.panels
 
-import android.graphics.drawable.Drawable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -36,7 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -49,7 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.graphics.drawable.toBitmap
+
 import io.sunaro.app.R
 import io.sunaro.app.ui.components.cardSurface
 import io.sunaro.app.ui.fx.pressScale
@@ -61,37 +60,21 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun DshGoAppIcon(
-    drawable: Drawable?,
     size: Dp,
     cornerRadius: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    detail: Boolean = false
 ) {
-    val px = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(48) }
-    val bitmap = remember(drawable, px) {
-        drawable?.let {
-            runCatching { it.toBitmap(width = px, height = px).asImageBitmap() }.getOrNull()
-        }
-    }
-    val shape = RoundedCornerShape(cornerRadius)
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = stringResource(R.string.partner_dshgo_title),
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-                .size(size)
-                .clip(shape)
-        )
-    } else {
-        Image(
-            painter = painterResource(R.drawable.ic_dshgo_logo),
-            contentDescription = stringResource(R.string.partner_dshgo_title),
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-                .size(size)
-                .clip(shape)
-        )
-    }
+    Image(
+        painter = painterResource(
+            if (detail) R.drawable.ic_dshgo_detail_logo else R.drawable.ic_dshgo_logo
+        ),
+        contentDescription = stringResource(R.string.partner_dshgo_title),
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(cornerRadius))
+    )
 }
 
 /**
@@ -101,7 +84,6 @@ fun DshGoAppIcon(
 @Composable
 fun DshGoHubCapsuleRow(
     installed: Boolean,
-    appIcon: Drawable?,
     onDetailClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -138,7 +120,6 @@ fun DshGoHubCapsuleRow(
             contentAlignment = Alignment.Center
         ) {
             DshGoAppIcon(
-                drawable = appIcon,
                 size = 32.dp,
                 cornerRadius = 16.dp
             )
@@ -204,7 +185,6 @@ fun DshGoHubCapsuleRow(
 @Composable
 fun DshGoDetailDialog(
     installed: Boolean,
-    appIcon: Drawable?,
     onOpenApp: () -> Unit,
     onOpenGitHub: () -> Unit,
     onDismiss: () -> Unit
@@ -354,7 +334,7 @@ fun DshGoDetailDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         DshGoAppIcon(
-                            drawable = appIcon,
+                            detail = true,
                             size = 55.dp,
                             cornerRadius = 15.dp
                         )
