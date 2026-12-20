@@ -44,7 +44,7 @@ jobs:
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
       - name: Cache verified offline speech model
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .gradle/sunaro-speech
           key: sunaro-vosk-small-cn-0.22-3af8b0e7
