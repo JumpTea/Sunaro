@@ -8,27 +8,27 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
       - run: python3 scripts/pr_guardrails.py
       - run: sh ./gradlew :app:testDebugUnitTest :app:assembleRelease
       - name: Verify package and source tag
         run: |
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
-          test "$(apkanalyzer manifest application-id "$apk")" = io.sunaro.app
-          test "$(apkanalyzer manifest debuggable "$apk")" = false
-          test "v$(apkanalyzer manifest version-name "$apk")" = "$GITHUB_REF_NAME"
+          test "$("$analyzer" manifest application-id "$apk")" = io.sunaro.app
+          test "$("$analyzer" manifest debuggable "$apk")" = false
+          test "v$("$analyzer" manifest version-name "$apk")" = "$GITHUB_REF_NAME"
           grep -Fq -- "$GITHUB_REF_NAME" RELEASE_NOTES.md
           mkdir unsigned
           cp "$apk" RELEASE_NOTES.md unsigned/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-dev
           path: unsigned/
@@ -40,15 +40,14 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned-dev
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "build-tools;36.0.0"
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
       - name: Sign and check maintainer certificate
         env:
           KEYSTORE_B64: ${{ secrets.SUNARO_KEYSTORE_B64 }}
