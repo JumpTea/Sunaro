@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 社区讨论与经验交流 · GitHub Discussions
+    url: https://github.com/JumpTea/Sunaro/discussions
+    about: 使用技巧、场景分享、架构探讨与开放性问答请前往 Discussions
+  - name: 安全与隐私漏洞私密反馈 · Security Advisory
+    url: https://github.com/JumpTea/Sunaro/security/advisories/new
+    about: 涉及密钥、凭据或安全边界的漏洞请勿公开提交 Issue，请走私密安全通道

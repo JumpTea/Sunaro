@@ -1,0 +1,24 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="focus_lost">跟丢了，点画面重选</string>
+    <string name="focus_weak">轮廓不清，请点边缘</string>
+    <string name="focus_left">目标在画面中左移</string>
+    <string name="focus_right">目标在画面中右移</string>
+    <string name="focus_up">目标在画面中上移</string>
+    <string name="focus_down">目标在画面中下移</string>
+    <string name="focus_follow">跟随中 · 点画面换目标</string>
+    <string name="focus_seek">正在找回目标</string>
+    <string name="focus_auto">自动选取 · 也可点画面</string>
+    <string name="focus_off">点画面跟随</string>
+    <string name="focus_menu">%1$s%2$s  ⌄</string>
+    <string name="focus_pinned">" · 已锁定 #%1$d"</string>
+    <string name="focus_restart">重新自动选择主体</string>
+    <string name="focus_stop">停止跟随</string>
+    <string name="focus_notify">移位或跟丢时轻振提示</string>
+    <string name="focus_silent">关闭移位和轻振提示</string>
+    <string name="focus_pin">锁定第 %1$d 次发送的画面</string>
+    <string name="focus_unpin">解除画面锁定</string>
+    <string name="focus_compare">对比锁定画面 · 发送两图，可能计费</string>
+    <string name="focus_compare_query">请对比锁定画面与现在，有哪些变化？</string>
+    <string name="focus_detail">想对比什么？可选</string>
+</resources>

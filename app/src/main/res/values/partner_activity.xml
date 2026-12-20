@@ -1,0 +1,42 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="task_pause_hint">项目与主动思考已暂停，仍可手动聊天。已发出的请求可能计费。</string>
+    <string name="task_budget">后台模型额度</string>
+    <string name="task_budget_info">本机处理不限次。云端按尝试次数计算。取消每日上限后可能持续产生费用，手动聊天另计。</string>
+    <string name="task_unlimited">不设每日上限，可能持续计费</string>
+    <string name="task_unlimited_label">后台模型每日不限次 · 调整</string>
+    <string name="task_limit">%1$d 次</string>
+    <string name="task_confirm_unlimited">确认不限次</string>
+    <string name="nim_name">Nim</string>
+    <string name="nim_activity">Nim 在忙什么</string>
+    <string name="nim_status_idle">查看活动</string>
+    <string name="nim_status_active">有 %1$d 条线索 · 查看活动</string>
+    <string name="nim_status_thinking">正在思考</string>
+    <string name="nim_status_paused">已暂停</string>
+    <string name="nim_thought">联合思考</string>
+    <string name="nim_scope">把相关的想法放在一起考虑。开启后加密留存最多 12 条新线索，每条 220 字，7 天后检查时清除。每次向模型发至多 3 条及上次建议，可能计费。仅在允许时使用主页文字。关闭会清除线索和反馈。</string>
+    <string name="nim_empty">还没有活动。开启联合思考后，你可以在这里查看 Nim 正在留意什么。</string>
+    <string name="nim_pause">暂停思考和项目</string>
+    <string name="nim_resume">恢复主动思考</string>
+    <string name="nim_why">为什么想到这件事？</string>
+    <string name="nim_guide">有用的建议会回到对话里。点开线索，告诉 Nim 接下来要怎么做。</string>
+    <string name="nim_related">还参考了</string>
+    <string name="nim_again">继续想</string>
+    <string name="nim_done">已解决</string>
+    <string name="nim_less">少说这类</string>
+    <string name="nim_restore">恢复默认偏好</string>
+    <string name="nim_forget">忘记这条线索</string>
+    <string name="nim_when">下次可思考时间 · %1$s</string>
+    <string name="nim_price">继续想会安排一次新的模型判断，可能计费。少说这类会暂停同类建议，可恢复。</string>
+    <string name="nim_status_more">等你决定</string>
+    <string name="nim_interrupted">未取得可靠结果，请核对后再选择是否继续。不会自动重发。</string>
+    <string name="nim_preference">已减少 · %1$s</string>
+    <string name="nim_active">打开活动</string>
+    <string-array name="nim_topics">
+        <item>日常话题</item><item>还没拿定的主意</item><item>准备做的事</item><item>想探索的兴趣</item>
+    </string-array>
+    <string-array name="nim_stages">
+        <item>正在留意</item><item>正在思考</item><item>有了新想法</item><item>等你补充</item>
+        <item>先不打扰</item><item>已解决</item><item>思考中断</item><item>稍后再想</item><item>已合并考虑</item>
+    </string-array>
+</resources>

@@ -1,0 +1,20 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_note_choose">从笔记本选取片段</string>
+    <string name="nim_note_search">在本机搜索笔记标题</string>
+    <string name="nim_note_empty">没有匹配的笔记</string>
+    <string name="nim_note_changed">笔记已变化或无法读取，请重新选择。</string>
+    <string name="nim_note_scope">长按选取最多 4000 字，或使用短笔记全文。将替换下方待添加的名称和正文，可继续编辑。加入项目并确认后才发送副本，原笔记后续修改或删除不会同步。</string>
+    <string name="nim_note_whole">填入全文 · %1$d 字</string>
+    <string name="nim_note_selection">填入选中内容 · %1$d 字</string>
+    <string name="nim_note_back">重新选笔记</string>
+    <string name="nim_note_replace">比较并替换已有笔记</string>
+    <string name="nim_note_equal">正文相同，无需替换。</string>
+    <string name="nim_note_delta">以下显示变动区间。开头 %1$d 行和结尾 %2$d 行保持不变。</string>
+    <string name="nim_note_removed">原文</string>
+    <string name="nim_note_added">替换为</string>
+    <string name="nim_note_none">（空）</string>
+    <string name="nim_note_review">替换整篇正文</string>
+    <string name="nim_note_warning">将用本次成果及引用清单替换《%1$s》的全部正文，标题不变。若原文有变化会停止。应用重启前可以在笔记本撤销。</string>
+    <string name="nim_note_undo">已替换。可在笔记本打开该笔记并撤销，重启后撤销历史会清空。</string>
+</resources>

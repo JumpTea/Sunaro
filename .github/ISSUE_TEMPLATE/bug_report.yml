@@ -1,0 +1,70 @@
+name: Bug 报告 · Bug Report
+description: 反馈崩溃、异常行为、兼容性问题或功能缺陷
+title: "[Bug]: "
+labels: ["type:bug", "status:needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认**已遮盖截图与日志中的个人账号、通知正文、验证码、API Key、令牌或隐私聊天记录**。
+  - type: dropdown
+    id: channel
+    attributes:
+      label: 应用渠道与版本（CalVer）
+      options:
+        - "Sunaro Test (io.sunaro.app.preview · 26.1-dev.26-test)"
+        - "Sunaro Dev (io.sunaro.app · 26.1-dev.26)"
+        - "自行从源码编译"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备型号与 Android 版本
+      placeholder: "例如：Pixel 9 / Xiaomi 14 · Android 15 (API 35)"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      options:
+        - "Nim 个人智能体 / 项目与提醒"
+        - "消息摘要与信息中心"
+        - "邮箱 / 日历 / MCP / OAuth / RemotePC 连接器"
+        - "Sunaro Live 语音与 Live Vision 视觉"
+        - "本地记忆 / Dreaming / 自进化规则"
+        - "手机控制 / 全局护眼 / Home Assistant / MQTT / BLE / NFC"
+        - "主题外观 / 角色动画 / 设置与桌面视窗"
+        - "构建 / 签名 / 其他"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开……
+        2. 点击……
+        3. 观察到……
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: 预期结果 vs 实际结果
+      placeholder: "说明你期望发生什么，以及实际发生了什么"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 脱敏日志或截图（可选）
+      placeholder: "粘贴已脱敏的报错信息或附加遮盖隐私后的截图"
+  - type: checkboxes
+    id: privacy_confirm
+    attributes:
+      label: 隐私核对
+      options:
+        - label: 我已确认提交内容与附件中不包含真实密钥、令牌、个人邮箱/手机号或私密通知内容
+          required: true

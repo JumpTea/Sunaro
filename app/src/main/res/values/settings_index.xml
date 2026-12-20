@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="group_look">外观</string>
+    <string name="group_assistant">智能助理</string>
+    <string name="group_phone">设备与连接</string>
+    <string name="splash_off">已关闭</string>
+    <string name="splash_custom">自定义画面</string>
+    <string name="splash_current">%1$s · 预览与切换</string>
+    <string name="item_theme">主题风格</string>
+    <string name="desc_theme">暮色、晨光与系统外观</string>
+    <string name="item_effects">光晕与画面效果</string>
+    <string name="desc_effects">呼吸、情绪色彩与扫描纹</string>
+    <string name="item_splash">开屏与音乐</string>
+    <string name="desc_splash">启动动画、剪影与台词</string>
+    <string name="item_wallpaper">配色与壁纸</string>
+    <string name="desc_wallpaper">自定义背景、导入与导出</string>
+    <string name="item_model">对话与模型</string>
+    <string name="desc_model">DeepSeek 免钥登录、模型与回复</string>
+    <string name="item_voice">实时语音</string>
+    <string name="desc_voice">语音识别、朗读与通话模式</string>
+    <string name="item_memory">记忆与规则</string>
+    <string name="desc_memory">跨会话记忆与智能场景</string>
+    <string name="item_digest">通知与摘要</string>
+    <string name="desc_digest">信息来源、定时整理与转写</string>
+    <string name="item_comfort">护眼与显示</string>
+    <string name="desc_comfort">暖光、亮度与悬浮窗</string>
+    <string name="item_system">声音与触感</string>
+    <string name="desc_system">媒体音量、勿扰与振动</string>
+    <string name="item_world">智能家居</string>
+    <string name="desc_world">连接设备、设置默认灯</string>
+    <string name="item_status">感知与权限</string>
+    <string name="desc_status">后台模块与设备联动状态</string>
+    <string name="item_advanced">搭档与扩展</string>
+    <string name="desc_advanced">DSH-GO 与高级选项</string>
+    <string name="spirit_title">昵称与形态</string>
+    <string name="refolo_desc">灵动的阵风 · 轻快好奇</string>
+    <string name="solano_desc">温暖的东风 · 从容沉稳</string>
+    <string name="spirit_memory">换个形态，还是我。名字和记忆都会保留。</string>
+    <string-array name="spirit_phases">
+        <item>初风</item>
+        <item>流光</item>
+        <item>回旋</item>
+        <item>云海</item>
+    </string-array>
+    <string name="spirit_progress">%1$s · 此形态已聊 %2$d 轮</string>
+    <string name="switch_spirit">当前形态 %1$s，点击切换</string>
+    <string name="ink_wind">雾墨</string>
+    <string name="corona">日冕</string>
+    <string name="tide">潮汐</string>
+    <string name="colored_wind">本色</string>
+    <string name="wind_hover">悬停</string>
+    <string name="wind_edge">巡边</string>
+    <string name="wind_roam">漫游</string>
+    <string name="hover_hint">停在顶部，发消息时向前探出再返回。</string>
+    <string name="edge_hint">沿屏幕边缘飞向输入框，回复后回到消息旁。</string>
+    <string name="roam_hint">在留白处游动，翻阅消息时靠边停留。</string>
+    <string name="wind_paused">已暂停动态效果。打开呼吸光晕即可恢复。</string>
+    <string name="avatar_summary">选择伙伴、更换头像与形态</string>
+    <string name="ring_forms">光环形态</string>
+    <string name="wind_forms">风灵形态</string>
+    <string name="refolo_visit">嘘，我是 Refolo！我跟着风来的。碰一下我的光点，跟我打个招呼吧。</string>
+    <string name="refolo_wave">Refolo · 碰到你啦！</string>
+    <string name="refolo_again">Refolo · 再绕一圈！</string>
+    <string name="refolo_tap">和 Refolo 打招呼</string>
+    <string name="companion_reserved">这个名字已经有主人了，换个昵称吧。</string>
+    <string name="companion_name">Solano 的昵称</string>
+    <string name="companion_choose">取昵称</string>
+    <string name="companion_rename">改昵称</string>
+    <string name="companion_hint">留空恢复 Solano。改昵称只影响新消息，分享对话时会带上署名。</string>
+    <string name="companion_invalid">请用 1–20 个字，包含文字或数字，可加空格、点、短横线、单引号或下划线。</string>
+    <string name="companion_failed">没能保存，请检查存储空间后重试。</string>
+    <string name="companion_save">保存</string>
+</resources>

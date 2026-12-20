@@ -1,0 +1,268 @@
+<div align="center">
+
+<img src="docs/assets/sunaro-banner.svg" alt="Sunaro — Open-Source Lightweight Native Android Personal Agent and Mobile Intelligent Hub" width="100%" />
+
+<br/>
+
+[![Stage](https://img.shields.io/badge/Stage-Dev%20%C2%B7%20Pre--Alpha-F59E56?style=for-the-badge)](ROADMAP.md)
+[![CalVer](https://img.shields.io/badge/CalVer-26.1--dev.26-8B7CF6?style=for-the-badge)](ROADMAP.md)
+[![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#build--test)
+[![Stack](https://img.shields.io/badge/Kotlin%20%2B%20Compose-Native-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](#architecture--dependencies)
+[![License](https://img.shields.io/badge/License-GNU%20AGPL--3.0-blue?style=for-the-badge)](LICENSE)
+
+### Sunaro · A mobile intelligence hub for Android
+
+**Sunaro brings your apps, devices and automations together on your phone.**
+
+Nim is Sunaro’s built-in Personal Agent. With app connectors, Nim can help you make sense of information, plan your day, follow up on tasks and more.
+
+[简体中文](README.zh-CN.md) · **[English](README.md)**
+
+[Privacy](PRIVACY.md) · [Release notes](RELEASE_NOTES.md)
+
+**Softea** · [GitHub @JumpTea](https://github.com/JumpTea)
+
+</div>
+
+---
+
+> [!WARNING]
+> **First open-source release · Dev (Pre-Alpha)**
+> Intended for developers and contributors testing early features. Use test accounts and back up data before trying connected actions.
+
+> **We recommend [DSH-GO by Chimney](https://github.com/ccch1mneyyy/dsh-Go)**
+>
+> DSH-GO puts DeepSeek Harness in your pocket. You can run it right on your phone or control your computer remotely. We love the care Chimney put into the mobile experience, and we learned a lot from DSH-GO while building Sunaro.
+>
+> The two projects are independent, but you can use them together. Open DSH-GO from Sunaro’s sidebar for terminal or remote development work, or hand off a task when the option appears in chat.
+
+[Vision & Manifesto](#vision--open-source-manifesto) · [Why Sunaro](#why-sunaro-core-differentiation) · [Try it](#try-a-workflow) · [Capabilities](#capabilities) · [APK Pre-release](#apk-download--pre-release) · [Model & API](#model--api-configuration) · [Architecture & Stack](#architecture--dependencies) · [Build & Test](#build--test) · [Roadmap](#calver--roadmap) · [FAQ](#faq) · [Contributing](#contributing--community) · [License & Credits](#open-source-scope-licensing--credits)
+
+---
+
+## Vision & Open-Source Manifesto
+
+Personal AI is evolving rapidly: commercial ecosystems bring polished cloud integration, while existing open-source agent projects excel in desktop CLIs, server orchestration, and developer web workflows. Yet on the smartphone ordinary people carry every hour — where notifications, messages, calendars, and real-world devices live — a **lightweight, native, approachable, and open-source** personal agent has remained rare.
+
+**Sunaro is built to bridge that gap along a clear, transparent path:**
+
+- **Bring the Personal Agent natively into your pocket**: In one lightweight native Android app, unite *perception → autonomous planning → cross-app execution → local memory evolution* into an everyday experience we want to make accessible to everyone.
+- **Keep choice and clarity in the user's hands**: Core source code is open for audit under GNU AGPL-3.0; memories and OTP filters stay local-first; LLM, vision, and voice providers remain freely swappable; you manage notification access, cloud services and automation rules separately.
+- **Earn long-term trust through openness**: When a Personal Agent touches your inbox, routines, and physical devices, **open-source transparency, clear boundaries, and user sovereignty** are the foundation we commit to.
+
+---
+
+## Why Sunaro: Core Differentiation
+
+| Dimension | Commercial Closed-Source Agents | Typical Open-Source Agents | **Sunaro** |
+|---|---|---|---|
+| **Form Factor** | Focused on single-vendor ecosystem & cloud integration | Mostly desktop CLIs, servers, or web workflows geared toward developers | **Native Android Mobile Intelligent Hub × Proactive Personal Agent** for everyone, ready out of the box |
+| **Autonomy & Mobile Reach** | Strong inside proprietary ecosystems; narrower cross-ecosystem flexibility | Highly scriptable, often requiring self-hosting or manual setup | **Nim adjustable-initiative engine** + local advance reminders + native mail / calendar / digest / notes / gallery / smart-home execution |
+| **Privacy & Ownership** | Primarily cloud-synchronized by default | Often still depend on cloud relays or complex deployment | **Local-first**: on-device OTP/verification-code interception and independent per-capability consent |
+| **Model & Voice Freedom** | Typically paired with fixed models and plans | Flexible models, though native mobile full-duplex voice & live vision are rare | **Model-agnostic**: DeepSeek keyless sign-in, OpenAI-compatible APIs, independent Vision/ASR/TTS & offline fallback |
+| **Openness & Craft** | Mature UX, with limited inspectability or self-customization | Transparent code, with less focus on native mobile polish | **GNU AGPL-3.0 core** combining native Jetpack Compose fluidity, refined theming, and everyday accessibility |
+
+---
+
+## Try a workflow
+
+1. **No account needed.** Create a checklist in Nim. Mark an item complete and delete the test list.
+2. **With a test mailbox and calendar.** Find a meeting invitation and check for a conflict. Read the proposed reply and cancel it without sending.
+3. **Before enabling automation.** Review the rule, recipients and connected account. Disable the rule after testing.
+
+---
+
+## Capabilities
+
+**Pre-Alpha limitations.** These are development features. Live mail delivery, background automation, remote devices and voice quality still need testing across providers and phones. Use test data and review actions before enabling them.
+
+### 1. Proactive Personal Agent · Nim
+- **Project Boards & Continuous Follow-Ups**: Organize clues, checklists, notes, and source materials per project to track progress and pending decisions.
+- **Adjustable Initiative & Local Advance Reminders**: Tune proactivity levels; parse natural-language schedules and compute exact advance trigger times on-device.
+- **Multi-Round Research & Report Diffing**: Gather public sources with verifiable citations, inspect revision diffs, and export Markdown reports.
+- **Daily Briefs**: Consolidate pending items and follow-up proposals for quick one-tap approval or dismissal.
+
+### 2. Mobile Information Hub · Cross-App Digest
+- **Share-to-Digest**: Share any chat snippet to extract schedule changes, tasks, and pending replies — local-first.
+- **Unified Info Center**: Combine system notifications, missed-call reminders, and user-selected local recording folders (never records phone calls) with per-app priority filtering.
+- **On-Device OTP Protection**: Filters recognized verification-code notifications on the device. Unusual formats may evade detection.
+- **Home-Screen Widget**: Jetpack Glance desk widget showing live battery, thermal status, ambient mood, and recent digests.
+
+### 3. Open Connector Ecosystem · Mail, MCP & Cross-Device
+- **App connectors** — Work with email, calendars, notes and more. The connector catalog includes WeCom, Feishu and Slack. You can check connection status in chat. Available actions depend on the service and granted permissions.
+- **Unified Inbox & Calendar**: Direct QQ / 163 / IMAP & SMTP mail, thread previews, trip itinerary extraction, calendar availability checks, and confirmation-gated draft replies.
+- **MCP & OAuth Connectors**: Built-in MCP client & registry, OAuth PKCE session management, and collaborative workflows.
+- **Cross-Device Bridges**: Remote PC bridge, ProxyMail identity support, end-to-end device sync, and opt-in drawer handoff to [DSH-GO](https://github.com/ccch1mneyyy/dsh-Go).
+
+### 4. Full-Duplex Voice & Live Vision · Sunaro Live
+- **Full-Duplex Barge-In**: You can interrupt spoken replies on supported devices. Echo cancellation and latency vary by device and provider.
+- **Flexible Voice Routing & Offline Fallback**: Combine DeepSeek, OpenAI-compatible (including Realtime TTS), or native Android / verified offline Mandarin speech models with seamless fallback.
+- **Live Camera Vision**: Open the camera on demand during voice sessions to inspect subjects and ask follow-up questions.
+- **Smart Gallery & Local AI Notebook**: On-device photo/video search (Android 14+ partial access), critique and memory stories, plus a local Markdown notebook with offline and AI writing proposals.
+
+### 5. Local Memory & 3-Layer Self-Evolution (Dreaming)
+- **Cross-Session Memory Consolidation**: Distills long-term impressions, preferences, and routines while idle/charging, with full inspection and one-tap clear.
+- **Auditable Self-Evolution**: Learns from implicit overrides to propose adaptive rules (e.g., eye-comfort thresholds), backed by versioned snapshots and instant rollback.
+
+### 6. Phone Controls & Physical World
+- **System Controls & Cross-App Eye-Comfort**: Multi-channel volume, DND modes, global media controls, haptics, and a touch-transparent warm eye-comfort overlay.
+- **Optional L2 Extension**: Hidden by default; optional Shizuku bridge for power users.
+- **Smart Home & Hardware**: Native **Home Assistant**, lightweight pure-Kotlin **MQTT** (with TLS), custom **Webhooks**, **BLE** peripherals, and **NFC desk-tag** triggers — plus a built-in demo lamp.
+
+---
+
+## APK Download & Pre-release
+
+- **Requirements**: Android 8.0 (API 26) or higher — no Root, PC, or ADB required.
+- **Install Sunaro Dev only.** This is a Pre-Alpha build. The optional side-by-side test app is for developers and is built from source.
+- Check [Releases](https://github.com/JumpTea/Sunaro/releases) for tag `v26.1-dev.26`. If a signed APK is attached, verify `Sunaro-26.1-dev.26.apk` against `SHA256SUMS.txt`. Otherwise build from source.
+
+> [!TIP]
+> **Zero-key start**: Tap *"Start Directly"* on first launch to explore local message digests, Nim checklists, local advance reminders, offline Mandarin speech, local notebook, and the demo lamp with no API key required.
+> Try creating a Nim checklist with two sample items, check one off, then delete the test list. No mailbox access is needed.
+
+---
+
+## Model & API Configuration
+
+Configure providers anytime under **Settings → AI Model Access** and **Settings → Voice Channel**:
+
+1. **DeepSeek Keyless Sign-In**: Official browser authorization flow (review [DeepSeek's official terms](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/account/deepseek-account/README.md) first).
+2. **Any OpenAI-Compatible Endpoint**: Configure endpoint URL, model name, and API key (stored strictly in Android Keystore `AES/GCM` via `SecretStore`).
+3. **Dedicated Vision Model (Optional)**: Point vision tasks to a separate multimodal model or leave blank to reuse a vision-capable primary model.
+4. **ASR & TTS Voice Routing**: Independently select DeepSeek, OpenAI-compatible, or system/offline voice channels with automatic fallback.
+
+---
+
+## Architecture & Dependencies
+
+Sunaro uses a **single Gradle module (`:app`) with strict unidirectional package boundaries** to stay lightweight and avoid heavy framework bloat (no Hilt, Dagger, Retrofit, RxJava, or Lottie):
+
+```mermaid
+flowchart TD
+    Root["Composition Root · SunaroApp / CoreAssembly"]
+    UI["ui/ · Jetpack Compose Screens, Settings, Chat, Voice, Gallery & Notebook"]
+    Surface["surface/ · Glance Desk Widget + Cross-App Eye-Comfort Overlay"]
+    Plugins["plugins/* · Battery / InfoTap / Sensor / Bluetooth / World (HA·MQTT·Webhook·BLE·NFC)"]
+    Appearance["appearance/ · Serializable Themes & Dynamic Visual Engine"]
+    Core["core/ · EmanatorCore Pure Engine (Zero Compose)<br/>SignalBus · Reflex · Nim · Connectors (Mail/MCP/OAuth/RemotePC/Sync) · Live Voice/Vision · Dreaming · SecretStore"]
+
+    Root --> Core
+    Root --> Appearance
+    Root --> Plugins
+    Root --> Surface
+    UI --> Core
+    UI --> Appearance
+    Surface --> Core
+    Surface --> Appearance
+    Plugins --> Core
+    Appearance --> Core
+```
+
+- **Security & Privacy Redlines**: Zero `AccessibilityService`, zero `WRITE_SECURE_SETTINGS`, zero phone-call recording, `allowBackup="false"`, and Keystore-backed `SecretStore`.
+- **Dual-Loop Execution**: Deterministic triggers execute locally via `SignalBus → ReflexEngine → ActuatorHub` (0-token); complex planning and connectors run via `BrainRouter` and `Nim`.
+
+### Core Tech Stack & Key Dependencies
+
+| Component / Library | Version | License | Role |
+|---|---|---|---|
+| Kotlin & AGP | `2.2.21` / `8.13.1` | Apache-2.0 | Native Android build & language runtime |
+| Jetpack Compose BOM & Material 3 | `2025.06.01` | Apache-2.0 | Declarative UI, Dusk/Daylight themes & motion |
+| AndroidX Lifecycle / WorkManager / Glance | `2.9.1` / `2.10.1` / `1.1.1` | Apache-2.0 | Lifecycle state, low-power scheduling & desk widget |
+| OkHttp & OkHttp-SSE | `4.12.0` | Apache-2.0 | HTTP, streaming SSE, MCP & OAuth transport |
+| kotlinx.coroutines & serialization | `1.10.2` / `1.9.0` | Apache-2.0 | Structured concurrency & atomic JSON storage |
+| Coil 3 (`coil-compose` / `coil-video`) | `3.1.0` | Apache-2.0 | Gallery image & video thumbnail loading |
+| Vosk Android & JNA | `0.3.75` / `5.18.1` | Apache-2.0 | Offline Mandarin speech recognition fallback |
+| Shizuku API & Provider | `13.1.5` | MIT | Optional hidden L2 advanced system bridge |
+
+---
+
+## Build & Test
+
+**Requirements**: JDK 21, Android SDK 36, Build Tools `36.0.0`, and `ANDROID_HOME`. First build downloads dependencies and verifies the offline Mandarin speech model via SHA-256 (subsequent builds work with `--offline`). On Windows, replace `sh ./gradlew` with `gradlew.bat`.
+
+| Channel | App Name | CalVer Version | Application ID |
+|---|---|---|---|
+| `dev` | Sunaro Dev | `26.1-dev.26` | `io.sunaro.app` |
+| `test (optional)` | Sunaro Test | `26.1-dev.26-test` | `io.sunaro.app.preview` |
+
+```bash
+# 1. Run deterministic architecture, dependency & privacy guardrails
+python scripts/pr_guardrails.py
+
+# 2. Run all JVM unit tests
+sh ./gradlew :app:testDebugUnitTest
+
+# 3. Assemble Dev / side-by-side test APKs
+sh ./gradlew :app:assembleDebug
+sh ./gradlew :app:assembleDebug -PsunaroPreview=true
+```
+
+---
+
+## CalVer & Roadmap
+
+Sunaro uses **Calendar Versioning (`YY.MINOR-stage.BUILD`)** progressing through **`Dev → Alpha → Beta → RC → Stable`**. See **[ROADMAP.md](ROADMAP.md)** for full milestones and verification goals. The first two numbers denote the year and the release series within that year. Dev 26 is development iteration 26.
+
+---
+
+## FAQ
+
+<details>
+<summary><strong>1. Do I need Root, a PC, or a paid API key to try Sunaro?</strong></summary>
+
+No. Sunaro runs natively on stock Android 8+ without Root, PC, or ADB. Tap *"Start Directly"* on launch to try local message digests, Nim checklists, local advance reminders, offline speech dictation, the local notebook, and the demo smart lamp with zero API keys.
+</details>
+
+<details>
+<summary><strong>2. Can Sunaro Dev and Sunaro Test be installed side by side?</strong></summary>
+
+Yes. They use distinct Application IDs (`io.sunaro.app` and `io.sunaro.app.preview`) with completely isolated local data. Just avoid enabling identical background automations in both builds simultaneously.
+</details>
+
+<details>
+<summary><strong>3. How does Sunaro protect verification codes and personal privacy?</strong></summary>
+
+Recognized code notifications are filtered on-device. Detection can miss unfamiliar formats. Limit notification access, review enabled connectors and check what you share with cloud providers.
+</details>
+
+<details>
+<summary><strong>4. Why can't a self-built APK upgrade over an official build?</strong></summary>
+
+Android enforces matching signing certificates for same-ID upgrades. When building or distributing a modified fork, follow [ASSETS.md](ASSETS.md) to use your own Application ID, app name, and icons, or test on a separate device/emulator to preserve local data.
+</details>
+
+---
+
+## Contributing & Community
+
+Please review our **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)** before participating:
+
+- **Issues**: Use structured **Issue Forms** (Bug Report, Feature Request, Dev Feedback) and redact all personal data before uploading logs or screenshots.
+- **Discussions**: Use **GitHub Discussions** for workflows, architecture ideas, and community Q&A.
+- **Pull requests** — see [CONTRIBUTING.md](CONTRIBUTING.md). CI checks architecture, tests and builds. Optional DeepSeek review is advisory.
+- **Contributor credit** — add your preferred public name to [CONTRIBUTORS.md](CONTRIBUTORS.md) if you wish to be listed.
+- **Security**: Report vulnerabilities privately per **[SECURITY.md](SECURITY.md)** via GitHub Security Advisories.
+
+---
+
+## Companions & Aesthetics
+
+Sunaro blends utility with warmth: customize companion nicknames and switch between **Solano**'s four forms (Corona, Tide, Morning Mist, Firefly), three **Nim** appearances, visitor **Refolo**, and the **Whale (大肥鱼)** persona card, paired with *Dusk · Daylight*, *Holo Rain*, *Midnight Amber*, *Material You*, breathing glow, animated wallpapers, splash ceremonies, selectable launcher icons, and theme import/export.
+
+---
+
+## Open-Source Scope, Licensing & Credits
+
+| Category | Scope | License & Boundary |
+|---|---|---|
+| **Core Source Code** | Core logic, generic UI, connectors, automation engines, build scripts & unit tests | **[GNU AGPL-3.0](LICENSE)**. Binary distribution requires Corresponding Source (Section 6); modified network-facing versions must satisfy Section 13. Provided "AS IS" without warranty (Sections 15 & 16). |
+| **Author & Contributor Attribution** | Original material referencing `NOTICE` | Under AGPL-3.0 Section 7(b), conveying source, modified versions, or binaries must preserve the reasonable attribution in **[NOTICE](NOTICE)**. |
+| **Brand & Visual Assets** | Sunaro name, wordmark, banner, app icons, original companion art, bespoke animations, splash art & startup audio | Rights reserved — see **[ASSETS.md](ASSETS.md)**. Public third-party modified builds must use distinct app names, icons, and Application IDs to avoid confusion with official builds. |
+| **Third-Party Material & Libraries** | AndroidX / Kotlin / OkHttp / Coil / Vosk / JNA (Apache-2.0), Shizuku (MIT) | Owned by respective rights holders under their original licenses; see [ASSETS.md](ASSETS.md), [ThirdParty.txt](app/src/main/assets/licenses/ThirdParty.txt), and [Speech.txt](app/src/main/assets/licenses/Speech.txt). |
+
+Our thanks to Chimney and the open-source projects and contributors behind Sunaro.
+
+Copyright © 2026 [Privacy](PRIVACY.md) · [Release notes](RELEASE_NOTES.md)
+
+**Softea** · [GitHub @JumpTea](https://github.com/JumpTea).

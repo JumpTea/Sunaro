@@ -1,0 +1,31 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="ns_sources">伙伴来信 · %1$d 个通知来源</string>
+    <string name="ns_source_info">选择后，Nim 页面会在本机归纳开启后最近一天的通知，仅显示可能的待办、日程、变更和跨应用相同时刻的数量。不进入聊天记录或模型。撤回即移除相应提示，不影响信息中心或已复制的项目材料。</string>
+    <string name="ns_apply">保存选择（%1$d）</string>
+    <string name="ns_clear">关闭全部来源</string>
+    <string name="ns_digest">本机提示 · 可能有 %1$d 条待办、%2$d 项日程、%3$d 条变更，跨应用相同时刻 %4$d 处。轻点收起</string>
+    <string name="ns_search">搜索通知或输入“待办”“改期”</string>
+    <string name="ns_thread">查看同组 %1$d 条通知</string>
+    <string name="ns_fold">收起同组 %1$d 条通知</string>
+    <string name="ns_mark">已在原应用核实，标记已处理</string>
+    <string name="ns_undo">撤销标记</string>
+    <string name="ns_reply_info">需先在信息中心开启通知读取。选择来源后可查看该应用通知并准备回复，默认允许 30 天，可在工具授权中撤回。同组依据来源与会话标记或标题推测。只可回复仍有效的单人通知，发送前请核对接收人。请在原应用核实结果。</string>
+    <string name="ns_slack">查看 Slack</string>
+    <string name="ns_sms">查看短信</string>
+    <string name="ns_copy">选择信息中心记录仅复制所选文字。确认项目后材料会发送给项目模型。首次开启有效 30 天，撤回时同时关闭伙伴来信中的通知提示，已复制的材料需另行删除。</string>
+    <string name="ns_context">作为起草背景</string>
+    <string name="ns_draft">用这句起草 · %1$s</string>
+    <string name="ns_cancelled">收到，谢谢你告知最新情况。</string>
+    <string name="ns_changed">收到变更，请再确认一下最新安排。</string>
+    <string name="ns_meeting">收到安排，我先核对一下日程。</string>
+    <string name="ns_task">收到，我先核对一下具体要求。</string>
+    <string name="ns_urgent">收到，请确认一下最晚需要何时完成？</string>
+    <string name="ns_received">收到，谢谢。</string>
+    <string name="ns_recheck">再确认一下，之前提到的 %1$s 改为 %2$s 了吗？</string>
+    <string name="ns_when">收到，请确认一下时间是 %1$s 吗？</string>
+    <string name="ns_previous">请问还是按之前提到的 %1$s 安排吗？</string>
+    <string name="ns_search_sources">在本机筛选临时提示</string>
+    <string name="ns_search_filter">来源、关键词或类别，例如会议、待办、改期</string>
+    <string name="ns_no_match">暂无匹配的提示</string>
+</resources>

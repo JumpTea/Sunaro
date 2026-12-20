@@ -1,0 +1,162 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.ui.letters
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import io.sunaro.app.R
+import io.sunaro.app.core.evolution.LongTermFact
+import io.sunaro.app.core.letters.*
+import io.sunaro.app.ui.panels.SunaroSheet
+import io.sunaro.app.ui.panels.ToggleRow
+import io.sunaro.app.ui.theme.SunaroSpace
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun MemoryPanel(service: LetterBox, actual: PartnerMemory, grant: LetterAccess,
+    target: LetterTarget?, facts: List<LongTermFact>, sharing: Boolean, settings: () -> Unit, close: () -> Unit) {
+    val book = actual.takeIf { it.active(grant) } ?: PartnerMemory()
+    val scope = rememberCoroutineScope()
+    val tap = io.sunaro.app.ui.theme.rememberActionHaptic()
+    var failed by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var editor by remember(grant.cloudSince, grant.destination) { mutableStateOf<NimMemory?>(null) }
+    var adding by remember(grant.cloudSince, grant.destination) { mutableStateOf(false) }
+    var choose by remember(grant, sharing) { mutableStateOf(false) }
+    var clearing by remember(grant, actual) { mutableStateOf(false) }
+    var undo by remember(grant, sharing) { mutableStateOf<Pair<PartnerMemory, PartnerMemory>?>(null) }
+    LaunchedEffect(actual) { if (undo?.second != actual) undo = null }
+    fun change(reversible: Boolean = false, action: (PartnerMemory) -> PartnerMemory?) {
+        if (saving) return
+        val previous = if (actual.active(grant)) actual else PartnerMemory(grant.cloudSince, grant.destination)
+        val next = action(previous)
+        if (next == null) {
+            failed = true
+            return
+        }
+        saving = true
+        scope.launch {
+            try {
+                failed = !service.updateMemory(actual, grant) { next }
+                if (!failed) {
+                    undo = if (reversible && previous != next) previous to next else null
+                    editor = null
+                    adding = false
+                }
+            } finally { saving = false }
+        }
+    }
+    SunaroSheet(stringResource(R.string.nim_memories), close, stableHeight = true) {
+        if (!grant.enabled || target == null || target.id != grant.destination || grant.cloudSince <= 0) {
+            Text(stringResource(R.string.nim_memory_setup))
+            Button(settings) { Text(stringResource(R.string.mail_settings)) }
+            return@SunaroSheet
+        }
+        Text(stringResource(R.string.nim_memory_info, target.label), style = MaterialTheme.typography.bodySmall)
+        if (failed) Text(stringResource(R.string.nim_memory_failed), color = MaterialTheme.colorScheme.error)
+        if (adding || editor != null) {
+            val original = editor
+            var text by remember(original) { mutableStateOf(original?.text.orEmpty()) }
+            val stale = original != null && original !in book.suggestions && original !in book.saved
+            val replaced = remember(text, book, original) { book.conflicts(text, original) }
+            OutlinedTextField(text, { if (it.length <= 160) text = it }, Modifier.fillMaxWidth(),
+                minLines = 2, maxLines = 5, label = { Text(stringResource(R.string.nim_memory_text)) })
+            if (stale) Text(stringResource(R.string.nim_memory_stale), color = MaterialTheme.colorScheme.error)
+            else if (replaced.isNotEmpty()) {
+                Text(stringResource(R.string.nim_memory_replace_info))
+                replaced.forEach { Text(it.text) }
+            }
+            Button({
+                tap()
+                change(reversible = true) { it.store(text, System.currentTimeMillis(), original, replaced) }
+            }, enabled = text.isNotBlank() && !saving && !stale) {
+                Text(stringResource(if (replaced.isEmpty()) R.string.nim_memory_save else R.string.nim_memory_replace))
+            }
+            TextButton({ tap(); adding = false; editor = null; failed = false }, enabled = !saving) {
+                Text(stringResource(R.string.setup_cancel))
+            }
+            return@SunaroSheet
+        }
+        undo?.takeIf { it.second == actual }?.let { (previous, _) ->
+            OutlinedButton({ tap(); change { previous } }, enabled = !saving) {
+                Text(stringResource(R.string.nim_memory_undo))
+            }
+        }
+        ToggleRow(stringResource(R.string.nim_memory_use), book.enabled, { on -> change { it.copy(enabled = on) } },
+            subtitle = stringResource(R.string.nim_memory_use_info))
+        ToggleRow(stringResource(R.string.nim_memory_learn), book.learning, { on ->
+            change { it.copy(learning = on, suggestions = emptyList()) }
+        }, subtitle = stringResource(R.string.nim_memory_learn_info))
+        if (book.suggestions.isNotEmpty()) {
+            Text(stringResource(R.string.nim_memory_pending), style = MaterialTheme.typography.titleMedium)
+            for (entry in book.suggestions) MemoryRow(entry.text, R.string.nim_memory_check, { editor = entry },
+                R.string.nim_memory_ignore) { change(reversible = true) { it.copy(suggestions = it.suggestions - entry) } }
+        }
+        Text(stringResource(R.string.nim_memory_count, book.saved.size + book.links.size),
+            style = MaterialTheme.typography.titleMedium)
+        OutlinedButton({ adding = true }, enabled = book.saved.size + book.links.size < 16) {
+            Text(stringResource(R.string.nim_memory_add))
+        }
+        book.saved.forEach { entry ->
+            MemoryRow(if (entry.suggested) stringResource(R.string.nim_memory_learned, entry.text) else entry.text,
+                R.string.nim_memory_edit, { editor = entry }, R.string.nim_memory_forget) {
+                change(reversible = true) { it.copy(saved = it.saved - entry) }
+            }
+        }
+        Text(stringResource(R.string.nim_memory_shared), style = MaterialTheme.typography.titleMedium)
+        if (!sharing) Text(stringResource(R.string.nim_memory_off))
+        else {
+            ToggleRow(stringResource(R.string.nim_memory_auto_share), book.shareHome, { on ->
+                change { it.copy(shareHome = on) }
+            }, subtitle = stringResource(R.string.nim_memory_link_info))
+            if (book.shareHome) {
+                OutlinedButton({ choose = !choose }) { Text(stringResource(R.string.nim_memory_preview, facts.size)) }
+                if (choose) facts.forEach { Text(it.summary) }
+            } else {
+                book.linked(facts).forEach { (key, fact) ->
+                    Text(fact.summary)
+                    TextButton({ tap(); change { it.copy(links = it.links - key) } }) { Text(stringResource(R.string.nim_memory_unlink)) }
+                }
+                OutlinedButton({ choose = !choose }) { Text(stringResource(R.string.nim_memory_pick)) }
+                if (choose) {
+                    val available = facts.filter { MemoryLink.of(it) !in book.links }
+                    if (available.isEmpty()) Text(stringResource(R.string.nim_memory_no_facts))
+                    available.forEach { fact ->
+                        Text(fact.summary)
+                        TextButton({ tap(); change { it.copy(links = it.links + MemoryLink.of(fact)) } },
+                            enabled = !saving && book.saved.size + book.links.size < 16) {
+                            Text(stringResource(R.string.nim_memory_link))
+                        }
+                    }
+                }
+            }
+        }
+        TextButton({ clearing = true }) { Text(stringResource(R.string.nim_memory_reset)) }
+    }
+    if (clearing) AlertDialog(onDismissRequest = { clearing = false },
+        title = { Text(stringResource(R.string.nim_memory_reset)) },
+        text = { Text(stringResource(R.string.nim_memory_reset_info)) },
+        confirmButton = { TextButton({
+            tap()
+            clearing = false
+            change { PartnerMemory(it.since, it.destination, enabled = false) }
+        }) { Text(stringResource(R.string.setup_confirm)) } },
+        dismissButton = { TextButton({ clearing = false }) { Text(stringResource(R.string.setup_cancel)) } })
+}
+
+@Composable
+private fun MemoryRow(text: String, first: Int, edit: () -> Unit, second: Int, remove: () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceVariant) {
+        Column(Modifier.padding(SunaroSpace.md)) {
+            Text(text)
+            Row {
+                TextButton(edit) { Text(stringResource(first)) }
+                val forgetTap = io.sunaro.app.ui.theme.rememberActionHaptic()
+                TextButton({ forgetTap(); remove() }) { Text(stringResource(second)) }
+            }
+        }
+    }
+}

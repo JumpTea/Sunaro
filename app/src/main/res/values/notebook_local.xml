@@ -1,0 +1,11 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="notebook_local_summary">本机摘要</string>
+    <string name="notebook_local_tasks">本机待办</string>
+    <string name="notebook_local_too_long">一次最多整理 24,000 个字符。请分段试试，原文仍在笔记里。</string>
+    <string name="notebook_local_empty">还没找到可摘录的内容。先在笔记里写几句话吧。</string>
+    <string name="notebook_local_no_tasks">没有找到明确的未完成项。可以在事项前写「待办：」或「- [ ]」。</string>
+    <string name="notebook_local_private">已略过可能含有密码或验证码的内容，原文未改动。</string>
+    <string name="notebook_local_options">暂时没有可用的写作模型。可以先在本机提取摘要、待办或清理空行。</string>
+    <string name="notebook_local_changed">笔记已切换或编辑过。原文未被覆盖，请重新生成建议。</string>
+</resources>

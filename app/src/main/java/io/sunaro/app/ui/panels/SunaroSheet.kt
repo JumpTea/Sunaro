@@ -1,0 +1,85 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.ui.panels
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import io.sunaro.app.R
+import io.sunaro.app.ui.theme.*
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SunaroSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    stableHeight: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val dismiss by rememberUpdatedState(onDismiss)
+    var closing by remember { mutableStateOf(false) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(topStart = SunaroRadius.xl, topEnd = SunaroRadius.xl)
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .then(if (stableHeight) Modifier.fillMaxHeight() else Modifier)
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = SunaroSpace.gutter, end = SunaroSpace.md),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)
+            ) {
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                IconButton(enabled = !closing, onClick = {
+                    closing = true
+                    scope.launch {
+                        try {
+                            sheetState.hide()
+                            if (!sheetState.isVisible) dismiss()
+                        } finally {
+                            closing = false
+                        }
+                    }
+                }) {
+                    SunaroIcon(SunaroIcons.Close, stringResource(R.string.action_close))
+                }
+            }
+            HairlineDivider(Modifier.alpha(if (scroll.canScrollBackward) 1f else 0f))
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                    .verticalScroll(scroll)
+                    .padding(horizontal = SunaroSpace.gutter, vertical = SunaroSpace.md),
+                verticalArrangement = Arrangement.spacedBy(SunaroSpace.md)
+            ) {
+                content()
+                Spacer(Modifier.height(SunaroSpace.sm))
+            }
+        }
+    }
+}

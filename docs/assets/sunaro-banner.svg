@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="Sunaro — Open-Source Native Android Personal Agent and Mobile Intelligent Hub">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B0B10"/>
+      <stop offset="52%" stop-color="#171219"/>
+      <stop offset="100%" stop-color="#1F1517"/>
+    </linearGradient>
+    <radialGradient id="glowLeft" cx="20%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#F59E56" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#D96B43" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0B0B10" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowRight" cx="84%" cy="32%" r="36%">
+      <stop offset="0%" stop-color="#8B7CF6" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0B0B10" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="iconBg" cx="38%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#351C1E"/>
+      <stop offset="55%" stop-color="#151216"/>
+      <stop offset="100%" stop-color="#0B0A0E"/>
+    </radialGradient>
+    <linearGradient id="coronaFill" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#FFF4E4"/>
+      <stop offset="50%" stop-color="#F7B267"/>
+      <stop offset="100%" stop-color="#E56B55"/>
+    </linearGradient>
+    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F7B267" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#8B7CF6" stop-opacity="0.35"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="320" rx="28" fill="url(#bg)"/>
+  <rect width="1200" height="320" rx="28" fill="url(#glowLeft)"/>
+  <rect width="1200" height="320" rx="28" fill="url(#glowRight)"/>
+  <rect x="1.5" y="1.5" width="1197" height="317" rx="26.5" fill="none" stroke="url(#borderGrad)" stroke-width="1.5"/>
+
+  <!-- Subtle architectural grid lines -->
+  <g opacity="0.06" stroke="#FFFFFF" stroke-width="1">
+    <line x1="0" y1="80" x2="1200" y2="80"/>
+    <line x1="0" y1="160" x2="1200" y2="160"/>
+    <line x1="0" y1="240" x2="1200" y2="240"/>
+  </g>
+
+  <!-- Brand Icon Emblem (Sunaro Corona geometry) -->
+  <g transform="translate(88, 72)">
+    <rect width="176" height="176" rx="44" fill="url(#iconBg)" stroke="url(#borderGrad)" stroke-width="1.5"/>
+    <g transform="translate(26, 26) scale(1.72)">
+      <path fill-rule="evenodd" fill="url(#coronaFill)"
+        d="M63.342 36C63.166 37.876 62.629 39.788 61.953 41.517C61.278 43.245 60.29 44.873 59.289 46.369C58.289 47.865 57.111 49.201 55.951 50.495C54.791 51.79 53.585 52.967 52.329 54.135C51.073 55.304 49.813 56.45 48.416 57.506C47.02 58.561 45.555 59.638 43.95 60.466C42.344 61.295 40.579 62.071 38.783 62.477C36.987 62.884 35.015 63.074 33.172 62.904C31.33 62.734 29.414 62.206 27.728 61.458C26.042 60.711 24.447 59.586 23.056 58.419C21.666 57.251 20.48 55.826 19.385 54.453C18.29 53.079 17.39 51.618 16.487 50.177C15.585 48.736 14.769 47.31 13.971 45.808C13.173 44.306 12.361 42.801 11.696 41.166C11.031 39.531 10.357 37.802 9.981 36C9.605 34.198 9.338 32.24 9.439 30.354C9.539 28.468 9.906 26.467 10.583 24.684C11.261 22.901 12.297 21.134 13.504 19.655C14.71 18.177 16.253 16.863 17.822 15.812C19.392 14.761 21.186 13.963 22.922 13.349C24.659 12.734 26.486 12.376 28.242 12.125C29.999 11.873 31.751 11.822 33.461 11.839C35.17 11.855 36.839 12.003 38.499 12.225C40.158 12.447 41.788 12.752 43.418 13.169C45.049 13.586 46.68 14.074 48.282 14.727C49.884 15.38 51.512 16.131 53.031 17.085C54.55 18.04 56.085 19.15 57.397 20.454C58.709 21.759 59.969 23.278 60.903 24.912C61.838 26.547 62.599 28.412 63.006 30.26C63.412 32.108 63.517 34.124 63.342 36ZM49.448 34.5C49.574 35.387 49.719 36.29 49.775 37.229C49.83 38.168 49.877 39.156 49.78 40.134C49.682 41.112 49.517 42.145 49.19 43.096C48.862 44.048 48.404 45.017 47.818 45.843C47.231 46.668 46.481 47.443 45.671 48.052C44.861 48.66 43.904 49.147 42.958 49.496C42.011 49.844 40.976 50.032 39.993 50.142C39.01 50.251 38.009 50.211 37.06 50.153C36.111 50.095 35.194 49.937 34.3 49.792C33.406 49.647 32.555 49.464 31.694 49.282C30.832 49.1 29.992 48.921 29.132 48.699C28.272 48.478 27.4 48.261 26.532 47.955C25.664 47.649 24.768 47.313 23.926 46.863C23.084 46.414 22.228 45.888 21.479 45.258C20.729 44.629 20.01 43.89 19.429 43.086C18.849 42.281 18.351 41.365 17.997 40.434C17.643 39.502 17.413 38.486 17.305 37.497C17.197 36.508 17.23 35.477 17.351 34.5C17.472 33.523 17.725 32.548 18.034 31.632C18.343 30.716 18.757 29.834 19.205 29.006C19.652 28.177 20.175 27.398 20.72 26.66C21.265 25.922 21.859 25.234 22.476 24.578C23.092 23.922 23.74 23.308 24.418 22.723C25.096 22.137 25.799 21.582 26.543 21.064C27.287 20.546 28.061 20.05 28.882 19.613C29.703 19.177 30.566 18.764 31.469 18.444C32.372 18.124 33.33 17.846 34.3 17.696C35.27 17.545 36.297 17.47 37.29 17.541C38.284 17.613 39.314 17.8 40.26 18.124C41.207 18.448 42.147 18.919 42.969 19.485C43.79 20.052 44.551 20.768 45.191 21.521C45.83 22.274 46.363 23.147 46.808 24.005C47.253 24.863 47.575 25.784 47.861 26.671C48.147 27.557 48.334 28.45 48.526 29.322C48.718 30.195 48.86 31.043 49.014 31.906C49.168 32.768 49.321 33.613 49.448 34.5Z"/>
+    </g>
+  </g>
+
+  <!-- Title & Slogan -->
+  <text x="308" y="138" fill="#FAF7F2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="64" font-weight="700" letter-spacing="-1">Sunaro</text>
+  <text x="310" y="182" fill="#F7B267" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="23" font-weight="600">Open-Source Native Android Personal Agent × Mobile Intelligent Hub</text>
+  <text x="310" y="218" fill="#C9C4CF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="18">让每一部手机，拥有真正属于你的智慧中枢与个人智能体 · Built by Softea (@JumpTea)</text>
+
+  <!-- Pill tags -->
+  <g transform="translate(310, 238)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="600">
+    <rect x="0" y="0" width="132" height="30" rx="15" fill="#F59E56" fill-opacity="0.16" stroke="#F59E56" stroke-opacity="0.45"/>
+    <text x="66" y="20" text-anchor="middle" fill="#FFD3A8">GNU AGPL-3.0</text>
+
+    <rect x="144" y="0" width="130" height="30" rx="15" fill="#8B7CF6" fill-opacity="0.16" stroke="#8B7CF6" stroke-opacity="0.45"/>
+    <text x="209" y="20" text-anchor="middle" fill="#D5CEFF">Android 8+ Native</text>
+
+    <rect x="286" y="0" width="118" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.08" stroke="#FFFFFF" stroke-opacity="0.22"/>
+    <text x="345" y="20" text-anchor="middle" fill="#E6E1EC">Local-First</text>
+
+    <rect x="416" y="0" width="136" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.08" stroke="#FFFFFF" stroke-opacity="0.22"/>
+    <text x="484" y="20" text-anchor="middle" fill="#E6E1EC">CalVer 26.1-dev.26</text>
+  </g>
+</svg>

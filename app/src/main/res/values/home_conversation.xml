@@ -1,0 +1,10 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="home_copy_message">复制消息</string>
+    <string name="home_input_guide">相册、相机、文件…</string>
+    <string name="home_native_hint">输入消息</string>
+    <string name="home_temporary_hint">临时对话</string>
+    <string name="home_voice_finish">结束这句话并发送</string>
+    <string name="home_caption_expand">查看完整字幕</string>
+    <string name="home_caption_collapse">回到实时字幕</string>
+</resources>

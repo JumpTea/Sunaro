@@ -1,0 +1,19 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="home_tools_title">工具</string>
+    <string name="home_tools_all">所有工具</string>
+    <string name="home_tools_device">本机状态</string>
+    <string name="home_tools_device_info">查看电量、热压力与后台调度</string>
+    <string name="home_tools_notes">笔记</string>
+    <string name="home_tools_notes_info">记录想法、整理内容</string>
+    <string name="home_tools_gallery">图库</string>
+    <string name="home_tools_gallery_info">浏览照片与视频</string>
+    <string name="home_tools_market_info">社区扩展与灯光模板</string>
+    <string name="home_tools_studio">灯光模板</string>
+    <string name="home_devices_compact">查看设备</string>
+    <string name="home_pending_detail">%1$d 条待处理</string>
+    <string name="home_partner_details">查看 DSH-GO 详情</string>
+    <string name="home_compose_short">说点什么</string>
+    <string name="home_proposal_changes">%1$d 项变更 · %2$s</string>
+    <string name="home_hint_write_failed">本次已隐藏提示。请检查可用空间，重启后可能再次出现。</string>
+</resources>

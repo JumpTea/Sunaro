@@ -1,0 +1,11 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="info_save_failed">更改未保存，请检查可用空间后重试。</string>
+    <string name="info_priority_help">未接来电优先，其次是你标为重要的应用。点消息的更多选项可调整排序或恢复默认。</string>
+    <string name="info_high">你标记了这个应用为重要</string>
+    <string name="info_low">你选择少看这个应用的消息</string>
+    <string name="info_reset_priority">恢复这个应用的默认排序</string>
+    <string name="info_handle_group">处理这 %1$d 条</string>
+    <string name="info_reopen_group">恢复这 %1$d 条</string>
+    <string name="info_more">调整此应用的通知优先级</string>
+</resources>

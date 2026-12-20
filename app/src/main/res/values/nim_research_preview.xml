@@ -1,0 +1,8 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_ref_expanded">已展开</string>
+    <string name="nim_ref_closed">已收起</string>
+    <string name="nim_ref_more">展开摘录</string>
+    <string name="nim_ref_less">收起摘录</string>
+    <string name="nim_ref_match">词语匹配，请核对上下文</string>
+</resources>

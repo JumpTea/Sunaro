@@ -1,0 +1,1411 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.ui.letters
+
+import android.Manifest
+import androidx.core.content.edit
+import androidx.compose.animation.*
+import androidx.compose.animation.core.spring
+import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import io.sunaro.app.core.hub.AndroidContextPort
+import io.sunaro.app.core.mail.*
+import io.sunaro.app.core.brain.AgentIntent
+import io.sunaro.app.core.brain.AgentTool
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.*
+
+/** A short-lived active handoff marker. Only non-sensitive labels reach the envelope. */
+internal const val HANDOFF_TTL_MS = 2 * 60_000L
+
+internal enum class HandoffKind { EXTERNAL, ACCOUNT, DOCUMENT }
+
+internal data class HandoffEnvelope(
+    val kind: HandoffKind,
+    val action: String,
+    val status: String,
+    val at: Long
+) {
+    fun text(): String = "$action · $status"
+}
+
+/** Immutable three-part brief kept in history so later follow-ups never shrink an earlier card. */
+internal data class BriefSnapshot(
+    val summary: String,
+    val calendar: String,
+    val tasks: String,
+    val createdAt: Long,
+    val rowKeys: List<String> = emptyList()
+) {
+    val mail: String get() = summary
+    fun text(): String = listOf(
+        "日程 · " + calendar.ifBlank { "未读取日历" }.removePrefix("日历 · "),
+        "来信 · " + summary.ifBlank { "未查看来信" },
+        "待办 · " + tasks.ifBlank { "暂无待办" }
+    ).joinToString("\n")
+}
+
+/** The account/mail version that produced a meeting draft. Rechecked before opening the calendar. */
+internal data class MeetingGuard(
+    val accountId: String,
+    val version: String,
+    val headerKey: InboxKey,
+    val mailVersion: String?,
+    val paused: Boolean
+)
+
+/** Transient local turns. Mail, drafts and calendar results never enter model history. */
+internal class ConnectorChat(internal val accounts: MailAccounts, private val scope: CoroutineScope,
+    private val permitted: () -> Boolean, private val calendar: (Long, Long) -> Boolean?) {
+    var choices by mutableStateOf(emptyList<MailAccount>())
+        private set
+    private var lookup: HomeMailRequest? = null
+    private var missingAccount = false
+    private var explicitConnect = false
+    private var armedHandoff: HandoffEnvelope? = null
+    var handoffReceipt by mutableStateOf<HandoffEnvelope?>(null)
+        private set
+    private var meetingGuard: MeetingGuard? = null
+    var question by mutableStateOf("")
+        private set
+    var rows by mutableStateOf(emptyList<AccountHeader>())
+        private set
+    var selected by mutableStateOf<AccountHeader?>(null)
+        private set
+    var body by mutableStateOf<MailBody?>(null)
+        private set
+    private var current by mutableStateOf<MailDraft?>(null, referentialEqualityPolicy())
+    private var reviewed by mutableStateOf<MailDraft?>(null, referentialEqualityPolicy())
+    private var retainedTime: NimConnectors.DateChoice? by mutableStateOf(null)
+    internal var clock: () -> Long = System::currentTimeMillis
+    internal var localZone: () -> ZoneId = ZoneId::systemDefault
+    val dateChoice: NimConnectors.DateChoice? get() =
+        reply?.let { NimConnectors.dateChoice(it, clock(), localZone()) }?.takeUnless { it == retainedTime }
+    fun resolveDate(draft: MailDraft, choice: NimConnectors.DateChoice, useCandidate: Boolean) {
+        if (busy || reply !== draft || choice != dateChoice || (useCandidate && choice.unclearHalfDay)) return
+        reply = if (useCandidate) draft.copy(body = choice.applyTo(draft.body, choice.next)) else draft
+        if (!useCandidate) retainedTime = choice
+        message = "请重新核对日期和完整邮件。"
+    }
+
+    private data class NewLetter(val text: String, val request: HomeMailRequest, val previous: MailDraft)
+    private var replacement by mutableStateOf<NewLetter?>(null)
+    val replacing get() = replacement != null
+    fun switchDraft(replace: Boolean) {
+        val proposal = replacement ?: return
+        if (busy || reply !== proposal.previous) return
+        replacement = null
+        if (replace) {
+            clear()
+            accept(proposal.text, proposal.request)
+        } else {
+            reply = proposal.previous
+            message = "已保留原稿，请重新核对。"
+        }
+    }
+
+    val canConfirmInChat get() = reply != null && dateChoice == null && !replacing && reviewed === reply && !blocked && !busy &&
+        pending == null && !manage && reply?.let { it.validTo && it.validSubject && it.validBody && it.body.isNotBlank() } == true
+    private var blocked by mutableStateOf(false)
+    var reply: MailDraft?
+        get() = current
+        private set(value) {
+            reviewed = null
+            retainedTime = null
+            replacement = null
+            blocked = false
+            // Identity is the review revision, even when undo restores identical content.
+            current = value?.copy()
+        }
+
+    // A full preview, never a composer command or an off-screen lazy item, enables voice/text approval.
+    fun previewed(mail: MailDraft, account: MailAccount) {
+        if (!busy && !blocked && !replacing && dateChoice == null && pending == null && mail === reply &&
+            account == (sender ?: selected?.account)) reviewed = mail
+    }
+
+    fun closeDraft() {
+        if (busy) return
+        if (sender != null) clear() else {
+            reply = null
+            message = ""
+        }
+    }
+
+    var brief by mutableStateOf(false)
+        private set
+    private var persistStyle: (Boolean) -> Unit = {}
+    fun useStyle(short: Boolean, store: (Boolean) -> Unit) {
+        brief = short
+        persistStyle = store
+    }
+
+    val suggestions: List<String> get() = when {
+        reply != null && !brief && ReplyWriter.shorter(question) -> listOf("以后回复简短些", "更礼貌些")
+        reply != null -> if (brief) listOf("更礼貌些", "再简短些") else listOf("再简短些", "更礼貌些")
+        selected?.replyOrigin(body) == null -> emptyList()
+        NimConnectors.category(requireNotNull(selected).header) == "日程" -> listOf("稍后确认", "委婉拒绝", "请求改期")
+        else -> listOf("确认收到", "表达感谢", "先不承诺")
+    }
+
+    private fun rewrite(instruction: String) {
+        val old = reply
+        val next = ReplyWriter.draft(instruction, old?.body.orEmpty(), brief)
+        if (next == null || !MailDraft("", "", next).validBody) {
+            blocked = true
+            message = "没把握怎么改。可以说“委婉拒绝”或“告诉他……”"
+        } else if (old == null) prepare(next, literal = true)
+        else {
+            reply = old.copy(body = next)
+            if (next == old.body) message = "已保留原意，没有再删减。"
+        }
+    }
+
+    fun revise(mail: MailDraft) {
+        if (busy || reply == null) return
+        reply = mail
+        message = ""
+    }
+    var message by mutableStateOf("")
+    var summary by mutableStateOf("")
+    var time by mutableStateOf("")
+    var pending by mutableStateOf<CalendarWindow?>(null)
+    var appLaunch by mutableStateOf<NimPlan?>(null)
+        private set
+    var meeting by mutableStateOf<PhoneAction.Draft?>(null)
+        private set
+    var manage by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+    var stage by mutableStateOf("")
+        private set
+    var sending by mutableStateOf(false)
+    private var job: Job? = null
+    val active get() = question.isNotEmpty()
+    val editing get() = reply != null
+
+    private fun resetSensitive() {
+        job?.cancel()
+        job = null
+        slot = null
+        generated = null
+        waitingInstruction = ""
+        person = ""
+        sender = null
+        restoring = false
+        tool = null
+        appLaunch = null
+        meeting = null
+        meetingGuard = null
+        photo = null
+        history = emptyList()
+        recentBodies = emptyList()
+        question = ""
+        lookup = null
+        missingAccount = false
+        explicitConnect = false
+        choices = emptyList()
+        rows = emptyList()
+        selected = null
+        body = null
+        suggested = null
+        reply = null
+        pending = null
+        time = ""
+        summary = ""
+        message = ""
+        manage = false
+        busy = false
+        stage = ""
+        sending = false
+    }
+
+    fun clear() {
+        resetSensitive()
+        armedHandoff = null
+        handoffReceipt = null
+    }
+
+    /** Arm before leaving for a system app. It carries no body, draft, number, place or credential. */
+    fun armHandoff(kind: HandoffKind, action: String, status: String, now: Long = clock()) {
+        armedHandoff = HandoffEnvelope(kind, action, status, now)
+    }
+
+    fun armExternalHandoff(action: PhoneAction, now: Long = clock()) {
+        armHandoff(HandoffKind.EXTERNAL, action.label, action.result + "。", now)
+    }
+
+    fun armAccountHandoff(now: Long = clock()) {
+        armHandoff(HandoffKind.ACCOUNT, "邮箱账号", "正在连接或管理邮箱", now)
+    }
+
+    fun armDocumentHandoff(now: Long = clock()) {
+        armHandoff(HandoffKind.DOCUMENT, "文件", "正在选择文件", now)
+    }
+
+    fun disarmHandoff() {
+        armedHandoff = null
+    }
+
+    /**
+     * Always clears every draft, body and private context. Only an active, unexpired
+     * intentional handoff keeps a minimal non-sensitive receipt for the next resume.
+     */
+    fun stopForBackground(now: Long = clock()) {
+        val envelope = armedHandoff?.takeIf { now >= it.at && now - it.at <= HANDOFF_TTL_MS }
+        val keepConnect = envelope?.kind == HandoffKind.ACCOUNT
+        armedHandoff = null
+        resetSensitive()
+        if (envelope != null) {
+            handoffReceipt = envelope
+            if (keepConnect) explicitConnect = true
+        } else {
+            handoffReceipt = null
+        }
+    }
+
+    /** Validate and surface the minimal receipt after returning from a short handoff. */
+    fun resumeFromBackground(now: Long = clock()): HandoffEnvelope? {
+        armedHandoff = null
+        val receipt = handoffReceipt ?: return null
+        if (now < receipt.at || now - receipt.at > HANDOFF_TTL_MS) {
+            handoffReceipt = null
+            if (receipt.kind == HandoffKind.ACCOUNT) explicitConnect = false
+            return null
+        }
+        return receipt
+    }
+
+    private fun run(block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        stage = if (sending) "核对并提交邮件" else "检查邮箱授权"
+        val task = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                block()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                if (isActive && sending) {
+                    reply = null
+                    manage = true
+                }
+                if (isActive) {
+                    when {
+                        sending -> message = "发送结果未知，请先核对已发送邮件。"
+                        tool == NimPlan.Brief -> summary = "邮件暂时无法读取，请稍后重试。"
+                        else -> message = "暂时无法完成，请稍后重试。"
+                    }
+                }
+            } finally {
+                if (job === coroutineContext.job) {
+                    stage = ""
+                    sending = false
+                    busy = false
+                }
+            }
+        }
+        job = task
+        task.start()
+    }
+
+    var writer: suspend (String, MailDraft?) -> String? = { _, _ -> null }
+    private var generated: MailDraft? = null
+    var writerTarget: io.sunaro.app.core.letters.ProjectRecipient? = null
+    private var generationTarget: io.sunaro.app.core.letters.ProjectRecipient? = null
+    private var waitingInstruction = ""
+    private var person = ""
+    val incomplete get() = sender != null && reply?.let { !it.validTo || it.body.isBlank() || !it.validSubject } == true
+
+    private fun askNext(mail: MailDraft): String = when {
+        !mail.validTo -> if (person.isEmpty()) "发给谁？直接告诉我收件人的邮箱地址。"
+            else "还不能确定「$person」的邮箱。请直接发一个完整地址。"
+        mail.body.isBlank() -> "想对 " + mail.to + " 说什么？直接说正文，或让我自由发挥。"
+        !mail.validSubject -> "邮件主题想用什么？"
+        else -> ""
+    }
+
+    private suspend fun generateLetter(command: String) {
+        stage = "拟写邮件"
+        val old = reply ?: return
+        ordinaryTurn()
+        val target = writerTarget
+        val previous = old.takeIf { generated === it && generationTarget == target }?.copy(to = "")
+        val result = if (LetterWriting.safe(command) && (person.isBlank() || !command.contains(person)))
+            writer(command, previous) else null
+        ensureActiveJob()
+        if (old !== reply || target != writerTarget) return
+        val next = LetterWriting.generated(result, old)
+        if (next == null) {
+            message = if (old.body.isBlank()) "这次没能拟好。你可以直接告诉我正文，邮件还没发。"
+                else "这次没能改好，保留了原稿。邮件还没发。"
+            return
+        }
+        reply = if (sender == null) next.copy(subject = old.subject) else next
+        generated = reply
+        generationTarget = target
+        message = askNext(requireNotNull(reply))
+    }
+
+    private fun composeTurn(text: String): Boolean {
+        val old = reply ?: return false
+        if (text in setOf("取消写信", "取消邮件", "不发了", "关闭草稿")) {
+            closeDraft()
+            return true
+        }
+        val contact = text.removePrefix("发给").removePrefix("给").removePrefix("邮箱是").trim()
+        val address = if (person.isNotBlank() && contact.startsWith(person + "的邮箱是"))
+            contact.removePrefix(person + "的邮箱是").trim() else contact
+        if (sender != null && MailDraft.validAddress(address)) {
+            turn(text)
+            reply = old.copy(to = address)
+            val instruction = waitingInstruction
+            waitingInstruction = ""
+            if (instruction.isNotBlank()) {
+                run { generateLetter(instruction) }
+            } else {
+                message = askNext(requireNotNull(reply))
+            }
+            return true
+        }
+        if (LetterWriting.requested(text)) {
+            turn(text)
+            if (!old.validTo) {
+                waitingInstruction = text
+                message = askNext(old)
+            } else run { generateLetter(text) }
+            return true
+        }
+        if (!incomplete || text.contains('@') && text.startsWith("收件人")) return false
+        if (NimRegistry.default.resolve(NimInput(text, null, -1, 0, true)) != null) return false
+        if (Regex("""讲个|天气|聊聊|你好|笑话|故事|今天几号""").containsMatchIn(text)) return false
+        turn(text)
+        if ('@' in text || !old.validTo || Regex("""^(?:发吧|发出去|发送|确认|不要发|取消|算了)""").containsMatchIn(text)) {
+            message = askNext(old)
+            return true
+        }
+        val body = LetterWriting.content(text)
+        val next = if (old.body.isBlank()) old.copy(subject = old.subject.ifBlank { "来信" }, body = body)
+            else old.copy(subject = body)
+        if (next.validSubject && next.validBody) reply = next
+        message = askNext(requireNotNull(reply))
+        return true
+    }
+
+    private var slot: DraftSlot? = null
+    var sender by mutableStateOf<MailAccount?>(null)
+        private set
+    private var restoring = false
+    data class Turn(val ask: String, val answer: String, val at: Long, val brief: BriefSnapshot? = null)
+    var at by mutableLongStateOf(0L)
+        private set
+    var history by mutableStateOf(emptyList<Turn>())
+        private set
+    var tool by mutableStateOf<NimPlan?>(null)
+        private set
+    var photo by mutableStateOf<android.net.Uri?>(null)
+        private set
+    val anchor get() = when {
+        pending != null -> "grant"
+        tool == NimPlan.Brief -> "question"
+        replacing -> "replace"
+        incomplete -> "question"
+        editing -> "draft"
+        time.isNotEmpty() -> "time"
+        selected != null && message.isEmpty() -> "mail-" + rows.indexOf(selected)
+        question == "有新邮件" && summary.isNotEmpty() -> "summary"
+        else -> "question"
+    }
+    val writing get() = restoring || lookup?.compose != null
+
+    fun arrivals(notices: Set<String>) {
+        if (active || busy || notices.isEmpty()) return
+        turn("有新邮件")
+        run {
+            val watched = accounts.notifiedAccounts(notices)
+            ensureActiveJob()
+            if (watched.isEmpty()) {
+                clear()
+                return@run
+            }
+            val query = HomeMailRequest.inbox()
+            lookup = query
+            load(query, watched.take(3))
+            if (rows.isNotEmpty() && watched.size <= 3 && !summary.contains("未读到"))
+                accounts.dismissNotices(notices)
+        }
+    }
+
+    fun picked(uri: android.net.Uri?) {
+        if (editing || busy) return
+        clear()
+        turn("选择照片")
+        photo = uri?.takeIf { it.scheme == "content" }
+        message = if (photo == null) "未选择可用照片。" else "仅在本次对话预览，未上传。"
+    }
+
+    private var recentBodies = emptyList<String>()
+
+    private fun briefSnapshot(): BriefSnapshot? {
+        if (tool != NimPlan.Brief || !active) return null
+        return BriefSnapshot(
+            summary = summary,
+            calendar = time,
+            tasks = message,
+            createdAt = at,
+            rowKeys = rows.map { it.account.id + ":" + it.header.uid }
+        )
+    }
+
+    private fun turn(text: String) {
+        appLaunch = null
+        armedHandoff = null
+        meeting = null
+        meetingGuard = null
+        handoffReceipt = null
+        if (active) {
+            val brief = briefSnapshot()
+            val answer = brief?.text() ?: listOf(message, reply?.body.orEmpty(), time, selected?.header?.subject.orEmpty(), summary)
+                .firstOrNull { it.isNotBlank() }.orEmpty()
+            history = (history + Turn(question, answer.take(180), at, brief)).takeLast(10)
+        }
+        at = maxOf(at + 1, System.currentTimeMillis())
+        question = text
+        message = ""
+    }
+
+    fun ordinaryTurn() {
+        // A later "确认发送" must not send a forgotten draft from earlier in the conversation.
+        if (editing) {
+            reviewed = null
+            blocked = true
+        }
+    }
+
+    // Only user text can cross into normal chat. Keep references and copied local excerpts on device.
+    fun privateFollowUp(input: String): Boolean {
+        if (MailIntake.blocked(input) != null || Regex("授权码|口令|密码|验证码").containsMatchIn(input)) return true
+        val text = input.trim()
+        if (Regex("""@|原信|收件人|发件人|回邮件|写信给|草稿|转发邮件|这封|那封""").containsMatchIn(text)) return true
+        if (!active) return false
+        if (NimRegistry.default.resolve(NimInput(text, null, rows.indexOf(selected), rows.size, editing)) != null)
+            return true
+        if (Regex("""@|邮件|邮箱|原信|回信|来信|草稿|正文|发件|收件|主题|回复|这封|那封|第.{1,5}封|确认发送|发出去|改成|改为|润色|日历|空档|待办|刚才|上面|这段|这些|本地|私密|别发|不要发|总结一下|翻译一下""").containsMatchIn(text))
+            return true
+        return copiedPrivate(text)
+    }
+
+    private fun copiedPrivate(text: String): Boolean {
+        fun overlaps(value: String?): Boolean {
+            if (value.isNullOrBlank()) return false
+            val width = minOf(6, text.length, value.length)
+            if (width < 2) return text == value
+            val fragments = text.lowercase().windowed(width).toHashSet()
+            return value.lowercase().windowedSequence(width).any { it in fragments }
+        }
+        return recentBodies.any(::overlaps) || overlaps(reply?.body) || overlaps(reply?.subject) ||
+            overlaps(time) || overlaps(message) || rows.any { overlaps(it.header.subject) || overlaps(it.header.from) } ||
+            history.any { overlaps(it.answer) }
+    }
+
+    suspend fun capabilities(): String {
+        val available = accounts.list().filterNot { it.paused }
+        val read = available.any { it.incoming == MailCheck.OK }
+        val send = available.any { it.outgoing == MailCheck.OK }
+        return "收信权限=$read，发信权限=$send，日历权限=" + permitted() + "。"
+    }
+
+    fun turnContext(): String = when {
+        editing -> "正在写信，缺地址=" + (reply?.validTo == false) + "，缺正文=" + reply?.body.isNullOrBlank() + "。"
+        rows.isNotEmpty() -> "邮箱共" + rows.size + "封，当前序号" + (rows.indexOf(selected) + 1) +
+            "，0表示未选。疑似自动通知序号：" + rows.mapIndexedNotNull { index, row ->
+                (index + 1).takeIf { NimConnectors.likelyNotification(row.header) }
+            }.take(12).joinToString("、") + "。不确定回复对象时追问，不猜序号。"
+        writing -> "正在写邮件。"
+        else -> ""
+    }
+
+    // Keep sensitive values, primary approvals and explicit local draft fields on the device.
+    fun modelInput(input: String, request: HomeMailRequest?): String? {
+        val text = input.trim()
+        if (NimRegistry.direct(text) != null) return null
+        if (text in setOf("确认发送", "确认发送这封邮件", "取消写信", "取消邮件", "不发了", "关闭草稿") ||
+            choices.isNotEmpty() || copiedPrivate(text) || editing && '@' in text) return null
+        return AgentIntent.modelText(text, request)
+    }
+
+    fun accept(input: String, request: HomeMailRequest?, intent: AgentIntent? = null, local: (NimPlan) -> String = { "此功能暂不可用。" }): Boolean {
+        if (busy) return false
+        if (!editing && active && input.trim() in setOf("返回列表", "返回邮件列表", "回到列表") && rows.isNotEmpty()) {
+            listMail()
+            return true
+        }
+        if (request?.invalid == true) return false
+        if ((active || request != null) && MailIntake.blocked(input) != null) {
+            message = "请勿在对话中输入口令或授权码。"
+            return true
+        }
+        val text = input.trim()
+        if (choices.isNotEmpty()) {
+            val index = listOf("第一个", "第二个", "第三个").indexOf(text).takeIf { it >= 0 }
+                ?: text.toIntOrNull()?.minus(1)
+            val account = index?.let(choices::getOrNull) ?: choices.singleOrNull { it.address == text }
+            if (account != null) { select(listOf(account)); return true }
+        }
+        if (intent?.tool == AgentTool.CHAT) return false
+        if (editing && (request?.compose != null || intent?.tool == AgentTool.WRITE)) {
+            val newRequest = request?.takeIf { it.compose != null }
+                ?: HomeMailRequest.newLetter(AgentIntent.addressIn(text).orEmpty())
+            ordinaryTurn()
+            replacement = NewLetter(text, newRequest, requireNotNull(reply))
+            message = "另写一封会放弃未保存的原稿。"
+            return true
+        }
+        if (replacing && text !in setOf("取消写信", "不发了", "关闭草稿")) {
+            message = "请先选择保留原稿或另写一封。"
+            return true
+        }
+        if (intent?.tool == AgentTool.AUTHOR) {
+            if (reply == null) return false
+            turn(text)
+            if (reply?.validTo != true) {
+                waitingInstruction = text
+                message = askNext(requireNotNull(reply))
+            } else run { generateLetter(text) }
+            return true
+        }
+        if (intent?.tool == AgentTool.CONTENT || intent?.tool == AgentTool.SUBJECT) {
+            val old = reply ?: return false
+            val next = if (intent.tool == AgentTool.CONTENT)
+                old.copy(subject = old.subject.ifBlank { "来信" }, body = LetterWriting.content(text))
+            else old.copy(subject = text)
+            turn(text)
+            if (next.validSubject && next.validBody) reply = next
+            message = askNext(requireNotNull(reply))
+            return true
+        }
+        if (editing && intent == null && request == null && composeTurn(text)) return true
+        val suggestedPlan = intent?.plan(rows.size, rows.indexOf(selected))
+        if (intent != null && suggestedPlan == null) return false
+        val plan = when {
+            suggestedPlan is NimPlan.Mail && intent.tool == AgentTool.WRITE && request?.compose != null -> NimPlan.Mail(request)
+            suggestedPlan is NimPlan.Mail && intent.tool == AgentTool.WRITE ->
+                NimPlan.Mail(HomeMailRequest.newLetter(AgentIntent.addressIn(text).orEmpty()))
+            suggestedPlan is NimPlan.Read && intent.tool == AgentTool.REPLY -> {
+                val follow = NimConnectors.follow(text)
+                if (follow?.reply == true && follow.index == suggestedPlan.follow?.index)
+                    NimPlan.Read(follow, suggestedPlan.window) else suggestedPlan
+            }
+            else -> suggestedPlan
+        } ?: NimRegistry.default.resolve(NimInput(text, request, rows.indexOfFirst { it == selected },
+            rows.size, editing)) ?: if (active && (rows.isNotEmpty() || lookup != null) &&
+            Regex("^(?:请)?(?:帮我)?(?:回信|回复|回他|回她|那封|这封|刚才|第.+封|改成|发给|收件人|正文|主题)").containsMatchIn(text)) {
+            message = "未能确定邮件或操作。请用“回第一封”或打开草稿再编辑。"
+            return true
+        } else return false
+        if (editing && input.trim() !in setOf("确认发送", "确认发送这封邮件", "发吧", "发送", "发出去")) {
+            reviewed = null
+            blocked = true
+        }
+        if (plan is NimPlan.Preference) {
+            turn(text)
+            brief = plan.brief
+            persistStyle(brief)
+            reply?.let { reply = it.copy() }
+            message = if (brief) "以后在本机优先拟简短回复。说“恢复默认回复风格”可取消。"
+                else "已恢复默认回复风格。"
+            return true
+        }
+        if (plan is NimPlan.Rewrite) {
+            turn(text)
+            rewrite(plan.instruction)
+            return true
+        }
+        if (plan is NimPlan.Edit) {
+            turn(text)
+            if (plan.field.isEmpty() && ReplyWriter.directive(plan.value) && !text.startsWith("就说")) {
+                rewrite(plan.value)
+                return true
+            }
+            if (reply == null) prepare("")
+            val old = reply ?: return true
+            reply = when (plan.field) {
+                "主题", "标题" -> old.copy(subject = plan.value)
+                "收件人" -> if (sender != null) old.copy(to = plan.value) else {
+                    message = "回复地址由原信确定，不能更换。"
+                    return true
+                }
+                else -> old.copy(body = plan.value)
+            }
+            if (incomplete && message.isEmpty()) message = askNext(requireNotNull(reply))
+            return true
+        }
+        if (plan == NimPlan.Confirm) {
+            turn(text)
+            val mail = reply
+            when {
+                mail == null -> message = "没有当前草稿，未发送。"
+                text !in setOf("确认发送", "确认发送这封邮件") ->
+                    message = "未发送。核对无误后说「确认发送」，或点「核对」。"
+                !canConfirmInChat -> {
+                    message = "未发送，请先核对完整草稿和地址，可点「核对」。"
+                }
+                else -> send()
+            }
+            return true
+        }
+        val window = (plan as? NimPlan.Read)?.window
+        val follow = (plan as? NimPlan.Read)?.follow
+        if (editing && follow?.reply == true && rows.getOrNull(follow.index) == selected && selected != null &&
+            follow.text.isNotEmpty() && window == null) {
+            turn(text)
+            rewrite(follow.text)
+            return true
+        }
+        if (editing && (window == null || follow != null)) {
+            message = "草稿还在。请先保存、发送或关闭草稿。"
+            return false
+        }
+        if (plan is NimPlan.Read && plan.follow?.reply == true &&
+            rows.getOrNull(plan.follow.index)?.header?.let(NimConnectors::likelyNotification) == true &&
+            plan.follow.text.isBlank() && !editing) {
+            turn(text)
+            message = "这封看起来是自动通知，可能无人收信。要回复哪封？也可以打开原信再拟稿。"
+            return true
+        }
+        if (plan == NimPlan.Clarify) {
+            turn(text)
+            selected = null
+            body = null
+            message = "无法确定是哪封邮件，请按列表编号选择。"
+            return true
+        }
+        if (plan == NimPlan.Meeting) {
+            turn(text)
+            pending = null
+            time = ""
+            val row = selected
+            val original = body?.takeIf { !it.expired && it.check == MailCheck.OK && !it.firstPartOnly }?.text
+            val now = clock()
+            val step = if (row != null && original != null && !row.account.paused && row.header.key.belongsTo(row.account))
+                io.sunaro.app.core.mail.MailMeetings().preview(row.header, original, now) else null
+            if (row == null || step == null || step.start == null) {
+                message = "请先打开原信，或告诉我具体安排，例如“添加日程 明天下午三点项目会”。"
+            } else {
+                val date = java.time.Instant.ofEpochMilli(step.start).atZone(ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm"))
+                meeting = PhoneAction.Draft(step, "日历", "$date · " + step.text)
+                meetingGuard = MeetingGuard(row.account.id, row.account.version, row.header.key,
+                    step.mailVersion, row.account.paused)
+                message = "$date · " + step.text + "，预计一小时。"
+            }
+            return true
+        }
+        if (plan !is NimPlan.Read || tool != null && tool != NimPlan.Brief) {
+            val brief = briefSnapshot()
+            val prior = if (active) (history + Turn(question,
+                brief?.text() ?: listOf(message, time, summary).filter { it.isNotBlank() }.joinToString("\n").take(180),
+                at, brief)).takeLast(10)
+                else emptyList()
+            clear()
+            history = prior
+        }
+        turn(text)
+        if (plan is NimPlan.Read) tool = null
+        if (plan == NimPlan.Brief) {
+            tool = plan
+            val tasks = local(NimPlan.Agenda)
+            run { briefToday(tasks) }
+            return true
+        }
+        if (plan is NimPlan.External || plan == NimPlan.ConnectMail || plan == NimPlan.Document) {
+            tool = plan
+            appLaunch = plan
+            when (plan) {
+                is NimPlan.External -> armExternalHandoff(plan.action)
+                NimPlan.ConnectMail -> {
+                    explicitConnect = true
+                    armAccountHandoff()
+                }
+                NimPlan.Document -> armDocumentHandoff()
+                else -> Unit
+            }
+            return true
+        }
+        if (plan !is NimPlan.Read && plan !is NimPlan.Mail && plan != NimPlan.Restore) {
+            tool = plan
+            message = local(plan)
+            return true
+        }
+        time = ""
+        pending = null
+        run {
+            if (plan is NimPlan.Mail || plan == NimPlan.Restore) {
+                restoring = plan == NimPlan.Restore
+                val query = (plan as? NimPlan.Mail)?.request ?: HomeMailRequest.inbox()
+                lookup = query
+                val directory = accounts.directory()
+                ensureActiveJob()
+                val choices = directory.accounts.filter {
+                    !it.paused && (if (writing) it.outgoing else it.incoming) == MailCheck.OK
+                }
+                if (choices.isEmpty()) {
+                    missingAccount = true
+                    manage = true
+                    message = if (directory.unavailable > 0) "邮箱暂时不可用，请检查连接。"
+                        else if (writing) "没有可发信的账号，请检查授权和暂停状态。"
+                        else "还没有可以读取的邮箱。可以先连接账号，或从原应用分享邮件。"
+                    return@run
+                }
+                if (choices.size in 1..3 && directory.unavailable == 0 && (!writing || choices.size == 1)) {
+                    load(query, choices)
+                    if (intent?.tool == AgentTool.WRITE && intent.question.isNotBlank() && reply?.validTo == false &&
+                        person.isEmpty()) message = intent.question
+                }
+                else {
+                    this@ConnectorChat.choices = choices
+                    message = if (writing) "用哪个邮箱写信？" else "查看哪个邮箱？"
+                }
+            } else if (follow != null) {
+                val row = rows.getOrNull(follow.index)
+                if (row == null) {
+                    selected = null
+                    body = null
+                    message = "没有对应编号。请先说“查看最近邮件”，再按列表编号选择。"
+                    return@run
+                }
+                open(row, if (follow.reply) follow.text else null)
+                if (intent?.tool == AgentTool.REPLY && follow.reply && reply != null && writerTarget != null &&
+                    follow.text.isBlank() && LetterWriting.safe(text)) {
+                    // Offer only the user's instruction, never the original letter or its address.
+                    generateLetter("为这条请求拟一封回复，信息不足时仅确认收悉。" + text)
+                }
+            }
+            if (window != null) {
+                checkTime(window)
+                if (editing) blocked = false
+            }
+        }
+        return true
+    }
+
+    private var suggested: String? = null
+    private suspend fun ensureActiveJob() = currentCoroutineContext().ensureActive()
+
+    fun select(selected: List<MailAccount>) {
+        val request = lookup ?: return
+        if (busy || selected.size !in 1..3 || !choices.containsAll(selected)) return
+        if (writing && selected.size != 1) return
+        choices = emptyList()
+        message = ""
+        run { load(request, selected) }
+    }
+
+    private suspend fun load(request: HomeMailRequest, selected: List<MailAccount>) {
+        stage = if (writing) "读取本机草稿" else when (selected.singleOrNull()?.address?.substringAfterLast('@')?.lowercase()) {
+            "qq.com" -> "查收 QQ 邮箱"
+            "163.com" -> "查收 163 邮箱"
+            else -> "查收邮件"
+        }
+        val zone = ZoneId.systemDefault()
+        if (writing) {
+            val account = selected.single()
+            val before = accounts.draft(account)
+            ensureActiveJob()
+            val content = if (restoring) before?.plainLetter()
+                else request.compose?.takeIf { before?.raw == null || before.completedSend }
+            if (before == null || content == null) {
+                manage = true
+                message = "没有可恢复的普通草稿，或已有草稿及发送记录。请到邮箱核对，未覆盖任何内容。"
+                return
+            }
+            slot = before
+            sender = account
+            reply = content
+            person = request.person
+            waitingInstruction = request.instruction
+            if (content.validTo && waitingInstruction.isNotEmpty()) {
+                waitingInstruction = ""
+                generateLetter(request.instruction)
+                return
+            }
+            message = when {
+                restoring -> "已恢复加密草稿。"
+                content.validTo && content.validSubject && content.validBody -> ""
+                else -> askNext(content)
+            }
+            return
+        }
+        val first = accounts.combined(selected)
+        ensureActiveJob()
+        val result = if (request.period == null) first else accounts.finishWindow(selected, first)
+        ensureActiveJob()
+        rows = request.period?.let { result.within(it, LocalDate.now(zone), zone, request.filter) }
+            ?: result.matches(request.filter)
+        summary = mailBrief(request.period, rows, result)
+        if (request.replyText != null) message = "请点选要回复的原邮件。"
+        suggested = request.replyText
+    }
+
+    var readSlots: (Long, Long) -> List<io.sunaro.app.core.hub.BusySlot>? = { _, _ -> null }
+
+    private fun handoffFeedback(text: String) {
+        val receipt = handoffReceipt?.takeIf { it.kind == HandoffKind.ACCOUNT && !active }
+        if (receipt != null) handoffReceipt = receipt.copy(status = text) else message = text
+    }
+
+    // Recheck credentials only for the visibly pending read/draft. A send can never be resumed here.
+    fun resumeMailbox() {
+        if (busy || editing || sending) return
+        val accountReceipt = handoffReceipt?.takeIf { it.kind == HandoffKind.ACCOUNT }
+        val explicit = explicitConnect || accountReceipt != null
+        if (!explicit && (!active || !missingAccount)) return
+        val request = lookup
+        val wasMissing = missingAccount
+        val brief = tool == NimPlan.Brief && active
+        val briefTasks = if (brief) message else null
+        armedHandoff = null
+        explicitConnect = false
+        run {
+            val writingNow = writing
+            val directory = accounts.directory(retry = true)
+            ensureActiveJob()
+            val available = directory.accounts.filter {
+                !it.paused && (if (writingNow) it.outgoing else it.incoming) == MailCheck.OK
+            }
+            if (available.isEmpty()) {
+                if (explicit || wasMissing) {
+                    missingAccount = true
+                    manage = true
+                    if (brief) {
+                        summary = "仍未绑定可读取的邮箱，请检查授权和暂停状态。"
+                        if (briefTasks != null) message = briefTasks
+                    } else {
+                        handoffFeedback(if (writingNow) "仍未绑定可发信的邮箱，请检查授权和暂停状态。"
+                            else "仍未绑定可读取的邮箱，请检查授权和暂停状态。")
+                    }
+                }
+                return@run
+            }
+            missingAccount = false
+            manage = false
+            message = ""
+            if (brief && request != null) {
+                // Keep the already generated calendar/tasks part; only fill in the mail part of the brief.
+                summary = ""
+                load(request, available.take(3))
+                if (briefTasks != null) message = briefTasks
+                if (available.size > 3 || directory.unavailable > 0) summary += "\n未覆盖所有邮箱。"
+            } else if (request != null && wasMissing && (directory.unavailable == 0 && available.size <= 3 &&
+                    (!writingNow || available.size == 1))) {
+                load(request, available)
+            } else if (request != null && wasMissing) {
+                choices = available
+                message = if (writingNow) "用哪个邮箱写信？" else "查看哪个邮箱？"
+            } else if (explicit || wasMissing) {
+                handoffFeedback(if (writingNow) "邮箱已连接，可以继续写信。" else "邮箱已连接，可以继续查信或写信。")
+            }
+        }
+    }
+
+    private suspend fun briefToday(tasks: String) {
+        stage = "整理日历、待办和邮件"
+        val zone = ZoneId.systemDefault()
+        val now = System.currentTimeMillis()
+        val end = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val day = CalendarWindow("今天", now, end, zone = zone)
+        message = tasks
+        if (permitted()) readDay(day) else pending = day
+        val directory = accounts.directory()
+        ensureActiveJob()
+        val query = HomeMailRequest.inbox(MailPeriod.TODAY)
+        lookup = query
+        val available = directory.accounts.filter { !it.paused && it.incoming == MailCheck.OK }
+        if (available.isEmpty()) {
+            missingAccount = true
+            summary = if (directory.unavailable == 0) "还没有可读取的邮箱。" else "邮箱暂时无法读取。"
+            manage = true
+        } else {
+            load(query, available.take(3))
+            if (available.size > 3 || directory.unavailable > 0) summary += "\n未覆盖所有邮箱。"
+        }
+    }
+
+    private suspend fun readDay(day: CalendarWindow) {
+        val slots = withContext(Dispatchers.IO) { readSlots(day.start, day.end) }
+        time = DayBrief.calendar(day.start, day.zone, slots.takeIf { permitted() })
+    }
+
+    fun claimLaunch(plan: NimPlan): Boolean {
+        if (appLaunch !== plan || busy) return false
+        appLaunch = null
+        return true
+    }
+
+    fun pickedDocument(context: android.content.Context, uri: android.net.Uri?) {
+        if (busy || editing) return
+        clear()
+        turn("选择文件")
+        tool = NimPlan.Document
+        if (uri == null || uri.scheme != "content") {
+            message = "没有选择文件。"
+            return
+        }
+        run {
+            stage = "读取文件"
+            try {
+                val document = context.contentResolver.readMaterial(uri, "")
+                try {
+                    val text = document.sections.joinToString("")
+                    val clipped = text.take(700).dropLastWhile(Char::isHighSurrogate)
+                    message = "本机预览" + (if (document.missingTextPages.isEmpty()) "" else " · 部分页没有文字") +
+                        "\n" + clipped + if (text.length > clipped.length) "…" else ""
+                } finally {
+                    document.close()
+                }
+            } catch (e: Exception) {
+                ensureActiveJob()
+                message = context.getString(materialFailure(e))
+            }
+        }
+    }
+
+    private suspend fun checkTime(window: CalendarWindow) {
+        stage = "查看日历"
+        if (!permitted()) {
+            pending = window
+            return
+        }
+        if (window.gapMinutes > 0) {
+            val slots = withContext(Dispatchers.IO) { readSlots(window.start, window.end) }
+            time = window.label + " · " + window.openings(slots.takeIf { permitted() }, clock())
+            return
+        }
+        if (window.end <= clock()) {
+            time = window.label + " · 这个时段已经过去了。"
+            return
+        }
+        val busyAt = withContext(Dispatchers.IO) { calendar(window.start, window.end) }
+        time = window.label + " · " + when (busyAt) {
+            true -> "日历有冲突，请核对后再回复。"
+            false -> "可见日历中没有忙碌安排。"
+            null -> "未能读取日历，无法判断。"
+        }
+    }
+
+    fun permission(granted: Boolean) {
+        val window = pending ?: return
+        pending = null
+        if (granted) {
+            run { if (tool == NimPlan.Brief) readDay(window) else checkTime(window) }
+        } else {
+            time = if (tool == NimPlan.Brief) "未读取日历" else "未读取日历，仍可自行填写回复。"
+        }
+    }
+
+    /** Recheck the calendar handoff against the current account, pause state and source version. */
+    suspend fun verifyMeeting(action: PhoneAction.Draft): Boolean {
+        if (busy || meeting !== action) return false
+        val now = clock()
+        val start = action.step.start
+        if (start == null || start <= now) {
+            meeting = null
+            meetingGuard = null
+            message = "会议时间已过，请重新安排。"
+            return false
+        }
+        val guard = meetingGuard
+        val row = selected
+        val original = body
+        val directory = try {
+            accounts.directory(retry = true)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            if (meeting === action) {
+                meeting = null
+                meetingGuard = null
+                message = "暂时无法核对原信，请稍后重试。"
+            }
+            return false
+        }
+        // The user may have moved to another request while the vault was being re-read.
+        if (meeting !== action || meetingGuard !== guard || selected !== row || body !== original) return false
+        val account = guard?.let { g -> directory.accounts.firstOrNull { it.id == g.accountId } }
+        val valid = guard != null && account != null && row != null && row.header.key == guard.headerKey &&
+            original != null && !original.expired && original.check == MailCheck.OK && !original.firstPartOnly &&
+            !guard.paused && !account.paused && account.incoming == MailCheck.OK &&
+            account.version == guard.version && guard.headerKey.belongsTo(account) &&
+            action.step.mailVersion != null && action.step.mailVersion == guard.mailVersion && action.step.valid()
+        if (!valid) {
+            meeting = null
+            meetingGuard = null
+            body = null
+            message = "原信或邮箱状态已变化，请重新读取原信后再加入日历。"
+            return false
+        }
+        return true
+    }
+
+    fun consumeMeeting(action: PhoneAction.Draft) {
+        if (meeting === action) {
+            meeting = null
+            meetingGuard = null
+        }
+    }
+
+    fun listMail() {
+        if (busy || editing) return
+        meeting = null
+        meetingGuard = null
+        selected = null
+        body = null
+        pending = null
+        time = ""
+        message = ""
+        at = maxOf(at + 1, System.currentTimeMillis())
+        question = "邮件列表"
+    }
+
+    fun choose(row: AccountHeader) = run {
+        if (editing || row !in rows) return@run
+        turn("查看第" + (rows.indexOf(row) + 1) + "封")
+        tool = null
+        time = ""
+        pending = null
+        open(row, suggested)
+    }
+
+    private suspend fun open(row: AccountHeader, content: String?) {
+        stage = "读取原信"
+        suggested = null
+        selected = row
+        body = null
+        reply = null
+        message = ""
+        val result = accounts.body(row.account, row.header)
+        ensureActiveJob()
+        if (result == null || result.expired || result.check != MailCheck.OK) {
+            message = if (result?.expired == true) "这封邮件已变化，请重新查信。"
+                else "未能读取原信。仅支持可安全读取的纯文本正文，可在邮箱应用中查看其他格式。"
+            return
+        }
+        body = result
+        result.text?.let { recentBodies = (recentBodies + it).takeLast(4) }
+        if (content != null) prepare(content)
+    }
+
+    fun prepare(text: String, literal: Boolean = false) {
+        val row = selected ?: return
+        val origin = row.replyOrigin(body)
+        if (origin == null) {
+            message = "无法可靠确认回信地址或发信权限，未创建回复。"
+            return
+        }
+        val written = if (literal) text else ReplyWriter.draft(text, brief = brief)
+        if (written == null || !MailDraft("", "", written).validBody) {
+            message = "没把握如何拟稿，可以说“委婉拒绝”或“告诉他……”"
+            return
+        }
+        val subject = row.header.subject
+        reply = MailDraft(origin.replyTo, (if (subject.startsWith("Re:", true)) subject else "Re: $subject")
+            .take(MailDraft.SUBJECT_LIMIT), written)
+        message = ""
+    }
+
+    fun save() {
+        val account = sender ?: return
+        val mail = reply ?: return
+        val before = slot ?: return
+        run {
+            stage = "保存本机草稿"
+            val saved = accounts.saveLetter(account, before, mail)
+            ensureActiveJob()
+            if (saved == null) {
+                manage = true
+                message = "未能保存，请核对账号和已有草稿。"
+            } else {
+                slot = saved
+                message = "已加密保存到本机。下次可说“继续写邮件”。"
+            }
+        }
+    }
+
+    fun confirmVisible(mail: MailDraft, account: MailAccount) {
+        if (!canConfirmInChat || mail !== reply || account != (sender ?: selected?.account)) return
+        send()
+    }
+
+    fun confirmDialog(mail: MailDraft, account: MailAccount, complete: Boolean) {
+        if (!complete || mail !== reply || account != (sender ?: selected?.account) || manage) return
+        send()
+    }
+
+    private fun send() {
+        val row = selected
+        val origin = row?.replyOrigin(body)
+        val account = sender
+        val before = slot
+        val mail = reply ?: return
+        if (busy || replacing || dateChoice != null || pending != null || mail.multiple || mail.attachment != null || !mail.validTo || !mail.validBody || !mail.validSubject || mail.body.isBlank()) return
+        reviewed = null
+        blocked = true
+        sending = true
+        message = "正在核对并发送…"
+        run {
+            val result = when {
+                account != null && before != null -> {
+                    val saved = accounts.saveLetter(account, before, mail)
+                    ensureActiveJob()
+                    saved?.let { accounts.sendConfirmed(account, it) }
+                }
+                row != null && origin != null -> accounts.submitReply(row, origin, mail)
+                else -> null
+            }
+            ensureActiveJob()
+            if (result != null) reply = null
+            message = when (result) {
+                Delivery.ACCEPTED, Delivery.CHECKED_SENT -> "发信服务已接受，尚未确认对方收到。"
+                Delivery.UNKNOWN -> "发送结果未知，请先核对已发送邮件，勿重复发送。"
+                null -> "原信或账号已变化，或已有草稿。未发送，请检查邮箱与草稿。"
+                else -> "发信未成功，请检查账号与草稿。"
+            }
+            manage = result != Delivery.ACCEPTED
+        }
+    }
+}
+
+internal val LocalMailConversation = staticCompositionLocalOf<ConnectorChat?> { null }
+
+@Composable
+internal fun rememberConnectorChat(accounts: MailAccounts): ConnectorChat {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    val chat = remember(accounts, context) {
+        val port = AndroidContextPort(context)
+        val styles = context.getSharedPreferences("nim_reply_style", android.content.Context.MODE_PRIVATE)
+        ConnectorChat(accounts, scope, { port.calendarPermission }, port::busyDuring).apply {
+            readSlots = port::calendarSlots
+            useStyle(styles.getBoolean("brief", false)) { value -> styles.edit { putBoolean("brief", value) } }
+        }
+    }
+    return chat
+}
+
+internal class InlineTurn(val key: String, val at: Long, val content: @Composable () -> Unit)
+
+@Composable
+internal fun connectorItems(chat: ConnectorChat, shape: Int, agenda: () -> Unit, pickPhoto: () -> Unit,
+    manage: () -> Unit): List<InlineTurn> {
+    var calendarRequest by remember { mutableStateOf<CalendarWindow?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (calendarRequest != null && calendarRequest === chat.pending) chat.permission(granted)
+        calendarRequest = null
+    }
+    val request = chat.pending
+    LaunchedEffect(request, chat.busy) {
+        if (request != null && !chat.busy && calendarRequest == null) {
+            calendarRequest = request
+            try { permission.launch(Manifest.permission.READ_CALENDAR) }
+            catch (_: RuntimeException) { calendarRequest = null; chat.permission(false) }
+        }
+    }
+    if (!chat.active) {
+        val receipt = chat.handoffReceipt ?: return emptyList()
+        val items = mutableListOf(InlineTurn("handoff", receipt.at) { HandoffReceipt(receipt, shape) })
+        if (chat.manage) items += InlineTurn("manage", receipt.at + 1) {
+            TextButton(manage) { Text(manageLabel(chat)) }
+        }
+        return items
+    }
+    val row = chat.selected
+    val draft = chat.reply
+    val origin = row?.replyOrigin(chat.body)
+    val items = mutableListOf<InlineTurn>()
+    fun item(key: String, at: Long = chat.at, content: @Composable () -> Unit) {
+        items.add(InlineTurn(key, at, content))
+    }
+    chat.handoffReceipt?.let { receipt ->
+        item("handoff", receipt.at) { HandoffReceipt(receipt, shape) }
+    }
+    chat.history.forEach { turn ->
+        item("history-" + turn.at, turn.at) {
+            NimBubble(turn.ask, true, shape)
+            val brief = turn.brief
+            if (brief != null) BriefHistoryCard(brief, shape)
+            else if (turn.answer.isNotEmpty()) NimBubble(turn.answer, false, shape)
+        }
+    }
+    if (chat.question != "有新邮件" || chat.summary.isEmpty()) item("question") {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AnimatedContent(if (chat.manage && draft == null) chat.question.take(64) else chat.question, transitionSpec = {
+                (slideInHorizontally(spring(.72f, 400f)) { it / 4 } + fadeIn()) togetherWith
+                    (slideOutVertically(spring(stiffness = 600f)) { -it / 2 } + fadeOut())
+            }, label = "question") { NimBubble(it, it != "有新邮件", shape) }
+            if (draft == null || chat.busy || chat.incomplete) NimStatus(chat, shape)
+            chat.meeting?.let { MeetingLink(chat, it) }
+            if (chat.tool == NimPlan.Agenda) OutlinedButton(agenda) { Text("处理待办") }
+            if (chat.tool == NimPlan.Photo) Button(pickPhoto) { Text("从系统相册选择") }
+            chat.photo?.let { uri ->
+                var failed by remember(uri) { mutableStateOf(false) }
+                val context = LocalContext.current
+                val image = remember(uri) { ImageRequest.Builder(context).data(uri)
+                    .diskCachePolicy(CachePolicy.DISABLED).memoryCachePolicy(CachePolicy.DISABLED).build() }
+                if (failed) Text("无法读取所选照片，请重新选择。")
+                else AsyncImage(image, "所选照片", Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                    onError = { failed = true })
+            }
+        }
+    }
+    chat.choices.forEachIndexed { index, account ->
+        item("account-" + account.id) { TextButton({ chat.select(listOf(account)) }) { Text("第" + (index + 1) + "个 · " + account.address) } }
+    }
+    if (!chat.writing && chat.choices.size in 2..3) item("combine") {
+        TextButton({ chat.select(chat.choices) }) { Text("合并查看") }
+    }
+    chat.pending?.let { window ->
+        item("grant") {
+            Text("正在请求读取" + window.label + "的日历忙闲")
+        }
+    }
+    if (chat.time.isNotEmpty() && draft == null && chat.tool != NimPlan.Brief) item("time") { NimBubble("日历 · " + chat.time, false, shape) }
+    if (chat.manage) item("manage") {
+        TextButton(manage) { Text(manageLabel(chat)) }
+    }
+    if (chat.replacing) item("replace") {
+        Text("另写一封将放弃未保存的原稿，收件人和发送确认都将重置。")
+        Row {
+            TextButton({ chat.switchDraft(false) }) { Text("保留原稿") }
+            Button({ chat.switchDraft(true) }) { Text("另写一封") }
+        }
+    }
+    if (draft != null && !chat.incomplete) item("draft") { DraftCard(chat, draft, shape) }
+    if (chat.summary.isNotEmpty() && draft == null) {
+        if (chat.tool != NimPlan.Brief) item("summary") { NimBubble(if (chat.question == "有新邮件") "有新邮件 · " + chat.summary else chat.summary, false, shape) }
+        val multiple = chat.rows.any { it.account.id != chat.rows.first().account.id }
+        var expanded by remember(chat.rows) { mutableStateOf(false) }
+        // Never change the numbers used by follow-up requests, even when a row is collapsed.
+        val visible = when {
+            row != null -> listOf(chat.rows.indexOf(row)).filter { it >= 0 }
+            expanded -> chat.rows.indices.toList()
+            else -> chat.rows.indices.take(3)
+        }
+        visible.forEachIndexed { position, index ->
+            val entry = chat.rows[index]
+            item("mail-$index") {
+                MailListItem(entry, index, multiple, !chat.busy, position == 0, position == visible.lastIndex) {
+                    if (entry === row) chat.listMail() else chat.choose(entry)
+                }
+                if (entry === row) {
+                    OriginalLetter(entry, chat.body, showTitle = false)
+                    if (!chat.busy && chat.body == null) {
+                        TextButton({ chat.choose(entry) }) { Text("重新读取") }
+                    }
+                    if (origin != null && !chat.busy) {
+                        ReplySuggestions(chat)
+                    }
+                    Row {
+                        if (origin != null && !chat.busy) {
+                            TextButton({ chat.prepare("") }) { Text("拟一封回复") }
+                        }
+                        TextButton(chat::listMail, enabled = !chat.busy) { Text("收起原信") }
+                    }
+                }
+            }
+        }
+        if (chat.rows.size > 3 && row == null) item("mail-expand") {
+            TextButton({ expanded = !expanded }, Modifier.padding(start = 40.dp)) {
+                Text(if (expanded) "收起列表" else "查看其余 ${chat.rows.size - 3} 封")
+            }
+        }
+    }
+    return items
+}
+
+private fun manageLabel(chat: ConnectorChat): String =
+    if (chat.summary.startsWith("还没有") || chat.message.startsWith("还没有") ||
+        chat.message.contains("未绑定") || chat.handoffReceipt?.status?.contains("未绑定") == true) "连接邮箱"
+    else "邮箱与草稿"
+
+@Composable
+private fun BriefHistoryCard(brief: BriefSnapshot, shape: Int) {
+    NimBubble("今日简报\n" + brief.text(), false, shape)
+}
+
+@Composable
+private fun HandoffReceipt(receipt: HandoffEnvelope, shape: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        NimBubble("交接回执\n" + receipt.text(), false, shape)
+        if (receipt.kind == HandoffKind.EXTERNAL) {
+            Text("仅交接，结果请在对应应用中确认", Modifier.padding(start = 44.dp, end = 8.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun MailListItem(entry: AccountHeader, index: Int, multiple: Boolean, enabled: Boolean, first: Boolean, last: Boolean, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val stamp = remember(entry) {
+        entry.sentAt?.let { java.time.Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("M/d HH:mm")) }.orEmpty()
+    }
+    val top = if (first) 18.dp else 9.dp
+    val bottom = if (last) 18.dp else 9.dp
+    val indent = if (androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width >=
+        with(androidx.compose.ui.platform.LocalDensity.current) { 360.dp.roundToPx() }) 44.dp else 4.dp
+    Row(Modifier.fillMaxWidth().padding(start = indent).clip(RoundedCornerShape(top, top, bottom, bottom))
+        .background(colors.surface.copy(alpha = .94f))
+        .clickable(enabled = enabled, onClickLabel = "查看原信", onClick = open)
+        .padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.background(colors.primaryContainer, RoundedCornerShape(10.dp)).size(28.dp),
+            contentAlignment = Alignment.Center) {
+            Text((index + 1).toString(), style = MaterialTheme.typography.titleSmall, color = colors.onPrimaryContainer)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(entry.header.from, Modifier.weight(1f).padding(end = 8.dp), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                Text(stamp, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            Text(entry.header.subject.ifBlank { "无主题" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall)
+            if (multiple) Text(entry.account.address, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+internal fun OriginalLetter(row: AccountHeader, body: MailBody?, showTitle: Boolean = true) {
+    Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+        SelectionContainer {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (showTitle || row.header.subject.length > 16) Text(row.header.subject.ifBlank { "无主题" }, style = MaterialTheme.typography.titleLarge)
+                Text(row.header.from + "\n" + row.header.date + "\n收件箱 · " + row.account.address,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (body != null) {
+                    HorizontalDivider()
+                    Text(body.text?.takeIf { it.isNotBlank() } ?: "没有可显示的正文。", style = MaterialTheme.typography.bodyLarge)
+                    if (body.firstPartOnly) Text("仅显示首段 MIME 正文，未读取其他部分。", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}

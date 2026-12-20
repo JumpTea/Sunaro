@@ -1,0 +1,127 @@
+[
+  {
+    "name": "type:bug",
+    "color": "D73A4A",
+    "description": "程序崩溃、缺陷或异常行为"
+  },
+  {
+    "name": "type:feature",
+    "color": "0E8A16",
+    "description": "新功能或能力扩展请求"
+  },
+  {
+    "name": "type:feedback",
+    "color": "1D76DB",
+    "description": "早期预览体验反馈与交互建议"
+  },
+  {
+    "name": "type:docs",
+    "color": "0075CA",
+    "description": "文档、双语翻译与使用指南"
+  },
+  {
+    "name": "type:refactor",
+    "color": "5319E7",
+    "description": "架构收敛、代码拆分与轻量化重构"
+  },
+  {
+    "name": "type:security",
+    "color": "B60205",
+    "description": "安全、隐私边界与权限审计"
+  },
+  {
+    "name": "type:license-compliance",
+    "color": "FBCA04",
+    "description": "AGPL-3.0、第三方依赖与素材权属合规"
+  },
+  {
+    "name": "area:nim",
+    "color": "F59E56",
+    "description": "Nim 个人智能体、项目板、主动提醒与研究"
+  },
+  {
+    "name": "area:digest",
+    "color": "E99695",
+    "description": "信息中心、通知摘要与验证码过滤"
+  },
+  {
+    "name": "area:connectors",
+    "color": "006B75",
+    "description": "邮箱、日历、MCP、OAuth、RemotePC 与同步"
+  },
+  {
+    "name": "area:voice-vision",
+    "color": "7057FF",
+    "description": "Sunaro Live 全双工语音、Live Vision、相册与笔记"
+  },
+  {
+    "name": "area:memory",
+    "color": "C2E0C6",
+    "description": "本地长期记忆、Dreaming 与自进化规则"
+  },
+  {
+    "name": "area:world-device",
+    "color": "0052CC",
+    "description": "设备控制、全局护眼、HA / MQTT / BLE / NFC / Shizuku"
+  },
+  {
+    "name": "area:ui-theme",
+    "color": "D876E3",
+    "description": "Jetpack Compose 视觉、主题、角色与动效"
+  },
+  {
+    "name": "area:build-ci",
+    "color": "BFDADC",
+    "description": "Gradle 构建、签名、R8 与 GitHub Actions CI/CD"
+  },
+  {
+    "name": "priority:p0-blocker",
+    "color": "B60205",
+    "description": "阻断发布或核心不可用的紧急问题"
+  },
+  {
+    "name": "priority:p1-high",
+    "color": "D93F0B",
+    "description": "高优先级问题或核心路径体验"
+  },
+  {
+    "name": "priority:p2-normal",
+    "color": "FBCA04",
+    "description": "常规排期改进项"
+  },
+  {
+    "name": "status:needs-triage",
+    "color": "EDEDED",
+    "description": "待维护者分诊确认"
+  },
+  {
+    "name": "status:needs-repro",
+    "color": "FEF2C0",
+    "description": "需要补充设备信息或复现步骤"
+  },
+  {
+    "name": "status:approved-for-automerge",
+    "color": "0E8A16",
+    "description": "Maintainer intent only. Does not enable merging."
+  },
+  {
+    "name": "stage:pre-alpha",
+    "color": "F9D0C4",
+    "description": "关联 Pre-Alpha 开发阶段"
+  },
+  {
+    "name": "good first issue",
+    "color": "7057FF",
+    "description": "适合新贡献者入门的清晰任务"
+  },
+  {
+    "name": "help wanted",
+    "color": "008672",
+    "description": "欢迎社区协作共建"
+  },
+  {
+    "name": "review:deepseek",
+    "color": "4169E1",
+    "description": "请求对公开代码差异进行 DeepSeek 辅助审查"
+  }
+]

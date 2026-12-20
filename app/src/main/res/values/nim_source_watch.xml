@@ -1,0 +1,35 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="watch_title">跟踪引用更新</string>
+    <string name="watch_intro">选一份来源。只有发现新版时，Nim 才会写信提醒你。每个来源保留最近一次看过的更新。</string>
+    <string name="watch_from">已看过版本 %1$d，发现更高版本时再提醒。</string>
+    <string name="watch_previous">查看 [S%1$d] 已读对照 · 版本 %2$d</string>
+    <string name="watch_hide_previous">收起 [S%1$d] 已读对照</string>
+    <string name="watch_replace">点「看过了」后，这一版将替换该来源上次看过的摘录。原报告不变。</string>
+    <string name="watch_letter">报告引用的来源有新版。打开项目，看看摘录变了哪里。</string>
+    <string name="watch_choice">[S%1$d] %2$s</string>
+    <string name="watch_scope">每次只向 %1$s 查询公开编号 %2$s。不会发送报告、检索词或个人资料，也不调用模型。遇到更新、失败或撤权即停止。已发出的请求无法收回。</string>
+    <string name="watch_every_day">每天</string>
+    <string name="watch_every_week">每周</string>
+    <string name="watch_times">最多 %1$d 次</string>
+    <string name="watch_first">预计首次检查 %1$s，系统可能延后。可随时在这里停止。</string>
+    <string name="watch_start">确认跟踪</string>
+    <string name="watch_checking">正在核对版本…</string>
+    <string name="watch_next">下次检查 %1$s · 剩余 %2$d 次</string>
+    <string name="watch_stop">停止跟踪</string>
+    <string name="watch_stopped">已停止跟踪。</string>
+    <string name="watch_same">%1$s 核对过，版本未变。本轮已结束。</string>
+    <string name="watch_unavailable">跟踪已停止。如需继续，请确认当前授权并重新安排。</string>
+    <string name="watch_paused">已暂停，恢复后会复核授权和期限。</string>
+    <string name="watch_changed">版本 %1$d → %2$d</string>
+    <string name="watch_excerpt_same">保存的摘录没有变化。正文其他部分可能已更新。</string>
+    <string name="watch_removed">原摘录中的文字</string>
+    <string name="watch_added">新摘录中的文字</string>
+    <string name="watch_read">看过了</string>
+    <string name="watch_original">报告引用 · %1$s</string>
+    <string name="watch_revision">新版 · %1$s</string>
+    <string name="watch_compare">用两版摘录开新项目</string>
+    <string name="watch_goal">比较同一个来源两版摘录的变化，区分新增信息和仍需核实的地方。</string>
+    <string name="watch_on">正在跟踪</string>
+    <string name="watch_notice">原报告与引用保持不变。另开项目后，确认前可以修改目标或移除资料。</string>
+</resources>

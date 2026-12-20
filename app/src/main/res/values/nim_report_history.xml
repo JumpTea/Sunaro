@@ -1,0 +1,18 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_history_title">与当前成果对比</string>
+    <string name="nim_history_previous">上一版</string>
+    <string name="nim_history_earlier">%1$d 版前</string>
+    <string name="nim_history_current">当前成果</string>
+    <string name="nim_history_same">两版正文相同，可分别核对来源。</string>
+    <string name="nim_history_grouped">改动较长，已合并显示，区间内可能包含相同的文字。</string>
+    <string name="nim_history_expand">查看两版全文</string>
+    <string name="nim_history_collapse">收起全文</string>
+    <string name="nim_history_removed">%1$s · 删去的片段</string>
+    <string name="nim_history_added">%1$s · 新增的片段</string>
+    <string name="nim_history_no_removed">未删去内容</string>
+    <string name="nim_history_no_added">未新增内容</string>
+    <string name="nim_history_spacing">空格或换行</string>
+    <string name="nim_history_plus">＋</string>
+    <string name="nim_history_minus">−</string>
+</resources>

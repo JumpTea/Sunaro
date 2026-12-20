@@ -1,0 +1,5 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_inbox_unread">有未读消息</string>
+    <string name="nim_inbox_read">暂无未读消息</string>
+</resources>

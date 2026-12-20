@@ -1,0 +1,26 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="material_info">文本、Markdown、DOCX、XLSX、PPTX 或 Android 15 以上文字 PDF，提取文字上限 128 KiB；PDF 还限 16 MiB 且不超过 100 页。可先选段，追加后总计不超过 4000 字。</string>
+    <string name="material_title">核对文件片段</string>
+    <string name="material_review">按段分页。长按选择需要的文字，未选择时使用本页。只追加核对过的文字，不附加文件名和路径，不打开链接。</string>
+    <string name="material_reading">正在本机读取…</string>
+    <string name="material_find">查找包含关键词的页面</string>
+    <string name="material_position">第 %1$d / %2$d 页 · 匹配 %3$d / %4$d</string>
+    <string name="material_boundary">第 %1$d 至 %2$d 页交界片段 · 匹配 %3$d / %4$d</string>
+    <string name="material_timeout">本机文件读取超时。请检查文件是否可用，或将内容拆分后重试。</string>
+    <string name="material_previous">上一页</string>
+    <string name="material_next">下一页</string>
+    <string name="material_no_match">没有匹配的页面，请缩短或清除关键词。</string>
+    <string name="material_full_page">预览本页 · %1$d 字</string>
+    <string name="material_part">预览选段 · %1$d 字</string>
+    <string name="material_append">确认追加 · 合计 %1$d 字</string>
+    <string name="material_changed">草稿已变更，未追加任何内容。请重新选取文件。</string>
+    <string name="material_over">原有 %1$d 字。请选取更短的有效片段，含分隔换行总计最多 4000 字，超出不会自动截断。</string>
+    <string name="material_size_error">文件超出本机预览限制：文本或提取文字超过 128 KiB，PDF 超过 16 MiB、超过 100 页或无法确认大小，Office 文档解压大小、条目或内容超出上限。请精简、拆分或分页后再选取。</string>
+    <string name="material_type_error">格式或编码不支持。扫描件及旧系统 PDF 可在项目资料中选「图片与 PDF 页面」。</string>
+    <string name="material_pdf_title">PDF 页面预览</string>
+    <string name="material_pdf_local">未能提取文字。仅在本机逐页浏览，不会上传或追加到草稿；如需分析页面，请在项目资料中选择「图片与 PDF 页面」。</string>
+    <string name="material_pdf_hint">未能在此提取 PDF 文字，例如扫描件或 Android 14 及以下系统。请在项目资料中选择「图片与 PDF 页面」查看。</string>
+    <string name="material_empty">文件没有正文，请选择其他文件。</string>
+    <string name="material_failed">无法读取。请检查本机文件是否可用，再重新选择。</string>
+</resources>

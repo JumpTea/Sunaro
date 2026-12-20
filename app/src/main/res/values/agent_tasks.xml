@@ -1,0 +1,86 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="task_create">确认创建</string>
+    <string name="task_title">任务与活动</string>
+    <string name="task_open">项目与成果 · %1$d</string>
+    <string name="task_new">交给伙伴</string>
+    <string name="task_pause_all">全部暂停</string>
+    <string name="task_resume_all">恢复运行</string>
+    <string name="task_start">确认并开始</string>
+    <string name="task_goal">写下目标或提醒内容</string>
+    <string name="task_checklist">每行一项，已完成的用 [x] 标记</string>
+    <string name="task_local">在本机处理，无模型费用。系统可能延迟执行。夜间 22 点至次日 8 点仅在应用内更新。</string>
+    <string name="task_cloud">%1$s\n只发送本任务目标、选中资料及出处、阶段计划、上一阶段材料和你的补充。每次确认最多 %2$d 步，与主动思考共享额度，每步可能计费。仅在需要继续时按间隔跟进，夜间延后。仅按授权补查资料，不代发消息，成果由你审核。</string>
+    <string name="task_need_cloud">请先在来信设置中授权当前模型。</string>
+    <string name="task_recipient_changed">接收服务或授权已变化。请先核对是否继续使用 %1$s。</string>
+    <string name="task_recipient_review">核对接收服务</string>
+    <string name="task_recipient_detail">新服务为 %1$s。保留本机草稿和 %2$d 份资料，清除原来的自动检索选择。之后确认启动才会发送，最多 %3$d 步。</string>
+    <string name="task_recipient_keep">保留草稿，重新核对</string>
+    <string name="task_schedule">下次执行 · %1$s</string>
+    <string name="task_nothing">清单已全部完成。</string>
+    <string name="task_interrupted">任务中断，请先核对进度。上次请求可能已计费，不会自动重试。</string>
+    <string name="task_more">补充要求或回答问题</string>
+    <string name="task_continue">确认并继续</string>
+    <string name="task_accept">标为完成</string>
+    <string name="task_pause">暂停</string>
+    <string name="task_resume">恢复</string>
+    <string name="task_delete">删除任务</string>
+    <string name="task_delete_note">删除本任务、产出和对应来信，停止后续运行。已保存的笔记仍保留。</string>
+    <string name="task_note">另存为新笔记</string>
+    <string name="task_note_confirm">在笔记本另存当前成果和引用清单（资料名与公开链接，不含资料正文），原笔记不受影响。副本不随任务删除，使用笔记本的本机存储。</string>
+    <string name="task_note_saved">已保存到笔记本</string>
+    <string name="task_empty">把想做的事交给我。你可以随时回来看进度。</string>
+    <string name="task_all">全部任务</string>
+    <string name="task_details">查看任务进度</string>
+    <string name="task_saved">更新失败。若笔记或项目已变更，请重新预览。也请检查授权和存储空间。</string>
+    <string name="task_time_now">现在</string>
+    <string name="task_result">阶段成果</string>
+    <string name="task_history">活动记录</string>
+    <string name="task_notify_off">应用外通知未开启，结果可在这里查看。</string>
+    <string name="task_timing">安排时间</string>
+    <string-array name="task_kinds">
+        <item>提醒</item><item>项目</item><item>清单</item>
+    </string-array>
+    <string-array name="task_repeat">
+        <item>一次</item><item>每天</item><item>每周</item>
+    </string-array>
+    <string-array name="task_phases">
+        <item>已安排</item><item>推进中</item><item>等你补充</item><item>已暂停</item>
+        <item>待审核</item><item>已完成</item><item>需核对</item><item>等待额度恢复</item>
+    </string-array>
+    <string-array name="task_events">
+        <item>创建任务</item><item>开始处理</item><item>已保存阶段成果</item><item>需要你决定</item>
+        <item>等待审核</item><item>已完成本轮</item><item>已暂停</item><item>已恢复</item>
+        <item>中断，需核对</item><item>额度不足，已延后</item><item>已补充要求</item>
+        <item>等待检索批准</item><item>已使用一次检索许可</item><item>已拒绝检索</item>
+        <item>已取得新资料</item><item>未查到新资料</item><item>检索未完成</item>
+        <item>已另存为笔记</item><item>已替换笔记正文</item><item>已调整后续计划</item>
+        <item>已停止检索</item>
+        <item>已安排检查来源</item><item>正在核对来源版本</item><item>来源版本未变</item>
+        <item>引用的来源有新版</item><item>版本核对中断，已停止</item><item>已停止跟踪来源</item>
+        <item>本轮跟踪已到期</item><item>已查看来源变化</item>
+    </string-array>
+    <string name="task_follow">以这条来信创建项目</string>
+    <string name="task_steps">这次允许的最大步数</string>
+    <string name="task_versions">查看或收起旧版 · 最多保留五版</string>
+    <string name="task_review">优先看这 %1$d 项，需要你决定</string>
+    <string name="task_guide">Nim 的工作指令</string>
+    <string name="task_guide_info">保存后随手动聊天与主动思考发送给 %1$s，不用于独立项目。清空后保存可删除，更换授权时清除。</string>
+    <string name="task_guide_save">确认保存</string>
+    <string name="task_import">追加文本文件</string>
+    <string name="exchange_title">电脑协作 · 离线原型</string>
+    <string name="exchange_warning">仅选本机目录。导出以下明文与随机编号，有效期 24 小时。每次只保留一个待收回执。电脑端需手动运行 nim_host.py，撤销不会删除外部副本。</string>
+    <string name="exchange_diff">按行对比</string>
+    <string name="exchange_left">材料或原文</string>
+    <string name="exchange_right">修改后</string>
+    <string name="exchange_export">确认导出明文任务</string>
+    <string name="exchange_open">选择回执并预览</string>
+    <string name="exchange_cancel">撤销待收回执</string>
+    <string name="exchange_error">操作失败。请核对文件、有效期、任务数量和存储权限。</string>
+    <string name="exchange_untrusted">回执仅核对任务匹配，无法验证电脑身份或结果真伪。请人工审核。</string>
+    <string name="exchange_outline">提取段落与标题</string>
+    <string-array name="task_intervals">
+        <item>15 分钟</item><item>每天</item><item>每周</item>
+    </string-array>
+    <string name="task_full">最多保存 24 个项目。请先保存需要的成果，再删除旧项目。</string>
+</resources>

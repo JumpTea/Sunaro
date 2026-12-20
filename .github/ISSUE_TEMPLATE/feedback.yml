@@ -1,0 +1,31 @@
+name: 开发版反馈 · Dev Feedback
+description: 分享 Sunaro Dev 首次开源的上手体验、卡点与改进建议
+title: "[Feedback]: "
+labels: ["type:feedback", "stage:pre-alpha"]
+body:
+  - type: input
+    id: env
+    attributes:
+      label: 设备与版本
+      placeholder: "例如：Android 14 · Sunaro Dev 26.1-dev.26"
+    validations:
+      required: true
+  - type: textarea
+    id: highlights
+    attributes:
+      label: 哪些功能让你觉得好用或惊艳？
+      placeholder: "欢迎分享最打动你的体验"
+  - type: textarea
+    id: friction
+    attributes:
+      label: 哪些步骤最费力、最容易困惑或需要打磨？
+      placeholder: "例如：首次上手引导、模型配置、语音打断、卡片排布等"
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy_confirm
+    attributes:
+      label: 隐私核对
+      options:
+        - label: 我已确认不包含个人账号、密钥或未脱敏的私密截图
+          required: true

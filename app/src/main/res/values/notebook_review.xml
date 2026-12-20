@@ -1,0 +1,12 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="note_review_long">云端改稿最多参考正文前 4000 字。请核对文末，替换会覆盖整篇，追加可保留原文。</string>
+    <string name="note_review_replace_long">要用建议稿替换「%1$s」的整篇正文吗？超过前 4000 字的内容也会被替换。</string>
+    <string name="note_review_save_failed">原稿未能保存，尚未应用建议。请检查本机存储后重新选择替换或追加。</string>
+    <string name="note_review_end">查看末尾</string>
+    <string name="note_review_top">回到开头</string>
+    <string name="note_prompt_short">想怎样修改这篇笔记？</string>
+    <string name="note_body">正文</string>
+    <string name="note_chat_compact">AI 协作</string>
+    <string name="note_skills_compact">工具</string>
+</resources>

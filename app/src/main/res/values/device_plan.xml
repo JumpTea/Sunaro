@@ -1,0 +1,5 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="device_plan_changed">设备正在更新，请稍后再试。</string>
+    <string name="device_plan_check">请核对设备，确认后再操作。</string>
+</resources>

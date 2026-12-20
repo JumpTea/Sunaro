@@ -1,0 +1,268 @@
+<div align="center">
+
+<img src="docs/assets/sunaro-banner.svg" alt="Sunaro — 面向所有人的开源轻量级 Android 原生个人智能体与移动端智能中枢" width="100%" />
+
+<br/>
+
+[![Stage](https://img.shields.io/badge/Stage-Dev%20%C2%B7%20Pre--Alpha-F59E56?style=for-the-badge)](ROADMAP.md)
+[![CalVer](https://img.shields.io/badge/CalVer-26.1--dev.26-8B7CF6?style=for-the-badge)](ROADMAP.md)
+[![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#开发环境与构建)
+[![Stack](https://img.shields.io/badge/Kotlin%20%2B%20Compose-Native-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](#技术架构与核心依赖)
+[![License](https://img.shields.io/badge/License-GNU%20AGPL--3.0-blue?style=for-the-badge)](LICENSE)
+
+### Sunaro · Android 移动端智能中枢
+
+**Sunaro 把常用应用、智能设备和自动化任务汇集到你的手机上。**
+
+Nim 是 Sunaro 内置的个人智能体（Personal Agent）。通过应用连接器，Nim 可以帮你梳理信息、安排日程、持续跟进任务等。
+
+**[简体中文](README.zh-CN.md)** · [English](README.md)
+
+[隐私说明](PRIVACY.md) · [首发说明](RELEASE_NOTES.md)
+
+**Softea** · [GitHub @JumpTea](https://github.com/JumpTea)
+
+</div>
+
+---
+
+> [!WARNING]
+> **首次开源 · 开发中（Dev · Pre-Alpha）**
+> 本次主要面向开发者和参与测试的贡献者。核心流程仍在调整，暂不建议用于重要日常任务。连接邮箱、日历和设备时，请使用测试账号并提前备份。
+
+> **特别推荐 · Chimney 的 [DSH-GO](https://github.com/ccch1mneyyy/dsh-Go)**
+>
+> DSH-GO 把 DeepSeek Harness 装进口袋，既能在手机上直接运行，也能远程操控电脑。我们很喜欢它对移动开发体验的打磨，在开发 Sunaro 时也从中学到了很多。
+>
+> 两个项目独立开发，也可以搭配使用。需要用终端或远程开发时，你可以从 Sunaro 侧栏打开 DSH-GO，也可以在对话中出现转交提示时，把任务交给它。
+
+[项目愿景与开源宣言](#项目愿景与开源宣言) · [核心差异化](#核心差异化为什么是-sunaro) · [试一个任务](#试一个任务) · [全景能力](#全景能力) · [APK 下载](#apk-下载与预发布) · [模型与 API](#模型与-api-配置指引) · [技术架构与依赖](#技术架构与核心依赖) · [构建与测试](#开发环境与构建) · [路线图](#calver-版本与-roadmap) · [FAQ](#常见问题faq) · [参与共建](#参与共建与社区渠道) · [开源许可](#开源范围许可与致谢)
+
+---
+
+## 项目愿景与开源宣言
+
+个人 AI 正在快速演进：闭源生态在云端协同与软硬一体体验上积累深厚，而现有的开源个人智能体项目大多扎根于桌面命令行、服务器编排或 Web 工作流，在工程极客圈表现出色。但对于普通人每天随身携带、真正承载通知、消息、日程与生活设备的手机而言，始终缺少一款**轻量、原生、开箱即用且完全开放**的端侧个人智能体。
+
+**Sunaro 希望补上这块拼图，走出一条清晰、克制而开放的道路：**
+
+- **把智能体带回口袋里的原生系统**：在轻量的原生 Android 单包里，把「信息感知 → 自主规划 → 跨应用协同 → 长期记忆演化」打磨成普通人打开就能上手的日常体验。
+- **把选择权与透明度交回用户**：核心代码以 GNU AGPL-3.0 开放审阅，数据与记忆优先留在设备本地，模型与语音通道自由切换，可分别管理通知权限、云端服务与自动化规则。
+- **以开放透明建立长期信任**：当一个 Personal Agent 深入参与你的消息整理、习惯记忆与物理设备联动，**开源透明、边界清晰、用户自主可控**，就是我们坚持的底线与宣言。
+
+---
+
+## 核心差异化：为什么是 Sunaro？
+
+| 维度 | 商业闭源 Personal Agent | 常见开源 Personal Agent | **Sunaro** |
+|---|---|---|---|
+| **定位与形态** | 侧重单一厂商生态与云端一体化服务 | 多以桌面 CLI、服务器或 Web 工作流为主，偏开发者向 | **面向所有人的 Android 原生移动端智能中枢 × 主动型 Personal Agent**，轻量单包开箱即用 |
+| **自主化与端侧联动** | 强于厂商自有应用内整合，跨生态开放度有限 | 灵活可编排，但往往需要自建环境或编写脚本 | **Nim 分级主动引擎** + 本地提前提醒 + 通知/邮件/日历/笔记本/相册/智能家居原生联动 |
+| **隐私与数据归属** | 多以云端集中同步为主 | 部分仍依赖远程托管或复杂自部署配置 | **本地优先**：本机过滤识别出的验证码通知，通知、云端模型与自动执行均独立授权 |
+| **模型与通道自由** | 通常绑定固定模型与订阅体系 | 模型扩展灵活，但移动端全双工语音与实时视觉较少兼顾 | **模型无关**：支持 DeepSeek 免钥登录、OpenAI 兼容接口、独立视觉/ASR/TTS 与离线中文兜底 |
+| **开源透明度与质感** | 产品体验成熟，但内部机制与规则不可自由定制 | 代码开放透明，但移动端原生交互与美学打磨较少 | **核心代码 GNU AGPL-3.0 开源**，兼顾 Jetpack Compose 原生流畅度、主题美学与普通人易用性 |
+
+---
+
+## 试一个任务
+
+1. **不用账号。** 在 Nim 新建一张清单，勾选一项，再删除测试清单。
+2. **接入测试邮箱和日历后。** 找到会议邀请，核对时间是否冲突。查看回复草稿，取消发送。
+3. **尝试自动化前。** 先核对规则、收件人和关联账号，测试后关闭这条规则。
+
+---
+
+## 全景能力
+
+**当前限制** 下列功能仍在开发。真实邮件收发、后台自动化、远程设备控制和语音效果仍需跨服务、跨机型验证。建议用测试数据试用，启用自动化前先检查执行范围。
+
+### 1. 主动型个人智能体 · Nim
+- **项目工作板与长期跟进**：把线索、清单、笔记与参考材料归档在同一项目，持续追踪进度与待决定事项。
+- **分级主动度与本地提前提醒**：按需调节主动提醒档位；自然语言识别行程与提前量（如「明天 9 点出发，提前 40 分钟提醒」），在本地精确计算触发时间。
+- **多轮公开研究与报告对照**：发起多轮资料搜集，展开可核验来源链接，支持报告版本差异对比与导出。
+- **每日简报**：自动聚合待处理事项与跟进建议，一键确认或忽略。
+
+### 2. 移动端信息中枢 · 跨应用感知与摘要
+- **消息摘要与分享直达**：分享任意聊天片段给 Sunaro，本机优先提取改期、待办与等你回复的关键项。
+- **信息中心（通知 / 来电 / 录音目录）**：统一聚合系统通知、未接来电提醒与手动选定的本地录音目录摘要（绝不进行通话录音），支持按应用筛选与优先级标记。
+- **敏感验证码本机拦截**：在设备上过滤识别出的验证码通知。特殊格式可能漏检，请按需开放通知权限。
+- **桌面视窗小组件（Glance Widget）**：桌面实时呈现电量、设备温度、情绪氛围与近期摘要。
+
+### 3. 开放连接生态 · 邮箱、MCP 与跨端协同
+- **应用连接器** 支持邮件、日历、笔记等场景。连接器目录还包括企业微信、飞书和 Slack，可在对话中查看连接状态。具体操作取决于平台和授权范围。
+- **统一收件箱与日历联动**：直连 QQ / 163 / 标准 IMAP & SMTP 邮箱，对话内查邮件、预览正文、提取行程与核对日历忙闲，草稿回复需确认后发送。
+- **MCP 与 OAuth 连接器**：内置 MCP 客户端与工具注册表、OAuth PKCE 会话管理与协作连接器工作流。
+- **跨设备协同**：支持 Remote PC 桥接、ProxyMail、端到端设备同步，以及侧栏非官方转交 [DSH-GO](https://github.com/ccch1mneyyy/dsh-Go)。
+
+### 4. 全双工实时语音与多模态视觉 · Sunaro Live
+- **全双工自然打断**：支持在播报中打断，回声消除效果和响应延迟受机型与服务影响。
+- **多通道语音与离线兜底**：自由搭配 DeepSeek、OpenAI 兼容接口或系统原生 ASR/TTS（内置 SHA-256 校验的离线中文语音模型），无密钥或弱网时无缝回退。
+- **实时画面理解（Live Vision）**：通话中按需打开相机识别主体并持续追问。
+- **智能相册与本地 AI 笔记本**：本机检索照片视频（支持 Android 14+ 部分照片授权）、修图点评与回忆随记；本地 Markdown 笔记本支持离线与 AI 协作提案。
+
+### 5. 本地记忆与三层自进化（Dreaming）
+- **跨会话记忆整理**：空闲充电时段静默提炼长期印象、偏好与周期节律，可随时查看与一键清空。
+- **可审计的自适应演化**：记录隐式反向覆盖习惯，提出护眼阈值等规则提案，支持版本快照与一键回滚。
+
+### 6. 手机硬件与物理世界联动
+- **系统控制与跨应用护眼**：多通道音量、勿扰档位、全局媒体、触感反馈，以及切出应用仍保持柔光的跨应用全局护眼暖光蒙版。
+- **可选 L2 高阶扩展**：默认隐藏，面向高阶用户提供可选 Shizuku 扩展通道。
+- **智能家居与物理设备**：原生支持 **Home Assistant**、纯 Kotlin 轻量 **MQTT**（支持 TLS）、**Webhook**、**BLE** 与 **NFC 桌面贴纸**（内置演示灯零门槛试玩）。
+
+---
+
+## APK 下载与预发布
+
+- **运行环境**：Android 8.0（API 26）及以上，无需 Root、无需电脑、无需 ADB。
+- **只需安装 Sunaro Dev**。它是首次开源提供的开发版（Pre-Alpha）。「Sunaro Test」仅供开发者并装验证，无需额外下载。
+- 在 [Releases](https://github.com/JumpTea/Sunaro/releases) 查找源码标签 `v26.1-dev.26`。如有签名测试包，请下载 `Sunaro-26.1-dev.26.apk` 并对照 `SHA256SUMS.txt` 校验。没有附件时可按下文从源码构建。
+
+> [!TIP]
+> 无需配置任何 API 密钥即可体验：首次打开欢迎页点「直接开始」，即可试用本机消息摘要、Nim 清单、本地提前提醒、本地笔记本、离线语音与演示灯控制。
+> 第一次可以在 Nim 新建一张「出门准备」清单，加入「带钥匙」「带雨伞」，勾选一项后删除测试清单。全程无需连接真实邮箱。
+
+---
+
+## 模型与 API 配置指引
+
+在应用内打开 **「设置 → AI 模型接入」** 与 **「设置 → 语音通道」** 按需配置：
+
+1. **DeepSeek 一键免钥登录（官方浏览器授权）**：直接通过系统浏览器完成授权；使用前请查阅 [DeepSeek 官方授权说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/account/deepseek-account/README.md)。
+2. **自定义 OpenAI 兼容接口**：填入任意兼容 `/v1/chat/completions` 的接口地址、模型名与 API Key（密钥仅经 Android Keystore `AES/GCM` 加密保存于本机 `SecretStore`）。
+3. **独立视觉模型（可选）**：可在视觉模型栏单独指定多模态模型（留空则复用支持看图的主模型）。
+4. **语音识别（ASR）与合成（TTS）**：支持在 DeepSeek、OpenAI 兼容（含官方 Realtime TTS）与系统原生/离线中文模型之间独立组合与自动回退。
+
+---
+
+## 技术架构与核心依赖
+
+Sunaro 采用 **单 Gradle 模块（`:app`）+ 强约束单向包级分层**，保持轻量原生与低内存占用（不引入 Hilt / Dagger / Retrofit / RxJava / Lottie 等重型框架）：
+
+```mermaid
+flowchart TD
+    Root["Composition Root · SunaroApp / CoreAssembly"]
+    UI["ui/ · Jetpack Compose 视觉、设置、对话、语音、相册与笔记"]
+    Surface["surface/ · Glance 桌面视窗 + 跨应用悬浮护眼蒙版"]
+    Plugins["plugins/* · Battery / InfoTap / Sensor / Bluetooth / World (HA·MQTT·Webhook·BLE·NFC)"]
+    Appearance["appearance/ · 可序列化主题与动态外观引擎"]
+    Core["core/ · EmanatorCore 纯引擎（零 Compose 依赖）<br/>SignalBus · Reflex · Nim · Connectors (Mail/MCP/OAuth/RemotePC/Sync) · Live Voice/Vision · Dreaming · SecretStore"]
+
+    Root --> Core
+    Root --> Appearance
+    Root --> Plugins
+    Root --> Surface
+    UI --> Core
+    UI --> Appearance
+    Surface --> Core
+    Surface --> Appearance
+    Plugins --> Core
+    Appearance --> Core
+```
+
+- **安全与权限红线**：不申请无障碍服务（`AccessibilityService`）、不申请 `WRITE_SECURE_SETTINGS`、绝不进行通话录音；`allowBackup="false"`，所有敏感凭据仅存 `SecretStore`（Android Keystore `AES/GCM`）。
+- **双环运行机制**：高频确定性动作优先走本地反射（`SignalBus → ReflexEngine → ActuatorHub`）0-Token 响应；复杂规划与跨应用协作交由 `BrainRouter` 与 `Nim` 协同完成。
+
+### 核心技术栈与主要依赖
+
+| 组件 / 库 | 版本 | 开源许可 | 用途 |
+|---|---|---|---|
+| Kotlin & AGP | `2.2.21` / `8.13.1` | Apache-2.0 | Android 原生开发与构建 |
+| Jetpack Compose BOM & Material 3 | `2025.06.01` | Apache-2.0 | 声明式原生 UI、暮色·晨光主题与动效 |
+| AndroidX Lifecycle / WorkManager / Glance | `2.9.1` / `2.10.1` / `1.1.1` | Apache-2.0 | 状态管理、低功耗定时摘要与桌面小组件 |
+| OkHttp & OkHttp-SSE | `4.12.0` | Apache-2.0 | 网络请求、流式 SSE 与 MCP/OAuth 通信 |
+| kotlinx.coroutines & serialization | `1.10.2` / `1.9.0` | Apache-2.0 | 协程异步与原子化 JSON 存储 |
+| Coil 3 (`coil-compose` / `coil-video`) | `3.1.0` | Apache-2.0 | 相册图片与视频缩略图加载 |
+| Vosk Android & JNA | `0.3.75` / `5.18.1` | Apache-2.0 | 离线中文语音识别兜底（SHA-256 校验模型） |
+| Shizuku API & Provider | `13.1.5` | MIT | 默认隐藏的可选 L2 高阶系统扩展通道 |
+
+---
+
+## 开发环境与构建
+
+**环境要求**：JDK 21、Android SDK 36、Build Tools `36.0.0`，并配置 `ANDROID_HOME`。首次构建会联网下载依赖并校验离线中文语音模型（SHA-256 校验，缓存于 `.gradle/sunaro-speech/` 后支持 `--offline` 离线构建）。Windows 请将 `sh ./gradlew` 换为 `gradlew.bat`。
+
+| 渠道 | 应用名称 | CalVer 版本 | 应用 ID |
+|---|---|---|---|
+| `dev` | Sunaro Dev | `26.1-dev.26` | `io.sunaro.app` |
+| `test (optional)` | Sunaro Test | `26.1-dev.26-test` | `io.sunaro.app.preview` |
+
+```bash
+# 1. 运行架构边界、禁引依赖与隐私守卫检查
+python scripts/pr_guardrails.py
+
+# 2. 运行全部 JVM 单元测试
+sh ./gradlew :app:testDebugUnitTest
+
+# 3. 构建普通开发包 / 并装测试包
+sh ./gradlew :app:assembleDebug
+sh ./gradlew :app:assembleDebug -PsunaroPreview=true
+```
+
+---
+
+## CalVer 版本与 Roadmap
+
+Sunaro 沿用 **CalVer 年历版本体系（`YY.MINOR-stage.BUILD`）**，按 **`Dev → Alpha → Beta → RC → Stable`** 稳步推进。完整阶段规划与验收标准详见 **[ROADMAP.md](ROADMAP.md)**。 其中 26 表示 2026 年，1 是年内第一个版本系列，dev.26 是第 26 次开发迭代。首次开源沿用已有编号。
+
+---
+
+## 常见问题（FAQ）
+
+<details>
+<summary><strong>1. 需要 Root、电脑或付费 API Key 才能用吗？</strong></summary>
+
+不需要。Sunaro 默认免 Root、免电脑、免 ADB。首次打开点「直接开始」，即可不填任何密钥体验本机消息摘要、Nim 清单、本地提前提醒、本地笔记本、离线语音听写与演示灯控制；需要云端对话、视觉或语音时，再按需接入 DeepSeek 或任意 OpenAI 兼容服务。
+</details>
+
+<details>
+<summary><strong>2. Sunaro Dev 和 Sunaro Test可以同时安装吗？</strong></summary>
+
+可以。两者分别使用 `io.sunaro.app` 与 `io.sunaro.app.preview`，本地会话、记忆与授权完全独立。但请避免在两个应用里同时开启相同的后台自动任务，以免重复提醒或重复触发动作。
+</details>
+
+<details>
+<summary><strong>3. 通知监听和云端模型会不会泄露我的验证码或隐私？</strong></summary>
+
+所有敏感权限均独立按需授权。已识别的验证码通知默认在本机过滤，特殊格式可能漏检。本机能力默认离线完成；仅在你主动启用云端模型、云端语音或外部连接器时，才会把选定内容发送至你自行配置的服务提供方。
+</details>
+
+<details>
+<summary><strong>4. 为什么我的构建或修改版不能覆盖安装官方包？</strong></summary>
+
+Android 要求同包名覆盖升级必须使用同一签名证书。自行源码编译或制作第三方修改版时，请遵守 [ASSETS.md](ASSETS.md) 更换独立的 `applicationId`、应用名称与图标，或在独立测试机/模拟器上调试，避免卸载原应用导致数据丢失。
+</details>
+
+---
+
+## 参与共建与社区渠道
+
+无论你是提交 Issue、讨论想法、贡献代码还是参与中英文文档打磨，我们都非常欢迎。参与社区交流请遵守 **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)**：
+
+- **问题反馈与需求**：使用仓库内置 **Issue Forms**（Bug 报告 / 功能请求 / 开发版反馈），提交前请先脱敏截图与日志。
+- **开放讨论**：使用 **GitHub Discussions** 交流使用场景、架构设计与自动化玩法。
+- **提交 PR** 请阅读 [贡献指南](CONTRIBUTING.md)。CI 执行架构检查、单测与构建。DeepSeek 辅助审查按需启用，最终由维护者把关。
+- **贡献者致谢** 如希望公开署名，欢迎在 [CONTRIBUTORS.md](CONTRIBUTORS.md) 填写你选用的公开昵称。
+- **安全漏洞**：请遵循 **[SECURITY.md](SECURITY.md)** 通过 GitHub Security Advisory 私密上报。
+
+---
+
+## 角色与美学体验
+
+在实用中枢之外，Sunaro 也注重克制而有温度的日常陪伴：支持自定义伙伴昵称、**Solano** 四形态（日冕、潮汐、晨雾、流萤）、**Nim** 三款外观、独立访客 **Refolo** 与 **大肥鱼** 角色卡；内置暮色·晨光（跟随系统）、霓虹雨夜、深夜琥珀与 Material You 动态取色，支持流光呼吸、动态壁纸、开屏仪式、桌面图标切换与主题包导入导出。
+
+---
+
+## 开源范围、许可与致谢
+
+| 类别 | 适用范围 | 许可与边界说明 |
+|---|---|---|
+| **自有核心代码** | 核心程序、通用交互、连接器、自动化引擎、构建脚本与单元测试 | 采用 **[GNU AGPL-3.0](LICENSE)**。分发编译版须依第 6 条提供对应源码，修改并提供网络远程交互须满足第 13 条要求；按现状提供，不作担保（第 15、16 条）。 |
+| **作者与贡献者署名** | 通过源码声明引用 `NOTICE` 的原创内容 | 依据 AGPL-3.0 第 7(b) 条，再分发源码、修改版或安装包时，须按 **[NOTICE](NOTICE)** 保留原始创始人与适用贡献者的合理署名。 |
+| **品牌与视觉资产** | Sunaro 名称、字标、Banner、应用图标、原创角色视觉、专属动画、开屏美术与启动音 | 保留相关权利，详见 **[ASSETS.md](ASSETS.md)**。公开发布第三方修改版时，须更换自有名称、图标与独立包名，明确区分于官方版本。 |
+| **第三方材料与依赖** | AndroidX / Kotlin / OkHttp / Coil / Vosk / JNA（Apache-2.0）、Shizuku（MIT） | 归原权利人所有并遵循各自原有许可与署名，详见 [ASSETS.md](ASSETS.md)、[ThirdParty.txt](app/src/main/assets/licenses/ThirdParty.txt) 与 [Speech.txt](app/src/main/assets/licenses/Speech.txt)。 |
+
+感谢 Chimney 和所有支持 Sunaro 的开源项目与贡献者。
+
+Copyright © 2026 [隐私说明](PRIVACY.md) · [首发说明](RELEASE_NOTES.md)
+
+**Softea** · [GitHub @JumpTea](https://github.com/JumpTea).

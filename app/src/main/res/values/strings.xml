@@ -1,0 +1,503 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="app_name">Sunaro</string>
+    <string name="app_label_dev">Sunaro Dev</string>
+    <string name="app_label_dev_preview">Sunaro Test</string>
+    <string name="service_notification_tap">Sunaro 消息摘要监听</string>
+
+    <!-- Widget -->
+    <string name="widget_label">Sunaro 桌面视窗</string>
+    <string name="widget_description">实时展示设备状态、情绪氛围与近期消息摘要</string>
+    <string name="widget_brand">Sunaro</string>
+    <string name="widget_battery_fmt">电量 %1$d%% · %2$s°C</string>
+    <string name="widget_battery_pending">电量检测中…</string>
+    <string name="widget_updated_fmt">更新 %1$s</string>
+
+    <!-- Splash -->
+    <string name="splash_skip_hint">轻触任意位置跳过</string>
+
+    <!-- Home -->
+    <string name="capsule_digest">摘要</string>
+    <string name="capsule_capability">能力</string>
+    <string name="capsule_appearance">主题</string>
+
+    <!-- Chat & Input -->
+    <string name="input_placeholder">和 %1$s 说点什么</string>
+    <string name="action_send">发送</string>
+    <string name="action_stop">停止</string>
+    <string name="chip_feedback_accept">好的</string>
+    <string name="chip_feedback_reject">不用了</string>
+    <string name="action_handoff_dshgo">交给 DSH-GO</string>
+    <string name="label_notice_badge">主动提醒</string>
+    <string name="label_handoff_badge">搭档协作</string>
+    <string name="handoff_not_installed">尚未安装 DSH-GO，已为你保留任务内容</string>
+    <string name="handoff_delivered">已发起转交，请在 DSH-GO 中确认</string>
+
+    <!-- Voice Live Shell (Gemini Live inspired) -->
+    <string name="cd_open_voice_live">开启语音对话</string>
+    <string name="voice_live_title">Sunaro Live</string>
+    <string name="voice_live_state_muted">麦克风已静音</string>
+    <string name="voice_live_state_paused">语音陪伴已暂停</string>
+    <string name="voice_mute">静音</string>
+    <string name="voice_unmute">取消静音</string>
+    <string name="voice_pause">暂停</string>
+    <string name="voice_resume">继续</string>
+    <string name="voice_end">结束</string>
+
+    <!-- Top-Left Home DSH-GO Usage Recommendation -->
+
+    <!-- Settings & Appearance -->
+    <string name="panel_appearance_title">外观与氛围</string>
+    <string name="section_presets">主题风格</string>
+    <string name="section_breathing_aurora">流光呼吸氛围</string>
+    <string name="section_mood">当前情绪色温</string>
+    <string name="section_ceremony">开屏与音乐</string>
+    <string name="section_microfx">画面效果 · 所有主题</string>
+    <string name="section_customize">进阶配色与壁纸</string>
+    <string name="section_package">主题配置备份</string>
+
+    <string name="toggle_breathing">开启流光呼吸动画</string>
+    <string name="toggle_breathing_subtitle">让屏幕边缘随情绪呈现柔和多彩的呼吸光晕</string>
+    <string name="label_glow_position">呼吸光晕位置</string>
+    <string name="glow_pos_auto">跟随主题</string>
+    <string name="home_pending">查看 %1$d 条待处理信息</string>
+    <string name="glow_pos_top">屏幕顶部</string>
+    <string name="glow_pos_bottom">屏幕底部</string>
+    <string name="label_glow_intensity">流光色彩强度</string>
+    <string name="label_glow_speed">流光呼吸速率</string>
+    <string name="speed_calm">舒缓</string>
+    <string name="speed_balanced">均衡</string>
+    <string name="speed_lively">灵动</string>
+
+    <string name="splash_meet">相逢</string>
+    <string name="splash_classic">剪影</string>
+    <string name="splash_minimal">极简</string>
+    <string name="splash_preview">预览开屏</string>
+    <string name="splash_meet_description">两束光轻轻相遇，约 1.2 秒，静音播放</string>
+    <string name="toggle_splash">启动欢迎动画</string>
+    <string name="toggle_splash_subtitle">打开应用时播放所选画面和台词</string>
+    <string name="toggle_rim">剪影微光轮廓</string>
+    <string name="toggle_rim_subtitle">默认纯粹黑影留白，开启后边缘浮现克制反光</string>
+    <string name="toggle_splash_sound">启动背景音乐</string>
+    <string name="toggle_splash_sound_subtitle">启动时伴随一段轻柔克制的氛围音乐</string>
+    <string name="label_splash_volume">启动音乐音量</string>
+    <string name="action_pick_startup_audio">自定义本地音乐</string>
+    <string name="action_reset_startup_audio">恢复官方音乐</string>
+    <string name="msg_custom_audio_saved">已设为你的自定义启动音乐</string>
+    <string name="msg_custom_audio_reset">已恢复官方启动音乐</string>
+
+    <string name="toggle_intro">主页全息玻璃背景</string>
+    <string name="toggle_intro_subtitle">进入主页时在背景轻盈浮现光学投影，不遮挡操作</string>
+    <string name="toggle_scanlines">横向扫描纹</string>
+    <string name="toggle_scanlines_subtitle">给所有主题的首页叠加细横线</string>
+    <string name="toggle_chromatic">边缘双色微光</string>
+    <string name="toggle_chromatic_subtitle">屏幕左右边缘增添柔和色散光感</string>
+    <string name="toggle_morph">动态几何加载图标</string>
+    <string name="toggle_morph_subtitle">思考时以流畅形变动画代替普通转圈</string>
+
+    <string name="toggle_stream_reply">逐字流式输出</string>
+    <string name="toggle_stream_reply_subtitle">关闭时像真人聊天一样整句回复；开启后逐字实时显示</string>
+
+    <string name="label_primary_hue">主色调微调</string>
+    <string name="label_accent_hue">点缀色微调</string>
+    <string name="action_reset_colors">恢复默认配色</string>
+    <string name="action_pick_bg">静态图片壁纸</string>
+    <string name="action_pick_animated_bg">动态壁纸（动图/视频）</string>
+    <string name="action_clear_bg">恢复流光背景</string>
+    <string name="label_bg_dim">壁纸暗化柔和度</string>
+    <string name="msg_animated_bg_saved">已启用动态背景壁纸</string>
+    <string name="action_export_theme">导出配置</string>
+    <string name="action_import_theme">导入配置</string>
+    <string name="badge_official">官方精选</string>
+    <string name="badge_custom">自定义</string>
+    <string name="badge_dynamic">跟随系统</string>
+    <string name="msg_export_ok">主题配置已导出</string>
+    <string name="msg_import_ok">已导入 %1$d 套主题配置</string>
+
+    <!-- Capabilities -->
+    <string name="panel_capability_title">对话与设备能力</string>
+    <string name="section_hardware">护眼暖光与设备状态</string>
+    <string name="section_plugins">后台感知模块</string>
+    <string name="section_actuators">快捷设备联动</string>
+    <string name="section_info_sources">摘要定时与信息来源</string>
+    <string name="section_brain">AI 模型接入</string>
+    <string name="section_evolution">智能场景规则</string>
+    <string name="section_partner">生态搭档</string>
+    <string name="section_world">连接设备</string>
+    <string name="section_advanced">搭档对接与高阶扩展</string>
+
+    <string name="tier_l1">标准</string>
+    <string name="tier_l2">扩展</string>
+    <string name="status_running">运行中</string>
+    <string name="status_idle">待机</string>
+    <string name="status_ready">可用</string>
+    <string name="status_need_perm">需授权</string>
+    <string name="action_open_notif_settings">开启通知摘要权限</string>
+    <string name="action_request_call_log">授权未接来电提醒</string>
+    <string name="hint_call_log_granted">已开启通话摘要提醒（仅本机脱敏统计）</string>
+    <string name="hint_comfort_reset">关闭护眼滤镜</string>
+
+    <!-- Global Eye-Comfort Overlay -->
+    <string name="label_comfort_warmth">夜间暖色温</string>
+    <string name="label_comfort_dim">柔和降亮强度</string>
+    <string name="toggle_global_overlay">跨应用全局护眼蒙版</string>
+    <string name="toggle_global_overlay_subtitle">切出 Sunaro 后依然保持全屏柔和暖光，不影响任何触控操作</string>
+    <string name="action_grant_overlay_perm">前往授予悬浮显示权限</string>
+
+    <!-- WorkManager Periodic Digest & SAF Transcript Folder -->
+    <string name="toggle_bg_digest">后台低功耗定时整理</string>
+    <string name="toggle_bg_digest_subtitle">由系统 WorkManager 在电量充足时静默更新桌面视窗摘要</string>
+    <string name="interval_15m">15 分钟</string>
+    <string name="interval_30m">30 分钟</string>
+    <string name="interval_60m">60 分钟</string>
+    <string name="toggle_transcript_source">监听指定录音文件夹</string>
+    <string name="toggle_transcript_subtitle">仅读取你手动选定的本地录音目录摘要，绝不进行通话录音</string>
+    <string name="action_pick_transcript_folder">选择本地录音文件夹</string>
+    <string name="hint_transcript_folder_selected">已选定本地录音目录</string>
+    <string name="toggle_cloud_transcribe">录音云端语音转文字</string>
+    <string name="toggle_cloud_transcribe_subtitle">使用已配置的兼容接口将新录音转为文字纳入摘要</string>
+
+    <!-- Physical World Adapters (HA / MQTT / Webhook / BLE / NFC) -->
+    <string name="world_tab_mqtt">MQTT</string>
+    <string name="world_tab_webhook">Webhook</string>
+    <string name="world_tab_local">蓝牙 / NFC</string>
+    <string name="hint_ha_url">服务地址（HTTPS）</string>
+    <string name="hint_ha_token">长期访问令牌（本机加密保存）</string>
+    <string name="toggle_mqtt_enable">启用轻量 MQTT 节点</string>
+    <string name="hint_mqtt_host">Broker 主机（如 192.168.1.10）</string>
+    <string name="hint_mqtt_port">端口（如 1883）</string>
+    <string name="hint_mqtt_prefix">主题前缀（如 sunaro）</string>
+    <string name="hint_mqtt_user">用户名（可选）</string>
+    <string name="hint_mqtt_pass">密码（可选，安全区加密存储）</string>
+    <string name="toggle_mqtt_tls">使用 TLS 加密连接</string>
+    <string name="action_save_mqtt">保存 MQTT 配置</string>
+    <string name="toggle_webhook_enable">启用自定义 Webhook 场景</string>
+    <string name="hint_webhook_name">场景名称（如 晚安关灯）</string>
+    <string name="hint_webhook_url">触发 URL（https://…）</string>
+    <string name="hint_webhook_token">Bearer 密钥（可选，加密保存）</string>
+    <string name="action_save_webhook">保存 Webhook</string>
+    <string name="toggle_ble_enable">启用低功耗蓝牙（BLE）外设</string>
+    <string name="toggle_ble_subtitle">发现已配对 BLE 智能外设并发送特征指令</string>
+    <string name="action_grant_ble">授权蓝牙外设连接</string>
+    <string name="toggle_nfc_enable">启用 NFC 桌面贴纸场景</string>
+    <string name="toggle_nfc_subtitle">手机轻触写入 sunaro://nfc/标识 的贴纸即可触发柔光场景</string>
+    <string name="hint_nfc_tag_id">贴纸标识（如 night_desk）</string>
+    <string name="hint_nfc_label">场景名称（如 深夜书桌暖光）</string>
+    <string name="action_bind_nfc">绑定贴纸</string>
+    <string name="label_discovered_nodes">已发现 %1$d 台设备</string>
+    <string name="action_refresh_nodes">刷新设备</string>
+    <string name="action_trigger_node">触发</string>
+    <string name="msg_world_saved">物理设备配置已更新</string>
+
+    <!-- DSH-GO Custom Package & Optional Shizuku L2 -->
+    <string name="label_dshgo_status_found">已识别 DSH-GO（%1$s）</string>
+    <string name="label_dshgo_status_missing">未检测到已安装的 DSH-GO，可预填自定义包名</string>
+    <string name="hint_dshgo_custom_pkg">自定义搭档包名（默认自动识别 com.dsh.go 等）</string>
+    <string name="action_save_dshgo_pkg">保存包名</string>
+    <string name="toggle_advanced_tiers">显示高阶系统扩展（Shizuku）</string>
+    <string name="toggle_advanced_tiers_subtitle">默认隐藏；面向熟悉无线调试的高阶用户开放 L2 桥接</string>
+    <string name="toggle_l2_shizuku">启用 Shizuku 扩展通道</string>
+    <string name="action_request_shizuku">请求 Shizuku 授权</string>
+
+    <!-- Brain Config -->
+    <string name="hint_endpoint">接口地址（如 https://api.openai.com/v1）</string>
+    <string name="hint_model">模型名称（如 gpt-4o-mini）</string>
+    <string name="hint_api_key">API 密钥（仅加密保存在本机安全区）</string>
+    <string name="hint_api_key_saved">已安全保存密钥（留空则保持不变）</string>
+    <string name="action_save_brain">保存模型配置</string>
+    <string name="action_clear_key">清除密钥</string>
+    <string name="msg_brain_saved">模型配置已保存</string>
+
+    <!-- Evolution -->
+    <string name="action_synthesize_rule">生成新的智能建议</string>
+    <string name="label_pending_proposals">待确认的新习惯（需你确认后生效）</string>
+    <string name="label_no_proposals">暂无待确认建议，点击上方按钮可试着生成一条</string>
+    <string name="action_reject">忽略</string>
+    <string name="label_snapshots">历史版本记录（当前 v%1$d）</string>
+    <string name="action_rollback">恢复此版本</string>
+    <string name="label_active_rules">场景规则 · 已开启 %1$d / %2$d</string>
+    <string name="rule_active">已开启</string>
+    <string name="rule_dormant">已暂停</string>
+
+    <!-- DSH-GO Partner Card -->
+    <string name="partner_dshgo_badge">独立项目推荐 · 非官方适配</string>
+    <string name="partner_dshgo_title">DSH-GO</string>
+    <string name="partner_dshgo_desc">想在手机上写代码、用终端，或远程处理电脑上的项目？推荐试试 Chimney 开发的 DSH-GO。我们很喜欢它对移动开发体验的打磨，也从中学到了很多。\n\nSunaro 与 DSH-GO 由不同作者独立开发。此推荐不代表官方合作或背书。喜欢它的话，欢迎去原仓库点一颗 Star。</string>
+    <string name="partner_dshgo_open">打开 DSH-GO</string>
+    <string name="hub_feature_dshgo_title">DSH-GO</string>
+    <string name="hub_feature_dshgo_sub_installed">Chimney 的作品 · 已安装</string>
+    <string name="hub_feature_dshgo_sub_missing">Chimney 的独立作品</string>
+    <string name="action_detail">详情</string>
+    <string name="dshgo_author_name">Chimney</string>
+    <string name="dshgo_author_handle">@ccch1mneyyy</string>
+    <string name="dshgo_action_github">GitHub ↗</string>
+    <string name="dshgo_action_github_download">前往 GitHub · 下载或点 Star</string>
+
+    <!-- Digest Panel -->
+    <string name="panel_digest_title">近期消息摘要</string>
+    <string name="action_refresh_digest">立即整理摘要</string>
+    <string name="digest_count_fmt">已整理 %1$d 条近期动态 · %2$s</string>
+    <string name="digest_permission_cta">尚未读取到系统通知？点此前往开启权限</string>
+
+    <!-- Settings Screen & Splash Presets -->
+    <string name="settings_search">搜索设置</string>
+    <string name="settings_clear">清空搜索</string>
+    <string name="settings_back">返回</string>
+    <string name="settings_empty">没有找到相关设置</string>
+    <string name="settings_try">试试「语音」「通知」或「壁纸」</string>
+    <string name="settings_title">设置</string>
+    <string name="action_open_theme_gallery">预览主题与深浅模式</string>
+    <string name="label_splash_caption_preset">开屏台词选择</string>
+    <string name="caption_preset_en_title">经典英文（默认）</string>
+    <string name="caption_preset_zh_title">深夜中文陪伴</string>
+    <string name="action_close">关闭</string>
+
+    <!-- First-Launch Theme Onboarding -->
+    <string name="onboarding_theme_title">选择你的氛围</string>
+    <string name="onboarding_theme_subtitle">左右滑动预览，之后也可以在设置里更换。</string>
+    <string name="onboarding_preview_user_msg">睡前帮我整理一下通知。</string>
+    <string name="onboarding_preview_reply">好，我会把需要回复的消息放在前面。</string>
+    <string name="apply_system_dusk">跟随系统 · 当前使用暮色</string>
+    <string name="apply_system_day">跟随系统 · 当前使用晨光</string>
+    <string name="preview_daylight">预览晨光</string>
+    <string name="preview_dusk">预览暮色</string>
+    <string name="theme_current_dusk">当前暮色 · 系统浅色时切到晨光</string>
+    <string name="theme_current_day">当前晨光 · 系统深色时切到暮色</string>
+    <string name="theme_system_pair">跟随系统，浅色用晨光，深色用暮色</string>
+    <string name="theme_tagline_dusk">始终使用深色。暖石墨底，柔光停在输入栏后方。</string>
+    <string name="theme_dark_only">固定深色，不随系统切换</string>
+    <string name="theme_light_only">固定浅色，不随系统切换</string>
+    <string name="cd_open_drawer">打开会话与功能</string>
+    <string name="cd_open_digest">打开信息摘要</string>
+    <string name="cd_dismiss">关闭</string>
+    <string name="cd_attach">添加附件</string>
+    <string name="greeting_morning">早上好</string>
+    <string name="greeting_noon">中午好</string>
+    <string name="greeting_afternoon">下午好</string>
+    <string name="greeting_evening">晚上好</string>
+    <string name="greeting_night">夜深了</string>
+    <string name="chat_copied_banner">已复制消息内容</string>
+    <string name="cd_scroll_to_bottom">回到底部</string>
+    <string name="cd_undo">撤销</string>
+    <string name="cd_redo">重做</string>
+    <string name="theme_tagline_holo_rain">OLED 纯黑底配霓虹雨夜蓝紫微光</string>
+    <string name="theme_tagline_midnight_amber">克制的深夜琥珀光晕，温暖护眼</string>
+    <string name="theme_tagline_material_you">随系统壁纸动态取色，自然融合</string>
+    <string name="theme_tagline_minimal_light">固定浅色。想随系统切换，请选「暮色 · 晨光」。</string>
+    <string name="theme_tagline_custom">自定义导入主题配置</string>
+
+    <!-- Full-Screen Drawer, Sessions & Share -->
+    <string name="drawer_search_hint">搜索工具和对话…</string>
+    <string name="drawer_history_empty">暂无匹配的会话记录</string>
+    <string name="action_new_session">新会话</string>
+    <string name="hub_feature_notebook">笔记本</string>
+    <string name="hub_feature_gallery">相册</string>
+    <string name="session_pinned_badge">置顶</string>
+    <string name="session_pin">置顶会话</string>
+    <string name="session_unpin">取消置顶</string>
+    <string name="session_rename">重命名</string>
+    <string name="session_share">分享</string>
+    <string name="session_rename_title">重命名会话</string>
+    <string name="session_rename_hint">输入新的会话标题</string>
+    <string name="session_delete_title">删除会话</string>
+    <string name="session_delete_desc">确定永久删除「%1$s」吗？该会话消息将无法恢复。</string>
+    <string name="action_confirm">确认</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_delete">删除</string>
+
+    <!-- Share Sheet -->
+    <string name="share_sheet_title">分享「%1$s」</string>
+    <string name="share_option_image">导出主题质感长图</string>
+    <string name="share_option_image_sub">按当前主题配色生成精美长图并调用系统分享</string>
+    <string name="share_option_markdown">导出 Markdown 文件</string>
+    <string name="share_option_markdown_sub">生成 .md 文档并通过系统分享面板发送</string>
+    <string name="share_option_text">复制纯文本</string>
+    <string name="share_option_text_sub">一键复制完整对话文本到剪贴板</string>
+    <string name="share_copied_msg">已复制完整对话到剪贴板</string>
+    <string name="share_failed_prefix">分享失败：</string>
+
+    <!-- Dreaming Cross-Session Memory -->
+    <string name="section_memory_dream">跨会话记忆与整理（Dreaming）</string>
+    <string name="toggle_dreaming_enabled">自动记忆整理</string>
+    <string name="toggle_dreaming_subtitle">定期与跨场景对话后自动提炼偏好、习惯与长期记忆</string>
+    <string name="label_last_dream_fmt">上次整理：%1$s（%2$s）· %3$s</string>
+    <string name="label_dream_never">尚未进行跨会话整理，积累对话后会自动运行</string>
+    <string name="action_dream_now">立即整理记忆</string>
+    <string name="action_dream_running">整理中…</string>
+    <string name="action_clear_memory">清空记忆</string>
+    <string name="label_long_term_memories">已记住的长期印象（%1$d）</string>
+    <string name="dialog_clear_memory_title">清空全部长期记忆</string>
+    <string name="dialog_clear_memory_desc">这会清除 Sunaro 从跨会话中整理出的所有记忆与偏好，历史对话记录本身不会受影响。</string>
+
+    <!-- Stage 2: World Hub & AI Notebook -->
+
+    <string name="notebook_list_title">全部笔记（%1$d）</string>
+    <string name="notebook_search_hint">搜索笔记标题或摘要…</string>
+    <string name="notebook_new_btn">+ 新建笔记</string>
+    <string name="notebook_pin_short">置顶</string>
+    <string name="notebook_unpin_short">取消置顶</string>
+    <string name="notebook_untitled">未命名随记</string>
+    <string name="notebook_edit_mode">编辑</string>
+    <string name="notebook_preview_mode">预览</string>
+    <string name="notebook_ai_thread_btn">AI 协作 (%1$d)</string>
+    <string name="notebook_export_btn">导出</string>
+    <string name="notebook_export_title">导出当前笔记</string>
+    <string name="notebook_copied_msg">已复制笔记正文到剪贴板</string>
+    <string name="notebook_title_hint">输入笔记标题…</string>
+    <string name="notebook_body_hint">开始写点什么（支持 Markdown 语法）…</string>
+    <string name="notebook_empty_preview">正文暂无内容，切换回编辑模式开始书写。</string>
+    <string name="notebook_proposal_badge">%1$s · 待确认修改</string>
+    <string name="notebook_apply_replace">替换正文</string>
+    <string name="notebook_apply_append">追加末尾</string>
+    <string name="notebook_keep_in_chat">仅保留对话</string>
+    <string name="notebook_input_placeholder">告诉 Sunaro 如何润色、排版、改写或续写…</string>
+    <string name="notebook_sessions_title">笔记本写作对话</string>
+
+    <!-- Stage 3: Smart Gallery & Custom Vision Model -->
+    <string name="section_vision_brain">视觉模型</string>
+    <string name="hint_vision_fallback">可留空沿用支持看图的主模型，或单独配置。测试连接会保存配置并发出一次文本请求，可能计费。</string>
+    <string name="hint_vision_endpoint">视觉模型接口地址（留空复用主模型）</string>
+    <string name="hint_vision_model">模型名称，如 deepseek-flash</string>
+    <string name="hint_vision_key">视觉模型 API 密钥（留空仅同源 HTTPS 可复用主模型密钥）</string>
+    <string name="hint_vision_key_saved">已安全保存视觉模型密钥（留空保持不变）</string>
+    <string name="action_save_vision_brain">保存视觉模型</string>
+    <string name="msg_vision_brain_saved">视觉模型配置已保存</string>
+
+    <string name="gallery_vision_model_btn">视觉模型</string>
+    <string name="gallery_perm_title">先选我能看到的照片</string>
+    <string name="gallery_perm_desc">我可以在本机按相册名、文件名和标签搜图，也能找相似照片，不会删除原图。看图和建档需要单独确认，可能计费。Android 14 及以上可只授权部分照片。</string>
+    <string name="gallery_perm_btn">授权访问相册</string>
+    <string name="gallery_filter_all">全部</string>
+    <string name="gallery_filter_images">照片</string>
+    <string name="gallery_filter_videos">视频</string>
+    <string name="gallery_selected_count">已选 %1$d 项 ×</string>
+    <string name="gallery_chat_toggle">对话 · %1$d</string>
+    <string name="gallery_chip_critique">点评选中</string>
+    <string name="gallery_chip_find_recent">近 7 天照片</string>
+    <string name="gallery_chip_find_video">找视频</string>
+    <string name="gallery_input_placeholder">搜昨天的截图，或选图提问…</string>
+    <string name="gallery_sessions_title">智能相册对话</string>
+    <string name="gallery_select_btn">选中</string>
+    <string name="gallery_ask_about_item">让 Sunaro 评价这张画面</string>
+
+    <!-- Phase A: Cloud Test & Full-Screen Info Center -->
+    <string name="action_test_brain">测试连接</string>
+    <string name="action_testing_brain">测试中…</string>
+    <string name="info_center_title">信息中心</string>
+    <string name="info_tab_unhandled">未处理</string>
+    <string name="info_tab_all">全部</string>
+    <string name="info_tab_calls">未接来电</string>
+    <string name="info_tab_notifs">通知</string>
+    <string name="info_tab_by_app">按应用</string>
+    <string name="info_perm_card_title">完善信息感知权限</string>
+    <string name="info_perm_privacy_note">通知与通话记录保存在应用本地。允许云端通知摘要或对话查询后，相关通知内容会发给所选模型。验证码默认过滤。</string>
+    <string name="info_perm_app_details">权限异常或被拒？前往应用详情开启</string>
+    <string name="info_otp_filter_title">验证码敏感保护</string>
+    <string name="info_otp_filter_sub">自动拦截含验证码/动态口令的通知，不落盘也不发送给云端</string>
+    <string name="info_kind_notif">通知</string>
+    <string name="info_kind_call">通话</string>
+    <string name="info_kind_transcript">录音摘要</string>
+    <string name="info_action_dial">去拨号</string>
+    <string name="info_action_open_app">打开应用</string>
+    <string name="info_action_important">重要</string>
+    <string name="info_action_less">少看</string>
+    <string name="info_action_mute">屏蔽</string>
+
+    <!-- Phase B: L1 Multi-Channel Volume, DND, Media & Haptics -->
+    <string name="section_system_controls">系统快捷联动与触感</string>
+    <string name="vol_channel_music">媒体音量</string>
+    <string name="vol_channel_ring">铃声音量</string>
+    <string name="vol_channel_notif">通知音量</string>
+    <string name="vol_channel_alarm">闹钟音量</string>
+    <string name="label_dnd_modes">勿扰模式档位</string>
+    <string name="action_grant_dnd">授予勿扰控制权限</string>
+    <string name="dnd_off">关闭</string>
+    <string name="dnd_priority">优先</string>
+    <string name="dnd_alarms">仅闹钟</string>
+    <string name="dnd_none">全静音</string>
+    <string name="label_media_controls">全局媒体控制</string>
+    <string name="media_prev">上一首</string>
+    <string name="media_play_pause">播放 / 暂停</string>
+    <string name="media_next">下一首</string>
+    <string name="toggle_haptics_enabled">轻触反馈</string>
+    <string name="toggle_haptics_subtitle">切换设置、点击关键按钮或执行系统联动时提供轻微触感</string>
+
+    <!-- Phase C: Self-Evolution 3-Layer Closure -->
+    <string name="home_proposal_badge">Sunaro 自进化建议</string>
+    <string name="home_proposal_approve">批准生效</string>
+    <string name="home_proposal_ignore">忽略</string>
+    <string name="label_tuned_live_fmt">当前阈值 %1$s（已自适应 %2$d 次）</string>
+    <string name="action_reset_param">重置</string>
+    <string name="label_memory_routines">周期节律 (%1$d)</string>
+    <string name="label_override_count_fmt">已记录 %1$d 次隐式反向覆盖调优</string>
+
+    <!-- Phase D1: Deep Appearance, Material You, Reasoning Effort & Voice Live -->
+    <string name="label_splash_visual">开屏画面素材</string>
+    <string name="action_pick_splash_asset">自定义开屏图片/动图</string>
+    <string name="action_reset_splash_asset">恢复内置开屏</string>
+    <string name="msg_custom_splash_asset_saved">已启用自定义开屏画面</string>
+    <string name="msg_custom_splash_asset_reset">已恢复内置开屏</string>
+    <string name="hint_splash_line_1">自定义开屏台词（第一行）</string>
+    <string name="hint_splash_line_2">自定义开屏台词（第二行，可选）</string>
+    <string name="action_apply_custom_captions">应用自定义台词</string>
+    <string name="msg_custom_captions_saved">开屏台词已更新</string>
+    <string name="label_bg_override">背景底色微调</string>
+    <string name="bg_swatch_oled">纯黑</string>
+    <string name="bg_swatch_obsidian">曜夜</string>
+    <string name="bg_swatch_dusk">暮蓝</string>
+    <string name="bg_swatch_umber">暖褐</string>
+    <string name="bg_swatch_paper">纸白</string>
+    <string name="label_microfx_intensity">细节微效整体强度</string>
+
+    <string name="label_reasoning_effort">思考强度</string>
+    <string name="section_voice_live">实时语音通道（Sunaro Live）</string>
+    <string name="label_voice_asr_vendor">语音识别（ASR）供应商</string>
+    <string name="label_voice_tts_vendor">语音合成（TTS）供应商</string>
+    <string name="voice_vendor_deepseek">DeepSeek</string>
+    <string name="voice_vendor_openai">OpenAI 兼容</string>
+    <string name="voice_vendor_system">系统原生</string>
+    <string name="hint_voice_asr_endpoint">ASR 接口地址（默认 DeepSeek /v1/tools/asr）</string>
+    <string name="hint_voice_asr_model">ASR 模型名（如 whisper-1）</string>
+    <string name="hint_voice_asr_key">ASR 独立密钥（留空仅同源 HTTPS 可复用主模型密钥）</string>
+    <string name="hint_voice_asr_key_saved">已保存独立 ASR 密钥（留空保持不变）</string>
+    <string name="hint_voice_tts_endpoint">TTS 接口地址（默认 DeepSeek /v1/tools/tts）</string>
+    <string name="hint_voice_tts_voice">音色标识（如 stella / tide / nova）</string>
+    <string name="hint_voice_tts_model">TTS 模型名（如 tts-1）</string>
+    <string name="hint_voice_tts_key">TTS 独立密钥（留空仅同源 HTTPS 可复用主模型密钥）</string>
+    <string name="hint_voice_tts_key_saved">已保存独立 TTS 密钥（留空保持不变）</string>
+    <string name="label_voice_preset_chips">快捷音色</string>
+    <string name="toggle_voice_duplex">全双工实时打断（Full-Duplex）</string>
+    <string name="toggle_voice_duplex_sub">播报时同步开启硬件回声消除监听，开口说话即可自然打断</string>
+    <string name="toggle_voice_fallback">云端失败自动回退系统原生语音</string>
+    <string name="toggle_voice_fallback_sub">无密钥或网络波动时无缝降级至本机系统听写与朗读</string>
+    <string name="action_save_voice_settings">保存语音通道配置</string>
+    <string name="msg_voice_settings_saved">语音通道配置已保存</string>
+
+    <string name="voice_live_duplex_on">全双工</string>
+    <string name="voice_live_duplex_off">半双工</string>
+    <string name="voice_live_effort_fmt">思考·%1$s</string>
+    <string name="voice_live_phase_listening">正在倾听…</string>
+    <string name="voice_live_phase_transcribing">正在识别你的话语…</string>
+    <string name="voice_live_phase_thinking">正在思考回应…</string>
+    <string name="voice_live_phase_speaking">%1$s 正在回应…</string>
+    <string name="voice_live_need_mic_perm">开启语音需要麦克风权限</string>
+    <string name="voice_live_grant_mic">轻触光环，允许使用麦克风</string>
+    <string name="voice_live_tap_orb_hint">直接开口交谈，随时轻触中央光环打断或发送</string>
+
+    <!-- Phase D2: Smart Gallery v2 & Pluggable Notebook Skills -->
+    <string name="gallery_date_today">今天</string>
+    <string name="gallery_date_yesterday">昨天</string>
+    <string name="gallery_chip_retouch">修图建议</string>
+    <string name="gallery_chip_story">回忆随记</string>
+    <string name="gallery_story_saved_msg">已保存为新笔记本随记</string>
+
+    <string name="notebook_skills_btn">工具 (%1$d)</string>
+    <string name="notebook_skills_sheet_title">写作工具</string>
+    <string name="notebook_skill_badge_local">本地离线</string>
+    <string name="notebook_skill_badge_ai">AI 技能</string>
+    <string name="notebook_skill_run">执行</string>
+    <string name="cord_collapse">收起会话列表</string>
+    <string name="cord_expand">展开会话列表</string>
+    <string name="gallery_remove_selection">取消选中</string>
+</resources>

@@ -1,0 +1,6 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="widget_unavailable">暂时无法读取摘要，请打开信息中心</string>
+    <string name="widget_open_inbox">打开信息中心</string>
+    <string name="widget_refresh">刷新</string>
+</resources>

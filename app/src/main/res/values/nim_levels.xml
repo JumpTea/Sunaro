@@ -1,0 +1,26 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_write_hint">检查邮箱地址和内容，或输入「写邮件」打开草稿。</string>
+    <string name="nim_pick_reply">选好邮箱后打开原信，点「起草回复」就能看到你写的内容。</string>
+    <string name="nim_sender_empty">请到「管理邮箱」连接能发信的账号，回复邮件还需要能收信。</string>
+    <string name="nim_sender">从哪个邮箱发？</string>
+    <string name="nim_write_scope">保存后就能核对发送。确认前不会发出，离开时只保留已保存的内容。</string>
+    <string name="nim_level">全局智能程度</string>
+    <string name="nim_quiet">按需响应</string>
+    <string name="nim_remind">适时提醒</string>
+    <string name="nim_level_active">主动帮忙</string>
+    <string name="nim_quiet_detail">完整显示回答，手动轮流说话。Nim 只在应用内提醒，不后台查信。</string>
+    <string name="nim_remind_detail">边写边显示回答，语音自动轮流。Nim 发通知，邮件按需查。</string>
+    <string name="nim_level_active_detail">启用当前模型、云端语音、通知、后台查信和主动跟进（含联合思考）；不限本地每日模型次数，可能产生费用。联合思考会加密留存最多 12 条新线索（每条 220 字，7 天后检查时清除），每次向模型发送最多 3 条及上次建议，可能计费。不会自动上传全部主聊天历史、照片或私有文件。可在 Nim 设置中随时关闭，关闭后可手动恢复，不会自动重新开启。</string>
+    <string name="nim_custom_level">你已单独调整偏好，切换档位会重新应用这一组设置。</string>
+    <string name="initiative_model">模型聊天与跟进</string>
+    <string name="initiative_combined">模型聊天、跟进与联合思考</string>
+    <string name="initiative_allow">同意并开启</string>
+    <string name="initiative_keep">暂不开启</string>
+    <string name="initiative_granted">已授权 · %1$s</string>
+    <string name="initiative_manage">可在 Nim 设置的高级选项中单独关闭。可随时调整模型和每日用量。</string>
+    <string name="initiative_pending">连接模型后可选聊天与跟进，最高档还可开启联合思考。</string>
+    <string name="nim_quiet_channel">系统允许通知，但此渠道可能不显示横幅。可在系统里开启弹出提醒。</string>
+    <string name="nim_test_banner">试发一条通知</string>
+    <string name="nim_test_banner_text">这是一条测试通知，点此打开 Nim。</string>
+</resources>

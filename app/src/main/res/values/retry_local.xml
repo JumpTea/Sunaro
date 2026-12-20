@@ -1,0 +1,8 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="retry_local_brief">本次未执行或外发。请点「＋」里的「摘录分析」，粘贴原文。</string>
+    <string name="retry_local_device">本次未执行或外发。请点「＋」里的「本机状态」。</string>
+    <string name="retry_local_mail">本次未执行或外发。请点「＋」里的「邮件」。</string>
+    <string name="retry_local_nim">本次未执行或外发。请打开 Nim 查看或新建提醒和清单。</string>
+    <string name="retry_local_command">旧指令没有执行或外发。现在仍需要操作，请重新输入指令。</string>
+</resources>

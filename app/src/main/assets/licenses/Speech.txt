@@ -1,0 +1,5 @@
+Vosk Android 0.3.75 and vosk-model-small-cn-0.22
+Copyright Alpha Cephei, https://alphacephei.com/vosk/
+Java Native Access 5.18.1
+Copyright JNA contributors, https://github.com/java-native-access/jna
+Used under the Apache License 2.0. See Apache-2.0.txt.

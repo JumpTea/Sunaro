@@ -1,0 +1,43 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="research_title">研究资料 · 已选 %1$d 份</string>
+    <string name="research_append">补充资料 · 新增 %1$d 份</string>
+    <string name="research_remaining">还可加入 %1$d 份，共 %2$d 字</string>
+    <string name="research_info">可手动添加 %1$d 份不同资料，合计最多 %2$d 字。确认项目后，所选内容和出处将随每一步发给项目模型。</string>
+    <string name="research_reserved">已为补查预留 %1$d 份、%2$d 字。</string>
+    <string name="research_full">手动添加的资料已达上限。</string>
+    <string name="research_exceeded">已超出上限。请移除部分资料，或减少自动补查的站点。</string>
+    <string name="research_label">本地资料名称</string>
+    <string name="research_excerpt">粘贴或导入正文 · 最多 4000 字</string>
+    <string name="research_add">加入项目</string>
+    <string name="research_remove">移除资料</string>
+    <string name="research_scope">仅将下方检索词发送至选中的公开网站，各查一次。网站可看到网络地址。百科按检索词选择中英文，论文建议用英文。不会自动发送聊天、目标或文件。</string>
+    <string name="research_words">公开检索词</string>
+    <string name="research_wiki">Wikipedia</string>
+    <string name="research_arxiv">arXiv</string>
+    <string name="research_search">确认检索</string>
+    <string name="research_stop">停止检索</string>
+    <string name="research_error">%1$s 检索失败，请检查网络或稍后重试。</string>
+    <string name="research_empty">未找到可用片段，试试其他关键词。</string>
+    <string name="research_verify">点卡片查看全文片段。编号仅对应资料，请自行核对结论和原文。</string>
+    <string name="research_missing">引用缺失、遗漏补查来源或编号不匹配，已停止自动推进。可补充要求后重新生成。</string>
+    <string name="research_open">浏览器查看原文</string>
+    <string name="research_browser_error">无法打开浏览器，可复制上方地址。</string>
+    <string name="research_grant">允许 Nim 自行补查一轮</string>
+    <string name="research_grant_info">确认项目后，Nim 可在有剩余步骤时，每站只发送一次对应检索词，每站最多 3 份新片段自动交给下一步的模型。模型也会看到检索词。仍按项目步数计费。未开启时由你手动补查。</string>
+    <string name="research_pending">已允许一次补查 · %1$s · %2$s</string>
+    <string name="research_used">已使用补查许可 · %1$s · %2$s</string>
+    <string name="research_room">请为补查预留至少一份资料和 2400 字空间。</string>
+    <string name="research_over">资料重复或超出当前上限，请缩短选段或移除部分新增资料。</string>
+    <string name="research_retry">补查失败，已停止。可手动追加资料并补充要求。</string>
+    <string name="research_no_more">没有找到新资料。请调整检索词后手动补充。</string>
+    <string name="research_pair">同时对照 %1$s</string>
+    <string name="research_pair_info">两站各查一次，各自只收到对应的检索词。模型可见两组词和最多 6 份材料。某站失败时会标明缺口，用另一站的新资料继续。</string>
+    <string name="research_pair_room">两站对照需要预留至少两份资料和 3600 字空间。</string>
+    <string name="research_private">请去掉可能包含私人信息、链接或隐藏字符的检索词。</string>
+    <string name="research_site_words">%1$s 检索词</string>
+    <string name="research_report">补查记录</string>
+    <string name="research_failed_site">检索失败</string>
+    <string name="research_empty_site">无新增材料</string>
+    <string name="research_site_result">%1$s · %2$s\n%3$s</string>
+</resources>

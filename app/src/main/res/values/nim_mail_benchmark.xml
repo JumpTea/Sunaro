@@ -1,0 +1,23 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_self">我</string>
+    <string name="nim_banner_settings">调整顶部横幅与声音</string>
+    <string name="nim_mail_day">%1$s · %2$d 封（按本地发件时间，仅统计已加载且日期可识别的匹配邮件）</string>
+    <string name="nim_mail_range">%1$s 至 %2$s</string>
+    <string name="nim_mail_finish">查完本次范围并汇总（每账号最多 100 封）</string>
+    <string name="nim_mail_sender">%1$s 发来：%2$s</string>
+    <string name="nim_watch_new">有新邮件，请在 Nim 中查信。</string>
+    <string name="nim_watch">新信提醒与发前确认</string>
+    <string name="nim_watch_enabled">已启用自动回执 · 管理</string>
+    <string name="nim_watch_notice">最高档约每半小时检查新信，自动回复最多查最近 100 封，系统可能延迟。首次检查后只处理新信。暂停邮箱会关闭提醒和回执，换码会关闭回执。</string>
+    <string name="nim_watch_alert">在 Nim 中提醒新信。应用外提醒还需开启 Nim 通知和系统权限，不显示邮件内容。</string>
+    <string name="nim_watch_auto">对指定联系人关闭逐封确认，后台自动回复</string>
+    <string name="nim_watch_target">指定联系人邮箱</string>
+    <string name="nim_watch_scope">仅限发件地址与退信地址相符的普通新信，地址可能被冒用。每个账号每天最多一次，累计最多 256 次。不处理回复或群发标记。普通回执：您好，邮件已收到。这是自动回执，请勿回复。</string>
+    <string name="nim_watch_enable">授权自动发送</string>
+    <string name="nim_watch_save">保存</string>
+    <string name="nim_watch_unknown">上次发送结果不明，自动回复已暂停，不会重发。请核对已发送邮件。</string>
+    <string name="nim_watch_reviewed">我已核对已发送邮件。重新授权后只处理下次检查之后的新信，不补发旧回执。</string>
+    <string name="nim_watch_read">在本机读取符合条件的纯文本，按内容回复。正文不发给模型。</string>
+    <string name="nim_watch_variants">会议或邀约回复「已收到你的安排，具体时间和是否参加还需本人确认。」提问回复「已收到你的问题，具体答复请以本人回复为准。」均附自动回执说明。其他用普通回执，正文无法核对时不发送。</string>
+</resources>

@@ -1,0 +1,25 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <color name="preference_on">#278657</color>
+    <string name="preference_memory_title">慢慢了解你</string>
+    <string name="preference_memory_context">记忆与对话</string>
+    <string name="preference_memory_cloud">单独授权</string>
+    <string name="preference_memory_cloud_name">云端整理记忆</string>
+    <string name="preference_cloud_tools">允许模型帮忙</string>
+    <string name="preference_memory_schedule">整理时间</string>
+    <string name="preference_memory_defer">按本机状态暂缓整理</string>
+    <string name="preference_memory_defer_hint">省电、低电量、手机发热或内存、存储紧张时，稍后再整理。最近 12 条调度记录只留在手机上，可在「本机状态」清空。手动整理不受影响。</string>
+    <string name="preference_memory_local">本机</string>
+    <string name="preference_memory_remote">云端</string>
+    <string name="preference_nim_title">离开后，我可以接着想</string>
+    <string name="preference_nim_notify">只提示有新来信，不显示正文。</string>
+    <string name="preference_nim_schedule">夜间安静</string>
+    <string name="preference_nim_hours">22:00 至次日 08:00，仅在应用内更新提醒和清单。</string>
+    <string name="preference_nim_model">聊天与主动跟进</string>
+    <string name="preference_nim_offline">本机提醒和清单随时可用</string>
+    <string name="preference_account">DeepSeek 账号</string>
+    <string name="preference_nim_system_blocked">系统已关闭通知，目前只能在这里读信。允许系统通知后，Nim 会按你保存的选择恢复提醒。</string>
+    <string name="preference_nim_open_system">打开通知设置</string>
+    <string name="preference_nim_disable">关闭 Nim 的通知提醒</string>
+    <string name="preference_nim_settings_failed">无法打开通知设置，请在手机设置中找到 Sunaro 的通知选项。</string>
+</resources>

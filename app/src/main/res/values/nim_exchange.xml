@@ -1,0 +1,27 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="receipt_source_title">电脑回执节选 · 来源未验证</string>
+    <string name="receipt_source_row">电脑回执 · %1$s</string>
+    <string name="receipt_complete">我已审核回执，标为完成</string>
+    <string name="receipt_review">核对即将导出的明文</string>
+    <string name="receipt_back">返回编辑</string>
+    <string name="receipt_import">确认接收，加入待审核</string>
+    <string name="receipt_discard">放弃预览，保留待收任务</string>
+    <string name="receipt_preview">回执预览 · %1$d 字</string>
+    <string name="receipt_deadline">%1$s · 有效至 %2$s</string>
+    <string name="receipt_validated">核对了编号与原文件摘要。确认接收后，本次编号不能重复使用。接收不会启动项目、访问链接或发送给模型。</string>
+    <string name="receipt_read_error">无法读取文件。请在本机目录重新选择可读的 JSON 文件。</string>
+    <string name="receipt_write_error">未能写完文件。请检查空间和权限，删除可能残留的明文副本后重新导出。</string>
+    <string name="receipt_rollback_error">写入失败，待收任务仍在。请撤销待收回执并删除残留的明文文件，再重新导出。</string>
+    <string name="receipt_expired">任务已过期或时钟不一致。请核对两端时间，撤销后重新导出。</string>
+    <string name="receipt_version">回执版本不匹配。请用支持协议 1 的电脑工具重新生成。</string>
+    <string name="receipt_format">回执格式不符。请使用电脑生成的 UTF-8 JSON 原文件。</string>
+    <string name="receipt_size">回执超过 32 KiB。请拆分材料，重新导出。</string>
+    <string name="receipt_output">回执为空、超过 12000 字或含无效字符。请核对材料后重新生成。</string>
+    <string name="receipt_mismatch">编号或原文件摘要不符。请选择当前任务对应的回执，勿编辑导出的文件。</string>
+    <string name="receipt_invalid">每份材料须为 1 至 4000 字的纯文字。请缩短或移除无效字符。</string>
+    <string name="receipt_obsolete">任务已接收、撤销或变更。请核对当前任务，避免重复导入。</string>
+    <string name="receipt_done">已收到回执。请在下方项目列表中打开并审核内容。</string>
+    <string name="receipt_cancel_info">撤销后将拒收该编号，外部明文副本仍需手动删除。</string>
+    <string name="receipt_confirm_cancel">确认撤销</string>
+</resources>

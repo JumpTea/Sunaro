@@ -1,0 +1,21 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="reply_answer">回答问题</string>
+    <string name="reply_revise">提修改意见</string>
+    <string name="reply_check">查看补查请求</string>
+    <string name="reply_choose">选资料并回复</string>
+    <string name="reply_searching">正在检索，停止后不会自动重试。</string>
+    <string name="reply_search_failed">这次补查未完成。可手动加入资料后回复。</string>
+    <string name="reply_search_cancelled">已停止检索，不会自动重试。已发出的请求无法撤回。</string>
+    <string name="reply_search_empty">没有找到新资料。可换个词手动检索。</string>
+    <string name="reply_search_saved">已加入 S%1$d · 点按移除</string>
+    <string name="reply_length">%1$d / %2$d 字</string>
+    <string name="reply_added">已新增 %1$d 份资料，本轮共发送 %2$d 份</string>
+    <string name="reply_scope">将项目目标、全部已选资料与出处、阶段进展及这段回复发给 %1$s。回复将替换上次补充，重新授权最多 %2$d 步，与主动思考共享额度，每步可能计费。补查需另行确认。</string>
+    <string name="reply_interval">仅在需要时按原间隔跟进 · %1$s</string>
+    <string name="reply_changed">项目或授权已变更。请先复制回复，再打开最新项目核对。</string>
+    <string name="reply_failed">未能确认提交结果。请核对项目进度、模型授权和本机存储，再决定是否重试。</string>
+    <string name="reply_queuing">正在安排…</string>
+    <string name="reply_sources">展开项目内容 · %1$d 份资料</string>
+    <string name="reply_collapse">收起项目内容</string>
+</resources>

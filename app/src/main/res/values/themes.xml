@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <style name="Theme.Sunaro.Base" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_boot_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="Theme.Sunaro" parent="Theme.Sunaro.Base" />
+</resources>

@@ -1,0 +1,41 @@
+name: 功能请求 · Feature Request
+description: 提出新场景、新连接器、自动化能力或产品体验建议
+title: "[Feature]: "
+labels: ["type:feature", "status:needs-triage"]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 你想解决什么真实场景？
+      description: 讲讲你在手机上想自动化或简化哪一件事，以及现在哪一步最费力
+      placeholder: "例如：每天早上出门前希望自动结合天气、日程和未读邮件提醒我……"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你期望的交互或能力形态
+      placeholder: "尽量说明离线/本地优先边界、权限要求以及是否需要二次确认"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 建议归属模块
+      options:
+        - "area:nim (Nim 智能体与项目)"
+        - "area:digest (消息中枢与摘要)"
+        - "area:connectors (邮箱 / MCP / OAuth / 跨端)"
+        - "area:voice-vision (实时语音与视觉)"
+        - "area:memory (本地记忆与自进化)"
+        - "area:world-device (设备控制与智能家居)"
+        - "area:ui-theme (界面交互与主题)"
+        - "area:docs-dx (文档与开发者生态)"
+    validations:
+      required: true
+  - type: checkboxes
+    id: help_pr
+    attributes:
+      label: 参与意向（可选）
+      options:
+        - label: 如果设计达成一致，我愿意尝试提交 PR 一起实现

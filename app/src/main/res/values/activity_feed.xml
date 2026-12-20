@@ -1,0 +1,14 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="feed_recent">最近</string>
+    <string name="feed_pending">待决定 %1$d</string>
+    <string name="feed_thoughts">线索</string>
+    <string name="feed_clear">暂时没有需要你决定的事。</string>
+    <string name="feed_empty">开始一个项目，或留下第一条线索，进展会显示在这里。</string>
+    <string name="feed_more">查看更早的活动</string>
+    <string name="feed_request">Nim 想查阅 %1$s</string>
+    <string name="feed_consent">请检查检索词中是否包含隐私。只向 %1$s 发送上面的词一次，最多保存三条新片段。请查看资料，确认继续后才会交给模型。拒绝将暂停项目。</string>
+    <string name="feed_allow">允许检索一次</string>
+    <string name="feed_decline">拒绝并暂停</string>
+    <string name="feed_candidates">检索结果仅保存在本机。点「加入项目」选取资料，填写补充要求并确认后发送。未选资料会在继续或完成时清除。</string>
+</resources>

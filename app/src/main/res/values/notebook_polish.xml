@@ -1,0 +1,35 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="note_load_title">暂时打不开笔记本</string>
+    <string name="note_load_index">无法读取笔记目录。已保留原文件和已有备份，暂停写入。请检查本机存储是否可用，再重新读取。</string>
+    <string name="note_load_body">上次打开的正文无法读取，或与目录不符。为保护原文已暂停写入。请检查本机存储，再重新读取。</string>
+    <string name="note_load_still_failed">仍然无法读取。请保留应用数据，在恢复原文件后重试。</string>
+    <string name="note_load_retry">重新读取</string>
+    <string name="note_load_back">返回首页</string>
+    <string name="note_status_saving">保存中…</string>
+    <string name="note_status_failed">草稿尚未保存。请检查存储空间，关闭应用可能丢失修改。</string>
+    <string name="note_save_retry">重试保存</string>
+    <string name="note_write_failed">未完成操作。请检查存储空间和笔记状态后重试。</string>
+    <string name="note_edited">已保存在本机</string>
+    <string name="note_word_count">%1$d 字 · 约 %2$d 分钟阅读</string>
+    <string name="note_start">写下第一句话。点上方标题可以新建或切换笔记。</string>
+    <string name="note_review">查看改稿</string>
+    <string name="note_review_help">先核对原文与建议。替换或追加后可在本次使用中撤销。「仅保留对话」会放弃建议稿，关闭预览可稍后处理。</string>
+    <string name="note_review_empty">正文为空</string>
+    <string name="note_review_original">当前正文</string>
+    <string name="note_review_candidate">建议稿</string>
+    <string name="note_review_changed">笔记已更改。请返回后重新核对。</string>
+    <string name="note_review_replace">确认替换「%1$s」的当前正文？</string>
+    <string name="note_review_waiting">请先处理待确认的改稿，再请求新建议。</string>
+    <string name="note_chat_hint">可以告诉我想怎么改。使用云端服务时，笔记标题和正文前 4000 字会随请求发送，可能产生费用。</string>
+    <string name="note_return">返回正文</string>
+    <string name="note_export_scope">导出包含当前标题与正文。请确认分享对象或剪贴板同步范围。</string>
+    <string name="note_export_fail">导出失败，请检查存储空间或可用的分享应用。</string>
+    <string name="note_untitled">暂无笔记，点「新建笔记」开始写作。</string>
+    <string name="note_no_match">没有匹配的笔记。试试更短的标题或摘要关键词。</string>
+    <string name="note_search_clear">清空笔记搜索</string>
+    <string name="note_menu">「%1$s」的更多操作</string>
+    <string name="note_delete_title">删除笔记</string>
+    <string name="note_delete_body">确认删除「%1$s」吗？删除后无法恢复。</string>
+    <string name="note_max_title">标题最多 64 字</string>
+</resources>

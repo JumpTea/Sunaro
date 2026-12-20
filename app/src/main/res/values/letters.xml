@@ -1,0 +1,30 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string-array name="mail_names">
+        <item>汐芽</item>
+        <item>啵啵</item>
+        <item>绵星</item>
+    </string-array>
+    <string name="mail_title">Nim 来信</string>
+    <string name="mail_unread">有新来信，点开看看</string>
+    <string name="mail_local">留意主页的新想法</string>
+    <string name="mail_scope">只用开启后的普通文字提问，默认留一条。不开模型时在本机处理。开启模型后可发给它跟进。关闭会清除线索。</string>
+    <string name="mail_cloud">用模型聊天和跟进</string>
+    <string name="mail_target">%1$s\n发去开启后最近 6 条来信对话，主动跟进另带一段最多 220 字的线索。手动和后台都可能计费。关闭会清除 Nim 专属记忆和已授权的工作指令。</string>
+    <string name="mail_config">想和 Nim 聊天，可以先在应用设置里连接模型。</string>
+    <string name="mail_limit">后台模型每天最多 %1$d 次 · 调整</string>
+    <string name="mail_notify">应用外也通知我</string>
+    <string name="mail_notifications_denied">系统未允许通知，仍可在这里读信。</string>
+    <string name="mail_settings">Nim 设置</string>
+    <string name="mail_prompt">和 Nim 说点什么</string>
+    <string name="mail_thinking">正在想…</string>
+    <string name="mail_back">返回主页</string>
+    <string name="mail_reason">来自之前的对话线索</string>
+    <string name="mail_clear">清空来信与思考记录</string>
+    <string name="mail_clear_info">本机加密保留最近 80 条来信。清空也会删除全部项目、阶段成果、专属记忆、工作指令与待收回执，停止后续运行，无法恢复。已消耗的次数仍会计入今天的上限。</string>
+    <string name="mail_failed">未完成。请检查模型授权、网络和本机空间。不会自动重发。</string>
+    <string name="mail_choice">「%1$s」\n试着划掉一个最容易后悔的选项。还剩两个的话，先试能反悔的那个。</string>
+    <string name="mail_plan">之前你提到「%1$s」\n现在不方便的话，我可以晚点再提醒你。</string>
+    <string name="mail_interest">你提过「%1$s」\n可以先留十分钟试一试。想多做一点的时候再继续。</string>
+    <string name="mail_today">今天已尝试后台模型请求 %1$d 次</string>
+</resources>

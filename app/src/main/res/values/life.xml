@@ -1,0 +1,19 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="welcome_appearance">换个主题</string>
+    <string name="welcome_hi">你好，我是 Solano</string>
+    <string name="welcome_hint">先试一件小事吧。</string>
+    <string name="welcome_digest">帮我提取消息重点</string>
+    <string name="welcome_remind">让 Nim 到点提醒我</string>
+    <string name="welcome_lights">试试说「开灯」</string>
+    <string name="welcome_start">直接开始</string>
+    <string name="welcome_local">无需登录，用到时再授权。</string>
+    <string name="splash_corona">日冕</string>
+    <string name="splash_corona_description">暖光舒展开来，轻点即可跳过。全程静音。</string>
+    <string name="life_digest">消息摘要</string>
+    <string name="life_digest_hint">重点和待办</string>
+    <string name="life_home_hint">试试开灯</string>
+    <string name="life_talk">想让我帮你做点什么？</string>
+    <string name="life_quiet">有 %1$d 条消息等你看</string>
+    <string name="life_agenda">还有 %1$d 件待办</string>
+</resources>

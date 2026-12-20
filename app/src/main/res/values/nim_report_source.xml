@@ -1,0 +1,18 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="report_source_choose">从已完成的项目选取片段</string>
+    <string name="report_source_empty">还没有可选成果。在项目里审核报告并标为完成后，就能在这里选取。</string>
+    <string name="report_source_previous">旧项目引用</string>
+    <string name="report_source_title">已审核成果节选</string>
+    <string name="report_source_notice">长按选择一段文字。填入后仍可编辑，点「加入项目」并确认项目后，才会发给该项目所选的模型服务。副本独立保存，删除原项目不会删除副本。</string>
+    <string name="report_source_check">旧引用仅指原项目。请检查节选中是否有个人信息或链接。</string>
+    <string name="report_source_back">重新选择成果</string>
+    <string name="report_source_changed">原成果已变更或没有可用正文，请重新选择。</string>
+    <string name="report_source_fill">填入所选片段 · %1$d 字</string>
+    <string name="report_source_preview">节选预览</string>
+    <string name="report_source_limit">请选取不超过 4000 字的有效片段。</string>
+    <string name="report_source_replace">替换待加入的资料？</string>
+    <string name="report_source_warning">当前资料名称和正文还未加入项目。替换后这两处编辑将丢失。</string>
+    <string name="report_source_confirm">替换并填入</string>
+    <string name="report_source_keep">保留编辑</string>
+</resources>

@@ -1,0 +1,13 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="plan_used">本次授权已占用 %1$d / %2$d 步</string>
+    <string name="plan_history">已产出阶段草稿</string>
+    <string name="plan_next">计划中的下一步</string>
+    <string name="plan_user">按你调整的顺序</string>
+    <string name="plan_line">%1$d · %2$s</string>
+    <string name="plan_edit">调整后续计划</string>
+    <string name="plan_info">每行一项，最多 %1$d 项，每项不超过 100 字且不重复。保存后随下一步发送给项目模型，沿用原时间和额度。编辑时调度仍在继续。</string>
+    <string name="plan_input">接下来希望拿到什么成果</string>
+    <string name="plan_save">确认调整</string>
+    <string name="plan_spent">本轮步数已用完。若要再试，请填写补充要求并重新确认。</string>
+</resources>

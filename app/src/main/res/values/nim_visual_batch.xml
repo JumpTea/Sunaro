@@ -1,0 +1,11 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nv_jump">PDF 页码</string>
+    <string name="nv_go">跳到该页</string>
+    <string name="nv_keep">选入对比，再选其他图片或页（最多四张）</string>
+    <string name="nv_selected">本次仅分析下方已选图片。要加入上方预览，请先点选入对比。</string>
+    <string name="nv_remove">移除图 %1$d %2$s</string>
+    <string name="nv_next">将回复前 300 字带入下个问题</string>
+    <string name="nv_unavailable">文件已无法读取，整组图片均未发送。请重新选择文件并核对页面。</string>
+    <string name="nv_missing">第 %1$s 页未提取到文字。可在「图片与 PDF 页面」中核对原页。</string>
+</resources>

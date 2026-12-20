@@ -1,0 +1,5 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="settings_pair">%1$s · %2$s</string>
+    <string name="settings_show_all">查看全部设置</string>
+</resources>

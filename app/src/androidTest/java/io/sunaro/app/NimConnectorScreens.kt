@@ -1,0 +1,247 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app
+
+import android.app.Instrumentation
+import android.content.Context
+import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import io.sunaro.app.ui.home.HomeDrawerContainer
+import io.sunaro.app.ui.letters.LocalSpeechInput
+import io.sunaro.app.ui.shell.PageDeck
+import io.sunaro.app.ui.shell.ShellPhase
+import io.sunaro.app.ui.letters.SpeechInput
+import io.sunaro.app.ui.letters.SpeechRoute
+import io.sunaro.app.ui.letters.SpeechSession
+import io.sunaro.app.ui.shell.MainNavigation
+import io.sunaro.app.ui.shell.LocalNavigation
+import io.sunaro.app.ui.shell.MainTab
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.PixelCopy
+import android.view.accessibility.AccessibilityNodeInfo as Node
+import androidx.activity.compose.setContent
+import io.sunaro.app.appearance.AppearanceConfig
+import io.sunaro.app.appearance.OfficialPresets
+import io.sunaro.app.core.mail.*
+import io.sunaro.app.ui.MainActivity
+import io.sunaro.app.ui.letters.ConnectorChat
+import io.sunaro.app.ui.letters.LettersScreen
+import io.sunaro.app.ui.shell.SunaroViewModel
+import io.sunaro.app.ui.theme.SunaroTheme
+import java.io.File
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.*
+
+/** Uses the production composable and controller with an in-memory provider. No network or personal data. */
+internal fun Instrumentation.connectorScreens(activity: MainActivity, interaction: String? = null) {
+    val media = if (interaction in listOf("media", "file")) HomeAttachmentLab(activity).apply { checkRequests() } else null
+    val account = MailAccount("sample", if (interaction == null) "demo@example.org" else "nimfixture@qq.com", MailCheck.OK, MailCheck.OK, 0,
+        alerts = interaction == "arrival", watchId = if (interaction == "arrival") "watch" else "")
+    val key = InboxKey(account.id, account.version, 10)
+    val now = ZonedDateTime.now().withHour(10).withMinute(30)
+    val headers = listOf("明天的项目会议" to "林夏", "请确认设计稿" to "设计组", "新书已发货" to "书店")
+        .mapIndexed { i, (subject, sender) ->
+            InboxHeader(key, 3L - i, subject, sender, now.minusMinutes(i * 20L).format(DateTimeFormatter.RFC_1123_DATE_TIME))
+        }
+    val sent = java.util.concurrent.CopyOnWriteArrayList<MailDraft>()
+    var saved = MailCredential(account, "fixture", watch = WatchState(notice = if (account.alerts) "notice" else ""))
+    val accounts = MailAccounts(object : MailVault {
+        override fun load() = VaultSnapshot(listOf(saved))
+        override fun write(id: String, value: MailCredential?): Boolean {
+            if (interaction == null || id != account.id || value == null) return false
+            saved = value
+            return true
+        }
+    }, object : MailProvider {
+        override suspend fun check(channel: MailChannel, address: String, code: String) = MailCheck.OK
+        override suspend fun page(account: MailAccount, code: String, cursor: InboxCursor?) = InboxPage(MailCheck.OK, headers)
+        override suspend fun body(account: MailAccount, code: String, header: InboxHeader) =
+            MailBody(MailCheck.OK, "明天下午三点开项目会，你方便参加吗？",
+                reply = ReplyOrigin(account.id, account.version, key.validity, header.uid, "lin@example.org", "<demo@example.org>"))
+        override suspend fun send(message: MailSubmission, code: String): Delivery {
+            check(interaction != null)
+            sent.add(message.letter)
+            return Delivery.UNKNOWN
+        }
+    })
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val chat = ConnectorChat(accounts, scope, { true }) { _, _ -> false }
+    chat.readSlots = { _, _ -> emptyList() }
+    fun shot(name: String) {
+        uiAutomation.waitForIdle(250, 4000)
+        Thread.sleep(650)
+        val done = CountDownLatch(1)
+        var result = -1
+        val view = activity.window.decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        PixelCopy.request(activity.window, bitmap, { result = it; done.countDown() }, Handler(Looper.getMainLooper()))
+        check(done.await(8, TimeUnit.SECONDS) && result == PixelCopy.SUCCESS)
+        File(activity.cacheDir, "connector-$name.png").outputStream().use {
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        bitmap.recycle()
+    }
+    fun say(text: String) {
+        runOnMainSync { check(chat.accept(text, HomeMailRequest.nim(text))) }
+        runBlocking { withTimeout(8000) { while (chat.busy) delay(50) } }
+    }
+    try {
+        runOnMainSync {
+            val vm = SunaroViewModel(activity.application)
+            activity.setContent {
+                SunaroTheme(if (interaction == "compact") OfficialPresets.midnightAmber else OfficialPresets.duskDaylight,
+                    AppearanceConfig(), {}) {
+                    if (interaction == "receipt") {
+                        val action = remember { io.sunaro.app.ui.letters.NimMessageActions().apply {
+                            agent[io.sunaro.app.ui.letters.MessageKey("sample", true, "辛苦啦")] = "❤️"
+                        } }
+                        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                            Column(Modifier.safeDrawingPadding().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp, androidx.compose.ui.Alignment.CenterVertically)) {
+                                io.sunaro.app.ui.letters.CallReceipt("语音通话 · 02:15\n明天下午三点有一场项目会议。")
+                                CompositionLocalProvider(io.sunaro.app.ui.letters.LocalMessageActions provides action,
+                                    io.sunaro.app.ui.letters.LocalMessageKey provides "sample") {
+                                    io.sunaro.app.ui.letters.NimBubble("辛苦啦", true, 0)
+                                }
+                                listOf("明天的日程整理好了。", "会议在下午三点。", "要提前提醒你吗？").forEachIndexed { shape, text ->
+                                    io.sunaro.app.ui.letters.NimBubble(text, false, shape)
+                                }
+                            }
+                        }
+                    } else if (interaction in listOf("navigation", "wave", "homeVoice", "homeMail", "motion") || media != null) {
+                        var tab by remember { mutableStateOf(if (interaction in listOf("wave", "file")) MainTab.NIM else MainTab.HOME) }
+                        var folded by remember { mutableStateOf(true) }
+                        val fixture = remember { LabSpeech(interaction == "homeVoice") }
+                        PageDeck(if (tab == MainTab.NIM) ShellPhase.LETTERS else ShellPhase.HOME,
+                            tab == MainTab.TOOLS) { page, tools ->
+                        val active = if (page == ShellPhase.LETTERS) MainTab.NIM else if (tools) MainTab.TOOLS else MainTab.HOME
+                        CompositionLocalProvider(LocalNavigation provides MainNavigation(active, folded, { tab = it }, { folded = it }),
+                            androidx.activity.compose.LocalActivityResultRegistryOwner provides (media ?: activity),
+                            LocalSpeechInput provides fixture,
+                            io.sunaro.app.ui.letters.LocalMailConversation provides chat) {
+                            if (active == MainTab.NIM) LettersScreen(vm, connector = chat) { tab = MainTab.HOME }
+                            else HomeDrawerContainer(showToolGuide = false, onToolGuide = {}, vm = vm,
+                                onOpenSettings = {}, onOpenWorld = {}, onLetters = { tab = MainTab.NIM },
+                                onNimQuery = { _, _ -> })
+                        }
+                        }
+                    } else LettersScreen(vm, connector = chat, modelIntent = if (interaction != "agent") null else { input, state ->
+                        val choice = when (input) {
+                            "让纸飞机飞出去吧" -> "WRITE\n这封信要寄到哪个邮箱呢？"
+                            "给我写几句问候" -> "AUTHOR"
+                            "是谁敲了我的门" -> "RECENT"
+                            "最上边那位说了啥" -> { check("共3封" in state); "READ 1" }
+                            "发新邮件" -> "WRITE"
+                            else -> error("unexpected cloud turn")
+                        }
+                        requireNotNull(io.sunaro.app.core.brain.AgentIntent.parse(choice, input, false))
+                    }, modelWriter = { instruction, prior ->
+                        check('@' !in instruction && prior?.to.orEmpty().isEmpty())
+                        when (instruction) {
+                            "自由发挥", "给我写几句问候" -> "问候\n愿你今天一切顺利。"
+                            "重新写得正式一点" -> {
+                                check(prior?.body == "愿你今天一切顺利。")
+                                "诚挚问候\n您好，祝您工作顺利。"
+                            }
+                            else -> null
+                        }
+                    }) {}
+                }
+            }
+        }
+        val letters = interaction == null || interaction in setOf(
+            "compact", "brief", "agent", "natural", "quick", "dot", "chat", "stop", "tools",
+            "compose", "long", "arrival", "wave", "file"
+        )
+        val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
+        val decor = activity.window.decorView
+        val deadline = SystemClock.uptimeMillis() + 25_000
+        var stable = 0
+        var state = ""
+        while (true) {
+            val focused = activity.hasWindowFocus()
+            val attached = decor.isAttachedToWindow
+            val laidOut = decor.isLaidOut && decor.width > 0 && decor.height > 0
+            val root = uiAutomation.rootInActiveWindow
+            val samePackage = root != null && root.packageName == activity.packageName
+            var meaningful = 0
+            var hasInput = false
+            if (samePackage && root != null) {
+                val stack = ArrayList<Node>()
+                stack.add(root)
+                while (stack.isNotEmpty()) {
+                    val current = stack.removeAt(stack.size - 1)
+                    runCatching { current.refresh() }
+                    if (current.isVisibleToUser) {
+                        if (current.isEditable) {
+                            if (current.contentDescription?.toString() in prompts) hasInput = true
+                            meaningful++
+                        } else if (!current.text?.toString().isNullOrBlank() ||
+                            !current.contentDescription?.toString().isNullOrBlank()) {
+                            meaningful++
+                        }
+                    }
+                    for (i in 0 until current.childCount) current.getChild(i)?.let { stack.add(it) }
+                }
+            }
+            val ready = focused && attached && laidOut && samePackage && meaningful > 0 && (!letters || hasInput)
+            stable = if (ready) stable + 1 else 0
+            state = "focused=$focused attached=$attached laidOut=$laidOut root=$samePackage nodes=$meaningful input=$hasInput"
+            if (stable >= 2) break
+            if (SystemClock.uptimeMillis() >= deadline) error("connector screen not ready: $state")
+            Thread.sleep(100)
+        }
+        if (interaction != null) {
+            try { NimInteraction(this, activity, chat, sent).verify(interaction) }
+            finally { media?.cleanup() }
+            return
+        }
+        shot("start")
+        say("今天有哪些邮件？")
+        check(chat.rows.size == 3)
+        shot("inbox")
+        say("第一封")
+        shot("suggest")
+        say("给第一封回，帮我委婉拒绝")
+        shot("decline")
+        say("再简短些")
+        shot("brief")
+        check(chat.canConfirmInChat)
+        say("看看明天下午三点有空吗")
+        check(chat.reply != null && chat.time.isNotEmpty())
+        shot("calendar")
+        say("告诉他明天下午三点可以")
+        check(chat.reply?.validBody == true)
+        shot("reply")
+        runOnMainSync { chat.clear() }
+        say("写邮件 lin@example.org 主题：项目日程 正文：明天下午三点见。")
+        check(chat.sender == account && chat.reply?.validTo == true)
+        shot("compose")
+    } finally {
+        scope.cancel()
+        runOnMainSync { activity.finish() }
+    }
+}
+
+private class LabSpeech(private val home: Boolean) : SpeechInput {
+    var index = 0
+    override fun route(context: Context) = SpeechRoute()
+    override fun create(status: (Int) -> Unit, partial: (String) -> Unit, level: (Float) -> Unit,
+        finish: (String?, Int?) -> Unit) = object : SpeechSession {
+        val words = listOf("早上好", "新的一天", if (home) "查看本机状态" else "查看最近邮件")[index++]
+        override fun start(context: Context, route: SpeechRoute) {
+            status(R.string.nim_dictation_listening)
+            repeat(80) { level((it * 13 % 21) / 22f) }
+            partial(words)
+        }
+        override fun stop() { finish(words, null) }
+        override fun close() = Unit
+    }
+}

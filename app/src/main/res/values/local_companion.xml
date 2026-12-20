@@ -1,0 +1,21 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="local_hello">你好，我是%1$s。可以把消息发来让我找重点，也可以直接说「半小时后提醒我休息」。</string>
+    <string name="local_requires_model">这一步需要先连接模型。原来的内容没有改动。</string>
+    <string name="local_intro">我是%1$s，现在是「%2$s」形态。</string>
+    <string name="local_handoff">可以用 DSH-GO 处理这件事。先看看要交给它的内容。</string>
+    <string name="local_offline">我现在只能做本机能处理的事。试试「整理消息」，或在设置里连接 AI。</string>
+    <string name="local_controls">要调整手机，可以直接说「开启护眼」或「关闭勿扰」。</string>
+    <string name="local_controls_safe">没有更改手机设置。</string>
+    <string name="local_world">可以直接说「开灯」，也可以先在智能家居里选一盏灯。</string>
+    <string name="local_focus">要不要留一段专心的时间？试试「25 分钟后提醒我休息」。</string>
+    <string name="local_trip">出门前先看一眼出发时间。路上顺利。</string>
+    <string name="local_interview">祝你顺利。进门前可以再想一个最能说明你长处的例子。</string>
+    <string name="local_bed">晚安。明早有事的话，现在就可以定个提醒。</string>
+    <string name="local_welcome">不客气。</string>
+    <string name="local_kind">如果有件事一直挂在心上，可以先把它记下来，晚一点再处理。</string>
+    <string name="local_info">点右上角的铃铛，可以整理一段消息，也能看最近的未接来电。</string>
+    <string name="local_capabilities">我能整理消息、列清单、到点提醒你，也能控制连好的灯。比如试试「清单：牛奶、鸡蛋、面包」。</string>
+    <string name="local_gallery">本机可以按时间查找和比对相似照片。看图描述需要先连接视觉模型。</string>
+    <string name="local_proposal">确认后再帮你调整。</string>
+</resources>

@@ -1,0 +1,140 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app
+
+import io.sunaro.app.core.brain.BrainChunk
+import io.sunaro.app.core.brain.BrainMode
+import io.sunaro.app.core.brain.BrainProvider
+import io.sunaro.app.core.brain.BrainRequest
+import io.sunaro.app.core.brain.BrainRouter
+import io.sunaro.app.core.brain.MimicBrain
+import io.sunaro.app.core.bus.SignalBus
+import io.sunaro.app.core.digest.DigestEngine
+import io.sunaro.app.core.digest.InfoBuffer
+import io.sunaro.app.core.digest.InfoItem
+import io.sunaro.app.core.digest.InfoSource
+import io.sunaro.app.core.digest.InfoSourceKind
+import io.sunaro.app.core.digest.InfoSourceRegistry
+import io.sunaro.app.core.digest.LocalDigestComposer
+import io.sunaro.app.core.evolution.AdaptiveTuner
+import io.sunaro.app.core.store.JsonStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.nio.file.Files
+
+class DigestEngineTest {
+
+    @Test
+    fun refresh_distillsCloudFencedJsonAndFallsBackOnInvalidOutput() = runBlocking {
+        val dir = Files.createTempDirectory("sunaro_digest_test").toFile()
+        try {
+            val store = JsonStore(dir)
+            val bus = SignalBus()
+            val tuner = AdaptiveTuner(store, bus)
+            val buffer = InfoBuffer(store)
+            val sources = InfoSourceRegistry().apply {
+                register(object : InfoSource {
+                    override val kind: InfoSourceKind = InfoSourceKind.NOTIFICATION
+                    override suspend fun pull(since: Long): List<InfoItem> = listOf(
+                        InfoItem(
+                            id = "i1",
+                            kind = InfoSourceKind.NOTIFICATION,
+                            sourcePkg = "com.chat",
+                            sourceLabel = "微信",
+                            title = "Alice",
+                            body = "晚上一起吃饭吗"
+                        )
+                    )
+                })
+            }
+
+            var returnMalformed = false
+            val fakeCloud = object : BrainProvider {
+                override val mode: BrainMode = BrainMode.CLOUD
+                override fun isReady(): Boolean = true
+                override fun stream(request: BrainRequest): Flow<BrainChunk> = flow {
+                    if (returnMalformed) {
+                        emit(BrainChunk.Token("not json"))
+                    } else {
+                        emit(BrainChunk.Token("```json\n{\"headline\":\"今日有1条重要邀约\",\"bullets\":[\"微信：Alice 约晚饭\"]}\n```"))
+                    }
+                    emit(BrainChunk.Done)
+                }
+            }
+
+            val engine = DigestEngine(buffer, sources, tuner, BrainRouter(fakeCloud, MimicBrain()), store) { true }
+            val cloudDigest = engine.refresh()
+            assertEquals("CLOUD", cloudDigest.mode)
+            assertEquals("今日有1条重要邀约", cloudDigest.headline)
+
+            returnMalformed = true
+            val fallbackDigest = engine.refresh()
+            assertEquals("LOCAL", fallbackDigest.mode)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun selectCloudCandidates_prioritizesUnhandledAndDiversifiesThreads() {
+        val handledUrgent = InfoItem(
+            id = "h1",
+            kind = InfoSourceKind.NOTIFICATION,
+            sourcePkg = "com.chat",
+            sourceLabel = "微信",
+            title = "已处理消息",
+            body = "ok",
+            handled = true
+        )
+        val noisyGroup = (1..5).map { idx ->
+            InfoItem(
+                id = "g$idx",
+                kind = InfoSourceKind.NOTIFICATION,
+                sourcePkg = "com.tencent.mobileqq",
+                sourceLabel = "QQ",
+                title = "技术交流群",
+                body = "消息 $idx",
+                threadKey = "qq:group1"
+            )
+        }
+        val otherContact = InfoItem(
+            id = "c1",
+            kind = InfoSourceKind.CALL_LOG,
+            sourcePkg = "android.calllog",
+            sourceLabel = "电话",
+            title = "未接来电",
+            body = "妈妈",
+            threadKey = "call:妈妈"
+        )
+        val selected = DigestEngine.selectCloudCandidates(
+            items = listOf(handledUrgent) + noisyGroup + listOf(otherContact),
+            maxItems = 10,
+            maxPerThread = 3
+        )
+        assertEquals(4, selected.size)
+        assertEquals(3, selected.count { it.threadKey == "qq:group1" })
+        assertEquals(1, selected.count { it.id == "c1" })
+        assertEquals(0, selected.count { it.id == "h1" })
+    }
+
+    @Test
+    fun localDigestComposer_respectsHandledAndCleansTitleSuffix() {
+        val noisyUnhandled = InfoItem(
+            id = "n1",
+            kind = InfoSourceKind.NOTIFICATION,
+            sourcePkg = "com.tencent.mobileqq",
+            sourceLabel = "QQ",
+            title = "设计群 (100条以上新消息)",
+            body = "今晚八点评审"
+        )
+        val digest = LocalDigestComposer.compose(listOf(noisyUnhandled))
+        val joinedBullets = digest.bullets.joinToString("\n")
+        org.junit.Assert.assertTrue(joinedBullets.contains("设计群"))
+        org.junit.Assert.assertFalse(joinedBullets.contains("100条以上新消息"))
+
+        val allHandled = LocalDigestComposer.compose(listOf(noisyUnhandled.copy(handled = true)))
+        org.junit.Assert.assertTrue(allHandled.headline.contains("均已处理"))
+    }
+}

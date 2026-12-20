@@ -1,0 +1,21 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="whale_switch_error">没能保存这次切换，原来的伙伴还在。</string>
+    <string name="whale_bound">只用 DeepSeek，聊天与记忆单独保存。</string>
+    <string name="whale_unbound">大肥鱼只用 DeepSeek。登录后就能一起聊，其他伙伴的设置会保留。</string>
+    <string name="whale_memory_title">只告诉大肥鱼</string>
+    <string name="whale_memory_description">这里的内容只会随大肥鱼的普通对话发给 DeepSeek。临时对话不用，也不会自动从其他聊天摘录。</string>
+    <string name="whale_memory_hint">例如，叫我小满，喜欢轻松一点的回答。</string>
+    <string name="whale_memory_counter">%1$d / %2$d</string>
+    <string name="whale_memory_clear">清空专属记忆</string>
+    <string name="whale_memory_save">保存记忆</string>
+    <string name="whale_memory_saved">已保存，可在这里修改或删除。</string>
+    <string name="whale_memory_removed">已清空记忆，原聊天记录仍在。</string>
+    <string name="whale_memory_undo">撤销</string>
+    <string name="whale_memory_error">没有保存，请重新打开后再试。</string>
+    <string name="whale_voice_title">用 DeepSeek 和大肥鱼说话</string>
+    <string name="whale_voice_note">大肥鱼的语音只通过 DeepSeek 账号处理。语音和画面原件不保存，普通对话保留问答文字。</string>
+    <string name="whale_voice_return">回到聊天</string>
+    <string name="whale_vision_note">请先在模型设置开启「用 DeepSeek 账号看图」。</string>
+    <string name="whale_login_hint">大肥鱼只用 DeepSeek，连接后可继续发送。草稿已保留。</string>
+</resources>

@@ -1,0 +1,5 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="voice_connection_invalid">请使用 HTTPS 地址，不附加账号或参数，并检查密钥是否完整。</string>
+    <string name="voice_connection_not_saved">语音设置保存失败，请确认设置后再试。</string>
+</resources>

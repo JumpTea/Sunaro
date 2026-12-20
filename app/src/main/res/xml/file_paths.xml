@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<paths>
+    <cache-path
+        name="shared_exports"
+        path="exports/" />
+    <cache-path name="chat_captures" path="chat-captures/" />
+</paths>

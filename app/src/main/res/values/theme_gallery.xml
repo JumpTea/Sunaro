@@ -1,0 +1,7 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="theme_gallery_back">返回并保留原主题</string>
+    <string name="theme_gallery_apply">应用「%1$s」</string>
+    <string name="theme_gallery_dusk_preview">正在预览暮色。应用后跟随系统，现在会显示晨光。</string>
+    <string name="theme_gallery_day_preview">正在预览晨光。应用后跟随系统，现在会显示暮色。</string>
+</resources>

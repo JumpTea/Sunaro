@@ -1,0 +1,74 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nw_not_done">已核实未执行，返回准备</string>
+    <string name="nw_cancel">清除队列，已交接的操作不受影响</string>
+    <string name="nw_more">添加下一步</string>
+    <string name="nw_tool">当前工具 · %1$s ▾</string>
+    <string name="nw_plan">将这 %1$d 步加入队列</string>
+    <string name="nw_example">每行写一步，如「日历：讨论方案」「短信 12345 同上」「等1、2完成后，Slack 会议已安排」。「同上」复制加入时的文字，并等待上一步核实。</string>
+    <string name="nw_use">按常用顺序选择工具 · %1$s</string>
+    <string name="nw_past">开始时间已过，请移除并重新核对。</string>
+    <string name="nw_inputs">从已审核的报告或邮件通知选取</string>
+    <string name="nw_empty">没有已审核报告，或已授权的邮件通知中没有明确的未来时间。</string>
+    <string name="nw_meeting">加入日历队列，交接时复核原通知</string>
+    <string name="nw_report">使用报告正文 · %1$s</string>
+    <string name="nw_busy">与已知忙碌时间重叠</string>
+    <string name="nw_no_match">已读取的时段未见冲突，请在日历复核</string>
+    <string name="nw_unchecked">未获得忙闲信息，请在日历复核</string>
+    <string name="nw_meeting_time">%1$s 开始 · 预计一小时
+%2$s</string>
+    <string name="nw_adding">正在保存</string>
+    <string name="nw_created">已保存，可在 Nim 清单中勾选或设置十分钟后查漏。</string>
+    <string name="nw_checklist">保存为本机待办清单</string>
+    <string name="nw_learn">在本机学习常用顺序和选项。仅记最近 15 步的工具类型及最多三次格式、页数和提醒选择。</string>
+    <string name="nw_suggest">以下顺序重复两次后，又在后续步骤中匹配了一次。保存后只帮你选工具，每次重新填写内容。
+%1$s</string>
+    <string name="nw_accept">保存常用顺序</string>
+    <string name="nw_rollback">撤销上次保存</string>
+    <string name="nw_history">本机最近 24 条授权与任务记录</string>
+    <string name="nw_record">%1$s · %2$s · %3$s</string>
+    <string name="nw_forget">清空记录和常用顺序，停止学习</string>
+    <string-array name="nw_events">
+        <item>已授权</item><item>已撤回</item><item>准备交接，结果待核实</item>
+        <item>应用不可用</item><item>手动核实已完成</item><item>手动核实未执行</item><item>已清除队列</item>
+    </string-array>
+    <string name="nw_options">每 %1$s 小时 · %2$s 天 · 设置价格或汇总</string>
+    <string name="nw_price">目标价（元，可留空）</string>
+    <string name="nw_price_hint">匹配行只含一个明确的人民币金额时才判断。首次达到或从高处降至目标时提示。请核对原页和实际售价。</string>
+    <string name="nw_target">目标价不高于 %1$s 元</string>
+    <string name="nw_value">最近识别 %1$s 元</string>
+    <string name="nw_uncertain">未能确认唯一金额，请缩小关键词范围或查看原页。</string>
+    <string name="nw_count">本次汇总 · %1$d 次变化</string>
+    <string name="nw_before">变化前的开头
+%1$s</string>
+    <string name="nw_after">最近变化片段</string>
+    <string name="nw_add_page">添加公开网页</string>
+    <string-array name="nw_cadence">
+        <item>有变化时提醒</item><item>每天汇总变化</item><item>每周汇总变化</item><item>只在应用内查看</item>
+    </string-array>
+    <string name="nw_verify_sources">引用缺失或与资料有差异，按已确认的检索范围补查。</string>
+    <string name="nw_dismiss">忽略这次建议</string>
+    <string name="nw_first">优先处理这一步</string>
+    <string name="nw_watch_checklist">保存并在十分钟后查漏</string>
+    <string name="nw_undo_list">撤销刚保存的清单</string>
+    <string name="nw_list_saved">已保存，十分钟后只检查未完成项。</string>
+    <string-array name="nw_kinds"><item>报告格式</item><item>研究上限</item><item>网页提醒</item></string-array>
+    <string name="nw_depth">%1$d 页</string>
+    <string name="nw_proposal">已连续三次选择相同的%1$s，是否默认使用「%2$s」？只影响新建时的预选。</string>
+    <string name="nw_default">%1$s · 当前预选为%2$s</string>
+    <string name="nw_default_yes">设为预选</string>
+    <string name="nw_depends">等待第 %1$s 步核实</string>
+    <string name="nw_edit">调整内容与先后顺序</string>
+    <string name="nw_snapshot">修改只影响这一步。其他步骤已复制的文字不会改变。</string>
+    <string name="nw_save_step">保存修改</string>
+    <string name="nw_calendar_check">仅本次在本机核对标题和起止时间</string>
+    <string name="nw_calendar_match">本机日历有一条完全匹配的日程。可能已存在，请核实后继续。</string>
+    <string name="nw_calendar_many">有多条匹配，请在日历核对，避免重复创建。</string>
+    <string name="nw_calendar_none">暂未查到完全匹配的日程。修改或同步延迟都可能影响结果，请先核实。</string>
+    <string name="nw_calendar_denied">没有日历读取权限，请在日历中核实。</string>
+    <string name="nw_calendar_error">无法读取日历，请手动核实。</string>
+    <string name="nw_mail_changed">邮件已更新、已处理或不再可用。请先核实日历，移除旧任务后重新选择邮件。</string>
+    <string name="nw_manual_check">我已在日历中手动核对</string>
+    <string name="nw_check_needed">请核对日历后再继续。查不到记录也可能是同步延迟。</string>
+    <string name="nw_legacy_meeting">旧草稿无法核对邮件来源。请移除后重新选择邮件。</string>
+</resources>

@@ -1,0 +1,9 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_compose_tools">项目工具</string>
+    <string name="nim_compose_draft">用草稿新建项目</string>
+    <string name="nim_compose_blank">从空白开始</string>
+    <string name="nim_compose_new">新建项目</string>
+    <string name="nim_compose_types">设个提醒、列清单，或让 Nim 做研究</string>
+    <string name="nim_compose_review">下一步可以修改目标、选择资料。确认后才启动项目，使用云端模型可能计费。原草稿会留在输入框里。</string>
+</resources>

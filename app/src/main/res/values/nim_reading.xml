@@ -1,0 +1,10 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_ref_named_source">%1$s · %2$s</string>
+    <string name="nim_ref_version_source">%1$s，%2$s</string>
+    <string name="nim_ref_show_source">查看来源</string>
+    <string name="nim_ref_hide_source">收起来源</string>
+    <string name="nim_history_summary">与%1$s相比，删去 %2$d 处，新增 %3$d 处。</string>
+    <string name="nim_row_details">查看详情</string>
+    <string name="nim_row_shortened">%1$s…</string>
+</resources>

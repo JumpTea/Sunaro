@@ -1,0 +1,24 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="gallery_scope_denied">相册访问已关闭</string>
+    <string name="gallery_scope_try_again">重新授权</string>
+    <string name="gallery_scope_help">可在系统设置中调整，或稍后再来。重新开放后，需重新选择要使用的画面。</string>
+    <string name="gallery_scope_select">可以只开放选中的照片和视频，稍后再调整范围。</string>
+    <string name="gallery_scope_settings_error">暂时打不开系统设置。请在系统的应用权限中调整照片和视频访问范围。</string>
+    <string name="gallery_scope_images">仅照片 · %1$d 项</string>
+    <string name="gallery_scope_videos">仅视频 · %1$d 项</string>
+    <string name="gallery_scope_preview">打开预览</string>
+    <string name="gallery_scope_indexed">已建档</string>
+    <string name="gallery_scope_untitled">未命名</string>
+    <string name="gallery_scope_kind_name">%1$s · %2$s</string>
+    <string name="gallery_scope_thumbnail_failed">缩略图暂时无法显示</string>
+    <string name="gallery_scope_preview_failed">预览未能加载。请检查文件和授权范围。</string>
+    <string name="gallery_scope_review_loading">正在准备预览，核对后即可确认。</string>
+    <string name="gallery_scope_heading">%1$s · %2$d 项</string>
+    <string name="gallery_scope_unselect">取消全部 %1$d 项选择</string>
+    <string name="gallery_scope_partial_group">相似组 %1$d · 原组 %2$d 张</string>
+    <string name="gallery_scope_visible">筛选后显示 %1$d 项</string>
+    <string name="gallery_scope_hidden">另有 %1$d 项已选，当前筛选未显示。发送前请核对。</string>
+    <string name="gallery_scope_restore">返回全部匹配结果</string>
+    <string name="gallery_scope_excluded">当前分类或相册中没有匹配的画面</string>
+</resources>

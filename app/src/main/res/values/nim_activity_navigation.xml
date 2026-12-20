@@ -1,0 +1,18 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_awaiting_count">%1$s · %2$d 项</string>
+    <string name="nim_activity_projects">查看项目与成果</string>
+    <string name="nim_activity_begin">先试试本机清单</string>
+    <string name="nim_activity_local">打开项目与成果，点「%1$s」选清单，写下待办和时间。清单在本机运行。</string>
+    <string name="nim_activity_open_recent">查看最近活动</string>
+    <string name="nim_activity_resume">%1$s和项目</string>
+    <string name="nim_thought_help">联合思考会用到授权后的新对话，可能计费。可在 Nim 设置里查看范围。</string>
+    <string name="nim_thought_expand">展开线索</string>
+    <string name="nim_thought_collapse">收起线索</string>
+    <string name="nim_thought_ask">展开后查看缘由，选择继续想或标记已解决。</string>
+    <string name="nim_thought_response">上次建议</string>
+    <string name="nim_earlier_count">%1$s · 还有 %2$d 条</string>
+    <string name="nim_earlier_top">回到顶部</string>
+    <string name="nim_activity_forget_title">忘记这条线索？</string>
+    <string name="nim_activity_forget_detail">这会移除线索，已经收到的来信仍会保留。</string>
+</resources>

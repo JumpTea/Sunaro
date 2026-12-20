@@ -1,0 +1,14 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="offer_label">研究建议 · 尚未启动</string>
+    <string name="offer_query">%1$s · %2$s</string>
+    <string name="offer_open">查看方案</string>
+    <string name="offer_skip">先不用</string>
+    <string name="offer_use">填入建议并开启补查</string>
+    <string name="offer_review">这是 Nim 拟的研究目标。你可以修改目标、选择资料和限制步数。自动补查默认关闭，请先检查检索词中有无私人信息。确认启动后才会执行。</string>
+    <string name="offer_closed">这份建议已失效，请返回查看最新来信。</string>
+    <string name="offer_status">查看项目 · %1$s</string>
+    <string name="offer_source">来源 S%1$d</string>
+    <string name="offer_reauthorize">重新授权这个项目？</string>
+    <string name="offer_reauthorize_info">模型或授权已变化。继续会把项目目标、上次成果、计划、补充要求和 %2$d 份材料发送到 %1$s。最多 %3$d 步，每步可能计费。原有自动检索许可不会恢复。</string>
+</resources>

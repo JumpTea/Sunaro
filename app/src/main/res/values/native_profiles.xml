@@ -1,0 +1,37 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="np_add">添加默认 AI</string>
+    <string name="np_original">使用原来的默认 AI</string>
+    <string name="np_new">新增档案各自保存最近 20 轮文字对话。只在你发送时，将本次问题、最近 6 轮和已保存的记忆发往该档案的服务。不会带上 Solano 的记录。</string>
+    <string name="np_name">昵称</string>
+    <string name="np_url">兼容 OpenAI 的 HTTPS 接口</string>
+    <string name="np_model">模型名称</string>
+    <string name="np_secret">此档案的 API 密钥</string>
+    <string name="np_save">保存</string>
+    <string name="np_cancel">取消</string>
+    <string name="np_edit">昵称与记忆</string>
+    <string name="np_use">切换</string>
+    <string name="np_active">使用中</string>
+    <string name="np_note">长期记忆（最多 3000 字）</string>
+    <string name="np_local">记忆独立</string>
+    <string name="np_shared">共同使用这份记忆的档案：%1$s</string>
+    <string name="np_unlink">退出共享</string>
+    <string name="np_unlink_detail">退出后本档案的长期记忆从空白开始，其他档案保留原记忆。已有对话不会消失。</string>
+    <string name="np_clear">清空对话</string>
+    <string name="np_delete">删除档案及其密钥、记忆和对话</string>
+    <string name="np_share">共享</string>
+    <string name="np_copy">复制</string>
+    <string name="np_move">迁移</string>
+    <string name="np_transfer">%1$s → %2$s</string>
+    <string name="np_share_detail">合并两边的长期记忆，之后共同编辑。各自的聊天记录仍然独立。</string>
+    <string name="np_move_detail">合并到目标档案后清空来源记忆。不会迁移聊天记录。</string>
+    <string name="np_copy_detail">合并到目标档案，之后各自独立修改。不会复制对话。</string>
+    <string name="np_failed">没有完成。请检查昵称、接口和记忆长度，或重新打开后再试。</string>
+    <string name="np_send">发送</string>
+    <string name="np_error">回复未完成或未保存，请检查模型配置和网络。</string>
+    <string name="np_confirm">确认</string>
+    <string name="np_me">我</string>
+    <string name="np_stop">停止</string>
+    <string name="np_tools">快捷入口</string>
+    <string name="np_shortcuts">侧栏|Nim|家居|笔记|相册|信息中心</string>
+</resources>

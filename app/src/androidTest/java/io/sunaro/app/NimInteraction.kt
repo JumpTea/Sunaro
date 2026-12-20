@@ -1,0 +1,607 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app
+
+import android.app.Instrumentation
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo as Node
+import io.sunaro.app.core.mail.MailDraft
+import io.sunaro.app.ui.MainActivity
+import io.sunaro.app.ui.letters.ConnectorChat
+import java.io.File
+
+/** Pixel gestures and accessibility text insertion, restricted to the preview emulator lab. */
+internal class NimInteraction(private val lab: Instrumentation, private val activity: MainActivity,
+    private val chat: ConnectorChat, private val sent: List<MailDraft>) {
+    private val automation = lab.uiAutomation
+    private val output = File(activity.cacheDir, "interaction").apply { mkdirs() }
+    private val trace = File(output, "steps.txt")
+    private fun log(label: String) = trace.appendText("$label calls=${sent.size}\n")
+    private fun shot(label: String) {
+        Thread.sleep(350)
+        val bitmap = checkNotNull(automation.takeScreenshot())
+        File(output, "$label.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        log(label)
+    }
+    private fun waitFor(label: String, timeoutMs: Long = 8_000, predicate: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (true) {
+            if (predicate()) return
+            if (SystemClock.uptimeMillis() >= deadline) error(label)
+            Thread.sleep(100)
+        }
+    }
+    private fun Node.all(): Sequence<Node> = sequence {
+        yield(this@all)
+        for (i in 0 until childCount) getChild(i)?.let { yieldAll(it.all()) }
+    }
+    private fun nodes(): Sequence<Node> {
+        val root = automation.rootInActiveWindow?.takeIf { it.packageName == activity.packageName }
+            ?: return emptySequence()
+        runCatching { root.refresh() }
+        return root.all().map { node ->
+            runCatching { node.refresh() }
+            node
+        }.filter { it.isVisibleToUser }
+    }
+    private fun find(label: String): Node? {
+        val all = nodes().toList()
+        if (label == "input") {
+            val editable = all.filter { it.isEditable }
+            val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
+            return editable.firstOrNull { it.contentDescription?.toString() in prompts } ?: editable.firstOrNull()
+        }
+        return all.firstOrNull { it.text?.toString() == label || it.contentDescription?.toString() == label }
+    }
+    private fun node(label: String): Node {
+        var match: Node? = null
+        waitFor("missing $label") { match = find(label); match != null }
+        return checkNotNull(match)
+    }
+    private fun editorEmpty(): Boolean {
+        val input = find("input") ?: return false
+        return input.text?.toString().orEmpty().isEmpty() &&
+            find(activity.getString(R.string.action_send)) == null && find("语音输入") != null
+    }
+    private fun Node.rect() = Rect().also { getBoundsInScreen(it) }
+    private fun gesture(x: Int, from: Int, to: Int, ms: Long = 70) {
+        val down = SystemClock.uptimeMillis()
+        fun inject(type: Int, y: Int) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), type, x.toFloat(), y.toFloat(), 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            check(automation.injectInputEvent(event, true))
+            event.recycle()
+        }
+        inject(MotionEvent.ACTION_DOWN, from)
+        if (from != to) {
+            for (i in 1..14) {
+                Thread.sleep(ms / 14)
+                inject(MotionEvent.ACTION_MOVE, from + (to - from) * i / 14)
+            }
+            if (ms > 200) Thread.sleep(140)
+        } else Thread.sleep(ms)
+        inject(MotionEvent.ACTION_UP, to)
+        Thread.sleep(350)
+    }
+    private fun tap(label: String) {
+        val r = node(label).rect()
+        log("tap $label $r")
+        gesture(r.centerX(), r.centerY(), r.centerY())
+    }
+    private fun bottom() {
+        val w = activity.window.decorView.width
+        val h = activity.window.decorView.height
+        gesture(w / 2, h * 7 / 10, h * 3 / 10, 350)
+    }
+    private fun type(text: String) {
+        tap("input")
+        automation.waitForIdle(250, 5000)
+        check(node("input").performAction(Node.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }))
+        waitFor("input text") { find("input")?.text?.toString() == text }
+        automation.waitForIdle(250, 5000)
+    }
+    private fun say(text: String) {
+        type(text)
+        val label = activity.getString(R.string.action_send)
+        // Synchronize with the final IME inset. Never retry a send gesture.
+        automation.waitForIdle(300, 5000)
+        waitFor("send ready") {
+            find(label)?.isEnabled == true && find("input")?.text?.toString() == text
+        }
+        tap(label)
+        waitFor("input consumed") { editorEmpty() }
+        waitFor("busy") { !chat.busy }
+        automation.waitForIdle(250, 4000)
+    }
+    private fun longReview() {
+        val body = (1..54).joinToString("\n") { "第"+it+"行，逐行核对会议安排。" }
+        lab.runOnMainSync { check(chat.accept("写邮件 lin@example.org 主题：会议记录 正文：" + body,
+            io.sunaro.app.core.mail.HomeMailRequest.nim("写邮件 lin@example.org 主题：会议记录 正文：" + body))) }
+        waitFor("draft") { !chat.busy && chat.reply != null }
+        Thread.sleep(750)
+        check(!chat.canConfirmInChat)
+        repeat(8) { if (find("核对") == null) bottom() }
+        tap("核对")
+        node("请滚动核对完整邮件")
+        shot("before")
+        tap("确认发送")
+        check(sent.isEmpty() && chat.reply != null)
+        tap("继续修改")
+        check(find("确认发送") == null)
+        tap("核对")
+        node("请滚动核对完整邮件")
+        val box = nodes().first { it.text?.contains("发件人") == true }.rect()
+        repeat(22) {
+            if (find("确认发送邮件？") == null) {
+                gesture(box.centerX(), box.centerY() + box.height()/4, box.centerY() - box.height()/4, 330)
+            }
+        }
+        node("确认发送邮件？")
+        shot("reviewed")
+        tap("确认发送")
+        waitFor("unknown") { sent.size == 1 && !chat.busy && chat.reply == null }
+        check(sent.single().body == body)
+        shot("unknown")
+    }
+    private fun conversation() {
+        say("帮我查一下今天的邮件")
+        check(chat.rows.size == 3)
+        shot("inbox")
+        tap("请确认设计稿")
+        node("请确认设计稿")
+        node("明天下午三点开项目会，你方便参加吗？")
+        check(chat.selected === chat.rows[1])
+        shot("letter")
+        say("讲个笑话")
+        node("还没有连接聊天模型。仍可查邮件、写信或查看日历。")
+        check(chat.selected === chat.rows[1] && chat.body != null)
+        check(find("继续普通聊天？") == null)
+        say("看一下第一封的原文")
+        check(chat.selected === chat.rows.first() && chat.body != null)
+        say("给第一封回，帮我委婉拒绝")
+        check(chat.reply?.body?.contains("不太方便") == true)
+        shot("composed")
+        val before = chat.reply
+        say("今天天气如何")
+        node("还没有连接聊天模型。仍可查邮件、写信或查看日历。")
+        check(chat.reply === before && sent.isEmpty())
+        say("再简短些")
+        val draft = checkNotNull(chat.reply)
+        check(draft.body == "这次不太方便，还请谅解。")
+        shot("short")
+        check(chat.canConfirmInChat)
+        say("发吧")
+        check(sent.isEmpty())
+        say("确认发送")
+        check(sent.single() == draft)
+        say("确认发送")
+        check(sent.size == 1)
+        shot("duplicate")
+    }
+    private fun background() {
+        say("查信")
+        say("给第一封回收到")
+        type("本地未提交草稿")
+        check(chat.editing)
+        check(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME))
+        waitFor("stop") { !chat.active && chat.rows.isEmpty() && chat.reply == null && sent.isEmpty() }
+        log("cleared")
+        activity.startActivity(android.content.Intent(activity, MainActivity::class.java).apply {
+            addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        })
+        val send = activity.getString(R.string.action_send)
+        waitFor("resume") {
+            activity.hasWindowFocus() && !chat.active && chat.rows.isEmpty() && chat.reply == null && sent.isEmpty()
+        }
+        waitFor("draft cleared") { editorEmpty() }
+        check(!chat.active && chat.rows.isEmpty() && chat.reply == null && chat.editing.not())
+        check(node("input").text?.toString().orEmpty().isEmpty())
+        check(find("语音输入") != null && find(send) == null)
+        shot("resume")
+        check(sent.isEmpty())
+    }
+
+    private fun composeLetter() {
+        say("查邮箱")
+        say("给我讲个故事")
+        node("还没有连接聊天模型。仍可查邮件、写信或查看日历。")
+        waitFor("input cleared") { editorEmpty() }
+        check(chat.rows.size == 3)
+        say("写邮件给lin@example.org，明天下午三点见。")
+        check(chat.reply?.validTo == true && chat.reply?.validSubject == true)
+        say("主题改成明天见")
+        say("正文改为明天下午四点见。")
+        val expected = MailDraft("lin@example.org", "明天见", "明天下午四点见。")
+        check(chat.reply == expected && chat.canConfirmInChat)
+        shot("compose")
+        say("确认发送")
+        say("确认发送")
+        check(sent.single() == expected)
+    }
+
+    private fun tools() {
+        say("明天下午有哪些空档？")
+        check(chat.time.contains("12:00–18:00"))
+        shot("free")
+        say("还剩什么")
+        node("处理待办")
+        say("这句仅留在本地")
+        node("这句留在本机。可以说“读第一封”或“回复这封，说……”")
+        waitFor("retained cleared") { editorEmpty() }
+        check(find(activity.getString(R.string.action_send)) == null)
+        shot("retained")
+        say("给我讲个故事")
+        node("还没有连接聊天模型。仍可查邮件、写信或查看日历。")
+        shot("chat-restored")
+        say("查看家居设备")
+        check(chat.message.contains("没有已发现"))
+        say("本地搜索 不存在的条目")
+        check(chat.message.contains("没有匹配"))
+        say("选择照片")
+        node("从系统相册选择")
+        shot("photo")
+        check(sent.isEmpty())
+    }
+
+    /** Sample the actual composited surface, avoiding system bars and the gesture area. */
+    private fun dragPage(start: Float, end: Float) {
+        val view = activity.window.decorView
+        val down = SystemClock.uptimeMillis()
+        for (i in 0..16) {
+            val type = when (i) { 0 -> MotionEvent.ACTION_DOWN; 16 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
+            val x = view.width * (start + (end - start) * i / 16f)
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), type, x, view.height * .46f, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            check(automation.injectInputEvent(event, true))
+            event.recycle()
+            if (i == 10) {
+                Thread.sleep(90)
+                val bitmap = checkNotNull(automation.takeScreenshot())
+                try {
+                    var black = 0
+                    for (r in 2..17) for (c in 1..19) {
+                        val color = bitmap.getPixel(bitmap.width * c / 20, bitmap.height * r / 20)
+                        if ((color and 0x00ffffff) == 0) black++
+                    }
+                    log("drag sample black=$black/304")
+                    check(black < 10)
+                } finally { bitmap.recycle() }
+            }
+            Thread.sleep(16)
+        }
+        Thread.sleep(650)
+    }
+
+    fun verify(mode: String) {
+        trace.writeText(mode + "\n")
+        try {
+            when (mode) {
+                "brief" -> {
+                    node("今天有什么要处理？")
+                    shot("landing")
+                    tap("应用")
+                    node("今日简报")
+                    node("查看今天的邮件")
+                    shot("applications")
+                    tap("今日简报")
+                    node("明天的项目会议")
+                    check(chat.rows.size == 3 && chat.time.contains("忙碌时段"))
+                    shot("day-brief")
+                    say("第二封")
+                    check(chat.selected === chat.rows[1])
+                    node("明天下午三点开项目会，你方便参加吗？")
+                    shot("day-follow")
+                    check(sent.isEmpty())
+                }
+                "file" -> {
+                    say("选择文件")
+                    node("本机预览\n本周例会记录")
+                    check(chat.message.contains("本周例会记录") && sent.isEmpty())
+                    shot("file")
+                }
+                "compact" -> {
+                    node("发起语音通话")
+                    node("应用")
+                    node("input")
+                    shot("compact-start")
+                    say("今天有什么要处理？")
+                    waitFor("brief") { chat.rows.size == 3 }
+                    shot("compact-brief")
+                    say("读第一封")
+                    check(chat.selected === chat.rows[0])
+                    shot("compact-mail")
+                    check(sent.isEmpty())
+                }
+                "motion" -> {
+                    node("添加附件")
+                    dragPage(.7f, .56f)
+                    node("添加附件")
+                    dragPage(.82f, .16f)
+                    node("发起语音通话")
+                    dragPage(.18f, .32f)
+                    node("发起语音通话")
+                    tap("发起语音通话")
+                    node("返回聊天")
+                    shot("call-entry")
+                    tap("返回聊天")
+                    node("发起语音通话")
+                    dragPage(.2f, .85f)
+                    node("添加附件")
+                    check(sent.isEmpty())
+                }
+                "homeMail" -> {
+                    node("添加附件")
+                    say("查看最近邮件")
+                    node("收起邮件")
+                    node("请确认设计稿")
+                    check(chat.rows.size == 3)
+                    shot("home-mail")
+                    say("看一下第二封的原文")
+                    check(chat.selected === chat.rows[1])
+                    node("明天下午三点开项目会，你方便参加吗？")
+                    shot("home-letter")
+                    tap("收起邮件")
+                    node("添加附件")
+                    check(find("请确认设计稿") == null && sent.isEmpty())
+                }
+                "receipt" -> {
+                    node("明天下午三点有一场项目会议。")
+                    node("Nim 的回应 ❤️")
+                    val shapes = nodes().filter { it.contentDescription?.toString() == "逗逗 Nim" }.toList()
+                    check(shapes.size == 3)
+                    for (shape in shapes) {
+                        val r = shape.rect()
+                        gesture(r.centerX(), r.centerY(), r.centerY())
+                    }
+                    shot("receipt")
+                    tap("Nim 的回应 ❤️")
+                    waitFor("remove reaction") { find("Nim 的回应 ❤️") == null }
+                    check(sent.isEmpty())
+                }
+                "homeVoice" -> {
+                    tap("主页语音输入")
+                    node("早上好")
+                    check(find("暂停录音") == null)
+                    shot("home-wave")
+                    tap("停止并编辑")
+                    waitFor("home draft") { find("input")?.text?.toString() == "早上好" }
+                    shot("home-edit")
+                    check(node("input").performAction(Node.ACTION_SET_TEXT, Bundle().apply {
+                        putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                    }))
+                    tap("主页语音输入")
+                    node("新的一天")
+                    tap("发送转写文字")
+                    val hint = activity.getString(R.string.setup_model)
+                    waitFor("offline route") { find(hint) != null ||
+                        (find("input") != null && find("新的一天") != null && find("主页语音输入") != null) }
+                    shot("home-offline")
+                    if (find(hint) != null) {
+                        tap(activity.getString(R.string.setup_later))
+                        waitFor("retained offline") { find("input")?.text?.toString() == "新的一天" }
+                        check(node("input").performAction(Node.ACTION_SET_TEXT, Bundle().apply {
+                            putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                        }))
+                    } else {
+                        check(node("input").text?.toString() != "新的一天")
+                        log("local chat accepted")
+                    }
+                    tap("主页语音输入")
+                    node("查看本机状态")
+                    tap("发送转写文字")
+                    node("本机状态")
+                    shot("home-sent")
+                    tap(activity.getString(R.string.action_close))
+                    node("主页语音输入")
+                    check(sent.isEmpty())
+                }
+                "media" -> {
+                    node("添加附件")
+                    for ((source, name) in listOf("相册" to "photo", "相机" to "camera", "文件" to "doc")) {
+                        tap("添加附件")
+                        tap(source)
+                        node("移除附件")
+                        val expected = if (name == "doc") "文档 · 6 字" else "图片 · 1 张"
+                        node(expected)
+                        shot("preview-" + name)
+                        tap(expected)
+                        if (name == "doc") node("本周例会记录")
+                        shot("review-" + name)
+                        tap(activity.getString(R.string.action_close))
+                        tap("移除附件")
+                        waitFor("removed") { find("移除附件") == null }
+                    }
+                    check(File(activity.cacheDir, "chat-captures").listFiles().orEmpty().none { it.extension == "jpg" })
+                    check(sent.isEmpty())
+                }
+                "navigation" -> {
+                    node("展开导航")
+                    check(find("收起导航") == null)
+                    shot("initial")
+                    tap("展开导航")
+                    node("收起导航")
+                    shot("home")
+                    tap("添加附件")
+                    node("相册")
+                    node("相机")
+                    node("文件")
+                    shot("attachments")
+                    tap(activity.getString(R.string.action_close))
+                    node("收起导航")
+                    tap("全部功能")
+                    node("摘录分析")
+                    shot("features")
+                    if (find("本机状态") == null) bottom()
+                    node("本机状态")
+                    tap("本机状态")
+                    node(activity.getString(R.string.action_close))
+                    node("本机状态")
+                    tap(activity.getString(R.string.action_close))
+                    tap("收起导航")
+                    node("展开导航")
+                    shot("folded")
+                    tap("展开导航")
+                    automation.waitForIdle(350, 4000)
+                    tap("Nim")
+                    node("语音输入")
+                    shot("nim")
+                    val width = activity.window.decorView.width
+                    val y = activity.window.decorView.height * .5f
+                    val down = SystemClock.uptimeMillis()
+                    for (i in 0..18) {
+                        val type = when (i) { 0 -> MotionEvent.ACTION_DOWN; 18 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
+                        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), type, width * (.18f + i * .034f), y, 0)
+                        event.source = InputDevice.SOURCE_TOUCHSCREEN
+                        check(automation.injectInputEvent(event, true))
+                        event.recycle()
+                        Thread.sleep(16)
+                    }
+                    node("添加附件")
+                    shot("returned")
+                    check(sent.isEmpty())
+                }
+                "wave" -> {
+                    tap("语音输入")
+                    node("暂停录音")
+                    node("早上好")
+                    shot("wave")
+                    tap("暂停录音")
+                    node("继续录音")
+                    shot("pause")
+                    tap("继续录音")
+                    node("新的一天")
+                    tap("停止并编辑")
+                    waitFor("text in editor") { find("input")?.text?.toString() == "早上好\n新的一天" }
+                    shot("edited")
+                    check(chat.rows.isEmpty())
+                    check(node("input").performAction(Node.ACTION_SET_TEXT, Bundle().apply {
+                        putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                    }))
+                    tap("语音输入")
+                    node("查看最近邮件")
+                    tap("发送转写文字")
+                    waitFor("voice query") { chat.rows.size == 3 && !chat.busy }
+                    shot("sent")
+                    check(sent.isEmpty())
+                }
+                "quick" -> {
+                    say("写邮件 test@example.org 主题：打招呼 正文：你好")
+                    check(chat.canConfirmInChat)
+                    tap("按此发送")
+                    waitFor("once") { sent.size == 1 && !chat.busy }
+                    check(chat.reply == null && chat.message.contains("未知"))
+                    say("确认发送")
+                    check(sent.size == 1)
+                }
+                "dot" -> {
+                    tap("发起语音通话")
+                    node("返回聊天")
+                    shot("call")
+                    tap("返回聊天")
+                    val mic = node("语音输入").rect()
+                    gesture(mic.centerX(), mic.centerY(), mic.centerY(), 740)
+                    node("转文字，编辑后再发")
+                    shot("voice")
+                    tap("取消")
+                    say("查看最近邮件")
+                    automation.waitForIdle(450, 5000)
+                    val ask = node("查看最近邮件").rect()
+                    Thread.sleep(150)
+                    check(ask == node("查看最近邮件").rect())
+                    log("long press $ask")
+                    gesture(ask.centerX(), ask.centerY(), ask.centerY(), 740)
+                    node("引用回复")
+                    shot("menu")
+                    tap("👍")
+                    node("我 的回应 👍")
+                    say("写邮件 test@example.org 主题：会议 正文：下午三点开会")
+                    node("保留原文")
+                    shot("meeting")
+                    tap("保留原文")
+                    waitFor("date cleared") { chat.dateChoice == null }
+                    say("发新邮件")
+                    node("保留原稿")
+                    shot("switch")
+                    tap("另写一封")
+                    waitFor("new draft") { !chat.busy && chat.reply?.to == "" }
+                    check(sent.isEmpty())
+                }
+                "agent" -> {
+                    say("是谁敲了我的门")
+                    check(chat.rows.size == 3)
+                    say("最上边那位说了啥")
+                    check(chat.selected === chat.rows.first())
+                    say("发新邮件")
+                    check(chat.incomplete && chat.message.contains("发给谁"))
+                    say("不发了")
+                    say("让纸飞机飞出去吧")
+                    check(chat.message == "这封信要寄到哪个邮箱呢？")
+                    shot("intent")
+                    say("lin@example.org")
+                    say("给我写几句问候")
+                    check(chat.reply == MailDraft("lin@example.org", "问候", "愿你今天一切顺利。"))
+                    check(sent.isEmpty() && chat.canConfirmInChat)
+                    shot("draft")
+                    say("确认发送")
+                    say("确认发送")
+                    check(sent.single().subject == "问候")
+                }
+                "natural" -> {
+                    say("帮我发个邮件")
+                    check(chat.incomplete && chat.message.contains("发给谁"))
+                    shot("ask")
+                    say("lin@example.org")
+                    check(chat.message.contains("说什么"))
+                    say("周五上午十点在会议室见。")
+                    check(chat.reply == MailDraft("lin@example.org", "来信", "周五上午十点在会议室见。"))
+                    say("不发了")
+                    say("帮我给林夏发个邮箱，内容是明天下午见")
+                    check(chat.incomplete && chat.reply?.to == "")
+                    say("lin@example.org")
+                    check(chat.reply?.body == "明天下午见")
+                    say("不发了")
+                    say("帮我给lin@example.org发个邮件，内容是自由发挥")
+                    check(chat.reply?.subject == "问候")
+                    say("重新写得正式一点")
+                    check(chat.reply == MailDraft("lin@example.org", "诚挚问候", "您好，祝您工作顺利。"))
+                    check(sent.isEmpty() && chat.canConfirmInChat)
+                    shot("written")
+                    say("确认发送")
+                    say("确认发送")
+                    check(sent.single().subject == "诚挚问候")
+                }
+                "arrival" -> {
+                    waitFor("auto headers") { chat.rows.size == 3 && !chat.busy }
+                    check(find("有新邮件，查看收件箱") == null)
+                    node("明天的项目会议")
+                    shot("arrival")
+                    tap("明天的项目会议")
+                    node("明天下午三点开项目会，你方便参加吗？")
+                    say("下一封")
+                    check(chat.selected === chat.rows[1])
+                    say("明天下午有哪些空档？")
+                    check(chat.time.contains("12:00–18:00") && chat.selected === chat.rows[1])
+                    check(sent.isEmpty())
+                }
+                "long" -> longReview()
+                "chat" -> conversation()
+                "stop" -> background()
+                "tools" -> tools()
+                "compose" -> composeLetter()
+                else -> error("mode")
+            }
+            log("PASS")
+        } catch (e: Exception) {
+            log("FAIL " + e.message + " " + e.stackTrace.firstOrNull { it.fileName == "NimInteraction.kt" })
+            shot("failure")
+            throw e
+        }
+    }
+}

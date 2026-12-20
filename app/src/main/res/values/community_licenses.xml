@@ -1,0 +1,5 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="community_licenses">开源许可与署名</string>
+    <string name="community_license_error">无法读取许可文件，请查阅源码中的许可声明。</string>
+</resources>

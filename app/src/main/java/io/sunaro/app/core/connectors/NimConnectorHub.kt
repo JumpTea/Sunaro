@@ -1,0 +1,308 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.core.connectors
+
+import io.sunaro.app.core.connectors.oauth.*
+import io.sunaro.app.core.connectors.proactive.ProactiveFollowupEngine
+import io.sunaro.app.core.connectors.remote.RemotePcBridge
+import io.sunaro.app.core.connectors.remote.RemotePcHost
+import io.sunaro.app.core.connectors.remote.RemotePcPairingInvite
+import io.sunaro.app.core.connectors.remote.RemotePcState
+import io.sunaro.app.core.connectors.workflow.ConnectorWorkflowEngine
+import io.sunaro.app.core.connectors.workflow.WorkflowSnapshot
+import io.sunaro.app.core.store.JsonStore
+import io.sunaro.app.core.store.SecretStore
+import io.sunaro.app.core.sync.AgentProxyAddress
+import io.sunaro.app.core.sync.DeviceSyncEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import java.net.URI
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+data class OAuthAppTile(
+    val id: String,
+    val displayName: String,
+    val provider: String,
+    val summary: String,
+    val setupState: ConnectorSetupState,
+    val connected: Boolean,
+    val statusLabel: String,
+    val statusDetail: String,
+    val readOnlyCount: Int,
+    val approvalCount: Int,
+    val consoleUrl: String,
+    val documentationUrl: String,
+    val setupNotes: List<String>
+)
+
+data class McpServerTile(
+    val id: String,
+    val name: String,
+    val endpoint: String,
+    val enabled: Boolean,
+    val healthy: Boolean?,
+    val toolCount: Int,
+    val statusLabel: String
+)
+
+data class ConnectorHubOverview(
+    val oauthApps: List<OAuthAppTile>,
+    val mcpServers: List<McpServerTile>,
+    val remotePcState: RemotePcState,
+    val remotePcHostName: String?,
+    val remotePcAuditCount: Int,
+    val proxyMailboxAddress: String?,
+    val personalMailboxCount: Int,
+    val syncEnabled: Boolean,
+    val syncPendingCount: Int,
+    val syncDeviceId: String,
+    val activeWorkflowCount: Int,
+    val pendingApprovalCount: Int
+)
+
+@Serializable
+private data class HubSettings(
+    val deviceId: String = UUID.randomUUID().toString(),
+    val syncEnabled: Boolean = false,
+    val proxyAddress: String? = null,
+    val clientIds: Map<String, String> = emptyMap(),
+    val redirects: Map<String, String> = emptyMap()
+)
+
+private const val SETTINGS_FILE = "nim_connector_hub"
+
+/** Call refresh after changing a non-observable engine directly, e.g. after an OAuth callback. */
+class NimConnectorHub(
+    private val store: JsonStore? = null,
+    secrets: SecretStore? = null,
+    clock: () -> Long = System::currentTimeMillis
+) : AutoCloseable {
+    private var settings = store?.read(SETTINGS_FILE, HubSettings.serializer())
+        ?: HubSettings().also { store?.write(SETTINGS_FILE, HubSettings.serializer(), it) }
+    private val clients = ConcurrentHashMap<String, OAuthClientConfig>().apply {
+        settings.clientIds.forEach { (id, clientId) ->
+            if (ConnectorCatalog.find(id) != null) put(id, OAuthClientConfig(id, clientId))
+        }
+    }
+    private var syncEngine: DeviceSyncEngine? = null
+    @Volatile private var lastPersonalCount = 0
+
+    val mcp = McpRegistry(approvals = McpApprovalAuthority(clock = clock), clock = clock)
+    val oauth = OAuthSessionManager(
+        transport = OAuthHttpTokenTransport(),
+        configs = clients,
+        store = secrets?.let(::SecretStoreOAuthTokenStore) ?: InMemoryOAuthTokenStore(),
+        clock = clock
+    )
+    val remotePc = RemotePcBridge(clock = clock)
+    val workflows = ConnectorWorkflowEngine(clock = clock)
+    val proactive = ProactiveFollowupEngine()
+
+    private val current = MutableStateFlow(snapshot())
+    val overview: StateFlow<ConnectorHubOverview> = current.asStateFlow()
+
+    // Workflow publication runs under the engine lock. Only project the in-memory counts here.
+    private val observation = CoroutineScope(Dispatchers.Unconfined).launch {
+        workflows.snapshots.collect {
+            synchronized(this@NimConnectorHub) {
+                current.value = current.value.withWorkflows(workflows.snapshots.value.values)
+            }
+        }
+    }
+
+    override fun close() {
+        observation.cancel()
+        workflows.close()
+    }
+
+    private fun save(next: HubSettings) {
+        check(store?.write(SETTINGS_FILE, HubSettings.serializer(), next) != false) { "无法保存连接器配置" }
+        settings = next
+    }
+
+    @Synchronized
+    fun configureOAuthClient(
+        connectorId: String,
+        clientId: String,
+        redirectUri: String = ConnectorCatalog.CALLBACK_URI_EXAMPLE
+    ): ConnectorSetup {
+        ConnectorCatalog.require(connectorId)
+        val uri = URI(redirectUri)
+        require(redirectUri.length <= 2048 && !uri.host.isNullOrBlank() &&
+            uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null &&
+            when (uri.scheme?.lowercase()) {
+                "sunaro" -> uri.port == -1
+                "https" -> uri.port == -1 || uri.port in 1..65535
+                "http" -> uri.host in setOf("localhost", "127.0.0.1", "[::1]") && uri.port in 1..65535
+                else -> false
+            }
+        ) { "无效的 OAuth 回调地址" }
+        val id = clientId.trim()
+        val config = OAuthClientConfig(connectorId, id)
+        if (clients[connectorId] != config) {
+            check(oauth.snapshot(connectorId).status == OAuthSessionStatus.DISCONNECTED) {
+                "更换 Client ID 前请先断开授权"
+            }
+        }
+        save(settings.copy(
+            clientIds = settings.clientIds + (connectorId to id),
+            redirects = settings.redirects + (connectorId to redirectUri)
+        ))
+        clients[connectorId] = config
+        refresh()
+        return oauth.setup(connectorId)
+    }
+
+    @Synchronized
+    fun beginOAuthAuthorization(connectorId: String): OAuthStart =
+        oauth.beginAuthorization(
+            connectorId, settings.redirects[connectorId] ?: ConnectorCatalog.CALLBACK_URI_EXAMPLE
+        ).also { refresh() }
+
+    suspend fun disconnectOAuth(connectorId: String) {
+        try {
+            check(oauth.disconnect(connectorId).localSessionCleared) { "无法清除本地授权" }
+        } finally {
+            refresh()
+        }
+    }
+
+    fun registerMcpServer(
+        id: String,
+        name: String,
+        endpointUrl: String,
+        bearerToken: String? = null
+    ): Result<McpServerSummary> = runCatching {
+        val headers = if (bearerToken.isNullOrBlank()) emptyMap()
+            else mapOf("Authorization" to "Bearer ${bearerToken.trim()}")
+        mcp.register(McpServerConfig(id = id, displayName = name, endpoint = endpointUrl, headers = headers))
+    }.onSuccess { refresh() }
+
+    fun setMcpServerEnabled(serverId: String, enabled: Boolean): Result<Unit> =
+        runCatching { mcp.setEnabled(serverId, enabled) }.onSuccess { refresh() }
+
+    fun removeMcpServer(serverId: String): Boolean = mcp.remove(serverId).also { refresh() }
+
+    suspend fun checkMcpHealth(serverId: String): McpHealth =
+        mcp.healthCheck(serverId).also { refresh() }
+
+    fun beginRemotePcPairing(
+        hostId: String,
+        displayName: String,
+        endpointUrl: String,
+        hostFingerprint: String
+    ): Result<RemotePcPairingInvite> = runCatching {
+        remotePc.beginPairing(RemotePcHost(hostId, hostFingerprint, displayName, endpointUrl))
+    }.also { refresh() } // Denied attempts are audited too.
+
+    fun revokeRemotePc() {
+        remotePc.revoke()
+        refresh()
+    }
+
+    @Synchronized
+    fun setProxyMailbox(rawAddress: String?): Result<AgentProxyAddress?> = runCatching {
+        val proxy = if (rawAddress.isNullOrBlank()) null else {
+            val address = rawAddress.trim()
+            require(address.none { it.isWhitespace() }) { "代理邮箱不能包含空白字符" }
+            requireNotNull(AgentProxyAddress.parse(address)) { "代理邮箱格式应为 nim+别名@域名" }
+        }
+        save(settings.copy(proxyAddress = proxy?.address))
+        refresh()
+        proxy
+    }
+
+    /** The sync provider owns the shared encryption key and self-hosted transport. */
+    @Synchronized
+    fun attachSyncEngine(engine: DeviceSyncEngine) {
+        require(engine.deviceId == settings.deviceId)
+        syncEngine = engine
+        refresh()
+    }
+
+    @Synchronized
+    fun setSyncEnabled(enabled: Boolean) {
+        save(settings.copy(syncEnabled = enabled))
+        refresh()
+    }
+
+    @Synchronized
+    fun refresh(personalMailboxCount: Int = lastPersonalCount) {
+        lastPersonalCount = personalMailboxCount.coerceAtLeast(0)
+        current.value = snapshot()
+    }
+
+    private fun snapshot() = ConnectorHubOverview(
+        oauthApps = ConnectorCatalog.all.map(::oauthTile),
+        mcpServers = mcp.listServers().map { server ->
+            McpServerTile(
+                server.id, server.displayName, server.endpoint, server.enabled, server.healthy,
+                server.lastHealth?.toolCount ?: 0,
+                when {
+                    !server.enabled -> "已停用"
+                    server.healthy == true -> "正常"
+                    server.healthy == false -> "异常"
+                    else -> "未检测"
+                }
+            )
+        },
+        remotePcState = remotePc.linkState,
+        remotePcHostName = remotePc.currentHost?.displayName,
+        remotePcAuditCount = remotePc.auditLog().size,
+        proxyMailboxAddress = settings.proxyAddress?.let { AgentProxyAddress.parse(it)?.address },
+        personalMailboxCount = lastPersonalCount,
+        syncEnabled = settings.syncEnabled,
+        syncPendingCount = syncEngine?.pendingEnvelopes()?.size ?: 0,
+        syncDeviceId = settings.deviceId,
+        activeWorkflowCount = 0,
+        pendingApprovalCount = 0
+    ).withWorkflows(workflows.snapshots.value.values)
+
+    private fun ConnectorHubOverview.withWorkflows(items: Collection<WorkflowSnapshot>): ConnectorHubOverview {
+        val active = items.filterNot { it.isTerminal }
+        return copy(activeWorkflowCount = active.size, pendingApprovalCount = active.sumOf { it.pendingApprovals.size })
+    }
+
+    private fun oauthTile(app: OAuthConnector): OAuthAppTile {
+        val setup = oauth.setup(app.id)
+        val session = oauth.snapshot(app.id)
+        val label = when (session.status) {
+            OAuthSessionStatus.CONNECTED -> "已连接"
+            OAuthSessionStatus.AUTHORIZATION_PENDING -> "等待授权"
+            OAuthSessionStatus.REFRESHING -> "正在刷新授权"
+            OAuthSessionStatus.EXPIRED -> "授权已过期"
+            OAuthSessionStatus.DISCONNECTED -> when (setup.state) {
+                ConnectorSetupState.NEEDS_CONFIGURATION -> "待配置"
+                ConnectorSetupState.NEEDS_BROKER -> "需要服务端代理"
+                ConnectorSetupState.READY -> "待授权"
+            }
+        }
+        return OAuthAppTile(
+            app.id, app.displayName, app.provider, app.summary, setup.state, session.connected, label,
+            if (session.status == OAuthSessionStatus.DISCONNECTED) setup.message else "${app.displayName}：$label",
+            app.readOnlyActions.size, app.approvalActions.size, app.consoleUrl, app.documentationUrl, app.setupNotes
+        )
+    }
+
+    /** Only fixed labels and counts: even user-supplied display names may contain credentials. */
+    fun statusSummaryText(): String = with(overview.value) {
+        val pc = when (remotePcState) {
+            RemotePcState.UNPAIRED -> "未配对"
+            RemotePcState.CONNECTED -> "已连接"
+            RemotePcState.DISCONNECTED -> "已断开"
+            RemotePcState.OFFLINE -> "离线"
+            RemotePcState.REVOKED -> "已撤销配对"
+        }
+        "OAuth 应用已连接 ${oauthApps.count { it.connected }}/${oauthApps.size}，" +
+            "MCP 服务已启用 ${mcpServers.count { it.enabled }}/${mcpServers.size}，远程电脑$pc。" +
+            "代理邮箱${if (proxyMailboxAddress == null) "未配置" else "已配置"}，个人邮箱 $personalMailboxCount 个。" +
+            "端到端加密同步${if (syncEnabled) "已开启" else "已关闭"}，待同步 $syncPendingCount 项。" +
+            "进行中的工作流 $activeWorkflowCount 个，待审批 $pendingApprovalCount 项。"
+    }
+}

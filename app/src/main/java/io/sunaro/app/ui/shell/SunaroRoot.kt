@@ -1,0 +1,263 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.ui.shell
+
+import androidx.compose.animation.*
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.sunaro.app.R
+import io.sunaro.app.appearance.AppearanceSaveState
+import io.sunaro.app.appearance.SplashStyle
+import io.sunaro.app.appearance.ThemePreset
+import io.sunaro.app.ui.digest.InfoCenterScreen
+import io.sunaro.app.ui.gallery.GalleryScreen
+import io.sunaro.app.ui.home.HomeDrawerContainer
+import io.sunaro.app.ui.notebook.NotebookScreen
+import io.sunaro.app.ui.onboarding.ThemeOnboardingScreen
+import io.sunaro.app.ui.onboarding.WelcomeAction
+import io.sunaro.app.ui.settings.SettingsScreen
+import io.sunaro.app.ui.splash.SplashScene
+import io.sunaro.app.ui.theme.SunaroTheme
+import io.sunaro.app.ui.theme.hexColor
+import kotlinx.coroutines.launch
+
+@Composable
+fun SunaroRoot(
+    onSystemBars: (isDark: Boolean) -> Unit,
+    launchTarget: String? = null,
+    onLaunchTargetConsumed: () -> Unit = {},
+    vm: SunaroViewModel = viewModel()
+) {
+    val photos by vm.portraits.selected.collectAsStateWithLifecycle()
+    val growth by vm.spiritGrowth.collectAsStateWithLifecycle()
+    val coreSettings by vm.settings.collectAsStateWithLifecycle()
+    val companionName by vm.companionName.collectAsStateWithLifecycle()
+    val config by vm.appearance.collectAsStateWithLifecycle()
+    val savedPreset by vm.activePreset.collectAsStateWithLifecycle()
+    var showToolGuide by rememberSaveable { mutableStateOf(false) }
+    var welcomeLevel by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(1) }
+    val chooseInitiative = io.sunaro.app.ui.letters.rememberInitiativeChoice(vm.core.letters)
+    var phase by rememberSaveable {
+        mutableStateOf(initialPhase(launchTarget, config.onboardingCompleted, config.splash.enabled))
+    }
+    var toolsPage by rememberSaveable { mutableStateOf(false) }
+    var folded by rememberSaveable { mutableStateOf(true) }
+    var importText by remember { mutableStateOf<String?>(null) }
+    var previous by rememberSaveable { mutableStateOf(ShellPhase.HOME) }
+    fun showTool(target: ShellPhase, text: String? = null) {
+        previous = if (phase == ShellPhase.INFO_CENTER) phase else ShellPhase.HOME
+        importText = text
+        phase = target
+    }
+    fun closeTool() {
+        phase = previous
+    }
+    LaunchedEffect(phase) {
+        if (phase != ShellPhase.BRIEF && phase != ShellPhase.MAIL) importText = null
+    }
+    var tryReminder by remember { mutableStateOf(false) }
+    var nimQuery by remember { mutableStateOf<Pair<String, io.sunaro.app.core.brain.AgentIntent?>?>(null) }
+    var tryLight by rememberSaveable { mutableStateOf(false) }
+    var openWorld by rememberSaveable { mutableStateOf(false) }
+    val settingsState = rememberSaveableStateHolder()
+    var previewPreset by remember { mutableStateOf<ThemePreset?>(null) }
+
+    var pendingDesk by rememberSaveable { mutableStateOf<ShellPhase?>(null) }
+    fun resumeFromSetup() {
+        phase = pendingDesk ?: ShellPhase.HOME
+        pendingDesk = null
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (vm.appearanceSaveState.value == AppearanceSaveState.PENDING) {
+            vm.viewModelScope.launch { vm.flushAppearance() }
+        }
+    }
+    val saveState by vm.appearanceSaveState.collectAsStateWithLifecycle()
+    val appearanceWarning = when (saveState) {
+        AppearanceSaveState.FAILED -> stringResource(R.string.appearance_write_banner)
+        AppearanceSaveState.UNREADABLE -> stringResource(R.string.appearance_read_failed)
+        else -> null
+    }
+    var notified by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(phase, appearanceWarning) {
+        if (appearanceWarning == null) notified = false
+        else if (!notified && phase == ShellPhase.HOME && vm.statusBanner.value == null) {
+            vm.showBanner(appearanceWarning)
+            notified = true
+        }
+    }
+
+    LaunchedEffect(launchTarget) {
+        val destination = deskDestination(launchTarget) ?: return@LaunchedEffect
+        if (config.onboardingCompleted) {
+            pendingDesk = null
+            phase = destination
+        } else {
+            pendingDesk = destination
+        }
+        onLaunchTargetConsumed()
+    }
+
+    val effectivePreset = if (phase == ShellPhase.THEME_GALLERY) {
+        previewPreset ?: savedPreset
+    } else {
+        savedPreset
+    }
+
+    val systemDark = isSystemInDarkTheme()
+    val splashUsesDarkScrim = phase == ShellPhase.SPLASH &&
+        (config.splash.showMeet || !config.splash.customAssetUri.isNullOrBlank() ||
+            config.splash.style == SplashStyle.SILHOUETTE_NEON)
+    val onboardingBgHex = if (effectivePreset.mode == io.sunaro.app.appearance.ThemeMode.SYSTEM && !systemDark && effectivePreset.light != null) {
+        effectivePreset.light.palette.background
+    } else {
+        effectivePreset.palette.background
+    }
+    val onboardingDarkCanvas = (phase == ShellPhase.THEME_GALLERY) &&
+        hexColor(onboardingBgHex).luminance() < 0.45f
+
+    SunaroTheme(
+        portraits = photos,
+        preset = effectivePreset,
+        config = config,
+        growth = growth,
+        companionName = coreSettings.persona.signature(companionName),
+        persona = coreSettings.persona,
+        hapticsEnabled = coreSettings.hapticsEnabled,
+        onSystemBars = onSystemBars,
+        forceDarkSystemBars = splashUsesDarkScrim || onboardingDarkCanvas
+    ) {
+        PageDeck(phase, toolsPage) { target, showingTools ->
+            val tab = when {
+                target == ShellPhase.LETTERS -> MainTab.NIM
+                showingTools -> MainTab.TOOLS
+                else -> MainTab.HOME
+            }
+            val navigation = MainNavigation(tab, folded, { next ->
+                if (phase == target && (target != ShellPhase.HOME || toolsPage == showingTools)) {
+                    nimQuery = null
+                    tryReminder = false
+                    showToolGuide = false
+                    toolsPage = next == MainTab.TOOLS
+                    phase = if (next == MainTab.NIM) ShellPhase.LETTERS else ShellPhase.HOME
+                }
+            }, { folded = it })
+            androidx.compose.runtime.CompositionLocalProvider(LocalNavigation provides navigation) {
+            when (target) {
+                ShellPhase.SPLASH -> SplashScene(
+                    splash = config.splash,
+                    brandLabel = config.intro.labels.brand,
+                    onFinished = {
+                        if (phase == ShellPhase.SPLASH) {
+                            phase = if (config.onboardingCompleted) ShellPhase.HOME else ShellPhase.ONBOARDING
+                        }
+                    }
+                )
+                ShellPhase.ONBOARDING -> io.sunaro.app.ui.onboarding.FirstRun(
+                    vm,
+                    level = welcomeLevel, chooseLevel = { welcomeLevel = it },
+                    onTheme = {
+                        previewPreset = savedPreset
+                        phase = ShellPhase.THEME_GALLERY
+                    },
+                    finish = { action ->
+                        chooseInitiative(welcomeLevel)
+                        vm.completeOnboarding(vm.appearance.value.activePresetId)
+                        tryReminder = action == WelcomeAction.REMINDER
+                        tryLight = action == WelcomeAction.HOME
+                        phase = afterWelcome(action, pendingDesk)
+                        pendingDesk = null
+                    }
+                )
+                ShellPhase.LETTERS -> io.sunaro.app.ui.letters.LettersScreen(vm, openReminder = tryReminder,
+                    initialQuery = nimQuery?.first, initialIntent = nimQuery?.second, consumed = { nimQuery = null }) {
+                    tryReminder = false
+                    phase = ShellPhase.HOME
+                }
+                ShellPhase.HOME -> HomeDrawerContainer(
+                    tryLight = tryLight,
+                    lightOpened = { tryLight = false },
+                    onLetters = { nimQuery = null; phase = ShellPhase.LETTERS },
+                    onNimQuery = { text, intent -> nimQuery = text to intent; phase = ShellPhase.LETTERS },
+                    showToolGuide = showToolGuide,
+                    onToolGuide = { showToolGuide = it },
+                    vm = vm,
+                    onOpenSettings = { openWorld = false; phase = ShellPhase.SETTINGS },
+                    onOpenWorld = { openWorld = true; phase = ShellPhase.SETTINGS },
+                    onOpenNotebook = { phase = ShellPhase.NOTEBOOK },
+                    onOpenGallery = { phase = ShellPhase.GALLERY },
+                    onOpenInfoCenter = { phase = ShellPhase.INFO_CENTER },
+                    onBrief = { showTool(ShellPhase.BRIEF, it) },
+                    onMail = { showTool(ShellPhase.MAIL) },
+                )
+                ShellPhase.BRIEF -> io.sunaro.app.ui.digest.BriefScreen(vm, importText, ::closeTool)
+                ShellPhase.MAIL -> io.sunaro.app.ui.mail.MailAssistant(vm, importText, back = ::closeTool)
+                ShellPhase.INFO_CENTER -> InfoCenterScreen(
+                    onBrief = { showTool(ShellPhase.BRIEF) },
+                    onMail = { showTool(ShellPhase.MAIL) },
+                    vm = vm,
+                    onBack = { phase = ShellPhase.HOME }
+                )
+                ShellPhase.NOTEBOOK -> NotebookScreen(
+                    vm = vm,
+                    onBack = { phase = ShellPhase.HOME }
+                )
+                ShellPhase.GALLERY -> GalleryScreen(
+                    vm = vm,
+                    onBack = { phase = ShellPhase.HOME }
+                )
+                ShellPhase.SETTINGS -> settingsState.SaveableStateProvider("settings") {
+                    SettingsScreen(
+                        openWorld = openWorld,
+                        vm = vm,
+                        onBack = {
+                            settingsState.removeState("settings")
+                            resumeFromSetup()
+                        },
+                        onOpenThemeGallery = {
+                            previewPreset = savedPreset
+                            phase = ShellPhase.THEME_GALLERY
+                        }
+                    )
+                }
+                ShellPhase.THEME_GALLERY -> ThemeOnboardingScreen(
+                    presets = vm.allPresets(),
+                    initialPresetId = config.activePresetId,
+                    isRevisit = true,
+                    onPreviewPreset = { previewPreset = it },
+                    onConfirm = { chosen ->
+                        previewPreset = null
+                        vm.selectPreset(chosen.id)
+                        phase = if (config.onboardingCompleted) ShellPhase.SETTINGS else ShellPhase.ONBOARDING
+                    },
+                    onCancel = {
+                        previewPreset = null
+                        phase = if (config.onboardingCompleted) ShellPhase.SETTINGS else ShellPhase.ONBOARDING
+                    }
+                )
+            }
+            }
+        }
+        if (config.onboardingCompleted && phase != ShellPhase.SPLASH && phase != ShellPhase.ONBOARDING) {
+            io.sunaro.app.ui.letters.IncomingShareSheet(
+                vm,
+                onBrief = { showTool(ShellPhase.BRIEF, it) },
+                onMail = { showTool(ShellPhase.MAIL, it) }
+            )
+        }
+    }
+}

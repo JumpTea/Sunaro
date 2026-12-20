@@ -1,0 +1,39 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="brief_title">摘录分析</string>
+    <string name="brief_headline">先看看哪些事要紧</string>
+    <string name="brief_hint">粘贴一段对话或通知，我会在手机上找出时间、变化和要办的事。</string>
+    <string name="brief_open">整理一段消息</string>
+    <string name="brief_paste">在这里粘贴消息</string>
+    <string name="brief_no_data">无需登录或通知权限。退出后不保留原文。</string>
+    <string name="brief_sample">试试示例</string>
+    <string name="brief_sample_text">小林：明天下午的聚会改到三点，地点还是河边书店。\n阿宁：请在中午前回复参加人数。\n小林：记得带上借的两本书。\n大家：收到。</string>
+    <string name="brief_sample_result">示例 · 本机分析</string>
+    <string name="brief_real_result">本机分析 · %1$d 条摘录</string>
+    <string name="brief_summarize">提取重点</string>
+    <string name="brief_edit">查看原文</string>
+    <string name="brief_hidden">已跳过可能含有密码或验证码的行。</string>
+    <string name="brief_empty">没有提取到有效内容，试试更完整的原文。</string>
+    <string name="brief_over">一次最多整理 24,000 个字符。请分段试试，原文没有发送。</string>
+    <string name="brief_save">存为笔记</string>
+    <string name="brief_saved">已另存到笔记</string>
+    <string name="brief_failed">保存失败，点按重试</string>
+    <string name="brief_note">摘录 · 消息摘要</string>
+    <string name="brief_change">有变化</string>
+    <string name="brief_reply">待回复</string>
+    <string name="brief_todo">要办的事</string>
+    <string name="brief_time">时间</string>
+    <string name="brief_other">原文要点</string>
+    <string name="brief_mails">邮件</string>
+    <string name="brief_mail_hint">看邮件、写回信</string>
+    <string name="brief_auto">自动整理新通知</string>
+    <string name="brief_auto_detail">需要通知使用权。可在设置中关闭，云端分析单独选择。</string>
+    <string name="brief_auto_on">以后收到的通知会在这里更新。</string>
+    <string name="brief_more">管理来源</string>
+    <string name="brief_manual">粘贴文字或用系统分享，无需读取通知</string>
+    <string name="brief_share">本机提取重点</string>
+    <string name="brief_share_mail">当作邮件处理</string>
+    <string name="brief_saving">保存中</string>
+    <string name="brief_remind">让 Nim 提醒我</string>
+    <string name="brief_reminded">已交给 Nim</string>
+</resources>

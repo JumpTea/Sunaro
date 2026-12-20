@@ -1,0 +1,13 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_sender_self">我</string>
+    <string name="nim_bottom">回到最新</string>
+    <string name="nim_incoming">有新来信</string>
+    <string name="nim_draft_size">%1$d / 600</string>
+    <string name="nim_proactive_time">%1$s · Nim 主动来信</string>
+    <string name="nim_reason_short">查看缘由</string>
+    <string name="nim_follow_short">建项目</string>
+    <string name="nim_project_count">进行中 · %1$d</string>
+    <string name="nim_memory_short">记忆</string>
+    <string name="nim_pending_chip">记忆 · %1$d 待确认</string>
+</resources>

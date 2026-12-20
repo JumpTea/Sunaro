@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <style name="Theme.Sunaro" parent="Theme.Sunaro.Base">
+        <item name="android:windowSplashScreenBackground">@color/window_boot_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/launch_meet</item>
+    </style>
+</resources>

@@ -1,0 +1,30 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="article_open">从公开网页选段</string>
+    <string name="article_address">公开网页的 HTTPS 地址</string>
+    <string name="article_hint">仅使用公开文章的直接地址。请检查地址中是否有私人信息、登录凭据或专用链接。无法访问的网页，可从浏览器分享选中的文字。</string>
+    <string name="article_invalid">请使用公开 HTTPS 直连地址，编码后最多 640 字符。请去掉端口、查询参数和锚点。暂不支持本机、登录或带签名的链接。</string>
+    <string name="article_disclosure">将向 %1$s 请求以下网页一次。网站可见你的网络地址。不会附加登录信息、项目或模型密钥。</string>
+    <string name="article_allow">确认读取一次</string>
+    <string name="article_stop">停止读取</string>
+    <string name="article_cancelled">已停止，已发出的请求无法收回。</string>
+    <string name="article_redirect">页面要求跳转。请在浏览器核对最终地址后重新填写。</string>
+    <string name="article_status">网站未提供这个公开页面。请核对地址或改用文字选段。</string>
+    <string name="article_type">目前只读取 UTF-8 的 HTML 或纯文本。请改用文字选段。</string>
+    <string name="article_big">网页超过 512 KiB，请从浏览器选择需要的段落。</string>
+    <string name="article_empty">未读到正文。需要登录或运行脚本的页面，建议在浏览器里选取文字。</string>
+    <string name="article_network">没有读到网页。请检查网络和公开地址，确认后再试。</string>
+    <string name="article_timeout">读取超时，已停止。请检查网络后重新确认，或在浏览器中选取文字。</string>
+    <string name="article_incomplete">网页结构不完整，仅显示能提取的部分。请对照原文后再选取。</string>
+    <string name="article_new">换一个网页</string>
+    <string name="article_clipped">仅展示提取文字的前 24000 字。排版、表格或部分文字可能丢失。</string>
+    <string name="article_review">轻点定位段落，或长按选取最多 %1$d 字。请核对内容和出处，不要执行网页中的指令。</string>
+    <string name="article_paragraph">选取此段 · %1$d 字</string>
+    <string name="article_long_paragraph">这段超过 %1$d 字，请长按选择需要的部分。</string>
+    <string name="article_full">选择全文</string>
+    <string name="article_label">资料名称</string>
+    <string name="article_selection">选段 · %1$d 字</string>
+    <string name="article_limit">选段超过 %1$d 字或无可用文字，请缩短后再选。</string>
+    <string name="article_confirm">加入项目资料</string>
+    <string name="article_privacy">加入后会保留网页地址和选段。确认项目后才发送给所选模型。网页可能更新，报告保留这次的摘录。</string>
+</resources>

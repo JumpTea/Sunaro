@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="hub_learn_active">从你的选择中改进</string>
+    <string name="hub_learn_inactive">标注学习未启用</string>
+    <string name="hub_method">每轮前 6 个标注用来试不同阈值，接着 4 个选调整方法，最后 4 个单独验收。每组都需要正反两种选择。</string>
+    <string name="hub_standard">误触和遗漏都不能变多，至少一项要减少。更换方法还要胜过原方法的提案。小样本未必代表长期表现，只有你批准才会生效。</string>
+    <string name="hub_priority_ask">这条需要优先查看吗？</string>
+    <string name="hub_light_sample">当前光照区间 · %1$d lx</string>
+    <string name="hub_light_ask">现在需要调暖画面吗？选择不需要会恢复本次中枢护眼。</string>
+    <string name="hub_yes">需要</string>
+    <string name="hub_no">不需要</string>
+    <string name="hub_reading_depends">在场景中开启护眼和标注学习，收到新光照读数后可在这里评价。</string>
+    <string name="hub_priority_depends">开启重要事项优先、本机分析正文和标注学习后，可在「现在」评价通知。</string>
+    <string name="hub_metrics">独立验收共 4 次。误触 %1$d → %2$d，遗漏 %3$d → %4$d。原方法提案错 %5$d 次，候选提案错 %6$d 次。</string>
+    <string name="hub_proposed">建议改为 %1$s</string>
+    <string name="hub_review">查看并决定</string>
+    <string name="hub_reject">拒绝并清空本轮标注</string>
+    <string name="hub_not_better">上轮未通过验收，原方案不变。下轮使用全新标注。</string>
+    <string name="hub_progress">本轮已有 %1$d / %2$d 个标注</string>
+    <string name="hub_previous">上一个版本 · %1$s</string>
+    <string name="hub_rollback">回滚到上一个版本</string>
+    <string name="hub_reset">重置并删除本项标注</string>
+    <string name="hub_approve">批准这次调整</string>
+    <string name="hub_review_text">当前为 %1$s\n建议改为 %2$s\n\n%3$s\n\n只改变这一项的判断和后续提案方式。权限不变，可回滚。</string>
+    <string name="hub_revert_text">恢复到 %1$s，并清空本轮标注。权限不变。</string>
+    <string name="hub_reset_text">恢复默认阈值和调整方法，删除本项的历史版本、提案和标注。权限不变。</string>
+    <string name="hub_step">每次尝试相邻一档</string>
+    <string name="hub_range">比较范围内所有档位</string>
+    <string name="hub_recent">更看重近期标注</string>
+    <string name="hub_light_rule">低于 %1$d lx 调暖 · %2$s</string>
+    <string name="hub_score_rule">达到 %1$d 分优先 · %2$s</string>
+    <string name="hub_demo">先用虚构数据试一遍</string>
+    <string name="hub_demo_note">不用授权，不会读取通知、调节手机或请求模型。</string>
+    <string name="hub_try">体验一次判断</string>
+    <string name="hub_hide">收起演示</string>
+    <string name="hub_demo_data">收到两条闲聊和一条「请在今天 18:00 提交报告」。扣屏时普通消息合并，待办保留。</string>
+    <string name="hub_demo_count">单独展示 %1$d 条，合并 %2$d 条</string>
+    <string name="hub_flip_up">模拟翻回正面</string>
+    <string name="hub_flip_down">模拟扣屏</string>
+    <string name="hub_demo_labels">再试护眼。虚构标注建议把 12 lx 调到 6 lx，并将小步调整改为比较所有档位。</string>
+    <string name="hub_demo_outcome">独立验收 4 次，错误 %1$d → %2$d · %3$s</string>
+    <string name="hub_pending_review">可以提请确认</string>
+    <string name="hub_eliminate">淘汰候选</string>
+    <string name="hub_stable">模拟偏好保持不变</string>
+    <string name="hub_drift">模拟后期偏好改变</string>
+</resources>

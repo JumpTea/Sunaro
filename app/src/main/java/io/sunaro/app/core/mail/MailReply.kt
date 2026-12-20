@@ -1,0 +1,52 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.core.mail
+
+import io.sunaro.app.core.digest.InboxAccess
+import io.sunaro.app.core.digest.InfoItem
+import io.sunaro.app.core.letters.NimTool
+import io.sunaro.app.core.digest.InfoSourceKind
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** A short-lived reply to one visible notification. Never stored, scheduled or exposed to the model. */
+internal class MailReply(
+    private val item: InfoItem,
+    private val tool: NimTool? = null,
+    private val action: (String) -> MailReplyResult
+) {
+    private val used = AtomicBoolean()
+
+    fun confirm(
+        visible: InfoItem,
+        reviewed: String,
+        current: String,
+        access: InboxAccess
+    ): MailReplyResult {
+        if (reviewed != current || visible != item || !eligible(item, access, tool) ||
+            !MailDraft("", "", reviewed).validBody || !used.compareAndSet(false, true)) {
+            return MailReplyResult.EXPIRED
+        }
+        return action(reviewed)
+    }
+
+    companion object {
+        fun channel(item: InfoItem): NimTool? = when (item.sourcePkg) {
+            "com.Slack" -> NimTool.SLACK
+            "com.google.android.apps.messaging", "com.android.mms", "com.samsung.android.messaging" -> NimTool.SMS
+            else -> null
+        }
+
+        fun eligible(item: InfoItem, access: InboxAccess, tool: NimTool? = null): Boolean {
+            if (tool != null) return channel(item) == tool && item.kind == InfoSourceKind.NOTIFICATION &&
+                access.allows(item) && item.title.isNotBlank() && item.body.isNotBlank() && !item.handled &&
+                MailIntake.blocked(item.body) == null && MailIntake.blocked(item.title) == null
+
+            val mail = MailIntake.notifications(listOf(item), access).singleOrNull()?.preview ?: return false
+            return !mail.noReply && !mail.ambiguousReply && !item.handled &&
+                item.title.isNotBlank() && item.body.isNotBlank()
+        }
+
+        fun singleReply(title: String): Boolean = title.trim().lowercase() in setOf("回复", "回覆", "reply")
+    }
+}
+
+internal enum class MailReplyResult { HANDED_OFF, EXPIRED, UNKNOWN }

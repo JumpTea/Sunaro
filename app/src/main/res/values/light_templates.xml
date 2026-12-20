@@ -1,0 +1,16 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="template_invalid">无法识别模板。请选择 UTF-8 编码的 v1 单灯开关 JSON 文件，最大 2 KB。</string>
+    <string name="template_loading">正在读取模板…</string>
+    <string name="template_cancel">取消导入</string>
+    <string name="template_read_error">无法读取文件，请检查权限或重新选择。</string>
+    <string name="template_download_error">未能下载模板，请检查链接和网络后再试。</string>
+    <string name="template_privacy">只导出名称和动作。分享前请检查名称中是否有私人信息。每次使用都要重新选灯。</string>
+    <string name="template_execution">执行预览 · %1$s</string>
+    <string name="template_connect">连接灯光</string>
+    <string name="template_no_lights">未发现可用的 Home Assistant 灯。请检查连接并刷新。</string>
+    <string name="template_guide">选一盏灯，核对名称和编号后再确认。预览不会操作设备。</string>
+    <string name="template_confirm">确认%1$s「%2$s」</string>
+    <string name="template_reselect">取消选择</string>
+    <string name="template_bad_title">请输入 1 到 24 个字符，去掉控制字符和隐藏的格式符。</string>
+</resources>

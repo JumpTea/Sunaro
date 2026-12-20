@@ -1,0 +1,615 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.core.voice
+
+import io.sunaro.app.core.session.LiveRecording
+import io.sunaro.app.core.vision.LiveSpeech
+import android.content.Context
+import io.sunaro.app.core.CoreSettingsRepository
+import io.sunaro.app.core.brain.ConversationEngine
+import io.sunaro.app.core.brain.DeepSeekChat
+import io.sunaro.app.core.brain.recognize
+import io.sunaro.app.core.store.SecretStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Waits for an explicit permission refresh, mute, or pause instead of polling the microphone
+ * permission in a timed loop.
+ */
+internal class VoicePermissionWatch {
+    private val _revision = MutableStateFlow(0L)
+    val revision: StateFlow<Long> = _revision.asStateFlow()
+
+    fun notifyChanged() {
+        _revision.update { it + 1 }
+    }
+
+    suspend fun awaitChange(state: StateFlow<VoiceLiveState>, seen: Long) {
+        combine(state, _revision) { current, version ->
+            version != seen || current.muted || current.paused
+        }.first { it }
+    }
+}
+
+enum class VoicePhase {
+    IDLE,
+    LISTENING,
+    TRANSCRIBING,
+    THINKING,
+    SPEAKING,
+    PAUSED,
+    ERROR
+}
+
+data class VoiceLiveState(
+    val phase: VoicePhase = VoicePhase.IDLE,
+    val micEnergy: Float = 0f,
+    val userTranscript: String = "",
+    val assistantTranscript: String = "",
+    val statusHint: String = "",
+    val muted: Boolean = false,
+    val paused: Boolean = false,
+    val fullDuplex: Boolean = false
+)
+
+/**
+ * Turn-taking & Full-Duplex Voice Live state coordinator connecting ASR, ConversationEngine, and TTS.
+ */
+class VoiceLiveController internal constructor(
+    private val appContext: Context,
+    private val settingsRepo: CoreSettingsRepository,
+    secretStore: SecretStore,
+    private val conversation: ConversationEngine,
+    private val scope: CoroutineScope,
+    private val account: DeepSeekChat? = null,
+    private val archive: io.sunaro.app.core.session.LiveArchive? = null
+) {
+    private val audioManager = appContext.getSystemService(android.media.AudioManager::class.java)
+    @Volatile private var speaking: Job? = null
+    private var interruptions = 0
+    private fun voiceConfig(): VoiceConfig {
+        val settings = settingsRepo.current()
+        val base = settings.voice
+        val official = settings.brain.endpoint.trim().trimEnd('/') == "https://api.openai.com/v1"
+        return base.routed(account?.isReady() == true, official &&
+            cloud.resolveAsrKey(base).isEmpty() && cloud.resolveTtsKey(base).isEmpty())
+    }
+
+    private fun effective(cfg: VoiceConfig): VoiceConfig {
+        if (cfg.quickReply && cfg.fullDuplex) return cfg
+        if (!cfg.smartDuplex) return cfg
+        val headphones = audioManager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any {
+            it.type in setOf(3, 4, 7, 8, 22, 26)
+        }
+        return cfg.copy(fullDuplex = interruptions < 2 && (headphones ||
+            android.media.audiofx.AcousticEchoCanceler.isAvailable()))
+    }
+    fun useSmartDuplex() {
+        settingsRepo.update { it.copy(voice = it.voice.copy(smartDuplex = true)) }
+        interruptions = 0
+        _state.update { it.copy(fullDuplex = effective(voiceConfig()).fullDuplex) }
+    }
+
+    private val recorder = VoiceAudioRecorder(appContext)
+    private val capture = VoiceCapture()
+    private val cloud = VoiceCloudClient(secretStore) { settingsRepo.current().brain.endpoint }
+    private val nativeSpeech = SunaroNativeSpeech(appContext)
+
+    private val _state = MutableStateFlow(
+        VoiceLiveState(fullDuplex = voiceConfig().fullDuplex)
+    )
+    val state: StateFlow<VoiceLiveState> = _state.asStateFlow()
+    private val permissionWatch = VoicePermissionWatch()
+
+    /** Re-check permission after returning from system settings or a permission dialog. */
+    fun refreshPermission() = permissionWatch.notifyChanged()
+
+    internal fun onRecordPermissionRevoked() {
+        capture.cancel()
+        speaking?.cancel()
+        nativeSpeech.stopPlayback()
+        _state.update {
+            it.copy(
+                phase = if (it.phase == VoicePhase.SPEAKING) VoicePhase.ERROR else it.phase,
+                micEnergy = 0f,
+                statusHint = "需要麦克风权限才能开启实时语音"
+            )
+        }
+        refreshPermission()
+    }
+
+    private var sessionJob: Job? = null
+    private val sessionLock = Mutex()
+
+    private fun launchSession() = scope.launch {
+        // A stopped recognizer may still be releasing the shared microphone and player.
+        sessionLock.withLock {
+            ensureActive()
+            runConversationLoop()
+        }
+    }
+
+    @Volatile
+    private var forceFinalizeFlag: Boolean = false
+
+    internal fun nimSpeechPlan(): LiveSpeechPlan? {
+        val voice = voiceConfig()
+        val duplex = settingsRepo.current().letters.initiativeLevel != 0
+        return LiveSpeechPlan.resolve(voice.copy(fullDuplex = duplex), cloud, account)
+    }
+
+    internal fun nimSpeaker(plan: LiveSpeechPlan, allowed: () -> Boolean, callAudio: Boolean = false): LiveSpeech {
+        val delegate = CameraSpeech(appContext, plan, cloud, account, null) { allowed() && plan.matches(nimSpeechPlan()) }
+        if (!callAudio) return delegate
+        return object : LiveSpeech {
+            override suspend fun listen(level: (Float) -> Unit): String? =
+                withContext(CallAudioScope) { delegate.listen(level) }
+
+            override suspend fun speak(text: String, caption: (String) -> Unit, interrupt: () -> Unit) =
+                withContext(CallAudioScope) { delegate.speak(text, caption, interrupt) }
+
+            override fun close() = delegate.close()
+        }
+    }
+
+    internal suspend fun dictate(plan: LiveSpeechPlan, stop: () -> Boolean,
+        energy: (Float) -> Unit, processing: () -> Unit): String? {
+        check(plan.listenOrigin != null && plan.matches(nimSpeechPlan()))
+        val wav = recorder.captureUtterance(plan.config.endPauseMs, energy, stop) ?: return null
+        return try {
+            currentCoroutineContext().ensureActive()
+            check(recorder.hasRecordPermission() && plan.matches(nimSpeechPlan()))
+            processing()
+            val text = if (plan.config.accountVoice) checkNotNull(account).recognize(wav)
+                else cloud.transcribe(wav, plan.config).getOrThrow()
+            text.takeIf { recorder.hasRecordPermission() && plan.matches(nimSpeechPlan()) }
+        } finally {
+            wav.fill(0)
+        }
+    }
+
+    internal fun visionSpeechPlan(): LiveSpeechPlan? {
+        val voice = voiceConfig()
+        if (conversation.whale && !voice.accountVoice) return null
+        return LiveSpeechPlan.resolve(effective(voice), cloud, account)
+    }
+
+    internal fun visionSpeech(plan: LiveSpeechPlan, recording: LiveRecording? = null) =
+        CameraSpeech(appContext, plan, cloud, account, recording) { plan.matches(visionSpeechPlan()) }
+
+    fun startSession() {
+        if (sessionJob?.isActive == true) return
+        interruptions = 0
+        val duplex = effective(voiceConfig()).fullDuplex
+        _state.value = VoiceLiveState(
+            phase = VoicePhase.LISTENING,
+            fullDuplex = duplex
+        )
+        sessionJob = launchSession()
+    }
+
+    /** Keep this chat and its visible text in place when the microphone moves to live vision. */
+    internal fun holdForCamera(): Job? {
+        val previous = sessionJob
+        val wasThinking = _state.value.phase == VoicePhase.THINKING
+        previous?.cancel()
+        _state.update { it.copy(phase = VoicePhase.PAUSED, paused = true, micEnergy = 0f) }
+        capture.cancel()
+        forceFinalizeFlag = false
+        nativeSpeech.releaseAll()
+        if (wasThinking) conversation.stop()
+        return previous
+    }
+
+    internal fun returnToVoice(muted: Boolean, paused: Boolean) {
+        if (sessionJob?.isActive == true) return
+        _state.update {
+            it.copy(
+                muted = muted, paused = paused, statusHint = "", micEnergy = 0f,
+                phase = when {
+                    paused -> VoicePhase.PAUSED
+                    muted -> VoicePhase.IDLE
+                    else -> VoicePhase.LISTENING
+                }
+            )
+        }
+        sessionJob = launchSession()
+    }
+
+    fun stopSession() {
+        holdForCamera()
+        _state.value = VoiceLiveState(
+            phase = VoicePhase.IDLE,
+            fullDuplex = voiceConfig().fullDuplex
+        )
+    }
+
+    fun toggleMute() {
+        val nextMuted = !_state.value.muted
+        _state.update { it.copy(muted = nextMuted, micEnergy = if (nextMuted) 0f else it.micEnergy) }
+        if (nextMuted) capture.cancel()
+    }
+
+    internal fun pauseSession() {
+        holdForCamera()
+    }
+
+    fun togglePause() {
+        if (!_state.value.paused) return pauseSession()
+        if (sessionJob?.isActive != true) return returnToVoice(muted = _state.value.muted, paused = false)
+        _state.update { it.copy(paused = false, phase = if (it.muted) VoicePhase.IDLE else VoicePhase.LISTENING) }
+    }
+
+    fun toggleFullDuplex() {
+        setFullDuplex(!_state.value.fullDuplex)
+    }
+
+    fun setFullDuplex(enabled: Boolean) {
+        settingsRepo.update { cur -> cur.copy(voice = cur.voice.copy(fullDuplex = enabled, smartDuplex = false)) }
+        _state.update { it.copy(fullDuplex = enabled) }
+    }
+
+    fun interruptOrFinishListening() {
+        val cur = _state.value
+        when {
+            cur.paused -> togglePause()
+            cur.phase == VoicePhase.SPEAKING -> {
+                speaking?.cancel()
+                nativeSpeech.stopPlayback()
+                _state.update { it.copy(statusHint = "已打断播报，请继续说") }
+            }
+            cur.phase == VoicePhase.LISTENING -> {
+                forceFinalizeFlag = true
+            }
+        }
+    }
+
+    private suspend fun runConversationLoop() {
+        val feedbackJob = currentCoroutineContext().job
+        val feedback = VoiceFeedback(_state, feedbackJob)
+        while (kotlin.coroutines.coroutineContext.isActive) {
+            try {
+                val snapshot = _state.value
+                if (snapshot.paused) {
+                    _state.update {
+                        if (feedbackJob.isActive && it.paused) it.copy(phase = VoicePhase.PAUSED, micEnergy = 0f) else it
+                    }
+                    state.first { !it.paused }
+                    continue
+                }
+                if (snapshot.muted) {
+                    feedback.update { it.copy(phase = VoicePhase.IDLE, micEnergy = 0f) }
+                    state.first { !it.muted || it.paused }
+                    continue
+                }
+                // Capture the revision before checking so a refresh racing this check is never lost.
+                val seen = permissionWatch.revision.value
+                if (!recorder.hasRecordPermission()) {
+                    speaking?.cancel()
+                    nativeSpeech.stopPlayback()
+                    feedback.update {
+                        it.copy(
+                            phase = VoicePhase.ERROR,
+                            micEnergy = 0f,
+                            statusHint = "需要麦克风权限才能开启实时语音"
+                        )
+                    }
+                    permissionWatch.awaitChange(state, seen)
+                    continue
+                }
+
+                val cfg = effective(voiceConfig())
+                if (conversation.whale && (!cfg.accountVoice || account?.isReady() != true)) {
+                    feedback.update { it.copy(phase = VoicePhase.ERROR, paused = true,
+                        statusHint = appContext.getString(io.sunaro.app.R.string.whale_voice_title)) }
+                    continue
+                }
+                if (cfg.accountVoice && account?.isReady() != true) {
+                    feedback.update { it.copy(phase = VoicePhase.ERROR, paused = true, statusHint = "请先登录 DeepSeek 或关闭账号语音") }
+                    continue
+                }
+                forceFinalizeFlag = false
+                feedback.update {
+                    it.copy(
+                        phase = VoicePhase.LISTENING,
+                        fullDuplex = cfg.fullDuplex
+                    )
+                }
+
+                val sessionId = conversation.activeSessionId.value
+                val recording = archive?.recording(sessionId)
+                val heardText = capture.listen(
+                    allowed = { !_state.value.muted && !_state.value.paused }
+                ) { captureAndRecognize(cfg, recording) }
+                if (conversation.activeSessionId.value != sessionId) continue
+                if (heardText.isNullOrBlank() || _state.value.paused || _state.value.muted) {
+                    delay(120L)
+                    continue
+                }
+
+                feedback.update {
+                    it.copy(
+                        phase = VoicePhase.THINKING,
+                        userTranscript = heardText,
+                        assistantTranscript = "",
+                        statusHint = "",
+                        micEnergy = 0.26f
+                    )
+                }
+
+                coroutineScope {
+                    val job = launch { deliverTurn(sessionId, heardText, cfg, recording) }
+                    speaking = job
+                    try { job.join() } finally { job.cancel(); speaking = null }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                feedback.update {
+                    it.copy(
+                        phase = VoicePhase.ERROR,
+                        micEnergy = 0f,
+                        statusHint = t.message?.take(60) ?: "语音通道出现波动，正在恢复"
+                    )
+                }
+                delay(800L)
+            }
+        }
+    }
+
+    private suspend fun captureAndRecognize(cfg: VoiceConfig, recording: LiveRecording?): String? {
+        val feedback = VoiceFeedback(_state, currentCoroutineContext().job, microphone = true)
+        if (conversation.whale && !cfg.accountVoice) return null
+        if (!cfg.accountVoice && cfg.asrVendor == VoiceVendor.SYSTEM_NATIVE) {
+            return listenViaSystem().getOrNull()
+        }
+
+        if (!cfg.accountVoice && cloud.resolveAsrKey(cfg).isBlank()) {
+            return if (cfg.autoFallbackSystem) {
+                feedback.update { it.copy(statusHint = "未配置云端语音密钥，已自动切换系统听写") }
+                listenViaSystem().getOrNull()
+            } else {
+                feedback.update { it.copy(phase = VoicePhase.ERROR, statusHint = "请先在设置中配置语音或主模型 API 密钥") }
+                delay(1200L)
+                null
+            }
+        }
+
+        val wav = recorder.captureUtterance(
+            vadSilenceMs = cfg.endPauseMs,
+            onEnergy = { e -> feedback.update { it.copy(micEnergy = e) } },
+            forceSendCheck = { forceFinalizeFlag || _state.value.muted || _state.value.paused }
+        ) ?: run {
+            if (!recorder.hasRecordPermission()) onRecordPermissionRevoked()
+            return null
+        }
+
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (_state.value.muted || _state.value.paused) return null
+
+        feedback.update { it.copy(phase = VoicePhase.TRANSCRIBING, micEnergy = 0.22f) }
+        if (cfg.accountVoice != voiceConfig().accountVoice) return null
+        recording?.sound(wav, "wav", input = true)
+        if (cfg.accountVoice) {
+            return try {
+                checkNotNull(account).recognize(wav)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                feedback.update { it.copy(paused = true, statusHint = "账号听写失败，已暂停，未切换其他服务") }
+                null
+            }
+        }
+        val res = cloud.transcribe(wav, cfg)
+        return res.getOrElse { err ->
+            if (cfg.autoFallbackSystem) {
+                feedback.update { it.copy(statusHint = "云端听写暂不可用，已回退系统听写") }
+                listenViaSystem().getOrNull()
+            } else {
+                feedback.update { it.copy(statusHint = err.message ?: "语音识别失败") }
+                delay(700L)
+                null
+            }
+        }
+    }
+
+    private suspend fun listenViaSystem(): Result<String> {
+        val feedback = VoiceFeedback(_state, currentCoroutineContext().job, microphone = true)
+        val result = nativeSpeech.listenOnce(
+            stop = { forceFinalizeFlag || _state.value.muted || _state.value.paused },
+            onEnergy = { e -> feedback.update { it.copy(micEnergy = e) } },
+            onPartial = { partial -> feedback.update { it.copy(userTranscript = partial) } }
+        )
+        result.onFailure { err ->
+            feedback.update { it.copy(statusHint = err.message ?: "未听清语音内容",
+                paused = it.paused || err.cause is SpeechFailure) }
+            delay(350L)
+        }
+        return result
+    }
+
+    internal suspend fun streamSpeech(
+        cfg: VoiceConfig,
+        updates: kotlinx.coroutines.channels.ReceiveChannel<VoiceText>,
+        firstFrame: () -> Unit = {},
+        recording: LiveRecording? = null,
+        show: (String) -> Unit
+    ) {
+        require(cfg.ttsVendor == VoiceVendor.DEEPSEEK &&
+            cfg.ttsEndpoint.trimEnd('/') == VoiceConfig.DEFAULT_DEEPSEEK_TTS)
+        val key = cloud.resolveTtsKey(cfg)
+        check(key.isNotBlank())
+        streamDeepSeek(cfg, key, updates, firstFrame, show, recording)
+    }
+
+    private suspend fun deliverTurn(
+        sessionId: String, heard: String, cfg: VoiceConfig, recording: LiveRecording?
+    ): Unit = coroutineScope {
+        val playback = launch {
+            val feedback = VoiceFeedback(_state, coroutineContext.job)
+            if (cfg.accountVoice != voiceConfig().accountVoice) return@launch
+            val key = if (cfg.accountVoice) "" else cloud.resolveTtsKey(cfg)
+            val stream = cfg.ttsVendor == VoiceVendor.DEEPSEEK && key.isNotBlank() &&
+                cfg.ttsEndpoint.trimEnd('/') == VoiceConfig.DEFAULT_DEEPSEEK_TTS
+            val updates = Channel<VoiceText>(1, BufferOverflow.DROP_OLDEST)
+            var audible = false
+            fun show(text: String) {
+                if (isActive && !_state.value.paused) {
+                    audible = true
+                    feedback.update { it.copy(phase = VoicePhase.SPEAKING, assistantTranscript = text, micEnergy = 0.52f) }
+                }
+            }
+            var streamFailure = "流式合成未完成"
+            val audio = if (stream) async(Dispatchers.IO) {
+                try {
+                    streamSpeech(cfg, updates, recording = recording, show = ::show)
+                    true
+                } catch (e: CancellationException) { throw e }
+                catch (error: Exception) {
+                    if (error is java.net.UnknownHostException) streamFailure = "无法解析语音服务域名，请检查网络"
+                    false
+                }
+            } else null
+            val reply = conversation.sendAndAwaitReply(heard, accountVoice = cfg.accountVoice, expectedSessionId = sessionId) { partial ->
+                if (stream) updates.trySend(VoiceText(cleanForTts(partial), false))
+            }.orEmpty()
+            val spoken = cleanForTts(reply)
+            if (spoken.isEmpty()) {
+                audio?.cancel()
+                updates.close()
+                if (cfg.accountVoice) feedback.update { it.copy(paused = true, statusHint = "账号未返回可播报内容，已暂停") }
+                return@launch
+            }
+            if (cfg.accountVoice) {
+                if (!voiceConfig().accountVoice) return@launch
+                try {
+                    checkNotNull(account).speakAccount(spoken, cfg.ttsVoice, ::show, recording)
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    feedback.update { it.copy(paused = true, assistantTranscript = reply, statusHint = "账号播报中断，已保留文字并暂停") }
+                }
+                return@launch
+            }
+            updates.trySend(VoiceText(spoken, true))
+            updates.close()
+            if (audio?.await() == true) return@launch
+            if (audible) {
+                feedback.update { it.copy(assistantTranscript = reply, statusHint = "播报中断，已保留文字") }
+            } else if (stream || cfg.ttsVendor == VoiceVendor.SYSTEM_NATIVE || key.isBlank()) {
+                val native = cfg.ttsVendor == VoiceVendor.SYSTEM_NATIVE
+                val reason = if (stream) streamFailure else "缺少语音密钥"
+                if (native || cfg.autoFallbackSystem) {
+                    if (!native) feedback.update { it.copy(statusHint = "$reason，改用系统朗读") }
+                    val ok = nativeSpeech.speakWithSystemTts(spoken, cfg.fullDuplex, ::show, recording)
+                    feedback.update { it.copy(assistantTranscript = reply,
+                        statusHint = if (ok) it.statusHint else "系统朗读不可用，已保留文字") }
+                } else {
+                    feedback.update { it.copy(assistantTranscript = reply, statusHint = "$reason，已保留文字") }
+                }
+            } else {
+                speakAccordingToVendor(spoken, cfg, recording, ::show)
+                if (isActive && !_state.value.paused) feedback.update { it.copy(assistantTranscript = reply) }
+            }
+        }
+        val monitor = launch {
+            val feedback = VoiceFeedback(_state, coroutineContext.job, microphone = true)
+            if (!cfg.fullDuplex) return@launch
+            state.first { it.phase == VoicePhase.SPEAKING && !it.muted }
+            delay(220)
+            if (_state.value.muted) return@launch
+            recorder.monitorBargeIn(
+                onEnergy = { e -> feedback.update { it.copy(micEnergy = e.coerceAtLeast(0.35f)) } },
+                onBargeIn = {
+                    if (isActive && playback.isActive && !_state.value.muted && !_state.value.paused) {
+                        interruptions++
+                        feedback.update { it.copy(statusHint = "已暂停，请继续说") }
+                        playback.cancel()
+                        nativeSpeech.stopPlayback()
+                    }
+                }
+            )
+        }
+        val silence = launch { state.first { it.muted }; monitor.cancel() }
+        playback.join()
+        if (!playback.isCancelled && cfg.smartDuplex) interruptions = 0
+        silence.cancel()
+        monitor.cancelAndJoin()
+        VoiceFeedback(_state, coroutineContext.job).update { it.copy(micEnergy = 0f) }
+    }
+
+    private suspend fun speakAccordingToVendor(spoken: String, cfg: VoiceConfig, recording: LiveRecording?, show: (String) -> Unit) {
+        val feedback = VoiceFeedback(_state, currentCoroutineContext().job)
+        var started = false
+        val audio = cloud.synthesize(spoken, cfg)
+        val failure = audio.fold(
+            onSuccess = { (bytes, ext) ->
+                recording?.sound(bytes, ext, input = false, text = spoken)
+                val result = nativeSpeech.playSynthesizedBytes(bytes, ext) { position, duration ->
+                    val caption = captionAt(spoken, position, duration)
+                    if (caption.isNotEmpty()) {
+                        started = true
+                        show(caption)
+                    }
+                }
+                if (result.isSuccess) return
+                "云端音频播放异常"
+            },
+            onFailure = { "云端语音合成异常" }
+        )
+        if (started || !cfg.autoFallbackSystem) {
+            feedback.update { it.copy(statusHint = "$failure，已保留文字") }
+            return
+        }
+        feedback.update { it.copy(statusHint = "$failure，改用系统朗读") }
+        if (!nativeSpeech.speakWithSystemTts(spoken, cfg.fullDuplex, show, recording)) {
+            feedback.update { it.copy(statusHint = "系统朗读不可用，已保留文字") }
+        }
+    }
+
+    companion object {
+        private val ACTION_TAG_BLOCK = Regex(
+            "<world_action>[\\s\\S]*?</world_action>|<note_draft>[\\s\\S]*?</note_draft>|<gallery_filter>[\\s\\S]*?</gallery_filter>|<memory_story(?:\\s+[^>]*)?>[\\s\\S]*?</memory_story>",
+            RegexOption.IGNORE_CASE
+        )
+        private val MOOD_TAG_REGEX = Regex("<mood:\\s*[a-zA-Z_]+\\s*>", RegexOption.IGNORE_CASE)
+        private val MARKDOWN_LINK_REGEX = Regex("\\[([^\\]]+)\\]\\([^)]+\\)")
+        private val URL_REGEX = Regex("https?://\\S+")
+        private val MARKDOWN_CODE_BLOCK = Regex("```[\\s\\S]*?```")
+        private val MARKDOWN_SYMBOLS = Regex("[*_`#~>\\[\\]]")
+        private val WHITESPACE_RUN = Regex("\\s+")
+
+        internal fun cleanForTts(raw: String): String {
+            return raw
+                .replace(ACTION_TAG_BLOCK, " ")
+                .replace(MOOD_TAG_REGEX, " ")
+                .replace(MARKDOWN_LINK_REGEX, "$1")
+                .replace(URL_REGEX, " ")
+                .replace(MARKDOWN_CODE_BLOCK, " ")
+                .replace(MARKDOWN_SYMBOLS, "")
+                .replace(WHITESPACE_RUN, " ")
+                .trim()
+                .take(1500)
+        }
+    }
+}

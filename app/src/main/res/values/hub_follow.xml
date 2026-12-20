@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="hub_follow">连续跟进</string>
+    <string name="hub_follow_scope">仅用开启后新到的通知。参考同一通知的更新或同一来源明确的事项名，标出催办、改期、完成和时间冲突。默认留在内存，点选保存后才会在本机加密保留。</string>
+    <string name="hub_calendar_scene">按日历忙闲整理</string>
+    <string name="hub_calendar_scope">系统允许后，中枢仅查询当前及未来三天的忙闲起止时间，最多 128 段。不读取标题、地点或参与者。忙碌时合并普通提醒，结束后再展开。时间段仅在本机使用。</string>
+    <string name="hub_calendar_permission">申请系统日历读取权限</string>
+    <string name="hub_calendar_denied">日历联动保持关闭，其他场景照常使用。</string>
+    <string name="hub_missed">未接来电计数</string>
+    <string name="hub_missed_scope">仅统计近期 24 小时内、开启后仍未读的未接数量。中枢不会取姓名、号码或录音，也不发给模型。</string>
+    <string name="hub_calls_disabled">这项需要已有的通话记录授权。若未开启，仍可根据系统通知类别识别未接提醒。</string>
+    <string name="hub_local_context">本机日程和电话</string>
+    <string name="hub_calendar_unknown">忙闲暂时不可用</string>
+    <string name="hub_free">日历当前没有忙碌时段</string>
+    <string name="hub_busy_to">日历忙碌至 %1$s</string>
+    <string name="hub_busy">日历忙碌中</string>
+    <string name="hub_free_again">日历忙碌时段结束，已复查普通提醒</string>
+    <string name="hub_call_count">未读的未接来电 · %1$d 通</string>
+    <string name="hub_calls_unknown">未接来电数暂时不可用</string>
+    <string name="hub_media">媒体播放控制</string>
+    <string name="hub_playback_detail">由你逐次确认是否向系统请求暂停或继续播放，不会自动恢复出声。</string>
+    <string name="hub_playback_unavailable">播放状态已变或当前无法控制，请检查播放器。</string>
+    <string name="hub_playback_confirm">系统会选择响应的播放器。继续播放可能立即出声。发送请求后请核对播放器状态。</string>
+    <string name="hub_media_sent">已发送媒体按键请求，播放结果待核对</string>
+    <string name="hub_pause_music">暂停媒体</string>
+    <string name="hub_play">继续播放</string>
+    <string name="hub_charging">已接通电源，复查了待查看项和已授权的忙闲状态</string>
+    <string name="hub_changes">跟进 %1$d 条 · %2$s</string>
+    <string name="hub_first">新事项</string>
+    <string name="hub_moved_tag">可能已改期</string>
+    <string name="hub_nudge">可能在催办</string>
+    <string name="hub_finished">可能已完成</string>
+    <string name="hub_closed">可能已取消</string>
+    <string name="hub_updated">有新进展</string>
+    <string name="hub_moved">%1$s → %2$s</string>
+    <string name="hub_overlap_busy">这个时间日历显示忙碌</string>
+    <string name="hub_overlap_notice">另一个待办也提到了这个时间</string>
+    <string name="hub_overlap_both">与另一个待办同一时间，日历也显示忙碌</string>
+    <string name="hub_saved_title">已保存的待办</string>
+    <string name="hub_saved_note">只保留你确认的版本。关闭跟进不会删除已保存的内容。</string>
+    <string name="hub_show_saved">查看本机保存</string>
+    <string name="hub_hide_saved">收起已保存内容</string>
+    <string name="hub_cipher_error">未能解密，请先解锁手机再重试。不会覆盖原文件。</string>
+    <string name="hub_no_saved">尚未保存待办</string>
+    <string name="hub_saved_ok">已加密保存在本机</string>
+    <string name="hub_delete_task">删除这份待办</string>
+    <string name="hub_purge">清空已保存的待办</string>
+    <string name="hub_delete_note">只删除本机保存的待办副本，无法撤销。信息中心中的通知不变。</string>
+    <string name="hub_save">加密保存当前版本</string>
+    <string name="hub_save_confirmation">保存这条通知的标题、正文节选和最近 5 次变化到本机。若保存过同一事项，将更新之前的版本。最多保存 24 项，不会自动覆盖其他事项。</string>
+    <string name="hub_changes_title">变化记录</string>
+</resources>

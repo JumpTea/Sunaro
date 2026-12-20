@@ -1,0 +1,19 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="companion_current_form">当前形态 · %1$s</string>
+    <string name="companion_input">昵称（可留空）</string>
+    <string name="companion_signature">新消息署名 · %1$s</string>
+    <string name="companion_restore">清空，恢复 Solano</string>
+    <string name="companion_visitor">晨雾和流萤各自记录成长。Refolo 是偶尔来访的朋友，消息会单独署名。</string>
+    <string name="appearance_retry">重试保存</string>
+    <string name="appearance_write_failed">外观暂时只在本次使用中生效。请检查存储空间，再试一次。</string>
+    <string name="appearance_read_failed">暂时无法读取外观设置，原文件已保留。恢复文件或更新应用后请重启，本次调整不会保存。</string>
+    <string name="appearance_write_banner">外观未保存，可在设置中重试。</string>
+    <string name="appearance_package_scope">主题包会包含主题名称、配色和动效。昵称、壁纸、开屏媒体和自填字幕留在本机。</string>
+    <string name="appearance_import_invalid">请检查文件格式和主题版本。</string>
+    <string name="appearance_import_options">已应用外观设置，没有新增可用的主题。</string>
+    <string name="appearance_import_read">文件无法读取，请重新选择。</string>
+    <string name="appearance_export_failed">无法导出，请检查可用空间或换个位置。</string>
+    <string name="appearance_file_busy">正在处理主题包…</string>
+    <string name="appearance_file_too_large">主题包超过 2 MiB，请选择更小的文件。</string>
+</resources>

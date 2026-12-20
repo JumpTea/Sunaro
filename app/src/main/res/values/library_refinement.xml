@@ -1,0 +1,5 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="notebook_body_label">正文</string>
+    <string name="notebook_body_help">支持 Markdown。输入时会保留草稿，离开前会尝试保存。</string>
+</resources>

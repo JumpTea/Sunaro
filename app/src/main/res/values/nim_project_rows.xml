@@ -1,0 +1,11 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_project_ongoing">尚未结束 · %1$d</string>
+    <string name="nim_project_done">已完成 · %1$d</string>
+    <string name="nim_project_state">%1$s · %2$s</string>
+    <string name="nim_project_receipt">电脑回执</string>
+    <string name="nim_project_lookup">允许检索「%1$s」吗？</string>
+    <string name="nim_project_sources">有 %1$d 条候选资料，选好后再继续。</string>
+    <string name="nim_project_read">查看成果，决定是否还要调整。</string>
+    <string name="nim_project_access">当前模型或授权已变更。请核对来信设置，或拒绝并暂停项目。</string>
+</resources>

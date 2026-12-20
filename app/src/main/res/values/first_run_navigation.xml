@@ -1,0 +1,5 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="setup_prev_theme">上一个主题</string>
+    <string name="setup_next_theme">下一个主题</string>
+</resources>

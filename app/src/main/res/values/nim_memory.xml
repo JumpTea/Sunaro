@@ -1,0 +1,44 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_guidance_local">这份工作指令只保存在本机。核对内容并确认服务后，才会随 Nim 聊天与主动思考发送。</string>
+    <string name="nim_guidance_confirm">确认保存并允许发给 %1$s</string>
+    <string name="nim_guidance_keep">只更新本机草稿</string>
+    <string name="nim_guidance_clear">清空工作指令</string>
+    <string name="nim_memory_replace_info">以下同类偏好将被替换。请核对原记录。</string>
+    <string name="nim_memory_replace">确认替换旧偏好</string>
+    <string name="nim_memory_undo">撤销上一次记忆改动</string>
+    <string name="nim_memory_stale">记录已更新，请取消并重新选择。</string>
+    <string name="nim_memories">Nim 的记忆</string>
+    <string name="nim_suggested_count">记忆待确认 · %1$d</string>
+    <string name="nim_memory_setup">Nim 可以记住你确认的偏好，用于对话和主动思考。请先在设置中选择并授权模型。</string>
+    <string name="nim_memory_info">已启用的记忆用于 Nim 聊天与主动思考，每次最多将 3 条相关偏好发给 %1$s。项目只使用你选入材料的副本。撤销或更换模型授权会清空本页。</string>
+    <string name="nim_memory_use">使用已保存的记忆</string>
+    <string name="nim_memory_use_info">关闭后保留记录，暂停提取与引用。不影响近期聊天、工作指令和单独授权的线索。</string>
+    <string name="nim_memory_learn">自动记住我的偏好</string>
+    <string name="nim_memory_learn_info">开启后从新发给 Nim 的消息中在本机识别并保存明确偏好。和手动记录冲突或已满时留待确认。关闭会清除建议，保留已学记忆。</string>
+    <string name="nim_memory_pending">来自你发给 Nim 的消息 · 尚未记住</string>
+    <string name="nim_memory_count">已保存和关联 · %1$d / 16</string>
+    <string name="nim_memory_text">希望 Nim 记住什么 · 最多 160 字</string>
+    <string name="nim_memory_save">确认记住</string>
+    <string name="nim_memory_check">检查并修改</string>
+    <string name="nim_memory_ignore">忽略</string>
+    <string name="nim_memory_add">添加记忆</string>
+    <string name="nim_memory_edit">纠正</string>
+    <string name="nim_memory_forget">忘记</string>
+    <string name="nim_memory_shared">关联 Sunaro 长期记忆</string>
+    <string name="nim_memory_off">主页记忆共享已关闭，不会读取。</string>
+    <string name="nim_memory_link_info">开启后按需引用主页偏好和手动保存的短记忆，随原文更新。关闭后只用逐条关联的内容。暂停主页记忆不影响 Nim 自己的记忆。</string>
+    <string name="nim_memory_pick">选择已有记忆</string>
+    <string name="nim_memory_no_facts">暂无可关联的短记忆。</string>
+    <string name="nim_memory_link">允许 Nim 引用这一条</string>
+    <string name="nim_memory_unlink">取消关联</string>
+    <string name="nim_memory_reset">清空 Nim 专属记忆</string>
+    <string name="nim_memory_reset_info">删除本页记忆、关联与建议，关闭学习和引用。不会清除原始聊天、项目、工作指令、线索或 Sunaro 长期记忆，也无法收回已发出的请求。</string>
+    <string name="nim_memory_failed">未保存。请检查重复内容、记忆数量、模型授权和可用空间。</string>
+    <string name="nim_memory_auto_share">跟随主页记忆更新</string>
+    <string name="nim_memory_preview">查看可引用的内容 · %1$d</string>
+    <string name="nim_memory_learned">自动记住 · %1$s</string>
+    <string name="nim_memory_source">选入的记忆</string>
+    <string name="nim_memory_matches">与项目相关的记忆 · %1$d</string>
+    <string name="nim_memory_snapshot">添加后会复制到项目材料，随项目授权发送给模型。修改或删除原记忆不会改变副本。</string>
+</resources>

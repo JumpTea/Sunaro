@@ -1,0 +1,6 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="panel_endpoint">接口地址</string>
+    <string name="panel_model">模型名称</string>
+    <string name="panel_key">API 密钥</string>
+</resources>

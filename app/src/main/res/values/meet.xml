@@ -1,0 +1,9 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <color name="meet_ink">#F5F3F6</color>
+    <color name="meet_peach">#ADFA9D69</color>
+    <color name="meet_lilac">#AA9B8CE6</color>
+    <string name="splash_meet_skip">轻触跳过</string>
+    <string name="splash_orbs">双圆</string>
+    <string name="splash_orbs_description">保留旧版的双色圆环相遇动画，静音播放。</string>
+</resources>

@@ -1,0 +1,37 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="inbox_source">%1$s · %2$s</string>
+    <string name="inbox_system">系统</string>
+    <string name="inbox_search">搜索信息</string>
+    <string name="inbox_query">搜应用、联系人或内容</string>
+    <string name="inbox_clear_query">清空搜索</string>
+    <string name="inbox_options">权限、过滤与清理</string>
+    <string name="inbox_open_failed">无法打开应用，请从桌面手动打开。</string>
+    <string name="inbox_cloud">云端摘要</string>
+    <string name="inbox_local">本机摘要</string>
+    <string name="inbox_refreshing">正在整理…</string>
+    <string name="inbox_digest_more">查看摘要要点</string>
+    <string name="inbox_digest_less">收起要点</string>
+    <string name="inbox_count">%1$s · %2$d</string>
+    <string name="inbox_matches">%1$s · 匹配 %2$d 条</string>
+    <string name="inbox_mark">处理其中 %1$d 条</string>
+    <string name="inbox_done">标为已处理</string>
+    <string name="inbox_reopen">恢复未处理</string>
+    <string name="inbox_no_match">当前分类没有匹配的信息</string>
+    <string name="inbox_empty">还没有收到信息</string>
+    <string name="inbox_complete">待办都处理好了</string>
+    <string name="inbox_no_items">这个分类暂时没有信息</string>
+    <string name="inbox_search_all">在全部信息中搜索</string>
+    <string name="inbox_show_all">查看全部信息</string>
+    <string name="inbox_muted">已屏蔽的应用</string>
+    <string name="inbox_unmute">取消屏蔽</string>
+    <string name="inbox_clear">清理已处理的 %1$d 条信息</string>
+    <string name="inbox_clear_scope">将从信息中心移除所有分类中已处理的可见记录，包括折叠的会话。清理后无法撤销。</string>
+    <string name="inbox_clear_confirm">确认清理</string>
+    <string name="inbox_body_more">展开正文</string>
+    <string name="inbox_body_less">收起正文</string>
+    <string name="inbox_thread_more">查看同会话另 %1$d 条</string>
+    <string name="inbox_thread_less">收起同会话更新</string>
+    <string name="inbox_app_more">展开此应用的信息</string>
+    <string name="inbox_app_less">收起此应用的信息</string>
+</resources>

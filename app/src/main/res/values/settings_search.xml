@@ -1,0 +1,7 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="settings_match_count">找到 %1$d 项设置</string>
+    <string name="settings_find_control">在此页查找「%1$s」</string>
+    <string name="settings_return_results">返回搜索结果</string>
+    <string name="settings_search_reset">退出搜索并查看全部设置</string>
+</resources>

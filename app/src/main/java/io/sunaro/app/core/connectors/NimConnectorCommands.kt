@@ -1,0 +1,53 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.core.connectors
+
+object NimConnectorCommands {
+    sealed interface ConnectorCommand {
+        data object Overview : ConnectorCommand
+        data object McpList : ConnectorCommand
+        data class WorkspaceRecent(val providerId: String) : ConnectorCommand
+        data object RemotePcStatus : ConnectorCommand
+        data object ProxyMailStatus : ConnectorCommand
+        data object DeviceSyncStatus : ConnectorCommand
+        data object WorkflowStatus : ConnectorCommand
+        data object ProactiveCheck : ConnectorCommand
+        data object ExtractForm : ConnectorCommand
+        data object ExtractTrip : ConnectorCommand
+    }
+
+    private val commands = buildMap<String, ConnectorCommand> {
+        fun register(command: ConnectorCommand, vararg phrases: String) {
+            for (phrase in phrases) put(phrase, command)
+        }
+        fun workspace(id: String, vararg phrases: String) =
+            register(ConnectorCommand.WorkspaceRecent(id), *phrases)
+
+        register(ConnectorCommand.Overview, "连接器状态", "已连接应用", "查看连接器", "连接器总览")
+        register(ConnectorCommand.McpList, "查看mcp", "mcp工具", "自定义mcp")
+        workspace("feishu", "飞书消息", "飞书动态")
+        workspace("slack", "slack消息", "slack")
+        workspace("notion", "notion笔记", "notion页面")
+        workspace("google-calendar", "google日历", "googlecalendar")
+        workspace("google-drive", "googledrive", "drive")
+        workspace("wecom", "微信", "企业微信", "微信消息", "企业微信消息")
+        workspace("github", "github", "github动态")
+        workspace("linear", "linear", "linear动态")
+        register(ConnectorCommand.RemotePcStatus, "远程电脑状态", "远程控制", "pc桥接")
+        register(ConnectorCommand.ProxyMailStatus, "代理邮箱", "中转邮箱")
+        register(ConnectorCommand.DeviceSyncStatus, "跨设备同步", "同步状态")
+        register(ConnectorCommand.WorkflowStatus, "工作流状态", "进行中的任务", "并发任务")
+        register(ConnectorCommand.ProactiveCheck, "主动跟进", "空档建议", "有什么要跟进", "有什么要跟进的")
+        register(ConnectorCommand.ExtractForm, "预览表单", "提取表单", "分析报名表")
+        register(ConnectorCommand.ExtractTrip, "提取行程", "行程摘要", "查看行程单")
+    }
+
+    private val queryPrefix = Regex("^(?:请)?(?:帮我|给我)?(?:查看|看看|看一下|查询|显示|列出)")
+
+    /** Only whole requests are commands; a quoted topic or mail body must stay in chat. */
+    fun parse(input: String): ConnectorCommand? {
+        if ('@' in input || '＠' in input) return null
+        val text = input.filterNot { it.isWhitespace() }.lowercase().trimEnd('。', '.', '?', '？', '!', '！')
+        val request = text.removePrefix("请").removePrefix("帮我")
+        return commands[request] ?: commands[text.replaceFirst(queryPrefix, "")]
+    }
+}

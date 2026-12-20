@@ -1,0 +1,31 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="drawer_guide">工具引导</string>
+    <string name="drawer_guide_detail">了解如何添加附件和使用全部功能</string>
+    <string name="drawer_home">智能家居</string>
+    <string name="drawer_home_detail">设备与场景</string>
+    <string name="drawer_market">插件市场</string>
+    <string name="drawer_market_detail">模板与扩展</string>
+    <string name="drawer_partner_installed">%1$s · 已安装</string>
+    <string name="drawer_partner_stack">%1$s\n已安装</string>
+    <string name="drawer_author_stack">%1$s 作品\n非官方适配</string>
+    <string name="drawer_partner_byline">%1$s 作品 · 非官方适配</string>
+    <string name="drawer_back">退出搜索，返回侧栏</string>
+    <string name="drawer_clear">清空搜索内容</string>
+    <string name="drawer_tools_result">工具 · %1$d</string>
+    <string name="drawer_chats_result">对话 · %1$d</string>
+    <string name="drawer_search_tips">输入工具名、会话标题或关键词。输入两个字起，还会查找近期对话正文。</string>
+    <string name="drawer_empty">你的对话会出现在这里</string>
+    <string name="drawer_empty_hint">点下方「新会话」，聊点你关心的事。</string>
+    <string name="drawer_no_result_hint">试试更短的词，或搜索「控灯」「相册」这样的工具。</string>
+    <string name="drawer_more">更多会话操作</string>
+    <string name="drawer_more_for">「%1$s」的更多操作</string>
+    <string name="drawer_current">当前会话</string>
+    <string name="drawer_rename_limit">%1$d / 32</string>
+    <string name="drawer_title_too_long">请缩短到 32 字以内</string>
+    <string name="drawer_pinned">置顶</string>
+    <string name="drawer_today">今天</string>
+    <string name="drawer_yesterday">昨天</string>
+    <string name="drawer_week">近七天</string>
+    <string name="drawer_earlier">更早</string>
+</resources>

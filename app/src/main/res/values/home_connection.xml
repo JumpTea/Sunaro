@@ -1,0 +1,4 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="ha_save_failed">连接未保存，原配置仍有效。请检查设备解锁状态和可用空间后重试。</string>
+</resources>

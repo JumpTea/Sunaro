@@ -1,0 +1,17 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="mail_guide_title">怎样获取客户端授权码？</string>
+    <string name="mail_guide_qq">QQ 邮箱</string>
+    <string name="mail_guide_163">163 邮箱</string>
+    <string name="mail_guide_qq_path">首次使用请先登录。若停在邮箱首页，返回 Sunaro 点第 2 步。已登录可直接点第 2 步。</string>
+    <string name="mail_guide_qq_code">在「账号与安全」→「安全设置」找到 IMAP/SMTP，点「开启服务」。已开启就点「生成授权码」，按提示验证身份。</string>
+    <string name="mail_guide_163_path">1. 登录 163 邮箱网页版，打开「设置」→「POP3/SMTP/IMAP」。</string>
+    <string name="mail_guide_163_code">2. 开启「IMAP/SMTP 服务」。已开启就点「新增授权密码」，按提示验证身份。</string>
+    <string name="mail_guide_return">复制生成的授权码，返回 Sunaro，粘贴到上方「客户端授权码」框。</string>
+    <string name="mail_guide_desktop">看不到设置？试试浏览器的「桌面版网站」。</string>
+    <string name="mail_guide_qq_resume">登录成功后，请用同一浏览器打开第 2 步。若已在安全设置页，可直接生成授权码。</string>
+    <string name="mail_guide_login">1. 登录 QQ 邮箱</string>
+    <string name="mail_guide_security">2. 已登录，前往安全设置</string>
+    <string name="mail_guide_steps">查看 163 授权码官方图解</string>
+    <string name="mail_guide_failed">打不开网页，请启用浏览器后重试，或在电脑上按上方步骤操作。</string>
+</resources>

@@ -1,0 +1,42 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="seek_title">DeepSeek Flash</string>
+    <string name="seek_connected">已连接 DeepSeek</string>
+    <string name="seek_sign_in">免钥登录 DeepSeek</string>
+    <string name="seek_compact">用 DeepSeek 登录</string>
+    <string name="seek_expanded">已展开</string>
+    <string name="seek_collapsed">已收起</string>
+    <string name="seek_sign_in_note">在浏览器确认后，主页文字和上下文会发给 DeepSeek，按用量计费。可随时退出。</string>
+    <string name="seek_disclosure">独立客户端，授权页可能显示 Harness。授权仅在本机加密保存。</string>
+    <string name="seek_login_details">登录会共享什么？</string>
+    <string name="seek_extra">语音与记忆整理</string>
+    <string name="seek_details">Sunaro 会向 DeepSeek 提交随机编号、应用版本和通用 Android 标记，并查询可用模型。语音、看图与记忆整理可分别开启。若授权范围与你的预期不符，请在浏览器取消。</string>
+    <string name="seek_start">正在连接 DeepSeek…</string>
+    <string name="seek_browser_missing">没有可用的浏览器，请先启用系统浏览器。</string>
+    <string name="seek_platform_denied">没有获得授权。请重新登录，在浏览器中确认。</string>
+    <string name="seek_offline">无法连接 DeepSeek。检查网络后再试，原有配置已保留。</string>
+    <string name="seek_busy">DeepSeek 暂时繁忙，稍后再试。没有自动重发。</string>
+    <string name="seek_verify">正在核对授权和可用模型…</string>
+    <string name="seek_saving">正在本机加密保存…</string>
+    <string name="seek_signing_out">正在退出…</string>
+    <string name="seek_retry_remove">重新清除本机授权</string>
+    <string name="seek_clear_failed">无法确认本机授权已清除。请检查可用空间，再试一次。</string>
+    <string name="seek_expired">DeepSeek 授权已失效，请重新登录。</string>
+    <string name="seek_interrupted">上次登录已中断，请重新登录。</string>
+    <string name="seek_browser_title">返回 Sunaro</string>
+    <string name="seek_browser_note">回到应用查看登录结果。如果按钮没反应，请直接打开 Sunaro。</string>
+    <string name="seek_more">其他模型与 API 密钥</string>
+    <string name="seek_flash">用 DeepSeek Flash</string>
+    <string name="seek_advanced_vision">单独配置看图模型</string>
+    <string name="seek_no_key">免填密钥，在官方授权页确认即可</string>
+    <string name="seek_key_ready">正在使用已保存的 API 配置</string>
+    <string name="seek_key_ready_else">已保留原有 API 配置</string>
+    <string name="seek_safe_endpoint">请输入 HTTPS 地址和模型名称。切换服务前，请先清除旧密钥。</string>
+    <string name="seek_storage_error">未能保存，请检查本机存储后再试。</string>
+    <string name="seek_vision_conflict">看图密钥仍在使用原服务。请先独立设置看图地址或清除看图密钥。</string>
+    <string name="seek_key_conflict">请先在设置中清除原服务的密钥，或使用免钥登录。</string>
+    <string name="seek_more_api">使用 API 密钥</string>
+    <string name="seek_test_note">测试会保存配置并发送简短请求，可能计费。</string>
+    <string name="seek_clear_confirm">依赖这把密钥的功能将暂停。如果 Nim 用的是这把密钥，会先撤销授权，并永久清除关联的专属记忆和已授权工作指令。通过 DeepSeek 账号连接的 Nim 不受影响。</string>
+    <string name="seek_link_tools">开户、用量与充值</string>
+</resources>

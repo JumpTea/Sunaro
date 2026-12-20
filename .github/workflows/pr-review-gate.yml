@@ -1,0 +1,49 @@
+name: DeepSeek advisory review
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, labeled]
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: review-${{ github.event.number }}
+  cancel-in-progress: true
+jobs:
+  review:
+    if: >-
+      github.event.repository.private == false &&
+      github.event.pull_request.draft == false &&
+      vars.ENABLE_DEEPSEEK_REVIEW == 'true' &&
+      contains(github.event.pull_request.labels.*.name, 'review:deepseek')
+    runs-on: ubuntu-latest
+    environment: ai-review
+    timeout-minutes: 8
+    steps:
+      # Only execute trusted base code. Fetch the head as git objects for diffing.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify immutable review input
+        env:
+          NUMBER: ${{ github.event.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags origin "refs/pull/$NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+      - name: Review diff only
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: ${{ vars.DEEPSEEK_MODEL || 'deepseek-chat' }}
+          REVIEW_OUTPUT_FILE: ${{ runner.temp }}/review.md
+        run: python3 scripts/deepseek_pr_review.py
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: advisory-review-${{ github.event.pull_request.head.sha }}
+          path: ${{ runner.temp }}/review.md
+          retention-days: 3

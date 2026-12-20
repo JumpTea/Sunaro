@@ -1,0 +1,154 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.core.mail
+
+import io.sunaro.app.core.letters.NimAgenda
+import io.sunaro.app.core.letters.Mailbox
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** Only direct user input reaches this registry. Tools return plans, never dispatch side effects. */
+internal sealed interface NimPlan {
+    class Mail(val request: HomeMailRequest) : NimPlan
+    class Read(val follow: MailFollow?, val window: CalendarWindow?) : NimPlan
+    class Edit(val field: String, val value: String) : NimPlan
+    class Search(val query: String) : NimPlan
+    data object Brief : NimPlan
+    data object ConnectMail : NimPlan
+    data object Document : NimPlan
+    data object Meeting : NimPlan
+    class External(val action: PhoneAction) : NimPlan
+    data object Agenda : NimPlan
+    data object Photo : NimPlan
+    data object Devices : NimPlan
+    data object Restore : NimPlan
+    data object Clarify : NimPlan
+    data object Confirm : NimPlan
+    class Preference(val brief: Boolean) : NimPlan
+    class Rewrite(val instruction: String) : NimPlan
+}
+
+internal data class NimInput(val text: String, val request: HomeMailRequest?, val selected: Int,
+    val count: Int, val editing: Boolean, val zone: ZoneId = ZoneId.systemDefault()) {
+    val window by lazy { NimConnectors.window(text, LocalDate.now(zone), zone) }
+}
+
+internal class NimConnectorTool(val id: String, val name: String, val sample: String, val plan: (NimInput) -> NimPlan?)
+
+internal class NimRegistry(val tools: List<NimConnectorTool>) {
+    init { require(tools.all { it.id.isNotBlank() } && tools.distinctBy { it.id }.size == tools.size) }
+    fun resolve(input: NimInput) = tools.firstNotNullOfOrNull { it.plan(input) }
+
+    companion object {
+        private val relative = Regex("""^(?:请)?(?:帮我)?(?:给)?(回复|回|打开|看看|查看|读)?(刚才那封|这封|那封|上一封|下一封|最后一封|它)(?:邮件)?(.*)$""", RegexOption.DOT_MATCHES_ALL)
+        private val edit = Regex("""^(主题|标题|收件人|正文)?(?:改成|改为|换成|回复说|就说|(?<=主题|标题|正文)写|(?<=收件人|主题|标题|正文)是)[：:，, ]*(.+)$""", RegexOption.DOT_MATCHES_ALL)
+        private fun reference(i: NimInput): NimPlan? {
+            Regex("""^(?:请)?(?:帮我)?(委婉拒绝|婉拒|谢绝)(第[0-9一二三四五六七八九十两]+封|这封)(?:邮件)?$""")
+                .matchEntire(i.text)?.let { match ->
+                    return reference(i.copy(text = "回复" + match.groupValues[2] + "，" + match.groupValues[1]))
+                }
+            if (i.count > 0) {
+                val query = i.text.trimEnd('？', '?', '。')
+                if (query in setOf("原信", "查看原信", "读原信", "打开原信", "看看原文", "看看正文", "查看正文", "邮件内容", "具体内容")) {
+                    val index = if (i.count == 1) 0 else i.selected
+                    return if (index < 0) NimPlan.Clarify else NimPlan.Read(MailFollow(index, false, ""), null)
+                }
+                Regex("""^(?:请)?(?:帮我)?(?:打开|看看|查看|读|看一下|读一下|看)?(?:第)?([一二三四五六七八九十两]|[0-9]{1,3})(?:封|条|个)?(?:邮件)?(?:的)?(?:原信|正文|内容|原文)?$""")
+                    .matchEntire(query)?.let {
+                        val item = NimConnectors.follow("第" + it.groupValues[1] + "封")
+                        return if (item == null) NimPlan.Clarify else NimPlan.Read(item, null)
+                    }
+            }
+            NimConnectors.follow(i.text)?.let { return NimPlan.Read(it, i.window) }
+            if (i.selected >= 0) {
+                val reply = Regex("""^(?:帮我)?回复(?:他|她|发件人)?(?:[，,：: ]+(.*))?$""").matchEntire(i.text)
+                if (reply != null) return NimPlan.Read(MailFollow(i.selected, true,
+                    if (i.window != null) "" else reply.groupValues[1].removePrefix("说")), i.window)
+            }
+            val match = relative.matchEntire(i.text) ?: return null
+            val (verb, ref, rest) = match.destructured
+            if (ref == "它" && (i.count == 0 || verb.isEmpty() && !rest.startsWith("帮我回"))) return null
+            val index = when {
+                ref == "最后一封" -> i.count - 1
+                i.selected < 0 -> if (i.count == 1 && ref !in listOf("上一封", "下一封")) 0 else -1
+                ref == "上一封" -> i.selected - 1
+                ref == "下一封" -> i.selected + 1
+                else -> i.selected
+            }
+            if (index !in 0 until i.count) return NimPlan.Clarify
+            return NimPlan.Read(NimConnectors.follow("${verb}第${index + 1}封$rest"), i.window)
+        }
+
+        fun direct(input: String, zone: ZoneId = ZoneId.systemDefault()): NimPlan? = when {
+            DayBrief.requested(input) -> NimPlan.Brief
+            input in setOf("连接邮箱", "添加邮箱", "管理邮箱", "绑定邮箱", "连接我的邮箱") -> NimPlan.ConnectMail
+            input in setOf("选择文件", "打开文件", "读取文件", "导入文档", "选择文档", "打开文档") -> NimPlan.Document
+            input in setOf("添加到日历", "加入日历", "把这封邮件加入日历", "把这封邮件加到日历", "把这个会议加到日历") -> NimPlan.Meeting
+            else -> PhoneAction.parse(input, System.currentTimeMillis(), zone)?.let(NimPlan::External)
+        }
+
+        val default = NimRegistry(listOf(
+            NimConnectorTool("phone", "手机应用", "") { direct(it.text, it.zone) },
+            NimConnectorTool("mail.style", "回复偏好", "") { i ->
+                when (i.text) {
+                    "以后邮件简短些", "以后回复简短些", "以后邮件简短一点" -> NimPlan.Preference(true)
+                    "恢复默认回复风格", "以后邮件正常长度" -> NimPlan.Preference(false)
+                    else -> null
+                }
+            },
+            NimConnectorTool("mail.rewrite", "拟回复", "") { i ->
+                val command = i.text.trimEnd('。', '！', '!')
+                if (!ReplyWriter.intent(command)) null
+                else if (i.editing || i.selected >= 0) NimPlan.Rewrite(command)
+                else if (i.count == 1) NimPlan.Read(MailFollow(0, true, command), null)
+                else if (i.count > 1) NimPlan.Clarify else null
+            },
+            NimConnectorTool("mail.edit", "修改草稿", "") { i ->
+                if (i.text in setOf("发送", "确认发送", "确认发送这封邮件", "发吧", "发出去")) NimPlan.Confirm
+                else if (i.editing || i.selected >= 0) edit.matchEntire(i.text)?.let {
+                    NimPlan.Edit(it.groupValues[1], it.groupValues[2].trim())
+                } else null
+            },
+            NimConnectorTool("mail.restore", "草稿", "继续写邮件") { if (it.text == "继续写邮件") NimPlan.Restore else null },
+            NimConnectorTool("mail.compose", "写信", "写邮件") { i -> i.request?.takeIf { it.compose != null }?.let(NimPlan::Mail) },
+            NimConnectorTool("mail.inbox", "邮箱", "今天有哪些邮件？") { i -> i.request?.let(NimPlan::Mail) },
+            NimConnectorTool("mail.open", "选信", "", ::reference),
+            NimConnectorTool("calendar.gaps", "日历空档", "明天下午有哪些空档？") { i ->
+                i.window?.takeIf { it.gapMinutes > 0 }?.let { NimPlan.Read(null, it) }
+            },
+            NimConnectorTool("calendar.free", "日历", "明天下午三点有空吗？") { i -> i.window?.let { NimPlan.Read(null, it) } },
+            NimConnectorTool("tasks.pending", "待办", "还剩什么") {
+                if (NimAgenda.requested(it.text) || it.text.trimEnd('?', '？') == "还剩什么") NimPlan.Agenda else null
+            },
+            NimConnectorTool("photos.pick", "相册", "选择照片") {
+                if (it.text in setOf("选择照片", "从相册选照片", "打开相册")) NimPlan.Photo else null
+            },
+            NimConnectorTool("local.search", "搜索", "本地搜索 会议") {
+                if (it.text.startsWith("本地搜索")) NimPlan.Search(it.text.removePrefix("本地搜索").trim()) else null
+            },
+            NimConnectorTool("home.list", "家居", "查看家居设备") {
+                if (it.text in setOf("查看家居设备", "我的家居设备", "查看智能家居")) NimPlan.Devices else null
+            }
+        ))
+    }
+}
+
+
+/** Read only the requested surface. No model access, discovery scan or device command. */
+internal fun NimPlan.localResult(box: Mailbox, deviceNames: () -> List<String>): String = when (val action = this) {
+    NimPlan.Agenda -> NimAgenda.pending(box.tasks).let { tasks ->
+        if (box.paused) "待办已暂停，请检查设置。"
+        else if (tasks.isEmpty()) "当前没有待处理的提醒或清单。"
+        else "待处理 · " + tasks.size + "\n" + tasks.take(6).joinToString("\n") { "• " + it.goal.take(90) }
+    }
+    NimPlan.Photo -> "仅预览你选中的一张照片。"
+    NimPlan.Devices -> deviceNames().let { nodes ->
+        if (nodes.isEmpty()) "没有已发现的设备，请先在家居中连接和发现。"
+        else "上次发现 · 非实时状态\n" + nodes.take(12).joinToString("\n") { "• " + it }
+    }
+    is NimPlan.Search -> if (action.query.isBlank()) "请输入关键词，例如“本地搜索 会议”。"
+    else if (box.paused) "本机记录暂不可用。"
+    else (box.messages.asReversed().asSequence().map { it.text } + box.tasks.asSequence().map { it.goal })
+        .filter { it.contains(action.query, true) }.distinct().take(8)
+        .joinToString("\n") { "• " + it.take(120) }.ifEmpty { "Nim 消息和任务中没有匹配内容。" }
+    else -> "此操作暂不可用。"
+}

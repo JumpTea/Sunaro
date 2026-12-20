@@ -1,0 +1,61 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+*.keystore
+*.jks
+*.p12
+*.dpapi
+*.lineage
+
+# Sanitized exclusions
+# Private instructions
+PRIVATE*.md
+private*.md
+INSTRUCTIONS*.md
+instructions*.md
+# Local handoffs
+HANDOFF*.md
+handoff*.md
+*.handoff.md
+*.handoff.txt
+# Local notes
+NOTES*.md
+notes*.md
+*.notes.md
+*.notes.txt
+# Identity paths
+identity*.json
+identity*.txt
+credentials*.json
+credentials*.properties
+.identity/
+# Private keys and signing material
+*.pem
+*.key
+*.pfx
+key.properties
+signing.properties
+keystore.properties
+release-signing*.properties
+*.signing.properties
+# Local configuration
+*.local.properties
+config.local.*
+.env
+.env.*
+# Build artifacts
+*.apk
+*.aab
+build/outputs/apk/
+build/outputs/bundle/
+
+*.apks
+*.local.md
+**/AGENTS.md
+.cursor/
+.windsurf/
+.codex/

@@ -1,0 +1,36 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_dictation">本机听写</string>
+    <string name="nim_dictation_summary">说一句，核对文字后追加到草稿</string>
+    <string name="nim_dictation_notice">由 %1$s 听写。录音不会保存在 Sunaro，追加只会修改草稿。</string>
+    <string name="nim_dictation_unavailable">需要 Android 12 及以上，并且系统支持设备端语音识别。当前无法使用，可继续打字。</string>
+    <string name="nim_dictation_permission">允许使用麦克风</string>
+    <string name="nim_dictation_denied">未获得麦克风权限，可以继续打字。也可以稍后在系统设置中允许麦克风。</string>
+    <string name="nim_dictation_start">开始本次听写</string>
+    <string name="nim_dictation_wait">正在准备麦克风…</string>
+    <string name="nim_dictation_listening">请说一句话，停顿后自动结束。</string>
+    <string name="nim_dictation_processing">正在识别…</string>
+    <string name="nim_dictation_interrupted">听写已中止，原草稿已保留。可以重新开始或继续打字。</string>
+    <string name="nim_dictation_empty">没有听清。请靠近麦克风，再说一句。</string>
+    <string name="nim_dictation_busy">麦克风或识别服务正忙，请稍后再试。</string>
+    <string name="nim_dictation_language">当前语言识别不可用。请检查系统离线语言包，或继续打字。</string>
+    <string name="nim_dictation_failed">语音识别失败。可以稍后重试或直接打字。</string>
+    <string name="nim_dictation_edit">核对并修改听写结果</string>
+    <string name="nim_dictation_full">请缩短文字。追加后的草稿最多 600 字，不能包含无效字符。</string>
+    <string name="nim_dictation_conflict">原草稿已有变化，本次听写不会覆盖它。请返回重新核对。</string>
+    <string name="nim_dictation_append">确认追加到草稿 · 共 %1$d 字</string>
+    <string name="nim_dictation_cancel">取消听写</string>
+    <string name="nim_dictation_keyboard">返回打字</string>
+    <string name="nim_speech_missing">未找到可用的语音识别服务。请在系统设置中启用语音识别后重试。</string>
+    <string name="nim_speech_ambiguous">有多个语音服务，请在系统设置中指定默认语音识别服务。</string>
+    <string name="nim_speech_probe_failed">未能检查语音服务，请稍后重试。</string>
+    <string name="nim_speech_network">语音服务连接失败，请检查网络后重试。</string>
+    <string name="nim_tts_missing">系统离线朗读不可用，请检查语音合成引擎和当前语言包。</string>
+    <string name="nim_speech_changed">语音服务已变更，请重新确认。</string>
+    <string name="nim_speech_rejected">Sunaro 已有麦克风权限，但系统语音服务拒绝了识别。可改用本机中文听写。</string>
+    <string name="nim_mic_muted">系统麦克风已静音。请检查控制中心的麦克风开关。</string>
+    <string name="nim_mic_unavailable">无法启动录音。请检查系统麦克风开关，或结束占用麦克风的通话后重试。</string>
+    <string name="nim_mic_silent">未收到麦克风信号。请检查系统麦克风开关及蓝牙输入设备。</string>
+    <string name="nim_model_failed">中文离线识别未能加载。请检查可用空间后重试。</string>
+    <string name="nim_local_listening">本机中文听写 · 请说话</string>
+</resources>

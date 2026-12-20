@@ -1,0 +1,22 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="author_section_title">作者与关于</string>
+    <string name="author_name">Softea</string>
+    <string name="author_credit">原始创始人 · GitHub @JumpTea</string>
+    <string name="author_badge">开源作者</string>
+    <string name="author_about_title">关于 Sunaro 与贡献者</string>
+    <string name="author_about_tagline">Android 移动端智能中枢 · Nim 个人智能体通过应用连接器协同处理邮件、日历与笔记</string>
+    <string name="author_about_version_fmt">CalVer 版本 %1$s</string>
+    <string name="author_about_build_channel_official">Sunaro Test · Pre-Alpha</string>
+    <string name="author_about_build_channel_dev">Sunaro Dev · Pre-Alpha</string>
+    <string name="author_about_founder_title">原始创始人</string>
+    <string name="author_about_founder_body">Softea · GitHub @JumpTea</string>
+    <string name="author_about_contributors_title">后续贡献者与致谢</string>
+    <string name="author_about_contributors_body">Sunaro 遵循 GNU AGPL-3.0 开源核心代码，永久保留原始创始人与每一位后续贡献者的合理署名。欢迎通过 GitHub PR 参与共建，合入贡献将记录在项目 CONTRIBUTORS.md 与后续版本致谢中。</string>
+    <string name="author_about_thanks_title">特别致谢</string>
+    <string name="author_about_thanks_body">感谢 Chimney（DSH-GO）及 AndroidX、Kotlin、Jetpack Compose、OkHttp、Coil、Vosk、JNA、Shizuku 等开源项目与社区。</string>
+    <string name="author_about_distinction">构建区分说明：官方预发布包仅由 GitHub @JumpTea 仓库发布；第三方基于源码编译或修改的版本应使用自有名称与图标，并保留适用署名与开源许可声明。</string>
+    <string name="author_github">GitHub</string>
+    <string name="author_github_handle">@JumpTea</string>
+    <string name="author_open_error">无法打开主页，请检查浏览器设置。</string>
+</resources>

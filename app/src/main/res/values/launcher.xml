@@ -1,0 +1,11 @@
+<!-- Softea · GitHub @JumpTea. Visual assets and embedded artwork: see ASSETS.md and NOTICE. -->
+<resources>
+    <string name="launcher_arc" translatable="false">M83 24C52 5 15 25 19 54C20 62 32 61 32 53C31 37 44 27 60 32Z</string>
+    <string name="launcher_eyes" translatable="false">M40 45.75a3.75 3.75 0 0 1 7.5 0v9.5a3.75 3.75 0 0 1 -7.5 0Z M53 45.75a3.75 3.75 0 0 1 7.5 0v9.5a3.75 3.75 0 0 1 -7.5 0Z</string>
+    <string name="launcher_title">桌面图标</string>
+    <string name="launcher_corona">日冕（默认）</string>
+    <string name="launcher_black">黑底白标</string>
+    <string name="launcher_white">白底黑标</string>
+    <string name="launcher_hint">图标独立于应用主题。桌面刷新可能需要几秒，部分桌面需重新添加快捷方式。系统主题图标可能会覆盖底色。</string>
+    <string name="launcher_error">未能确认桌面图标，请重试。</string>
+</resources>

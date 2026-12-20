@@ -1,0 +1,13 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="persona_title">选择伙伴</string>
+    <string name="persona_native">默认 AI</string>
+    <string name="persona_whale">大肥鱼</string>
+    <string name="persona_solano">Solano</string>
+    <string name="persona_native_info">原来的默认 AI 使用当前模型，与 Solano 共用普通聊天和你允许的记忆。</string>
+    <string name="portrait_select">选择照片</string>
+    <string name="portrait_reset">还原头像</string>
+    <string name="portrait_local">只在本机保存一张加密的小图。</string>
+    <string name="portrait_failed">没能更换头像，请换一张照片再试。</string>
+    <string name="portrait_loading">正在保存头像…</string>
+</resources>

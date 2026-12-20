@@ -1,0 +1,41 @@
+Sunaro
+Copyright © 2026 Softea
+Original author / 原作者 — Softea · GitHub @JumpTea
+
+Sunaro 的自有核心代码依据 GNU Affero General Public License 第 3 版（AGPL-3.0）提供。你可以根据该许可使用、修改和再分发。软件按现状提供，在适用法律允许的范围内不提供任何担保。完整许可见 LICENSE，在应用内可从「设置 → 作者与关于 → 开源许可与署名」查看。
+
+作者署名保留条款（GNU AGPL 第 7(b) 条）
+
+本条款仅适用于 Softea 有权授权、且通过源码声明引用本文件的原创内容。分发包含这些内容的原版或修改版时，无论采用源码还是可执行形式，均须在相关材料或含有这些材料的作品所显示的适当法律声明中保留以下合理署名。
+
+Sunaro — Copyright © 2026 Softea · GitHub @JumpTea.
+
+该署名不表示原作者认可衍生版本。修改者可以另列自己的贡献。第三方内容及其他贡献者的独立贡献不因本声明而改变权属。保留原有第三方声明。
+
+Preservation of attribution under GNU AGPL version 3, section 7(b)
+
+For original material that Softea is authorized to license and whose source files reference this notice, anyone conveying that material in source or executable form, with or without modifications, must preserve the following reasonable attribution in the material or in the Appropriate Legal Notices displayed by works containing it.
+
+Sunaro — Copyright © 2026 Softea · GitHub @JumpTea.
+
+This attribution does not imply endorsement. Contributors may identify their own contributions. This term does not claim ownership of third-party material or independent contributions by others.
+
+# Sunaro 品牌、视觉资产使用规范与授权边界
+
+Sunaro 的核心代码、自有品牌与视觉/听觉资产、以及第三方材料分别适用各自授权边界。公开源码仓库中包含某项资源文件，不代表自动授予其品牌商标或独立艺术作品的自由再分发权。
+
+## 核心代码（GNU AGPL-3.0）
+
+Sunaro 自有核心程序、通用交互、连接器、自动化引擎、构建脚本与单元测试依据 GNU AGPL 第 3 版（AGPL-3.0）开源提供，合理署名要求见本文件上方条款。本规范不限制 AGPL-3.0 已授予的代码权利，也不排除其第 6 条与第 13 条关于对应源码的义务。
+
+## 自有品牌与视觉资产规范
+
+在权利人享有相关权利的范围内，Softea 保留 Sunaro 名称、字标、宣传 Banner、应用图标、Nim 各款形象、Solano 四种形态（日冕、潮汐、晨雾、流萤）、Refolo 与大肥鱼的原创视觉表现、专属动画、开屏美术与启动音的相关权利。
+
+第三方公开发布修改版或衍生发行版时，须使用自己的应用名称、图标、开屏资源与独立包名，避免与官方版本混淆，同时保留适用源码与应用内法律声明中的合理署名与 AGPL-3.0 许可文本。详细规范见 ASSETS.md。
+
+## 第三方材料与开源依赖
+
+- 大肥鱼的对话说明由本项目重新编写，未随附外部角色卡。
+- DSH-GO 由 Chimney 独立开发。转交入口使用通用终端和用户图标，未附带上游标志或作者头像。
+- AndroidX、Jetpack Compose、Kotlin/Kotlinx、OkHttp、Coil 3、Vosk Android 与离线中文语音模型、JNA、Shizuku API 等第三方开源组件遵循各自原有许可（Apache-2.0 / MIT），详见 app/src/main/assets/licenses/ThirdParty.txt、Speech.txt 与 Apache-2.0.txt。

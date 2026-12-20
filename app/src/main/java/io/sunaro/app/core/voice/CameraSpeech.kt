@@ -1,0 +1,134 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.core.voice
+
+import io.sunaro.app.core.session.LiveRecording
+import android.content.Context
+import io.sunaro.app.core.brain.DeepSeekChat
+import io.sunaro.app.core.brain.VisionTarget
+import io.sunaro.app.core.brain.recognize
+import io.sunaro.app.core.vision.LiveSpeech
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/** Freeze each destination at review. Do not change vendor after an error. */
+internal class LiveSpeechPlan private constructor(
+    val config: VoiceConfig,
+    val listenOrigin: String?,
+    val speakOrigin: String?,
+    private val account: VisionTarget?
+) {
+    fun matches(other: LiveSpeechPlan?) = other != null && config == other.config &&
+        listenOrigin == other.listenOrigin && speakOrigin == other.speakOrigin &&
+        (if (account == null) other.account == null else account.matches(other.account))
+
+    companion object {
+        fun resolve(base: VoiceConfig, cloud: VoiceCloudClient, login: DeepSeekChat?): LiveSpeechPlan? {
+            if (base.accountVoice) {
+                val account = login?.visionTarget() ?: return null
+                return LiveSpeechPlan(base, account.origin, account.origin, account)
+            }
+
+            fun service(vendor: VoiceVendor, hasKey: Boolean): VoiceVendor? = when {
+                vendor == VoiceVendor.SYSTEM_NATIVE || hasKey -> vendor
+                base.autoFallbackSystem -> VoiceVendor.SYSTEM_NATIVE
+                else -> null
+            }
+            val asr = service(base.asrVendor, cloud.resolveAsrKey(base).isNotBlank()) ?: return null
+            val tts = service(base.ttsVendor, cloud.resolveTtsKey(base).isNotBlank()) ?: return null
+            val cfg = base.copy(asrVendor = asr, ttsVendor = tts, autoFallbackSystem = false)
+            val input = if (asr == VoiceVendor.SYSTEM_NATIVE) null else origin(cloud.resolveAsrUrl(cfg)) ?: return null
+            val output = if (tts == VoiceVendor.SYSTEM_NATIVE) null else origin(cloud.resolveTtsUrl(cfg)) ?: return null
+            return LiveSpeechPlan(cfg, input, output, null)
+        }
+
+        private fun origin(raw: String): String? {
+            val url = raw.toHttpUrlOrNull() ?: return null
+            if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() ||
+                url.query != null || url.fragment != null
+            ) return null
+            return url.newBuilder().encodedPath("/").build().toString().trimEnd('/')
+        }
+    }
+}
+
+/** Uses the existing ASR and timed playback implementations without opening a home chat turn. */
+internal class CameraSpeech(
+    context: Context,
+    plan: LiveSpeechPlan,
+    private val cloud: VoiceCloudClient,
+    private val account: DeepSeekChat?,
+    private val recording: LiveRecording?,
+    private val allowed: () -> Boolean
+) : LiveSpeech {
+    private val recorder = VoiceAudioRecorder(context)
+    private val native = SunaroNativeSpeech(context)
+    private val cfg = plan.config
+    @Volatile private var closed = false
+
+    override suspend fun listen(level: (Float) -> Unit): String? {
+        check(!closed && recorder.hasRecordPermission() && allowed())
+        if (!cfg.accountVoice && cfg.asrVendor == VoiceVendor.SYSTEM_NATIVE) {
+            return native.listenOnce(stop = { closed }, onEnergy = level) {}.getOrThrow()
+        }
+        val wav = recorder.captureUtterance(cfg.endPauseMs, level) { closed } ?: return null
+        try {
+            currentCoroutineContext().ensureActive()
+            check(!closed && recorder.hasRecordPermission() && allowed())
+            recording?.sound(wav, "wav", input = true)
+            return if (cfg.accountVoice) checkNotNull(account).recognize(wav)
+            else cloud.transcribe(wav, cfg).getOrThrow()
+        } finally {
+            wav.fill(0)
+        }
+    }
+
+    override suspend fun speak(text: String, caption: (String) -> Unit, interrupt: () -> Unit) = coroutineScope {
+        check(!closed && allowed())
+        val spoken = VoiceLiveController.cleanForTts(text)
+        if (spoken.isEmpty()) return@coroutineScope
+        val began = CompletableDeferred<Unit>()
+        val monitor = if (cfg.fullDuplex) launch {
+            began.await()
+            delay(220)
+            if (!closed && recorder.hasRecordPermission()) {
+                recorder.monitorBargeIn({}, interrupt)
+            }
+        } else null
+        fun play(shown: String) {
+            if (shown.isNotBlank() && !closed) {
+                began.complete(Unit)
+                caption(shown)
+            }
+        }
+        try {
+            when {
+                cfg.accountVoice -> checkNotNull(account).speakAccount(spoken, cfg.ttsVoice, ::play, recording)
+                cfg.ttsVendor == VoiceVendor.SYSTEM_NATIVE ->
+                    check(native.speakWithSystemTts(spoken, cfg.fullDuplex, ::play, recording))
+                cfg.ttsVendor == VoiceVendor.DEEPSEEK &&
+                    cloud.resolveTtsUrl(cfg) == VoiceConfig.DEFAULT_DEEPSEEK_TTS -> {
+                    val input = Channel<VoiceText>(1)
+                    input.trySend(VoiceText(spoken, true))
+                    input.close()
+                    streamDeepSeek(cfg, cloud.resolveTtsKey(cfg), input, {}, ::play, recording)
+                }
+                else -> {
+                    val (bytes, ext) = cloud.synthesize(spoken, cfg).getOrThrow()
+                    recording?.sound(bytes, ext, input = false, text = spoken)
+                    native.playSynthesizedBytes(bytes, ext) { position, total ->
+                        play(captionAt(spoken, position, total))
+                    }.getOrThrow()
+                }
+            }
+        } finally {
+            monitor?.cancel()
+        }
+        Unit
+    }
+
+    override fun close() {
+        closed = true
+        native.releaseAll()
+    }
+}

@@ -1,0 +1,13 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="note_extract_points">提取重点</string>
+    <string name="note_extract_points_hint">在本机挑出原文里的重要句子，先预览，再决定怎么用。</string>
+    <string name="note_extract_tasks">找待办</string>
+    <string name="note_extract_tasks_hint">把还没做的事列成清单，勾过的项目会跳过。</string>
+    <string name="note_clean_spaces">整理空行</string>
+    <string name="note_clean_spaces_hint">清理连续空行和行尾空格，保留原文措辞。</string>
+    <string name="note_local_hint">试试「提取重点」或「找待办」。在这台手机上整理，一次最多 24,000 字。</string>
+    <string name="note_connect_hint">润色和续写需要先在设置中连接写作模型。提取重点、找待办和规整空行可以直接用。</string>
+    <string name="note_local_review_help">内容在本机整理。追加会保留原文，替换会改写整篇，之后可撤销。</string>
+    <string name="note_local_dismiss">放弃这份建议</string>
+</resources>

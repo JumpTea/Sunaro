@@ -1,0 +1,79 @@
+name: Sunaro Dev signed pre-release draft
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - run: python3 scripts/pr_guardrails.py
+      - run: sh ./gradlew :app:testDebugUnitTest :app:assembleRelease
+      - name: Verify package and source tag
+        run: |
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          test "$(apkanalyzer manifest application-id "$apk")" = io.sunaro.app
+          test "$(apkanalyzer manifest debuggable "$apk")" = false
+          test "v$(apkanalyzer manifest version-name "$apk")" = "$GITHUB_REF_NAME"
+          grep -Fq -- "$GITHUB_REF_NAME" RELEASE_NOTES.md
+          mkdir unsigned
+          cp "$apk" RELEASE_NOTES.md unsigned/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-dev
+          path: unsigned/
+          retention-days: 1
+  draft:
+    needs: build
+    environment: release
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-dev
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "build-tools;36.0.0"
+      - name: Sign and check maintainer certificate
+        env:
+          KEYSTORE_B64: ${{ secrets.SUNARO_KEYSTORE_B64 }}
+          STORE_PASS: ${{ secrets.SUNARO_KEYSTORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.SUNARO_KEY_PASSWORD }}
+          ALIAS: ${{ secrets.SUNARO_KEY_ALIAS }}
+          EXPECTED: ${{ vars.SUNARO_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf %s "$KEYSTORE_B64" | base64 -d > "$key"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          apk="Sunaro-${GITHUB_REF_NAME#v}.apk"
+          "$signer" sign --ks "$key" --ks-key-alias "$ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out "$apk" app-release-unsigned.apk
+          actual=$("$signer" verify --print-certs "$apk" | awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}')
+          test -n "$actual" && test "$actual" = "${EXPECTED,,}" || exit 1
+          sha256sum "$apk" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - name: Create draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
+            --title "$(head -1 RELEASE_NOTES.md | sed 's/^# //')" --notes-file RELEASE_NOTES.md \
+            "Sunaro-${GITHUB_REF_NAME#v}.apk" SHA256SUMS.txt

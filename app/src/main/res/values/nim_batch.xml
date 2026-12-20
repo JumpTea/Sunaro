@@ -1,0 +1,24 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="batch_open">从本机选择多份资料</string>
+    <string name="batch_explain">可选 1–6 份 UTF-8 文本、Markdown、DOCX、XLSX、PPTX 或 Android 15 以上文字 PDF。每份提取上限 128 KiB。可读取表格缓存值、公式文字和图表缓存，不执行公式。请核对隐藏数据与外部引用。</string>
+    <string name="batch_name">资料 %1$d</string>
+    <string name="batch_file">文件 %1$d</string>
+    <string name="batch_size">%1$s · %2$d 字</string>
+    <string name="batch_review">检查每份资料的名称与正文，可取消勾选。只将勾选的内容加入草稿。确认项目后才会发给模型，不附带文件名和路径。</string>
+    <string name="batch_title">核对资料</string>
+    <string name="batch_page">长按选择一段文字，未选中时使用当前整页。返回可继续核对其他文件。</string>
+    <string name="batch_choose">使用这段文字 · %1$d 字</string>
+    <string name="batch_edit">查看全文或选段</string>
+    <string name="batch_review_long">从长文中选段</string>
+    <string name="batch_long">正文超过一页。请选取最多 4000 字。</string>
+    <string name="batch_cancel">停止读取</string>
+    <string name="batch_add">加入 %1$d 份资料</string>
+    <string name="batch_bad_selection">请重新选择 1 到 6 个不同的本机文本文件。</string>
+    <string name="batch_changed">项目、资料或模型授权已变更。本次未加入资料，请重新核对。</string>
+    <string name="batch_title_error">请为勾选的资料填写有效名称，最多 100 字。</string>
+    <string name="batch_none">请至少勾选一份可用资料。</string>
+    <string name="batch_missing">有长文还未选段。请选取一段文字或取消勾选。</string>
+    <string name="batch_duplicate">存在相同的正文，请取消勾选重复的资料或重新选段。</string>
+    <string name="draft_too_long">已超出 %1$d 字，请删减后继续。原文仍在输入框中。</string>
+</resources>

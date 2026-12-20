@@ -1,0 +1,44 @@
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="house_no_lights">还没找到灯。点「＋」进入智能家居，连接或刷新设备后再试。</string>
+    <string name="house_not_found">没有找到这盏可用的灯。请核对设备列表中的完整名称和状态。</string>
+    <string name="house_discover">先试一盏演示灯，再连接家里的设备</string>
+    <string name="house_devices">已发现 %1$d 台设备</string>
+    <string name="house_connect">连接第一台设备</string>
+    <string name="house_manage">管理连接</string>
+    <string name="house_setup">在家里的 Wi-Fi 上查找 Home Assistant</string>
+    <string name="house_refresh">检查连接方式或刷新设备列表</string>
+    <string name="house_sample">本机演示</string>
+    <string name="house_sample_off">客厅灯 · 已关闭</string>
+    <string name="house_sample_on">客厅灯 · 已开启</string>
+    <string name="house_sample_hint">点一下试试。演示不会操作家里的设备。</string>
+    <string name="house_sample_next">接入家里的灯后，在对话中说「打开」加上完整灯名。</string>
+    <string name="house_try_on">试试「打开客厅灯」</string>
+    <string name="house_try_off">试试「关闭客厅灯」</string>
+    <string name="house_try_named">试试说「%1$s%2$s」</string>
+    <string name="house_direct_hint">也可以说「开灯」，选一盏设为默认灯。点管理连接可更换或取消。</string>
+    <string name="house_pick_hint">试试说「开灯」，再按设备编号选一盏。</string>
+    <string name="house_unavailable">目前没有可用的灯，请检查供电和连接后刷新设备。</string>
+    <string name="house_saved">我的扩展</string>
+    <string name="house_saved_count">使用已保存的 %1$d 个灯光模板</string>
+    <string name="house_template">晚安 · 关灯</string>
+    <string name="house_preview">先预览，选灯并确认后才会执行</string>
+    <string name="house_more">显示更多设备</string>
+    <string name="house_on">打开</string>
+    <string name="house_off">关闭</string>
+    <string name="house_toggle">切换</string>
+    <string name="house_trigger">触发</string>
+    <string name="house_start">启动</string>
+    <string name="house_report_on">设备报告已开启</string>
+    <string name="house_report_off">设备报告已关闭</string>
+    <string name="house_report_gone">设备不可用</string>
+    <string name="house_report_unknown">状态未知</string>
+    <string name="house_pick">请核对名称和编号。点选后只会%1$s这一盏灯。</string>
+    <string name="house_filter">搜索名称或编号</string>
+    <string name="house_check">正在确认设备状态…</string>
+    <string name="house_none">没有匹配的灯，请修改搜索词。</string>
+    <string name="house_changed">设备状态已变，请取消后重试。</string>
+    <string name="house_action">%1$s%2$s</string>
+    <string name="house_more_lights">更多灯光</string>
+    <string name="house_cancel">取消</string>
+</resources>
