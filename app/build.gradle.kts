@@ -94,8 +94,8 @@ android {
         targetSdk = 36
         manifestPlaceholders["appLabel"] = "@string/app_label_dev"
         buildConfigField("boolean", "PREVIEW", "false")
-        versionCode = 260137
-        versionName = "26.1-dev.27"
+        versionCode = 260138
+        versionName = "26.1-dev.28"
     }
 
     signingConfigs {

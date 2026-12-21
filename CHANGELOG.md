@@ -2,6 +2,10 @@
 
 Sunaro 采用 **CalVer 年历版本体系（`YY.MINOR-stage.BUILD`）**，当前处于早期开发阶段（`Dev (Pre-Alpha) → Alpha → Beta → RC → Stable`）。
 
+## `26.1-dev.28` — Android startup fix（启动修复）
+
+修复 Dev 27 在初始化通知过滤器时的闪退，保留对全角数字和 Unicode 空格分隔验证码的过滤。
+
 ## `26.1-dev.27` — Security & Fuzz-Hardening（全库模糊测试与安全加固）
 
 ### 核心变更

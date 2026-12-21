@@ -11,6 +11,13 @@ import org.junit.Test
 class NotificationFilterTest {
 
     @Test
+    fun filtersUnicodeOtpDigitsAndSeparators() {
+        val filter = NotificationFilter { NotificationFilterConfig(blockOtpCodes = true) }
+        assertFalse(filter.shouldAccept("com.bank", "OTP", "１２３４５６", 1000L))
+        assertFalse(filter.shouldAccept("com.bank", "OTP", "١٢٣\u202F٤٥٦", 2000L))
+    }
+
+    @Test
     fun blocksMutedPackages() {
         val filter = NotificationFilter {
             NotificationFilterConfig(mutedPackages = setOf("com.spam.app"))

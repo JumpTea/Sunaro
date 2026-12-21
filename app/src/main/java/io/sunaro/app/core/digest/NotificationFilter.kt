@@ -67,8 +67,9 @@ class NotificationFilter(
             """验证码|校验码|安全码|密码|口令|动态码|登录码|取款码|支付码|密钥|动态密码|动态口令|(?:otp|pin|passcode|password|token|api[ _-]?key|one[ -]time|(?:verification|security|login|sign[ -]?in)[ -]?code)(?![A-Za-z])""",
             RegexOption.IGNORE_CASE
         )
-        private val OTP_CODE_REGEX = Regex("(?U)(?<!\\d)\\d{4,8}(?!\\d)")
-        private val OTP_SPACED_CODE_REGEX = Regex("(?U)(?<!\\d)\\d{3}[\\s-]\\d{3}(?!\\d)")
+        // Android ICU rejects the JVM Unicode character class flag. Use explicit Unicode categories.
+        private val OTP_CODE_REGEX = Regex("(?<!\\p{Nd})\\p{Nd}{4,8}(?!\\p{Nd})")
+        private val OTP_SPACED_CODE_REGEX = Regex("(?<!\\p{Nd})\\p{Nd}{3}[\\s\\p{Z}\\x85-]\\p{Nd}{3}(?!\\p{Nd})")
 
         private val KNOWN_APP_LABELS = mapOf(
             "com.tencent.mm" to "微信",
