@@ -69,6 +69,10 @@ class WebhookAdapter internal constructor(
             ?: return@withContext ActuatorResult.Unavailable("请重新选择 Webhook 场景")
         val url = secureHook(endpoint.url)
             ?: return@withContext ActuatorResult.Failed("请使用 HTTPS 地址")
+        val useGet = endpoint.method.equals("GET", ignoreCase = true)
+        if (!useGet && !endpoint.method.equals("POST", ignoreCase = true)) {
+            return@withContext ActuatorResult.Failed("不支持的 Webhook 请求方法")
+        }
         val bearer = if (cfg.authenticated == false) "" else readSecret(cfg.slot).orEmpty()
         if (configRepo.current().webhook !== cfg || !validHookToken(bearer) ||
             (cfg.authenticated == true && bearer.isEmpty()) ||
@@ -92,7 +96,7 @@ class WebhookAdapter internal constructor(
         if (bearer.isNotEmpty()) {
             builder.header("Authorization", "Bearer $bearer")
         }
-        if (endpoint.method.equals("GET", ignoreCase = true)) {
+        if (useGet) {
             builder.get()
         } else {
             builder.header("Content-Type", "application/json")

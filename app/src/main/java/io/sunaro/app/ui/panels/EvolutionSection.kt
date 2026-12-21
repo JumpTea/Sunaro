@@ -35,6 +35,7 @@ import io.sunaro.app.ui.shell.resetTunedParam
 import io.sunaro.app.ui.shell.setAutomaticAdjustment
 import io.sunaro.app.ui.theme.LocalSunaroVisuals
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -137,11 +138,7 @@ fun EvolutionSection(vm: SunaroViewModel) {
             val comfort = rule.id == "sensor.dark.comfort" && rule.condition.key == "lux" &&
                 rule.condition.op == CompareOp.LT && tuned?.key == "sensor.dark_lux"
             val liveThreshold = tuned?.value ?: rule.condition.threshold
-            val formattedThreshold = if (liveThreshold % 1.0 == 0.0) {
-                liveThreshold.toInt().toString()
-            } else {
-                String.format(Locale.US, "%.1f", liveThreshold)
-            }
+            val formattedThreshold = formatThreshold(liveThreshold)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -188,7 +185,7 @@ fun EvolutionSection(vm: SunaroViewModel) {
                 )
             }
             if (comfort) {
-                Text(stringResource(R.string.comfort_threshold_help, tuned.step.toInt(), tuned.defaultValue.toInt()),
+                Text(stringResource(R.string.comfort_threshold_help, safeInt(tuned.step), safeInt(tuned.defaultValue)),
                     style = MaterialTheme.typography.bodySmall, color = visuals.muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -247,32 +244,46 @@ private fun formatRuleConditionHuman(rule: ReflexRule, formattedThreshold: Strin
     val cond = rule.condition
     return when (rule.topic) {
         Topics.HW_BATTERY -> when (cond.key) {
-            "level" -> if (cond.op == CompareOp.LT || cond.op == CompareOp.LE) {
-                "电量低于 ${formattedThreshold}%"
-            } else {
-                "电量高于 ${formattedThreshold}%"
+            "level" -> when (cond.op) {
+                CompareOp.LT, CompareOp.LE -> "电量低于 ${formattedThreshold}%"
+                CompareOp.GT, CompareOp.GE -> "电量高于 ${formattedThreshold}%"
+                CompareOp.EQ -> "电量等于 ${formattedThreshold}%"
             }
-            "tempC" -> if (cond.op == CompareOp.GT || cond.op == CompareOp.GE) {
-                "机身温度高于 ${formattedThreshold}°C"
-            } else {
-                "机身温度低于 ${formattedThreshold}°C"
+            "tempC" -> when (cond.op) {
+                CompareOp.GT, CompareOp.GE -> "机身温度高于 ${formattedThreshold}°C"
+                CompareOp.LT, CompareOp.LE -> "机身温度低于 ${formattedThreshold}°C"
+                CompareOp.EQ -> "机身温度等于 ${formattedThreshold}°C"
             }
             else -> "电池 ${cond.key} ${opSymbol(cond.op)} $formattedThreshold"
         }
         Topics.HW_SENSOR -> when (cond.key) {
-            "lux" -> if (cond.op == CompareOp.LT || cond.op == CompareOp.LE) {
-                "环境光暗于 ${formattedThreshold} lx"
-            } else {
-                "环境光亮于 ${formattedThreshold} lx"
+            "lux" -> when (cond.op) {
+                CompareOp.LT, CompareOp.LE -> "环境光暗于 ${formattedThreshold} lx"
+                CompareOp.GT, CompareOp.GE -> "环境光亮于 ${formattedThreshold} lx"
+                CompareOp.EQ -> "环境光等于 ${formattedThreshold} lx"
             }
             "faceDown" -> "检测到扣屏静音姿态"
             else -> "环境传感 ${cond.key} ${opSymbol(cond.op)} $formattedThreshold"
         }
-        Topics.HW_AUDIO_ROUTE -> if (cond.threshold < 0.5) "蓝牙音频断开" else "蓝牙音频已连接"
+        Topics.HW_AUDIO_ROUTE -> when {
+            !cond.threshold.isFinite() -> "蓝牙音频状态未知"
+            cond.threshold < 0.5 -> "蓝牙音频断开"
+            else -> "蓝牙音频已连接"
+        }
         Topics.WORLD_NFC_TAG -> "轻触 NFC 场景贴纸"
         else -> "${cond.key} ${opSymbol(cond.op)} $formattedThreshold"
     }
 }
+
+private fun formatThreshold(value: Double): String = when {
+    !value.isFinite() -> "—"
+    value % 1.0 == 0.0 && value >= Int.MIN_VALUE.toDouble() && value <= Int.MAX_VALUE.toDouble() ->
+        value.toInt().toString()
+    else -> String.format(Locale.US, "%.1f", value)
+}
+
+private fun safeInt(value: Double): Int =
+    if (value.isFinite()) value.coerceIn(Int.MIN_VALUE.toDouble(), Int.MAX_VALUE.toDouble()).roundToInt() else 0
 
 private fun opSymbol(op: CompareOp): String = when (op) {
     CompareOp.LT -> "<"

@@ -47,9 +47,10 @@ fun NoteListSheet(
     val tap = rememberActionHaptic()
     var pendingDelete by remember { mutableStateOf<NoteMeta?>(null) }
     val filtered = remember(notes, query) {
+        val unique = notes.distinctBy { it.id }
         val q = query.trim()
-        if (q.isEmpty()) notes
-        else notes.filter { it.title.contains(q, ignoreCase = true) || it.preview.contains(q, ignoreCase = true) }
+        if (q.isEmpty()) unique
+        else unique.filter { it.title.contains(q, ignoreCase = true) || it.preview.contains(q, ignoreCase = true) }
     }
     val scroll = rememberLazyListState()
     LaunchedEffect(query) { scroll.scrollToItem(0) }

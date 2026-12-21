@@ -40,6 +40,21 @@ internal object Reflection {
     private fun tokens(text: String) = text.lowercase().replace(filler, " ")
         .split(Regex("[^a-z0-9一-龥]+")).flatMap { it.windowed(2) }.toSet()
 
+    private fun distance(a: Long, b: Long): Long {
+        if (a >= b) {
+            val diff = a - b
+            return if (diff < 0) Long.MAX_VALUE else diff
+        }
+        val diff = b - a
+        return if (diff < 0) Long.MAX_VALUE else diff
+    }
+
+    private fun addClamped(time: Long, delta: Long): Long = when {
+        delta > 0 && time > Long.MAX_VALUE - delta -> Long.MAX_VALUE
+        delta < 0 && time < Long.MIN_VALUE - delta -> Long.MIN_VALUE
+        else -> time + delta
+    }
+
     fun similarity(left: String, right: String): Double {
         val a = tokens(left)
         val b = tokens(right)
@@ -50,9 +65,9 @@ internal object Reflection {
     fun related(box: Mailbox, focus: Thought): List<Thought> =
         box.thoughts.asSequence().filter {
             it.id != focus.id && it.stage !in setOf(ThoughtStage.RESOLVED, ThoughtStage.QUIET) &&
-                it.topic !in box.reduced && kotlin.math.abs(it.created - focus.created) <= 72 * HOUR
+                it.topic !in box.reduced && distance(it.created, focus.created) <= 72 * HOUR
         }.map {
-            val recentConstraint = it.source == focus.source && kotlin.math.abs(it.created - focus.created) <= HOUR &&
+            val recentConstraint = it.source == focus.source && distance(it.created, focus.created) <= HOUR &&
                 ((constraint.containsMatchIn(it.text) && focus.topic > 0) ||
                     (constraint.containsMatchIn(focus.text) && it.topic > 0))
             it to maxOf(if (recentConstraint) .2 else 0.0, similarity(it.text, focus.text))
@@ -74,12 +89,12 @@ internal object Reflection {
         if (box.paused || kind == 0 && ((text.length < 8 && !constraint.containsMatchIn(text)) ||
                 access.destination.isEmpty())) return box
         val snippet = text.take(220).dropLastWhile(Char::isHighSurrogate)
-        if (box.thoughts.any { it.text == snippet && at <= it.expiresAt && at - it.created < 36 * HOUR }) return box
+        if (box.thoughts.any { it.text == snippet && at <= it.expiresAt && distance(at, it.created) < 36 * HOUR }) return box
         val time = LetterPolicy.queue(box.cleared(), snippet, source, at, access).due
         if (time == 0L) return box
         val item = Thought(source, snippet, at, if (kind in box.reduced) 0 else time,
             stage = if (kind in box.reduced) ThoughtStage.QUIET else ThoughtStage.OPEN)
-        val list = (listOf(item) + box.thoughts).filter { at - it.created <= 7 * 24 * HOUR }
+        val list = (listOf(item) + box.thoughts).filter { distance(at, it.created) <= 7 * 24 * HOUR }
         return box.copy(thoughts = list.take(12))
     }
 
@@ -94,7 +109,7 @@ internal object Reflection {
         val thoughts = box.thoughts.map {
             when {
                 it.id == id && action == Feedback.CONTINUE -> it.copy(stage = ThoughtStage.OPEN, userAsked = true,
-                    due = LetterPolicy.daytime(at + 5 * LetterPolicy.MINUTE), updated = at)
+                    due = LetterPolicy.daytime(addClamped(at, 5 * LetterPolicy.MINUTE)), updated = at)
                 action == Feedback.LESS && it.topic == chosen.topic && it.stage != ThoughtStage.RESOLVED ->
                     it.copy(stage = ThoughtStage.QUIET, due = 0, updated = at, userAsked = false)
                 action == Feedback.SOLVED && it.id in chosen.linked && it.stage == ThoughtStage.INCLUDED ->
@@ -107,7 +122,7 @@ internal object Reflection {
     }
 
     fun next(box: Mailbox, now: Long): Thought? = box.thoughts.filter {
-        it.pending && now - it.updated <= 72 * HOUR && now <= it.expiresAt
+        it.pending && distance(now, it.updated) <= 72 * HOUR && now <= it.expiresAt
     }
         .sortedWith(compareBy<Thought> { maxOf(now, it.due) }
             .thenByDescending { it.userAsked }.thenByDescending { related(box, it).size }
@@ -117,7 +132,7 @@ internal object Reflection {
         if (box.paused) return 0L
         val item = next(box, time) ?: return 0L
         val cooldown = if (item.userAsked) 5 else 90
-        return LetterPolicy.daytime(maxOf(time, item.due, box.lastAttempt + cooldown * LetterPolicy.MINUTE))
+        return LetterPolicy.daytime(maxOf(time, item.due, addClamped(box.lastAttempt, cooldown * LetterPolicy.MINUTE)))
     }
 
     fun decode(raw: String?, box: Mailbox): Insight {

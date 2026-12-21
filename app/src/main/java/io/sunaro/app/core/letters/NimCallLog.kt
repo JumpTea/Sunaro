@@ -24,7 +24,12 @@ internal class NimCallLog {
         highlights.addLast(excerpt(question, 38) + " · " + excerpt(point, 72))
     }
     fun duration(now: Long): String {
-        val seconds = ((now - (connected ?: now)).coerceAtLeast(0L)) / 1000
+        val start = connected ?: now
+        val elapsed = if (now <= start) 0L else {
+            val diff = now - start
+            if (diff < 0) Long.MAX_VALUE else diff
+        }
+        val seconds = elapsed / 1000
         return "%02d:%02d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60)
     }
     fun finish(now: Long, issue: String? = null): String? {

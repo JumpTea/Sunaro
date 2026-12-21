@@ -59,7 +59,7 @@ fun DigestPanel(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
                 )
             }
-            val modeLabel = if (digest.mode == "CLOUD") "云端提炼" else "本地整理"
+            val modeLabel = if (digest.mode.equals("CLOUD", ignoreCase = true)) "云端提炼" else "本地整理"
             Text(
                 text = stringResource(R.string.digest_count_fmt, digest.itemCount, modeLabel),
                 style = MaterialTheme.typography.labelSmall,

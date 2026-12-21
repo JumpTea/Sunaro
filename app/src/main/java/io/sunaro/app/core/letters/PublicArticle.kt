@@ -29,10 +29,30 @@ internal class ArticleAddress private constructor(val url: HttpUrl) {
         private val dotSegment = Regex("""(?:^|/)(?:\.|%2[eE]){1,2}(?:/|$)""")
         private val local = setOf("local", "localhost", "lan", "home", "internal", "invalid", "test",
             "example", "onion", "arpa", "corp")
+        private fun String.hidden(extra: String): Boolean {
+            var i = 0
+            while (i < length) {
+                val c = this[i]
+                when {
+                    c.isHighSurrogate() -> {
+                        if (i + 1 >= length || !this[i + 1].isLowSurrogate()) return true
+                        val cp = Character.toCodePoint(c, this[i + 1])
+                        val type = Character.getType(cp)
+                        if (type == Character.FORMAT.toInt() || type == Character.CONTROL.toInt() ||
+                            Character.isWhitespace(cp)) return true
+                        i += 2
+                    }
+                    c.isLowSurrogate() -> return true
+                    c.isWhitespace() || c.isISOControl() || c.category == CharCategory.FORMAT || c in extra ->
+                        return true
+                    else -> i++
+                }
+            }
+            return false
+        }
         fun parse(value: String): ArticleAddress? {
             if (value.length !in 10..640 || !value.startsWith("https://") ||
-                value.any { it.isWhitespace() || it.isISOControl() || it.category == CharCategory.FORMAT || it in "\\@?#" })
-                return null
+                value.hidden("\\@?#")) return null
             val rawHost = value.removePrefix("https://").substringBefore('/')
             if (rawHost.any { it.code > 127 || it == '%' || it == ':' } ||
                 dotSegment.containsMatchIn(value.substringAfter("://"))) return null
@@ -48,8 +68,7 @@ internal class ArticleAddress private constructor(val url: HttpUrl) {
                 parts.last().length < 2 || !parts.last().all { it in 'a'..'z' } || parts.last() in local) return null
             if (url.pathSegments.any { segment ->
                 authRoute.matches(segment) || token.containsMatchIn(segment) ||
-                    segment.any { it.isISOControl() || it.category == CharCategory.FORMAT ||
-                        it in "/\\@?#;=&%\uFFFD" }
+                    segment.hidden("/\\@?#;=&%\uFFFD")
             }) return null
             return ArticleAddress(url)
         }
@@ -72,8 +91,10 @@ internal data class ArticlePreview(
     fun select(start: Int, end: Int, label: String, limit: Int = 4000): Evidence? {
         if (start !in text.indices || end !in (start + 1)..text.length || end - start > minOf(4000, limit) ||
             text[start].isLowSurrogate() || text[end - 1].isHighSurrogate()) return null
-        return Evidence(label.trim(), text.substring(start, end).trim(), address.url.toString(), article = true)
-            .takeIf { it.valid }
+        val title = label.trim()
+        val excerpt = text.substring(start, end).trim()
+        if (!LetterPolicy.wellFormed(title) || !LetterPolicy.wellFormed(excerpt)) return null
+        return Evidence(title, excerpt, address.url.toString(), article = true).takeIf { it.valid }
     }
 }
 
@@ -185,8 +206,8 @@ internal object PublicArticle {
         val extraction = if (html) ArticleText.extract(raw) { tag ->
             if (attempts++ < 128 && links.size < 48) PageResearch.resolve(address, tag, allowCandidate = true)?.let { links[it.url] = it }
         } else null
-        val text = (extraction?.text ?: raw)
-            .filterNot { it.isISOControl() && it !in "\r\n\t" || it.category == CharCategory.FORMAT }.trim()
+        val text = sanitizeVisibleText(extraction?.text ?: raw)
+            .filterNot { isUnicodeSeparator(it) }.trim()
         if (text.isEmpty()) throw ArticleReadFailure(ArticleFailure.EMPTY)
         return ArticlePreview(address, text.take(CHAR_LIMIT).dropLastWhile { it.isHighSurrogate() },
             text.length > CHAR_LIMIT, incomplete = extraction?.incomplete == true, links = links.values.filter { it.url.host == address.url.host },

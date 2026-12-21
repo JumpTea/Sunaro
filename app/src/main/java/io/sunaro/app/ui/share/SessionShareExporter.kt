@@ -29,6 +29,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 data class ShareImagePalette(
     val backgroundArgb: Int,
@@ -45,32 +46,36 @@ object SessionShareExporter {
     private const val IMAGE_WIDTH_PX = 1080
     private const val MAX_IMAGE_HEIGHT_PX = 14000
     private const val MAX_IMAGE_LINES = 30
+    private const val MAX_LAYOUT_TEXT_CHARS = 2000
+    private const val MAX_LAYOUT_TITLE_CHARS = 120
+    private const val KEEP_RECENT_EXPORT_MS = 5 * 60_000L
+    private val UNSAFE_EXPORT_CHARS = Regex("[^a-zA-Z0-9\\u4e00-\\u9fa5_-]+")
 
-    fun copyPlainText(context: Context, meta: SessionMeta, lines: List<ChatLine>): Result<String> = runCatching {
-        val text = formatPlainText(meta, lines)
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText(meta.title, text))
-        text
-    }
+    fun copyPlainText(context: Context, meta: SessionMeta, lines: List<ChatLine>): Result<String> =
+        putPlainTextOnClipboard(context, meta.title, formatPlainText(meta, lines))
+
+    internal fun plainTextFor(meta: SessionMeta, lines: List<ChatLine>): String =
+        formatPlainText(meta, lines)
+
+    internal fun putPlainTextOnClipboard(context: Context, label: String, text: String): Result<String> =
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText(label, text))
+            text
+        }
 
     fun shareMarkdownFile(context: Context, meta: SessionMeta, lines: List<ChatLine>): Result<Unit> = runCatching {
+        context.startActivity(prepareMarkdownShare(context, meta, lines))
+    }
+
+    internal fun prepareMarkdownShare(context: Context, meta: SessionMeta, lines: List<ChatLine>): Intent {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         pruneOldExports(dir)
-        val safeTitle = meta.title.replace(Regex("[^a-zA-Z0-9\\u4e00-\\u9fa5_-]+"), "_").take(24).ifBlank { "sunaro_chat" }
-        val file = File(dir, "${safeTitle}_${System.currentTimeMillis()}.md")
+        val safeTitle = safeExportName(meta.title, "sunaro_chat")
+        val unique = UUID.randomUUID().toString().take(8)
+        val file = File(dir, "${safeTitle}_${System.currentTimeMillis()}_$unique.md")
         file.writeText(formatMarkdown(meta, lines), Charsets.UTF_8)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/markdown"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, meta.title)
-            clipData = ClipData.newRawUri(meta.title, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        val chooser = Intent.createChooser(intent, meta.title).apply {
-            if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(chooser)
+        return shareChooser(context, meta.title, "text/markdown", file)
     }
 
     fun shareStyledLongImage(
@@ -79,6 +84,15 @@ object SessionShareExporter {
         lines: List<ChatLine>,
         palette: ShareImagePalette
     ): Result<Unit> = runCatching {
+        context.startActivity(prepareStyledLongImage(context, meta, lines, palette))
+    }
+
+    internal fun prepareStyledLongImage(
+        context: Context,
+        meta: SessionMeta,
+        lines: List<ChatLine>,
+        palette: ShareImagePalette
+    ): Intent {
         val exportLines = lines.filter { it.kind == ChatLineKind.TEXT && it.text.isNotBlank() }.takeLast(MAX_IMAGE_LINES)
         val padH = 64f
         val bubbleMaxW = (IMAGE_WIDTH_PX - padH * 2f - 64f).toInt()
@@ -101,11 +115,15 @@ object SessionShareExporter {
         }
 
         val timeText = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(meta.updatedAt))
-        val titleLayout = StaticLayout.Builder.obtain(meta.title, 0, meta.title.length, titlePaint, textMaxW).build()
+        val titleText = truncateForLayout(meta.title, MAX_LAYOUT_TITLE_CHARS)
+        val titleLayout = StaticLayout.Builder.obtain(titleText, 0, titleText.length, titlePaint, textMaxW).build()
 
         val blocks = exportLines.map { line ->
             val w = if (line.role == ChatRole.USER) bubbleMaxW else textMaxW
-            val cleanText = MoodTagParser.stripAll(line.text).second
+            val cleanText = truncateForLayout(
+                MoodTagParser.stripAll(line.text).second,
+                MAX_LAYOUT_TEXT_CHARS
+            )
             val layout = StaticLayout.Builder.obtain(cleanText, 0, cleanText.length, bodyPaint, w)
                 .setLineSpacing(10f, 1f)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
@@ -123,7 +141,8 @@ object SessionShareExporter {
 
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         pruneOldExports(dir)
-        val imgFile = File(dir, "sunaro_share_${System.currentTimeMillis()}.png")
+        val unique = UUID.randomUUID().toString().take(8)
+        val imgFile = File(dir, "sunaro_share_${System.currentTimeMillis()}_$unique.png")
 
         val bitmap = createBitmap(IMAGE_WIDTH_PX, bitmapHeight)
         try {
@@ -177,49 +196,88 @@ object SessionShareExporter {
             bitmap.recycle()
         }
 
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", imgFile)
+        return shareChooser(context, meta.title, "image/png", imgFile)
+    }
+
+    private fun shareChooser(context: Context, title: String, mimeType: String, file: File): Intent {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, meta.title)
-            clipData = ClipData.newRawUri(meta.title, uri)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            clipData = ClipData.newRawUri(title, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(intent, meta.title).apply {
+        return Intent.createChooser(intent, title).apply {
             if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(chooser)
     }
 
     private fun formatPlainText(meta: SessionMeta, lines: List<ChatLine>): String {
         val visible = lines.filter { it.kind == ChatLineKind.TEXT && it.text.isNotBlank() }
         return buildString {
-            append(meta.title).append("\n\n")
-            visible.forEach { line ->
-                val who = if (line.role == ChatRole.USER) "我" else line.authorName
-                val clean = MoodTagParser.stripAll(line.text).second
-                append(who).append("：").append(clean).append("\n\n")
+            val title = singleLine(meta.title)
+            if (title.isNotEmpty()) {
+                append(title)
+                if (visible.isNotEmpty()) append("\n\n")
             }
-        }.trim()
+            visible.forEachIndexed { index, line ->
+                if (index > 0) append("\n\n")
+                val who = if (line.role == ChatRole.USER) "我" else singleLine(line.authorName)
+                val clean = MoodTagParser.stripAll(line.text).second
+                append(who).append("：").append(clean)
+            }
+        }
     }
 
     private fun formatMarkdown(meta: SessionMeta, lines: List<ChatLine>): String {
         val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(meta.updatedAt))
         val visible = lines.filter { it.kind == ChatLineKind.TEXT && it.text.isNotBlank() }
         return buildString {
-            append("# ").append(meta.title).append('\n')
+            append("# ").append(singleLine(meta.title)).append('\n')
             append("> Sunaro 对话导出 · ").append(dateStr).append("\n\n")
             visible.forEach { line ->
-                val who = if (line.role == ChatRole.USER) "### 我" else "### ${line.authorName}"
+                val who = if (line.role == ChatRole.USER) "### 我" else "### ${singleLine(line.authorName)}"
                 val clean = MoodTagParser.stripAll(line.text).second
                 append(who).append('\n').append(clean).append("\n\n")
             }
         }
     }
 
+    private fun singleLine(text: String): String = buildString(text.length) {
+        var pendingSpace = false
+        for (c in text) {
+            when {
+                c == '\r' || c == '\n' || c == '\t' || c == '\u2028' || c == '\u2029' ->
+                    pendingSpace = isNotEmpty()
+                c.code < 0x20 || c.code == 0x7F -> Unit
+                else -> {
+                    if (pendingSpace) {
+                        append(' ')
+                        pendingSpace = false
+                    }
+                    append(c)
+                }
+            }
+        }
+    }
+
+    private fun safeExportName(rawTitle: String, fallback: String): String =
+        rawTitle.replace(UNSAFE_EXPORT_CHARS, "_").trim('_').take(24).ifBlank { fallback }
+
+    private fun truncateForLayout(text: String, maxChars: Int): String {
+        if (text.length <= maxChars) return text
+        var end = maxChars
+        if (end > 0 && text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end--
+        return text.substring(0, end) + "…"
+    }
+
     private fun pruneOldExports(dir: File, keep: Int = 8) {
         val files = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: return
-        files.drop(keep).forEach { runCatching { it.delete() } }
+        val cutoff = System.currentTimeMillis() - KEEP_RECENT_EXPORT_MS
+        files.drop(keep).forEach { file ->
+            if (file.lastModified() < cutoff) runCatching { file.delete() }
+        }
     }
 
     private fun withAlpha(argb: Int, alpha: Int): Int =

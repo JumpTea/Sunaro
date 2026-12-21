@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -103,7 +104,9 @@ internal fun MqttForm(worldCfg: WorldConfig, vm: SunaroViewModel) {
         onCheckedChange = { forgetPassword(); mqTls = it }
     )
     SaveConnection(R.string.action_save_mqtt, R.string.mqtt_safety, R.string.mqtt_tls_needed) {
-        vm.saveMqtt(worldCfg.mqtt, mqEnabled, mqHost, mqPort.toIntOrNull() ?: 0, mqTls, mqUser, mqPass, mqPrefix)
+        val port = mqPort.trim().toIntOrNull()
+        if (port == null || port !in 1..65535) ProtocolSave.INVALID
+        else vm.saveMqtt(worldCfg.mqtt, mqEnabled, mqHost, port, mqTls, mqUser, mqPass, mqPrefix)
             .also { if (it == ProtocolSave.SAVED) forgetPassword() }
     }
 }
@@ -156,7 +159,7 @@ internal fun WebhookForm(worldCfg: WorldConfig, vm: SunaroViewModel) {
     )
     val defaultName = stringResource(R.string.hook_default)
     SaveConnection(R.string.action_save_webhook, R.string.hook_safety, R.string.hook_tls_needed) {
-        vm.saveWebhook(worldCfg.webhook, whEnabled, whName.trim().ifEmpty { defaultName }, whUrl, whToken)
+        vm.saveWebhook(worldCfg.webhook, whEnabled, whName.trim().ifEmpty { defaultName }, whUrl.trim(), whToken)
             .also { if (it == ProtocolSave.SAVED) forgetToken() }
     }
 }
@@ -173,7 +176,15 @@ private fun SaveConnection(label: Int, hint: Int, tls: Int, save: suspend () -> 
             if (pending) return@PillButton
             pending = true
             scope.launch {
-                try { state = save() } finally { pending = false }
+                try {
+                    state = save()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    state = ProtocolSave.FAILED
+                } finally {
+                    pending = false
+                }
             }
         })
     state?.let { result ->

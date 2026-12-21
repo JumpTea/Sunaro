@@ -75,7 +75,8 @@ class OpenAiSseProvider(
         }
         if (request.letterDestination.isNotEmpty() &&
             request.letterDestination != io.sunaro.app.core.letters.LetterTarget.api(cfg)?.id) {
-            close(IllegalStateException("destination changed"))
+            trySend(BrainChunk.Error("来信目的地已变更，请重新发送"))
+            close()
             return@callbackFlow
         }
         if (request.isVision && (!request.validVisionTurn() ||
@@ -90,8 +91,17 @@ class OpenAiSseProvider(
             close()
             return@callbackFlow
         }
+        if (apiKey.any(Char::isISOControl)) {
+            trySend(BrainChunk.Error("API Key 包含非法控制字符，请重新填写"))
+            close()
+            return@callbackFlow
+        }
 
-        val parsedUrl = buildUrl(cfg.endpoint).toHttpUrlOrNull()
+        val parsedUrl = if (isValidEndpointShape(cfg.endpoint)) {
+            buildUrl(cfg.endpoint).toHttpUrlOrNull()
+        } else {
+            null
+        }
         if (parsedUrl == null) {
             trySend(BrainChunk.Error("云端大脑 Endpoint 地址格式无效，请检查是否以 http:// 或 https:// 开头"))
             close()
@@ -164,7 +174,18 @@ class OpenAiSseProvider(
                 message = "请先填写完整的接口地址、模型名称与 API 密钥"
             )
         }
-        val parsedUrl = buildUrl(cfg.endpoint).toHttpUrlOrNull()
+        if (apiKey.any(Char::isISOControl)) {
+            return@withContext BrainTestResult(
+                ok = false,
+                latencyMs = 0L,
+                message = "API Key 包含非法控制字符，请重新填写"
+            )
+        }
+        val parsedUrl = (if (isValidEndpointShape(cfg.endpoint)) {
+            buildUrl(cfg.endpoint).toHttpUrlOrNull()
+        } else {
+            null
+        })
             ?: return@withContext BrainTestResult(
                 ok = false,
                 latencyMs = 0L,
@@ -187,15 +208,14 @@ class OpenAiSseProvider(
             )
         }.toString()
 
-        val req = Request.Builder()
-            .url(parsedUrl)
-            .header("Authorization", "Bearer $apiKey")
-            .header("Content-Type", "application/json")
-            .post(probePayload.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-
         val start = System.currentTimeMillis()
         try {
+            val req = Request.Builder()
+                .url(parsedUrl)
+                .header("Authorization", "Bearer $apiKey")
+                .header("Content-Type", "application/json")
+                .post(probePayload.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
             client.newCall(req).awaitResponse().use { resp ->
                 val elapsed = System.currentTimeMillis() - start
                 if (resp.isSuccessful) {
@@ -227,14 +247,15 @@ class OpenAiSseProvider(
     }
 
     private fun extractErrorMessage(response: Response?): String? {
-        val raw = runCatching { response?.body?.string()?.take(512) }.getOrNull()?.trim().orEmpty()
+        val raw = runCatching { response?.body?.string() }.getOrNull()?.trim().orEmpty()
         if (raw.isEmpty()) return null
-        return runCatching {
+        val message = runCatching {
             val obj = CoreJson.parseToJsonElement(raw).jsonObject
             val errObj = obj["error"]?.jsonObject
             (errObj?.get("message") as? JsonPrimitive)?.contentOrNull
                 ?: (obj["message"] as? JsonPrimitive)?.contentOrNull
-        }.getOrNull()?.take(120)
+        }.getOrNull() ?: return null
+        return sanitizeSingleLine(message, 120)
     }
 
     private fun formatHttpFailure(code: Int?, t: Throwable?, detail: String? = null): String {
@@ -244,13 +265,46 @@ class OpenAiSseProvider(
             429 -> "HTTP 429 请求过于频繁或额度不足"
             in 500..599 -> "HTTP $code 云端服务端暂时异常"
             null -> when {
+                t == null -> "网络连接中断"
                 t is java.net.UnknownHostException -> "无法解析模型服务域名，请检查网络和接口地址"
-                t?.message?.contains("timeout", ignoreCase = true) == true -> "请求超时，请检查网络或接口地址"
-                else -> t?.message?.takeIf { it.isNotBlank() } ?: "网络连接中断"
+                t.message?.contains("timeout", ignoreCase = true) == true -> "请求超时，请检查网络或接口地址"
+                else -> sanitizeSingleLine(t.message, 200) ?: "网络连接中断"
             }
             else -> "HTTP $code 请求失败"
         }
-        return if (!detail.isNullOrBlank()) "$base（$detail）" else base
+        if (code == null && t == null) return base
+        val cleanDetail = sanitizeSingleLine(detail, 200)
+        return if (cleanDetail != null) "$base（$cleanDetail）" else base
+    }
+
+    private fun sanitizeSingleLine(raw: String?, maxChars: Int): String? {
+        if (raw == null) return null
+        val out = StringBuilder(minOf(raw.length, maxChars))
+        var i = 0
+        while (i < raw.length && out.length < maxChars) {
+            val c = raw[i]
+            when {
+                c.isHighSurrogate() -> {
+                    if (i + 1 < raw.length && raw[i + 1].isLowSurrogate()) {
+                        if (out.length + 2 > maxChars) break
+                        out.append(c).append(raw[i + 1])
+                        i += 2
+                    } else {
+                        i++
+                    }
+                }
+                c.isLowSurrogate() -> i++
+                c.isISOControl() || c == '\u2028' || c == '\u2029' -> {
+                    out.append(' ')
+                    i++
+                }
+                else -> {
+                    out.append(c)
+                    i++
+                }
+            }
+        }
+        return out.toString().trim().ifEmpty { null }
     }
 
     private fun resolveCredentials(preferVision: Boolean): Pair<BrainConfig, String> =
@@ -259,9 +313,35 @@ class OpenAiSseProvider(
     private fun isConfigReady(cfg: BrainConfig, key: String?): Boolean =
         cfg.endpoint.isNotBlank() && cfg.model.isNotBlank() && !key.isNullOrBlank()
 
+    private fun isValidEndpointShape(endpoint: String): Boolean {
+        val trimmed = endpoint.trim()
+        val schemeEnd = when {
+            trimmed.startsWith("https://", ignoreCase = true) -> 8
+            trimmed.startsWith("http://", ignoreCase = true) -> 7
+            else -> return false
+        }
+        if (trimmed.length <= schemeEnd) return false
+        var authorityEnd = trimmed.length
+        for (i in schemeEnd until trimmed.length) {
+            val c = trimmed[i]
+            if (c == '/' || c == '?' || c == '#') {
+                authorityEnd = i
+                break
+            }
+            if (c.isWhitespace() || c.isISOControl()) return false
+        }
+        if (authorityEnd <= schemeEnd) return false
+        return trimmed.substring(schemeEnd, authorityEnd).isNotBlank()
+    }
+
     private fun buildUrl(endpoint: String): String {
-        val clean = endpoint.trim().trimEnd('/')
-        return if (clean.endsWith("/chat/completions")) clean else "$clean/chat/completions"
+        val trimmed = endpoint.trim()
+        val queryIndex = trimmed.indexOf('?')
+        val fragmentIndex = trimmed.indexOf('#')
+        val splitAt = listOf(queryIndex, fragmentIndex).filter { it >= 0 }.minOrNull() ?: trimmed.length
+        val base = trimmed.substring(0, splitAt).trimEnd('/')
+        val suffix = trimmed.substring(splitAt)
+        return if (base.endsWith("/chat/completions")) base + suffix else "$base/chat/completions$suffix"
     }
 
     private fun extractDelta(rawJson: String): String? {
@@ -271,6 +351,7 @@ class OpenAiSseProvider(
             val first = choices.firstOrNull()?.jsonObject ?: return null
             val delta = first["delta"]?.jsonObject ?: return null
             val content = delta["content"] as? JsonPrimitive ?: return null
+            if (!content.isString) return null
             content.contentOrNull
         }.getOrNull()
     }

@@ -29,6 +29,7 @@ class SearchGallerySkill(private val clock: Clock? = null) : GallerySkill {
 
     override fun matches(ctx: GallerySkillContext): Boolean {
         val q = ctx.prompt.trim()
+        if (q.isEmpty()) return false // Never treat a blank prompt as a match-all search.
         if (SEARCH.containsMatchIn(q)) return true
         if (ctx.selectedItems.isNotEmpty() || CritiqueGallerySkill.VISUAL.containsMatchIn(q) ||
             OTHER_INTENT.containsMatchIn(q)
@@ -91,7 +92,7 @@ class SearchGallerySkill(private val clock: Clock? = null) : GallerySkill {
         private val SCREENSHOT = Regex("截图|截屏|screenshot|screen[_ -]?shot")
         private val DATE = Regex("今天|今日|昨天|昨日|前天|上周|上星期|本周|这周|上个月|上月|这个月|本月|最近|近一周|近七天|近7天")
         private val FILLER = Regex("请帮我|帮我|请给我|给我|请|查找|寻找|搜索|搜一搜|找一找|筛选出|筛选|筛出|查一下|找|搜|一下|看看|有没有|相册里[面的]*|拍摄?的|录制的|包含|有关|所有|全部|一张|几张|一段|几段|哪张|哪些|哪段|以及|或者|的")
-        private val SPLIT = Regex("""[\s，。！？,.!?、]+""")
+        private val SPLIT = Regex("[\\s\\u3000，。！？,.!?、]+")
 
         internal fun extractSearchTerms(query: String): List<String> =
             listOf(DATE, PHOTO, VIDEO, SCREENSHOT, FILLER)

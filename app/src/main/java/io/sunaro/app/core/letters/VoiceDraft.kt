@@ -44,8 +44,14 @@ internal class VoiceDraft {
         if (closed || open) return null
         closed = true
         // Voice transcription must never serve as authorization to send an email.
-        val confirmsMail = segments.trim() in setOf("确认发送", "确认发送这封邮件")
-        return segments.takeIf { it.isNotBlank() }?.let { Result(it, send && !confirmsMail) }
+        return segments.takeIf { it.isNotBlank() }?.let { Result(it, send && !isMailConfirmation()) }
+    }
+
+    private fun isMailConfirmation(): Boolean {
+        val confirms = setOf("确认发送", "确认发送这封邮件")
+        fun normalized(value: String) = value.filter { it.isLetterOrDigit() }
+        return normalized(segments) in confirms ||
+            segments.lineSequence().any { normalized(it) in confirms }
     }
 
     fun cancel() {

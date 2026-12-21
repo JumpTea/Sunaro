@@ -3,6 +3,7 @@ package io.sunaro.app.core.mail
 
 import java.io.ByteArrayOutputStream
 import java.text.Normalizer
+import java.util.Locale
 
 // Display only. Never use the name as a path, section identifier or media type.
 private val unsafeName = Regex("""[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\uFFFD/\\:\u2215\u2044]""")
@@ -20,7 +21,7 @@ private fun parameter(pairs: List<*>?, key: String): String? {
     require(pairs.size % 2 == 0)
     val values = mutableMapOf<String, String>()
     for (i in pairs.indices step 2) {
-        val field = (pairs[i] as? String)?.lowercase() ?: throw IllegalArgumentException()
+        val field = (pairs[i] as? String)?.lowercase(Locale.ROOT) ?: throw IllegalArgumentException()
         if (field != key && !field.startsWith("$key*")) continue
         val value = pairs[i + 1] as? String ?: throw IllegalArgumentException()
         require(value.length in 1..1024 && values.put(field.removePrefix(key), value) == null)
@@ -43,8 +44,24 @@ private fun parameter(pairs: List<*>?, key: String): String? {
     val name = Normalizer.normalize(decoded, Normalizer.Form.NFC)
     val check = Normalizer.normalize(name, Normalizer.Form.NFKC)
     require(name.length in 1..120 && check.isNotBlank() && check == check.trim() && !check.endsWith('.'))
-    require(!unsafeName.containsMatchIn(check) && "=?" !in check && "?=" !in check)
+    require(!unsafeName.containsMatchIn(check) && !hasUnpairedSurrogate(check) && "=?" !in check && "?=" !in check)
     return name
+}
+
+private fun hasUnpairedSurrogate(value: String): Boolean {
+    var i = 0
+    while (i < value.length) {
+        val c = value[i]
+        if (c.isHighSurrogate()) {
+            if (i + 1 >= value.length || !value[i + 1].isLowSurrogate()) return true
+            i += 2
+        } else if (c.isLowSurrogate()) {
+            return true
+        } else {
+            i++
+        }
+    }
+    return false
 }
 
 private fun extendedName(value: String): String {

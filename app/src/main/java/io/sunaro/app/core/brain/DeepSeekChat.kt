@@ -118,18 +118,20 @@ internal class DeepSeekChat(
     companion object {
         private const val MODEL = VisionTarget.FLASH
 
-        fun supportsFlash(json: String): Boolean {
-            val models = CoreJson.parseToJsonElement(json).jsonObject["data"] as? JsonArray ?: return false
-            return models.any {
+        fun supportsFlash(json: String): Boolean = runCatching {
+            val root = CoreJson.parseToJsonElement(json) as? JsonObject ?: return@runCatching false
+            val models = root["data"] as? JsonArray ?: return@runCatching false
+            models.any {
                 val model = it as? JsonObject ?: return@any false
-                if ((model["id"] as? JsonPrimitive)?.content != MODEL) return@any false
+                val id = (model["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                if (id != MODEL) return@any false
                 when (val requirements = model["client_requirements"]) {
                     null, JsonNull -> true
                     is JsonObject -> !requirements.containsKey("deepseek-harness")
                     else -> false
                 }
             }
-        }
+        }.getOrDefault(false)
 
         fun messages(request: BrainRequest): String {
             require(request.eligibleForAccount())
@@ -152,12 +154,16 @@ internal class DeepSeekChat(
         }
 
         fun parseEvent(raw: String): BrainChunk? {
-            val event = CoreJson.parseToJsonElement(raw).jsonObject
-            return when (event["type"]?.jsonPrimitive?.content) {
+            val event = runCatching { CoreJson.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+                ?: return null
+            return when ((event["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content) {
                 "content_block_delta" -> {
-                    val delta = event.getValue("delta").jsonObject
-                    if (delta["type"]?.jsonPrimitive?.content == "text_delta")
-                        BrainChunk.Token(delta.getValue("text").jsonPrimitive.content) else null
+                    val delta = event["delta"] as? JsonObject ?: return null
+                    if ((delta["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content != "text_delta")
+                        return null
+                    val text = (delta["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        ?: return null
+                    BrainChunk.Token(text)
                 }
                 "message_stop" -> BrainChunk.Done
                 "error" -> BrainChunk.Error("DeepSeek 账号服务未完成本次请求")

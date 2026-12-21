@@ -7,6 +7,7 @@ import io.sunaro.app.core.store.SecretStore
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private fun secureApiEndpoint(raw: String): Boolean {
+    if (raw.isEmpty() || raw.any { it.isISOControl() || it.isWhitespace() }) return false
     val address = raw.toHttpUrlOrNull() ?: return false
     return address.isHttps && address.username.isEmpty() && address.password.isEmpty() &&
         address.query == null && address.fragment == null

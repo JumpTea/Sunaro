@@ -87,6 +87,7 @@ fun PullCordSessionHost(
     modifier: Modifier = Modifier
 ) {
     val visuals = LocalSunaroVisuals.current
+    val uniqueSessions = remember(sessions) { sessions.distinctBy { it.id } }
     val haptic by rememberUpdatedState(rememberActionHaptic())
     val cordLabel = stringResource(if (expanded) R.string.cord_collapse else R.string.cord_expand)
     val scope = rememberCoroutineScope()
@@ -195,7 +196,7 @@ fun PullCordSessionHost(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                if (sessions.isEmpty()) {
+                if (uniqueSessions.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -215,7 +216,7 @@ fun PullCordSessionHost(
                             .heightIn(max = 320.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(sessions, key = { it.id }) { meta ->
+                        items(uniqueSessions, key = { it.id }) { meta ->
                             SessionListRow(
                                 meta = meta,
                                 active = meta.id == activeSessionId,
@@ -279,11 +280,13 @@ fun PullCordSessionHost(
                         onVerticalDrag = { change, dragAmount ->
                             change.consume()
                             val next = (cordStretch.value + dragAmount * 0.65f).coerceIn(0f, triggerThresholdPx * 1.4f)
-                            if (!triggeredThreshold && next >= triggerThresholdPx) {
-                                triggeredThreshold = true
-                                haptic()
+                            if (next.isFinite()) {
+                                if (!triggeredThreshold && next >= triggerThresholdPx) {
+                                    triggeredThreshold = true
+                                    haptic()
+                                }
+                                scope.launch { cordStretch.snapTo(next) }
                             }
-                            scope.launch { cordStretch.snapTo(next) }
                         }
                     )
                 }

@@ -22,7 +22,9 @@ internal class ReviewedLinks private constructor(
             for (match in tokens.findAll(input)) {
                 val token = match.value
                 if (!token.contains("://")) continue
-                val site = ArticleAddress.parse(token)?.takeIf(PageResearch::safeSeed)
+                val site = if (hasForbiddenText(token)) null else ArticleAddress.parse(token)?.takeIf {
+                    PageResearch.safeSeed(it) && !hasForbiddenText(it.url.toString())
+                }
                 if (site == null || found.size >= 12 || site.url.toString() in found ||
                     token.any { it in "<>\"" } || token.indexOf("://", 8) >= 0) {
                     skipped++

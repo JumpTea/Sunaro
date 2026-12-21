@@ -28,9 +28,11 @@ internal object DraftParser {
     private fun normalized(value: String): String? {
         // Treat tabs and line breaks as ordinary whitespace; reject every other control or
         // format code point so zero-width characters cannot hide cancellation words.
+        if (hasUnpairedSurrogate(value)) return null
         val visible = value.filterNot { it == '\t' || it == '\n' || it == '\r' }
         if (hidden.containsMatchIn(visible)) return null
         val norm = Normalizer.normalize(value, Normalizer.Form.NFKC)
+        if (hasUnpairedSurrogate(norm)) return null
         if (hidden.containsMatchIn(norm.filterNot { it == '\t' || it == '\n' || it == '\r' })) return null
         return norm
     }
@@ -71,11 +73,17 @@ internal object DraftParser {
         }
         val local = dayValue.atTime(LocalTime.of(time.groupValues[1].toInt(), time.groupValues[2].toInt()))
         val offset = zone.rules.getValidOffsets(local).singleOrNull() ?: return null
-        val start = local.toInstant(offset).toEpochMilli()
+        val start = runCatching { local.toInstant(offset).toEpochMilli() }.getOrNull() ?: return null
         if (start <= now || start <= timestamp) return null
-        val title = cleanSubject.replace(hidden, "").trim().take(80)
+        val title = truncated(cleanSubject.replace(hidden, "").trim(), 80)
         if (title.isBlank()) return null
         return CalendarDraft(title, start)
+    }
+
+    private fun truncated(value: String, max: Int): String {
+        if (value.length <= max) return value
+        val end = if (max > 0 && value[max - 1].isHighSurrogate()) max - 1 else max
+        return if (end <= 0) "" else value.substring(0, end)
     }
 }
 

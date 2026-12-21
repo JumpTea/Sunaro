@@ -21,7 +21,7 @@ class LetterWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             inputData.getBoolean("mail-part", false) -> {
                 if (!letters.deliverNext() && runAttemptCount == 0) return Result.retry()
             }
-            id != null -> letters.tasks.run(id)
+            id != null && id.isNotBlank() -> letters.tasks.run(id)
             runAttemptCount == 0 -> letters.deliver()
         }
         return Result.success()
@@ -46,6 +46,16 @@ internal class LetterDelivery(private val context: Context) : MailDelivery {
     override fun schedule(time: Long) = enqueue(time, ExistingWorkPolicy.REPLACE)
     override fun ensure(time: Long) = enqueue(time, ExistingWorkPolicy.KEEP)
 
+    private fun delay(time: Long): Long {
+        val now = System.currentTimeMillis()
+        if (time <= now) return 0L
+        return try {
+            Math.subtractExact(time, now)
+        } catch (_: ArithmeticException) {
+            Long.MAX_VALUE
+        }
+    }
+
     // No text, identifiers or prompts in the worker's database. The worker cannot run a model.
     override fun part(time: Long) {
         val work = WorkManager.getInstance(context)
@@ -56,20 +66,20 @@ internal class LetterDelivery(private val context: Context) : MailDelivery {
         val request = OneTimeWorkRequestBuilder<LetterWorker>()
             .setInputData(workDataOf("mail-part" to true))
             .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
-            .setInitialDelay((time - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            .setInitialDelay(delay(time), TimeUnit.MILLISECONDS)
             .build()
         work.enqueueUniqueWork(REMAINDER, ExistingWorkPolicy.REPLACE, request)
     }
 
     private fun enqueue(time: Long, policy: ExistingWorkPolicy) {
         val work = WorkManager.getInstance(context)
-        if (time == 0L) {
+        if (time <= 0L) {
             work.cancelUniqueWork(CHANNEL)
             return
         }
         val request = OneTimeWorkRequestBuilder<LetterWorker>()
             .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
-            .setInitialDelay((time - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            .setInitialDelay(delay(time), TimeUnit.MILLISECONDS)
             .build()
         work.enqueueUniqueWork(CHANNEL, policy, request)
     }
@@ -85,7 +95,7 @@ internal class LetterDelivery(private val context: Context) : MailDelivery {
         if (cloud) constraints.setRequiredNetworkType(NetworkType.CONNECTED)
         val work = OneTimeWorkRequestBuilder<LetterWorker>()
             .setInputData(workDataOf("project" to id))
-            .setInitialDelay((at - System.currentTimeMillis()).coerceAtLeast(0), TimeUnit.MILLISECONDS)
+            .setInitialDelay(delay(at), TimeUnit.MILLISECONDS)
             .setConstraints(constraints.build()).build()
         manager.enqueueUniqueWork(key, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, work)
     }

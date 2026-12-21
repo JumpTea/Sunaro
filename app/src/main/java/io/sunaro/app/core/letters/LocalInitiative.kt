@@ -19,7 +19,7 @@ internal object LocalInitiative {
     private val plan = Regex("我(?:们)?(?:马上|明天|准备|今晚|打算|等下|要|想去)|出门前|出发前|清单|带什么|准备什么|怎么收拾")
     private val explicit = Regex("清单|要带什么|该带什么|需要带哪些|该准备什么|需要准备什么|帮我收拾")
     private val refuse = Regex("不去|别去|没去|还没决定|不需要|不要|别帮|不用|不想|未必|不确定|不打算|如果|例如|假如|取消|已经|(?:别|不)列")
-    private val negative = Regex("已经|不打算|不用|别再|取消|不想|不准备|决定不|不去|不会去|假如|如果|(?i:password|secret|token)|[@]")
+    private val negative = Regex("已经|不打算|不用|不需要|不必|无需|别再|取消|不想|不准备|决定不|不去|不会去|假如|如果|(?i:password|secret|token)|[@]")
     private val courtesy = Regex("^(行啊?|嗯+|好的?|好的呀|收到|了解|没问题|明白了?|知道了|谢谢你?|辛苦了|你好|早安|晚安|再见|再聊|ok|thanks)[\\p{P}\\s]*$", RegexOption.IGNORE_CASE)
     private val closedPlan = Regex(
         """^(?:好吧[，, ]*)?(?:我(?:们)?)?(?:这次|今天|现在|刚刚|刚)?(?:已经|已)?""" +
@@ -36,7 +36,8 @@ internal object LocalInitiative {
         immediate.containsMatchIn(text) && !later.containsMatchIn(text) && !negative.containsMatchIn(text)
 
     fun expiresAt(text: String, created: Long): Long =
-        if (soon(text)) created + SOON_WINDOW else Long.MAX_VALUE
+        if (soon(text)) if (created > Long.MAX_VALUE - SOON_WINDOW) Long.MAX_VALUE else created + SOON_WINDOW
+        else Long.MAX_VALUE
 
     fun smallTalk(text: String): Boolean = courtesy.matches(text.trim())
 
@@ -54,21 +55,26 @@ internal object LocalInitiative {
     /** Provide an editable starting point. Never use a template in place of a list the user supplied. */
     fun checklist(text: String, allowPlans: Boolean, strings: (Int) -> String): NimErrand? {
         val line = text.trim().trimEnd('。', '！', '!', '?', '？')
-        if (line.length !in 2..72 || line.any { it in "：:，,、\n" } || negative.containsMatchIn(line) ||
-            refuse.containsMatchIn(line) || LetterPolicy.sensitive(line) || "提醒" in line) return null
+        if (line.length !in 2..72 || line.any { it in "：:，,、\n" || LetterPolicy.unsafeChar(it) } ||
+            !LetterPolicy.wellFormed(line)) return null
+        if (negative.containsMatchIn(line) || refuse.containsMatchIn(line) ||
+            LetterPolicy.sensitive(line) || "提醒" in line) return null
         if (!explicit.containsMatchIn(line) && !(allowPlans && plan.containsMatchIn(line))) return null
         if ("清单" in line && !line.endsWith("清单")) return null
         return supplies(line)?.let { NimErrand(TaskKind.CHECKLIST, strings(it)) }
     }
 
     fun suggestion(text: String, strings: (Int) -> String): PartnerReply {
-        if (negative.containsMatchIn(text) || refuse.containsMatchIn(text) ||
+        val clean = LetterPolicy.normalized(text)
+        if (negative.containsMatchIn(clean) || refuse.containsMatchIn(clean) ||
             LetterPolicy.sensitive(text)) return PartnerReply(emptyList())
         val topic = LetterPolicy.topic(text)
-        val items = if (topic == 2) supplies(text) else null
+        val items = if (topic == 2) supplies(clean) else null
         if (items != null) {
             val list = strings(items)
-            return PartnerReply(listOf(strings(R.string.nim_thought_of_list), list), checklist = list)
+            val lines = LetterPolicy.split(strings(R.string.nim_thought_of_list) + "\n" + list)
+            if (lines.isEmpty()) return PartnerReply(emptyList())
+            return PartnerReply(lines, checklist = LetterPolicy.sanitize(list, 360))
         }
         val template = when (topic) {
             1 -> R.string.mail_choice
@@ -76,7 +82,7 @@ internal object LocalInitiative {
             3 -> R.string.mail_interest
             else -> return PartnerReply(emptyList())
         }
-        val plain = text.take(64).dropLastWhile(Char::isHighSurrogate).replace('\n', ' ')
+        val plain = LetterPolicy.safePrefix(text, 64)
         return PartnerReply(LetterPolicy.split(strings(template).replace("%1\$s", plain)))
     }
 }

@@ -69,13 +69,40 @@ internal fun sendFailure(transmitting: Boolean): Delivery = if (transmitting) De
  * timeout/IO failure can never be classified as a safe, retryable NOT_SENT.
  */
 internal class DataWatchOutputStream(private val delegate: OutputStream, private val onData: () -> Unit) : OutputStream() {
-    override fun write(b: Int) = delegate.write(b)
+    private val pattern = "DATA\r\n".toByteArray(Charsets.US_ASCII)
+    private var matched = 0
+    private var fired = false
+
+    private fun observe(byte: Int) {
+        if (fired) return
+        val value = byte and 0xFF
+        if (value == pattern[matched].toInt() and 0xFF) {
+            matched++
+            if (matched == pattern.size) {
+                fired = true
+                matched = 0
+                onData()
+            }
+        } else {
+            matched = if (value == pattern[0].toInt() and 0xFF) 1 else 0
+        }
+    }
+
+    override fun write(b: Int) {
+        observe(b)
+        delegate.write(b)
+    }
 
     override fun write(b: ByteArray, off: Int, len: Int) {
-        if (len >= 6 && b[off] == 'D'.code.toByte() && b[off + 1] == 'A'.code.toByte() &&
-            b[off + 2] == 'T'.code.toByte() && b[off + 3] == 'A'.code.toByte() &&
-            b[off + 4] == '\r'.code.toByte() && b[off + 5] == '\n'.code.toByte()) {
-            onData()
+        if (off < 0 || len < 0 || off > b.size - len) throw IndexOutOfBoundsException()
+        if (!fired) {
+            var index = off
+            val end = off + len
+            while (index < end) {
+                observe(b[index].toInt())
+                if (fired) break
+                index++
+            }
         }
         delegate.write(b, off, len)
     }
@@ -198,18 +225,23 @@ internal class MailExchange(private val input: InputStream, private val output: 
     // The search parser has its own 65,536-UID bound, separate from the header byte budget.
     fun readSearchUids(total: Long) = parseSearchUids(total) { input.read() }
 
-    fun line(limit: Int = 4096) = buildString {
-        while (remaining-- > 0 && length < limit) {
-            val byte = input.read()
-            if (byte < 0) throw IOException()
-            if (byte == 13) {
-                if (input.read() != 10) throw IOException()
-                return@buildString
+    fun line(limit: Int = 4096): String {
+        if (limit < 0) throw IOException()
+        return buildString {
+            while (true) {
+                if (remaining <= 0) throw IOException()
+                remaining--
+                val byte = input.read()
+                if (byte < 0) throw IOException()
+                if (byte == 13) {
+                    if (input.read() != 10) throw IOException()
+                    return@buildString
+                }
+                if (byte == 10 || byte == 0) throw IOException()
+                if (length >= limit) throw IOException()
+                append(byte.toChar())
             }
-            if (byte == 10 || byte == 0) throw IOException()
-            append(byte.toChar())
         }
-        throw IOException()
     }
 
     fun writeLiteral(bytes: ByteArray, suffix: String) {

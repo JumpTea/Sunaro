@@ -2,6 +2,7 @@
 package io.sunaro.app.core.agent
 
 import kotlinx.serialization.Serializable
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
@@ -66,7 +67,7 @@ object HandoffClassifier {
     private val devopsRegex = Regex("\\b(k8s)\\b", RegexOption.IGNORE_CASE)
 
     fun classify(input: String): AgentTaskKind? {
-        val lower = input.lowercase()
+        val lower = input.lowercase(Locale.ROOT)
         return when {
             terminalTerms.any { lower.contains(it) } || terminalRegex.containsMatchIn(input) -> AgentTaskKind.TERMINAL
             devopsTerms.any { lower.contains(it) } || devopsRegex.containsMatchIn(input) -> AgentTaskKind.DEVOPS

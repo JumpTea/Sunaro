@@ -151,16 +151,20 @@ internal fun McpManagerSheet(hub: NimConnectorHub, servers: List<McpServerTile>,
             if (added) ConnectorText("已添加，可在上方检查服务健康状态。")
             ConnectorButton("添加服务", enabled = name.isNotBlank() && endpoint.isNotBlank()) {
                 val url = endpoint.trim()
+                val trimmedName = name.trim()
+                val trimmedToken = token.trim()
                 val uri = runCatching { URI(url) }.getOrNull()
                 when {
-                    name.trim().length > 128 -> error = "服务名称不能超过 128 个字符。"
+                    trimmedName.isEmpty() || !validMcpName(trimmedName) ->
+                        error = "服务名称需为 1–128 个字符，且不能包含控制字符。"
                     uri == null || !uri.scheme.equals("https", true) || uri.host.isNullOrBlank() ||
-                        uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null ->
-                        error = "请输入 HTTPS 地址，去掉登录信息、查询参数和片段。"
-                    token.trim().any { it.code !in 33..126 } -> error = "请检查令牌中是否包含空格或换行。"
+                        uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null ||
+                        (uri.port != -1 && uri.port !in 1..65535) ->
+                        error = "请输入 HTTPS 地址，去掉登录信息、查询参数和片段，并使用有效端口。"
+                    trimmedToken.any { it.code !in 33..126 } -> error = "请检查令牌中是否包含空格或换行。"
                     attempt {
-                        hub.registerMcpServer(UUID.randomUUID().toString(), name.trim(), url,
-                            token.trim().ifEmpty { null }).getOrThrow()
+                        hub.registerMcpServer(UUID.randomUUID().toString(), trimmedName, url,
+                            trimmedToken.ifEmpty { null }).getOrThrow()
                     } -> {
                         token = ""
                         name = ""
@@ -279,6 +283,24 @@ internal fun DeviceSyncSheet(hub: NimConnectorHub, overview: ConnectorHubOvervie
             PreferenceDetail(PreferenceIcons.Clock, "待同步", "${overview.syncPendingCount} 条")
         }
     }
+}
+
+private fun validMcpName(name: String): Boolean {
+    if (name.length > 128) return false
+    var index = 0
+    while (index < name.length) {
+        val char = name[index]
+        if (Character.isISOControl(char) || Character.getType(char) == Character.FORMAT.toInt()) return false
+        if (char.isHighSurrogate()) {
+            if (index + 1 >= name.length || !name[index + 1].isLowSurrogate()) return false
+            index += 2
+        } else if (char.isLowSurrogate()) {
+            return false
+        } else {
+            index++
+        }
+    }
+    return true
 }
 
 // Provider exceptions may include request details. Only show local, action-specific messages.

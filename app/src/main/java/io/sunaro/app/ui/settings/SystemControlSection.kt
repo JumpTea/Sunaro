@@ -48,10 +48,10 @@ fun SystemControlSection(vm: SunaroViewModel) {
     val visuals = LocalSunaroVisuals.current
     val settings by vm.settings.collectAsStateWithLifecycle()
 
-    var musicVol by remember { mutableFloatStateOf(vm.getVolumeFraction("music")) }
-    var ringVol by remember { mutableFloatStateOf(vm.getVolumeFraction("ring")) }
-    var notifVol by remember { mutableFloatStateOf(vm.getVolumeFraction("notification")) }
-    var alarmVol by remember { mutableFloatStateOf(vm.getVolumeFraction("alarm")) }
+    var musicVol by remember { mutableFloatStateOf(safeVolumeFraction(vm.getVolumeFraction("music"))) }
+    var ringVol by remember { mutableFloatStateOf(safeVolumeFraction(vm.getVolumeFraction("ring"))) }
+    var notifVol by remember { mutableFloatStateOf(safeVolumeFraction(vm.getVolumeFraction("notification"))) }
+    var alarmVol by remember { mutableFloatStateOf(safeVolumeFraction(vm.getVolumeFraction("alarm"))) }
     var dndAccess by remember { mutableStateOf(vm.hasDndAccess()) }
     var dndFilter by remember { mutableIntStateOf(vm.currentDndFilter()) }
 
@@ -61,10 +61,10 @@ fun SystemControlSection(vm: SunaroViewModel) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 dndAccess = vm.hasDndAccess()
                 dndFilter = vm.currentDndFilter()
-                musicVol = vm.getVolumeFraction("music")
-                ringVol = vm.getVolumeFraction("ring")
-                notifVol = vm.getVolumeFraction("notification")
-                alarmVol = vm.getVolumeFraction("alarm")
+                musicVol = safeVolumeFraction(vm.getVolumeFraction("music"))
+                ringVol = safeVolumeFraction(vm.getVolumeFraction("ring"))
+                notifVol = safeVolumeFraction(vm.getVolumeFraction("notification"))
+                alarmVol = safeVolumeFraction(vm.getVolumeFraction("alarm"))
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -79,28 +79,28 @@ fun SystemControlSection(vm: SunaroViewModel) {
             valueText = "${(musicVol * 100f).roundToInt()}%",
             value = musicVol,
             valueRange = 0f..1f,
-            onValueChange = { musicVol = it; vm.setVolumeFraction("music", it) }
+            onValueChange = { musicVol = safeVolumeFraction(it); vm.setVolumeFraction("music", musicVol) }
         )
         LabeledSlider(
             label = stringResource(R.string.vol_channel_ring),
             valueText = "${(ringVol * 100f).roundToInt()}%",
             value = ringVol,
             valueRange = 0f..1f,
-            onValueChange = { ringVol = it; vm.setVolumeFraction("ring", it) }
+            onValueChange = { ringVol = safeVolumeFraction(it); vm.setVolumeFraction("ring", ringVol) }
         )
         LabeledSlider(
             label = stringResource(R.string.vol_channel_notif),
             valueText = "${(notifVol * 100f).roundToInt()}%",
             value = notifVol,
             valueRange = 0f..1f,
-            onValueChange = { notifVol = it; vm.setVolumeFraction("notification", it) }
+            onValueChange = { notifVol = safeVolumeFraction(it); vm.setVolumeFraction("notification", notifVol) }
         )
         LabeledSlider(
             label = stringResource(R.string.vol_channel_alarm),
             valueText = "${(alarmVol * 100f).roundToInt()}%",
             value = alarmVol,
             valueRange = 0f..1f,
-            onValueChange = { alarmVol = it; vm.setVolumeFraction("alarm", it) }
+            onValueChange = { alarmVol = safeVolumeFraction(it); vm.setVolumeFraction("alarm", alarmVol) }
         )
 
         HairlineDivider()
@@ -169,3 +169,6 @@ fun SystemControlSection(vm: SunaroViewModel) {
         )
     }
 }
+
+private fun safeVolumeFraction(value: Float): Float =
+    value.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f

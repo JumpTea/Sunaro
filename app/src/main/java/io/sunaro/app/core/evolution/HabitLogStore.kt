@@ -78,14 +78,15 @@ class HabitLogStore(
     }
 
     fun record(kind: HabitKind, topic: String, summary: String, countTowardAutoSynthesize: Boolean = true) {
-        val clean = summary.trim().take(80)
+        val clean = summary.safeSingleLine(MAX_SUMMARY_LENGTH)
         if (clean.isEmpty()) return
+        val safeTopic = topic.safeSingleLine(MAX_TOPIC_LENGTH)
         val now = System.currentTimeMillis()
         val cal = Calendar.getInstance().apply { timeInMillis = now }
         val hour = cal.get(Calendar.HOUR_OF_DAY)
         val entry = HabitEntry(
             kind = kind,
-            topic = topic,
+            topic = safeTopic,
             summary = clean,
             slot = slotForHour(hour),
             hour = hour,
@@ -94,7 +95,11 @@ class HabitLogStore(
         synchronized(lock) {
             _state.update { cur ->
                 val nextEntries = (cur.entries + entry).takeLast(MAX_ENTRIES)
-                val nextCount = if (countTowardAutoSynthesize) cur.eventsSinceLastAutoSynthesize + 1 else cur.eventsSinceLastAutoSynthesize
+                val nextCount = if (countTowardAutoSynthesize && cur.eventsSinceLastAutoSynthesize < Int.MAX_VALUE) {
+                    cur.eventsSinceLastAutoSynthesize + 1
+                } else {
+                    cur.eventsSinceLastAutoSynthesize
+                }
                 cur.copy(entries = nextEntries, eventsSinceLastAutoSynthesize = nextCount)
             }
             store.write(STORE_NAME, HabitLogState.serializer(), _state.value)
@@ -102,10 +107,14 @@ class HabitLogStore(
     }
 
     fun formatForPrompt(limit: Int = 35): String {
-        val items = _state.value.entries.filterNot { it.kind == HabitKind.NFC_SCAN || it.kind == HabitKind.WORLD_ACTION }.takeLast(limit)
+        val safeLimit = limit.coerceAtLeast(0)
+        if (safeLimit == 0) return ""
+        val items = _state.value.entries
+            .filterNot { it.kind == HabitKind.NFC_SCAN || it.kind == HabitKind.WORLD_ACTION }
+            .takeLast(safeLimit)
         if (items.isEmpty()) return ""
         return items.joinToString("\n") { e ->
-            "[${e.slot} ${e.hour.toString().padStart(2, '0')}:00] ${e.kind.name}: ${e.summary}"
+            "[${e.slot} ${e.hour.toString().padStart(2, '0')}:00] ${e.kind.name}: ${e.summary.safeSingleLine(MAX_SUMMARY_LENGTH)}"
         }
     }
 
@@ -118,24 +127,28 @@ class HabitLogStore(
             .take(8)
         if (grouped.isEmpty()) return ""
         return grouped.joinToString("\n") { (key, list) ->
-            "- ${key.first} · ${key.second}（共 ${list.size} 次）"
+            "- ${key.first} · ${key.second.safeSingleLine(MAX_SUMMARY_LENGTH)}（共 ${list.size} 次）"
         }
     }
 
     fun detectLocalRoutines(minOccurrences: Int = 3, after: Long = 0L): List<Routine> {
         val entries = _state.value.entries.filter { it.at > after && it.kind !in setOf(HabitKind.WORLD_ACTION, HabitKind.NFC_SCAN) }
         if (entries.isEmpty()) return emptyList()
+        val minCount = minOccurrences.coerceAtLeast(1)
         return entries
             .filter { it.kind != HabitKind.USER_OVERRIDE }
             .groupBy { it.slot to it.summary }
-            .filterValues { it.size >= minOccurrences }
+            .filterValues { it.size >= minCount }
             .entries
             .sortedByDescending { it.value.size }
             .take(4)
             .map { (key, list) ->
-                val conf = (0.55 + (list.size - minOccurrences) * 0.08).coerceIn(0.55, 0.92)
+                val conf = (0.55 + (list.size - minCount) * 0.08).coerceIn(0.55, 0.92)
                 Routine(
-                    label = key.second.removePrefix("触发规则:").removePrefix("触碰NFC:").take(28),
+                    label = key.second.safeSingleLine(MAX_SUMMARY_LENGTH)
+                        .removePrefix("触发规则:")
+                        .removePrefix("触碰NFC:")
+                        .safeSingleLine(28),
                     windowHint = key.first,
                     confidence = conf
                 )
@@ -147,7 +160,7 @@ class HabitLogStore(
         val st = _state.value
         if (st.eventsSinceLastAutoSynthesize < AUTO_SYNTH_EVENT_THRESHOLD) return false
         val now = System.currentTimeMillis()
-        return (now - st.lastAutoSynthesizeAt) >= AUTO_SYNTH_COOLDOWN_MS
+        return now >= st.lastAutoSynthesizeAt && (now - st.lastAutoSynthesizeAt) >= AUTO_SYNTH_COOLDOWN_MS
     }
 
     fun markAutoSynthesized() {
@@ -200,13 +213,13 @@ class HabitLogStore(
                     }
                 }
                 val lux = sig.values["lux"]
-                if (lux != null && lux < 15.0 && sig.at - lastDarkLogAt >= MILESTONE_THROTTLE_MS) {
+                if (lux != null && lux < 15.0 && milestoneAllowed(sig.at, lastDarkLogAt)) {
                     lastDarkLogAt = sig.at
                     record(HabitKind.SENSOR_MILESTONE, sig.topic, "处于暗光环境")
                 }
             }
             Topics.HW_BATTERY -> {
-                if (sig.at - lastBatteryLogAt < MILESTONE_THROTTLE_MS) return
+                if (!milestoneAllowed(sig.at, lastBatteryLogAt)) return
                 val level = sig.values["level"]
                 val tempC = sig.values["tempC"]
                 val charging = sig.tags["charging"] == "1"
@@ -224,6 +237,13 @@ class HabitLogStore(
         }
     }
 
+    private fun milestoneAllowed(now: Long, lastAt: Long): Boolean {
+        if (now < lastAt) return false
+        val elapsed = now - lastAt
+        // A wrapped negative difference means the true span exceeds Long.MAX_VALUE.
+        return elapsed < 0L || elapsed >= MILESTONE_THROTTLE_MS
+    }
+
     private fun slotForHour(hour: Int): String = when (hour) {
         in 0..5 -> "深夜"
         in 6..8 -> "清晨"
@@ -237,6 +257,8 @@ class HabitLogStore(
     companion object {
         private const val STORE_NAME = "habit_log"
         private const val MAX_ENTRIES = 120
+        private const val MAX_SUMMARY_LENGTH = 80
+        private const val MAX_TOPIC_LENGTH = 120
         private const val MILESTONE_THROTTLE_MS = 30 * 60 * 1000L
         private const val AUTO_SYNTH_EVENT_THRESHOLD = 15
         private const val AUTO_SYNTH_COOLDOWN_MS = 24 * 60 * 60 * 1000L

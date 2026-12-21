@@ -102,9 +102,9 @@ internal suspend fun readThemePackage(input: InputStream): String? {
     while (true) {
         currentCoroutineContext().ensureActive()
         val count = input.read(buffer)
-        if (count < 0) break
-        if (count == 0) throw IOException()
-        if (output.size() + count > 2 * 1024 * 1024) return null
+        if (count == -1) break
+        if (count < 0 || count == 0 || count > buffer.size) throw IOException()
+        if (count > 2 * 1024 * 1024 - output.size()) return null
         output.write(buffer, 0, count)
     }
     return output.toString("UTF-8")

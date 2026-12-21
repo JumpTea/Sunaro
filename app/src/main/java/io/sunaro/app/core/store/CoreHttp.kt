@@ -31,11 +31,16 @@ object CoreHttp {
             .build()
     }
 
-    fun client(connectSec: Long, readSec: Long): OkHttpClient =
-        shared.newBuilder()
+    fun client(connectSec: Long, readSec: Long): OkHttpClient {
+        require(connectSec >= 0L && readSec >= 0L) { "timeout < 0" }
+        require(connectSec <= MAX_TIMEOUT_SECONDS && readSec <= MAX_TIMEOUT_SECONDS) { "timeout too large" }
+        return shared.newBuilder()
             .connectTimeout(connectSec, TimeUnit.SECONDS)
             .readTimeout(readSec, TimeUnit.SECONDS)
             .build()
+    }
+
+    private const val MAX_TIMEOUT_SECONDS = Int.MAX_VALUE / 1000L
 }
 
 suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { cont ->
@@ -47,7 +52,7 @@ suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { cont 
 
         override fun onResponse(call: Call, response: Response) {
             if (cont.isActive) {
-                cont.resume(response)
+                cont.resume(response) { runCatching { response.close() } }
             } else {
                 runCatching { response.close() }
             }

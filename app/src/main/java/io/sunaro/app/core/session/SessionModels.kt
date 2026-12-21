@@ -2,6 +2,7 @@
 package io.sunaro.app.core.session
 
 import io.sunaro.app.core.brain.ChatLine
+import io.sunaro.app.core.brain.MoodTagParser
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -46,3 +47,46 @@ data class CrossScopeSnippet(
     val text: String,
     val createdAt: Long
 )
+
+/** Truncates to a UTF-16 budget without ever splitting a surrogate pair. */
+internal fun String.takeWellFormed(maxCodeUnits: Int): String {
+    if (maxCodeUnits <= 0) return ""
+    if (length <= maxCodeUnits) return this
+    var end = maxCodeUnits
+    if (this[end - 1].isHighSurrogate()) end--
+    return substring(0, end)
+}
+
+/**
+ * Normalizes user/model text for single-line persisted metadata (titles and previews):
+ * strips mood tags and unpaired surrogates, folds control characters to spaces, and applies
+ * a well-formed UTF-16 length bound.
+ */
+internal fun sanitizeSingleLine(raw: String, maxCodeUnits: Int): String {
+    if (raw.isEmpty() || maxCodeUnits <= 0) return ""
+    val noMood = MoodTagParser.stripAll(raw).second
+    val sb = StringBuilder(noMood.length)
+    var i = 0
+    while (i < noMood.length) {
+        val c = noMood[i]
+        if (c.isHighSurrogate()) {
+            if (i + 1 < noMood.length && noMood[i + 1].isLowSurrogate()) {
+                sb.append(c).append(noMood[i + 1])
+                i += 2
+                continue
+            }
+            i++
+            continue
+        }
+        if (c.isLowSurrogate()) {
+            i++
+            continue
+        }
+        sb.append(
+            if (c == '\n' || c == '\r' || c == '\t' || c.code < 0x20 || c.code == 0x7F) ' ' else c
+        )
+        i++
+    }
+    val line = MoodTagParser.stripAll(sb.toString()).second.trim()
+    return line.takeWellFormed(maxCodeUnits).trim()
+}

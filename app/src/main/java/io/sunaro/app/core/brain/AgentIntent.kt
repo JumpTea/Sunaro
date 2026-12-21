@@ -75,6 +75,7 @@ internal data class AgentIntent(val tool: AgentTool, val argument: String = "", 
                     AgentTool.VISIT, AgentTool.CODE, AgentTool.TERMINAL, AgentTool.DEVOPS)) return null
             val arg = line.substringAfter(' ', "").trim()
             val question = raw.substringAfter('\n', "").trim()
+            if (arg.any { it.isISOControl() } || question.any { it.isISOControl() }) return null
             if (question.isNotEmpty() && (tool != AgentTool.WRITE || question.length > 70 ||
                     question.last() !in "？?" || !Regex("邮箱|地址|发给谁").containsMatchIn(question) ||
                     Regex("""[@:/\n<>]|密码|授权|验证码|已发|确认|发送成功|https?|[A-Za-z]{5}""").containsMatchIn(question))) return null

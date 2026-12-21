@@ -61,6 +61,28 @@ internal data class BriefSnapshot(
     ).joinToString("\n")
 }
 
+private const val MAX_PRIVATE_SCAN = 4096
+
+private fun handoffWithinTtl(at: Long, now: Long): Boolean {
+    if (now < at) return false
+    val elapsed = now - at
+    // A negative difference means the true elapsed time overflowed Long; treat it as expired.
+    return elapsed >= 0L && elapsed <= HANDOFF_TTL_MS
+}
+
+private fun clipText(text: String, limit: Int): String {
+    if (limit <= 0) return ""
+    if (text.length <= limit) return text
+    return text.take(limit).dropLastWhile(Char::isHighSurrogate)
+}
+
+private fun nextTurnAt(at: Long): Long {
+    val next = if (at == Long.MAX_VALUE) Long.MAX_VALUE else at + 1
+    return maxOf(next, System.currentTimeMillis())
+}
+
+private fun saturatedPlusOne(value: Long): Long = if (value == Long.MAX_VALUE) value else value + 1
+
 /** The account/mail version that produced a meeting draft. Rechecked before opening the calendar. */
 internal data class MeetingGuard(
     val accountId: String,
@@ -267,7 +289,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
      * intentional handoff keeps a minimal non-sensitive receipt for the next resume.
      */
     fun stopForBackground(now: Long = clock()) {
-        val envelope = armedHandoff?.takeIf { now >= it.at && now - it.at <= HANDOFF_TTL_MS }
+        val envelope = armedHandoff?.takeIf { handoffWithinTtl(it.at, now) }
         val keepConnect = envelope?.kind == HandoffKind.ACCOUNT
         armedHandoff = null
         resetSensitive()
@@ -283,7 +305,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     fun resumeFromBackground(now: Long = clock()): HandoffEnvelope? {
         armedHandoff = null
         val receipt = handoffReceipt ?: return null
-        if (now < receipt.at || now - receipt.at > HANDOFF_TTL_MS) {
+        if (!handoffWithinTtl(receipt.at, now)) {
             handoffReceipt = null
             if (receipt.kind == HandoffKind.ACCOUNT) explicitConnect = false
             return null
@@ -482,9 +504,9 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             val brief = briefSnapshot()
             val answer = brief?.text() ?: listOf(message, reply?.body.orEmpty(), time, selected?.header?.subject.orEmpty(), summary)
                 .firstOrNull { it.isNotBlank() }.orEmpty()
-            history = (history + Turn(question, answer.take(180), at, brief)).takeLast(10)
+            history = (history + Turn(question, clipText(answer, 180), at, brief)).takeLast(10)
         }
-        at = maxOf(at + 1, System.currentTimeMillis())
+        at = nextTurnAt(at)
         question = text
         message = ""
     }
@@ -511,6 +533,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     }
 
     private fun copiedPrivate(text: String): Boolean {
+        if (text.length > MAX_PRIVATE_SCAN) return true
         fun overlaps(value: String?): Boolean {
             if (value.isNullOrBlank()) return false
             val width = minOf(6, text.length, value.length)
@@ -719,7 +742,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         if (plan !is NimPlan.Read || tool != null && tool != NimPlan.Brief) {
             val brief = briefSnapshot()
             val prior = if (active) (history + Turn(question,
-                brief?.text() ?: listOf(message, time, summary).filter { it.isNotBlank() }.joinToString("\n").take(180),
+                brief?.text() ?: clipText(listOf(message, time, summary).filter { it.isNotBlank() }.joinToString("\n"), 180),
                 at, brief)).takeLast(10)
                 else emptyList()
             clear()
@@ -1078,7 +1101,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         pending = null
         time = ""
         message = ""
-        at = maxOf(at + 1, System.currentTimeMillis())
+        at = nextTurnAt(at)
         question = "邮件列表"
     }
 
@@ -1123,8 +1146,9 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             return
         }
         val subject = row.header.subject
-        reply = MailDraft(origin.replyTo, (if (subject.startsWith("Re:", true)) subject else "Re: $subject")
-            .take(MailDraft.SUBJECT_LIMIT), written)
+        reply = MailDraft(origin.replyTo, clipText(
+            if (subject.startsWith("Re:", true)) subject else "Re: $subject",
+            MailDraft.SUBJECT_LIMIT), written)
         message = ""
     }
 
@@ -1228,7 +1252,7 @@ internal fun connectorItems(chat: ConnectorChat, shape: Int, agenda: () -> Unit,
     if (!chat.active) {
         val receipt = chat.handoffReceipt ?: return emptyList()
         val items = mutableListOf(InlineTurn("handoff", receipt.at) { HandoffReceipt(receipt, shape) })
-        if (chat.manage) items += InlineTurn("manage", receipt.at + 1) {
+        if (chat.manage) items += InlineTurn("manage", saturatedPlusOne(receipt.at)) {
             TextButton(manage) { Text(manageLabel(chat)) }
         }
         return items
@@ -1253,7 +1277,7 @@ internal fun connectorItems(chat: ConnectorChat, shape: Int, agenda: () -> Unit,
     }
     if (chat.question != "有新邮件" || chat.summary.isEmpty()) item("question") {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            AnimatedContent(if (chat.manage && draft == null) chat.question.take(64) else chat.question, transitionSpec = {
+            AnimatedContent(if (chat.manage && draft == null) clipText(chat.question, 64) else chat.question, transitionSpec = {
                 (slideInHorizontally(spring(.72f, 400f)) { it / 4 } + fadeIn()) togetherWith
                     (slideOutVertically(spring(stiffness = 600f)) { -it / 2 } + fadeOut())
             }, label = "question") { NimBubble(it, it != "有新邮件", shape) }

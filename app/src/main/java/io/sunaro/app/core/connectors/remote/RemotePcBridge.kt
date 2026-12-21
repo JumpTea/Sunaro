@@ -112,7 +112,11 @@ class RemotePcBridge(
         val raw = buildString(8) {
             repeat(8) { append(PAIRING_ALPHABET[random.nextInt(PAIRING_ALPHABET.length)]) }
         }
-        val expiresAt = now + ttlMs
+        val expiresAt = try {
+            Math.addExact(now, ttlMs)
+        } catch (_: ArithmeticException) {
+            denied(now, RemoteAuditKind.PAIRING, RemotePcError.INVALID_REQUEST, hostId = normalizedHost.hostId)
+        }
         pendingInvite = PendingInvite(
             code = raw,
             host = normalizedHost,
@@ -155,17 +159,17 @@ class RemotePcBridge(
         val targetHostId = try {
             RemotePcCrypto.normalizeHostId(hostId)
         } catch (failure: RemotePcException) {
-            denied(now, RemoteAuditKind.PAIRING, failure.error, hostId = invite.host.hostId)
+            failedPairingAttempt(invite, now, failure.error)
         }
         val targetHostFingerprint = try {
             RemotePcCrypto.normalizeFingerprint(hostFingerprint)
         } catch (failure: RemotePcException) {
-            denied(now, RemoteAuditKind.PAIRING, failure.error, hostId = invite.host.hostId)
+            failedPairingAttempt(invite, now, failure.error)
         }
         val targetDeviceFingerprint = try {
             RemotePcCrypto.normalizeFingerprint(deviceFingerprint)
         } catch (failure: RemotePcException) {
-            denied(now, RemoteAuditKind.PAIRING, failure.error, hostId = invite.host.hostId)
+            failedPairingAttempt(invite, now, failure.error)
         }
         if (targetHostId != invite.host.hostId || targetHostFingerprint != invite.host.hostFingerprint) {
             failedPairingAttempt(invite, now, RemotePcError.HOST_MISMATCH)
@@ -346,6 +350,14 @@ class RemotePcBridge(
         }
         val digest = RemotePcCrypto.actionDigest(request.action, request.arguments)
         val tokenId = randomToken(12)
+        val approvalExpiresAt = try {
+            Math.addExact(now, approvalTtlMs)
+        } catch (_: ArithmeticException) {
+            denied(
+                now, RemoteAuditKind.APPROVAL, RemotePcError.INVALID_REQUEST,
+                request.action, hostId = active.host.hostId
+            )
+        }
         val unsigned = RemoteApprovalToken(
             tokenId = tokenId,
             sessionId = active.sessionId,
@@ -354,7 +366,7 @@ class RemotePcBridge(
             deviceFingerprint = active.deviceFingerprint,
             actionDigest = digest,
             issuedAt = now,
-            expiresAt = now + approvalTtlMs
+            expiresAt = approvalExpiresAt
         )
         val token = unsigned.copy(
             signature = RemotePcCrypto.hmacSha256Base64Url(
@@ -561,7 +573,12 @@ class RemotePcBridge(
             denied(now, RemoteAuditKind.REQUEST_VERIFY, RemotePcError.HOST_MISMATCH, hostId = hostId)
         }
         val window = RemotePcProtocol.SIGNATURE_WINDOW_MS
-        if (request.timestamp < now - window || request.timestamp > now + window) {
+        val delta = try {
+            Math.subtractExact(request.timestamp, now)
+        } catch (_: ArithmeticException) {
+            denied(now, RemoteAuditKind.REQUEST_VERIFY, RemotePcError.TIMESTAMP_OUTSIDE_WINDOW, hostId = hostId)
+        }
+        if (delta < -window || delta > window) {
             denied(now, RemoteAuditKind.REQUEST_VERIFY, RemotePcError.TIMESTAMP_OUTSIDE_WINDOW, hostId = hostId)
         }
         if (expectedMethod != null && request.method != expectedMethod.trim().uppercase(Locale.ROOT)) {
@@ -595,7 +612,9 @@ class RemotePcBridge(
     }
 
     private fun pruneNonces(now: Long) {
-        val cutoff = now - RemotePcProtocol.SIGNATURE_WINDOW_MS
+        val window = RemotePcProtocol.SIGNATURE_WINDOW_MS
+        if (now < Long.MIN_VALUE + window) return
+        val cutoff = now - window
         val iterator = nonceCache.entries.iterator()
         while (iterator.hasNext()) {
             if (iterator.next().value < cutoff) iterator.remove()
@@ -659,6 +678,9 @@ class RemotePcBridge(
             hostId = hostId,
             reason = reason
         )
+        while (audit.size > MAX_AUDIT_RECORDS) {
+            audit.removeAt(0)
+        }
     }
 
     private fun denied(
@@ -674,5 +696,6 @@ class RemotePcBridge(
 
     private companion object {
         const val PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        const val MAX_AUDIT_RECORDS = 4_096
     }
 }

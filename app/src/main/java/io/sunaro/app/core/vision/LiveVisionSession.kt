@@ -58,16 +58,16 @@ internal class LiveVisionSession(
     private val audio = Mutex()
     private val _status = MutableStateFlow(LiveStatus(muted = speech == null))
     val status = _status.asStateFlow()
-    private var current: Job? = null
-    private var listening: Job? = null
+    @Volatile private var current: Job? = null
+    @Volatile private var listening: Job? = null
     private val sessionId = conversation?.activeSessionId?.value.orEmpty()
     private val comparison = LiveComparison(compare?.first)
-    private var awaitingReference = compare != null
-    private var pending = compare?.second
-    private var context: VisionContext? = null
-    private var epoch = 0
-    private var closed = false
-    private var nextReview = 0L
+    @Volatile private var awaitingReference = compare != null
+    @Volatile private var pending = compare?.second
+    @Volatile private var context: VisionContext? = null
+    @Volatile private var epoch = 0
+    @Volatile private var closed = false
+    @Volatile private var nextReview = 0L
 
     init {
         life.invokeOnCompletion { close() }
@@ -78,9 +78,9 @@ internal class LiveVisionSession(
         // A pending request or playback can last many seconds. Recheck on preview samples, not every frame.
         val question = pending
         val due = current == null && gate.isDue(now, question != null)
-        if (due || now >= nextReview) {
+        if (due || reached(now, nextReview)) {
             if (!allowed()) return close(LiveFault.DESTINATION)
-            nextReview = now + LiveFrameGate.SAMPLE_MS
+            nextReview = advance(now, LiveFrameGate.SAMPLE_MS)
         }
         if (_status.value.phase == LivePhase.STARTING) {
             _status.update { it.copy(phase = LivePhase.WATCHING) }
@@ -218,7 +218,8 @@ internal class LiveVisionSession(
                         // Each listen attempt owns its meter, including a timeout followed by a retry.
                         coroutineScope {
                             speech.listen { level ->
-                                _status.update { if (isActive) it.copy(level = level.coerceIn(0f, 1f)) else it }
+                                val safe = if (level.isFinite()) level.coerceIn(0f, 1f) else 0f
+                                _status.update { if (isActive) it.copy(level = safe) else it }
                             }
                         }
                     }
@@ -269,6 +270,12 @@ internal class LiveVisionSession(
     private fun voiceError(reason: LiveFault) {
         _status.update { it.copy(muted = true, voiceFault = reason, level = 0f) }
     }
+
+    private fun advance(now: Long, delta: Long) =
+        if (now > Long.MAX_VALUE - delta) Long.MAX_VALUE else now + delta
+
+    private fun reached(now: Long, at: Long) =
+        now > at || (now == at && at != Long.MAX_VALUE)
 
     @Synchronized
     fun close(fault: LiveFault? = null) {

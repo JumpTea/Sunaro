@@ -6,6 +6,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZoneId
 
@@ -40,8 +41,14 @@ internal data class SourceWatch(
 
     companion object {
         fun next(now: Long, days: Int): Long {
-            val at = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).plusDays(days.toLong())
-            return LetterPolicy.daytime(at.toInstant().toEpochMilli())
+            return try {
+                val at = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).plusDays(days.toLong())
+                LetterPolicy.daytime(at.toInstant().toEpochMilli())
+            } catch (_: ArithmeticException) {
+                Long.MAX_VALUE
+            } catch (_: DateTimeException) {
+                Long.MAX_VALUE
+            }
         }
     }
 }
@@ -142,7 +149,19 @@ internal class SourceChecks(
     suspend fun run(id: String) {
         val task = lock.withLock { reserve(id) } ?: return
         val watch = requireNotNull(task.watch)
-        val source = watch.baseline(task.watchableSources().getValue(watch.citation))
+        val current = task.watchableSources()[watch.citation]
+        if (current == null) {
+            withContext(NonCancellable) {
+                lock.withLock {
+                    val box = load()
+                    if (task in box.tasks && !box.paused) {
+                        saveAfterReservation(task, box.with(task.stopWatch(clock(), TaskEvent.WATCH_FAILED)))
+                    }
+                }
+            }
+            return
+        }
+        val source = watch.baseline(current)
         var result: Evidence? = null
         try {
             currentCoroutineContext().ensureActive()

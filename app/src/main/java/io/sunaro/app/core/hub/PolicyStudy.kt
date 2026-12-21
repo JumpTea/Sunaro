@@ -28,8 +28,10 @@ internal data class Policy(val threshold: Int, val search: Search = Search.NEIGH
 internal data class Label(val value: Int, val wanted: Boolean)
 
 internal data class Errors(val extra: Int, val missed: Int) {
-    val total get() = extra + missed
-    fun beats(other: Errors) = extra <= other.extra && missed <= other.missed && total < other.total
+    val total: Int get() = (extra.toLong() + missed.toLong())
+        .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+    fun beats(other: Errors) = extra <= other.extra && missed <= other.missed &&
+        extra.toLong() + missed.toLong() < other.extra.toLong() + other.missed.toLong()
 }
 
 internal data class Trial(
@@ -71,8 +73,9 @@ internal data class Study(
 
     private fun fit(search: Search, training: List<Label>): Policy {
         val domain = decision.range step decision.step
+        val distance = { threshold: Int -> abs(threshold.toLong() - current.threshold.toLong()) }
         val candidates = if (search == Search.NEIGHBORS) {
-            domain.filter { abs(it - current.threshold) <= decision.step }
+            domain.filter { distance(it) <= decision.step.toLong() }.ifEmpty { domain.toList() }
         } else domain.toList()
         val best = candidates.minWith(
             compareBy<Int> { threshold ->
@@ -80,7 +83,7 @@ internal data class Study(
                     if (decision.predict(label.value, threshold) == label.wanted) 0
                     else if (search == Search.RECENT) index + 1 else 1
                 }
-            }.thenBy { abs(it - current.threshold) }.thenBy { it }
+            }.thenBy { distance(it) }.thenBy { it }
         )
         return Policy(best, search)
     }
@@ -94,7 +97,7 @@ internal data class Study(
         val incumbentScore = score(selection, incumbent.threshold)
         val best = alternatives.filter { score(selection, it.threshold).beats(incumbentScore) }
             .minWithOrNull(compareBy<Policy> { score(selection, it.threshold).total }
-                .thenBy { abs(it.threshold - current.threshold) }) ?: incumbent
+                .thenBy { abs(it.threshold.toLong() - current.threshold.toLong()) }) ?: incumbent
         return incumbent to best
     }
 
@@ -124,16 +127,20 @@ internal data class Study(
     }
 
     fun undo(expectedRound: Long): Study? {
-        if (expectedRound != round || previous == null) return null
+        if (!valid() || expectedRound != round || previous == null) return null
         return fresh().copy(current = previous, previous = null)
     }
 
-    fun fresh() = copy(round = round + 1, labels = emptyList(), lastFailed = false)
+    fun fresh(): Study {
+        val nextRound = if (round >= MAX_ROUND) MAX_ROUND else round + 1
+        return copy(round = nextRound, labels = emptyList(), lastFailed = false)
+    }
 
     companion object {
         const val FIT = 6
         const val SELECT = 4
         const val AUDIT = 4
         const val TOTAL = FIT + SELECT + AUDIT
+        const val MAX_ROUND = Long.MAX_VALUE - 1
     }
 }

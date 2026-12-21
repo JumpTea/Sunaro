@@ -11,6 +11,8 @@ import android.os.VibratorManager
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.view.KeyEvent
+import kotlinx.coroutines.CancellationException
+import java.util.Locale
 
 /**
  * Global L1 media playback controller via public [AudioManager.dispatchMediaKeyEvent].
@@ -33,9 +35,16 @@ class MediaControlActuator(context: Context) : Actuator {
             "previous", "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS to "已切换至上一首"
             else -> return ActuatorResult.Failed("未知媒体指令: ${command.verb}")
         }
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
-        return ActuatorResult.Done(label)
+        return try {
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            ActuatorResult.Done(label)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            if (t is Error) throw t
+            ActuatorResult.Failed("媒体控制失败: ${t.message ?: "系统拒绝"}")
+        }
     }
 }
 
@@ -89,12 +98,18 @@ class CalendarAlarmActuator(context: Context) : Actuator {
             }
             "calendar" -> {
                 val title = command.args["title"]?.ifBlank { null } ?: "Sunaro 日程"
-                val beginMs = command.args["beginMs"]?.toLongOrNull() ?: (System.currentTimeMillis() + 3_600_000L)
+                val parsedBegin = command.args["beginMs"]?.toLongOrNull()
+                val beginMs = if (parsedBegin != null && parsedBegin >= 0L) {
+                    parsedBegin
+                } else {
+                    System.currentTimeMillis() + HOUR_MS
+                }
+                val endMs = if (beginMs > Long.MAX_VALUE - HOUR_MS) Long.MAX_VALUE else beginMs + HOUR_MS
                 val intent = Intent(Intent.ACTION_INSERT).apply {
                     data = CalendarContract.Events.CONTENT_URI
                     putExtra(CalendarContract.Events.TITLE, title)
                     putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, beginMs)
-                    putExtra(CalendarContract.EXTRA_EVENT_END_TIME, beginMs + 3_600_000L)
+                    putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMs)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 launchOrFail(intent, calendarDoneMessage(title))
@@ -104,15 +119,20 @@ class CalendarAlarmActuator(context: Context) : Actuator {
     }
 
     private fun launchOrFail(intent: Intent, successMsg: String): ActuatorResult {
-        return runCatching {
+        return try {
             app.startActivity(intent)
             ActuatorResult.Done(successMsg)
-        }.getOrElse {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            if (t is Error) throw t
             ActuatorResult.Unavailable("未找到可用的系统时钟或日历应用")
         }
     }
 
     companion object {
+        private const val HOUR_MS = 3_600_000L
+
         internal fun formatDurationZh(seconds: Int): String = when {
             seconds < 60 -> "$seconds 秒"
             seconds % 60 == 0 -> "${seconds / 60} 分钟"
@@ -124,7 +144,7 @@ class CalendarAlarmActuator(context: Context) : Actuator {
             "已交给时钟应用设置 ${formatDurationZh(seconds)} 计时，请在时钟中确认并查看计时状态，尚未确认开始"
 
         internal fun alarmDoneMessage(hour: Int, minute: Int): String =
-            "已打开闹钟设置 ${"%02d:%02d".format(hour, minute)}，请在时钟应用核对并保存，尚未保存或开启"
+            "已打开闹钟设置 ${String.format(Locale.ROOT, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))}，请在时钟应用核对并保存，尚未保存或开启"
 
         internal fun calendarDoneMessage(title: String): String =
             "已打开日历草稿，请在日历中核对并保存，尚未保存：$title"
@@ -155,7 +175,14 @@ class HapticsActuator(
 
     override suspend fun execute(command: ActionCommand): ActuatorResult {
         val vib = vibrator
-        if (!isEnabledProvider() || vib == null || !vib.hasVibrator()) {
+        val enabled = try {
+            isEnabledProvider()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            false
+        }
+        if (!enabled || vib == null || !vib.hasVibrator()) {
             return ActuatorResult.Done("触感反馈已跳过")
         }
         val effect = when (command.verb.lowercase()) {
@@ -169,11 +196,12 @@ class HapticsActuator(
             } else {
                 VibrationEffect.createOneShot(28L, 140)
             }
-            else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "click" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
             } else {
                 VibrationEffect.createOneShot(18L, 95)
             }
+            else -> return ActuatorResult.Failed("未知触感指令: ${command.verb}")
         }
         runCatching {
             if (Build.VERSION.SDK_INT >= 33) {

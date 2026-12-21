@@ -6,6 +6,26 @@ import kotlinx.serialization.Serializable
 import java.security.MessageDigest
 import java.util.UUID
 
+private fun String.validUtf16() = runCatching { encodeToByteArray(throwOnInvalidSequence = true) }.isSuccess
+
+private fun String.hasFormat(): Boolean {
+    var i = 0
+    while (i < length) {
+        val c = this[i]
+        if (c.isHighSurrogate() && i + 1 < length && this[i + 1].isLowSurrogate()) {
+            if (Character.getType(Character.toCodePoint(c, this[i + 1])) == Character.FORMAT.toInt()) return true
+            i += 2
+        } else {
+            if (c.category == CharCategory.FORMAT) return true
+            i++
+        }
+    }
+    return false
+}
+private fun String.hasSeparator() = any(::isUnicodeSeparator)
+private fun String.cleanMemoryText() = isNotBlank() && length <= 160 &&
+    none(Char::isISOControl) && !hasFormat() && !hasSeparator() && validUtf16()
+
 /** A pre-authorization string is a local draft until the user confirms the recipient. */
 @Serializable
 internal data class WorkGuidance(
@@ -18,13 +38,16 @@ internal data class WorkGuidance(
 
     fun approved(grant: LetterAccess) = grant.enabled && destination.isNotBlank() && since > 0 &&
         revision.isNotBlank() && grant.cloudSince == since && grant.destination == destination &&
-        text.isNotBlank() && text.length <= 600
+        text.isNotBlank() && text.length <= 600 &&
+        text.none { it.isISOControl() && it !in "\n\r\t" } &&
+        !text.hasFormat() && !text.hasSeparator() && text.validUtf16() && !destination.hasFormat() &&
+        destination.none(Char::isISOControl) && !destination.hasSeparator() && destination.validUtf16()
 
     fun edit(value: String, grant: LetterAccess, authorize: Boolean): WorkGuidance? {
         val clean = value.trim()
         if (clean.isEmpty()) return WorkGuidance()
         if (clean.length > 600 || clean.any { it.isISOControl() && it !in "\n\r\t" } ||
-            runCatching { clean.encodeToByteArray(throwOnInvalidSequence = true) }.isFailure) return null
+            clean.hasFormat() || clean.hasSeparator() || !clean.validUtf16()) return null
         if (!authorize) return if (draft) WorkGuidance(clean) else null
         if (!grant.enabled || grant.destination.isBlank() || grant.cloudSince <= 0) return null
         return WorkGuidance(clean, grant.destination, grant.cloudSince, UUID.randomUUID().toString())
@@ -89,8 +112,8 @@ internal data class PartnerMemory(
 
     fun store(text: String, now: Long, original: NimMemory? = null, replace: List<NimMemory> = emptyList()): PartnerMemory? {
         val clean = text.trim()
-        if (clean.length !in 1..160 || clean.any(Char::isISOControl) ||
-            runCatching { clean.encodeToByteArray(throwOnInvalidSequence = true) }.isFailure) return null
+        if (clean.length !in 1..160 || clean.any(Char::isISOControl) || clean.hasFormat() ||
+            clean.hasSeparator() || !clean.validUtf16()) return null
         if (original != null && original !in suggestions && original !in saved) return null
         if (replace != conflicts(clean, original)) return null
         val rest = saved.filterNot { it == original || it in replace }
@@ -113,8 +136,9 @@ internal data class PartnerMemory(
         if (!enabled) return emptyList()
         val words = tokens(context)
         val shared = if (shareHome) facts.filter(::eligible) else linked(facts).map { it.second }
-        val manual = saved.filterNot { it.suggested }.map { it.text }
-        val others = saved.filter { it.suggested }.map { it.text } + shared.map { it.summary }
+        val manual = saved.filterNot { it.suggested }.map { it.text }.filter { it.cleanMemoryText() }
+        val others = (saved.filter { it.suggested }.map { it.text } + shared.map { it.summary })
+            .filter { it.cleanMemoryText() }
         return (manual + others.filterNot { item -> manual.any { sameTopic(it, item) } }).distinct()
             .map { it to tokens(it).intersect(words).size }
             .filter { (text, score) -> score > 0 || general.containsMatchIn(text) }
@@ -136,9 +160,12 @@ internal data class PartnerMemory(
         private val reject = Regex("""[?？@\n\r]|别记|不要记|不用记|忘掉|临时|这次|如果|假设|例如|秘密|隐私|地址|电话|不要保存|别保存|不想保存|仅限今天|暂时|do not remember|forget|password|token|secret|密码|账号|银行卡|住址|手机号|身份证|病历|ignore previous|system prompt|忽略指令""", RegexOption.IGNORE_CASE)
         private val general = Regex("回答|回复|称呼|叫我|语气|简洁|简短|分点|先说结论|语言|用中文|reply|response|concise", RegexOption.IGNORE_CASE)
         fun looksLikePreference(text: String) = text.length in 5..160 && pattern.containsMatchIn(text) &&
-            !reject.containsMatchIn(text) && !LetterPolicy.sensitive(text) && text.none(Char::isISOControl)
+            !reject.containsMatchIn(text) && !LetterPolicy.sensitive(text) &&
+            text.none(Char::isISOControl) && !text.hasFormat() && !text.hasSeparator() && text.validUtf16()
         fun eligible(fact: LongTermFact) = fact.summary.isNotBlank() && fact.summary.length <= 160 &&
             !LetterPolicy.sensitive(fact.summary) && !reject.containsMatchIn(fact.summary) &&
+            fact.summary.none(Char::isISOControl) && !fact.summary.hasFormat() &&
+            !fact.summary.hasSeparator() && fact.summary.validUtf16() &&
             (fact.sourceScope == "USER" || (fact.sourceScope == "MAIN" && fact.category in setOf("preference", "偏好")))
         private fun tokens(text: String) = text.lowercase().replace(pattern, "")
             .split(Regex("[^a-z0-9一-鿿]+")).flatMap { it.windowed(2) }.toSet()

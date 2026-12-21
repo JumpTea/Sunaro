@@ -13,6 +13,8 @@ import io.sunaro.app.core.plugin.PluginDescriptor
 
 class InfoTapPlugin : SunaroPlugin {
 
+    private var started: Boolean = false
+
     override val descriptor: PluginDescriptor = PluginDescriptor(
         id = "plugin.l1.infotap",
         title = "全域信息神经采集器",
@@ -22,6 +24,7 @@ class InfoTapPlugin : SunaroPlugin {
     )
 
     override suspend fun start(ctx: PluginContext) {
+        if (started) return
         ctx.infoSources.register(object : InfoSource {
             override val kind: InfoSourceKind = InfoSourceKind.NOTIFICATION
             override suspend fun pull(since: Long): List<InfoItem> {
@@ -39,7 +42,10 @@ class InfoTapPlugin : SunaroPlugin {
                 bus = ctx.bus
             )
         )
+        started = true
     }
 
-    override fun stop() = Unit
+    override fun stop() {
+        started = false
+    }
 }

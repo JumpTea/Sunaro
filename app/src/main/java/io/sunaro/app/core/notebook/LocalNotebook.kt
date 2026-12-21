@@ -16,7 +16,7 @@ internal object LocalNotebook {
     private val detachedCode = Regex("""(?:[0-9０-９][ \t-]?){4,10}""")
 
     /** Treat fenced examples as literal text, even if they contain apparent tasks or blank lines. */
-    private inline fun forEachLine(lines: List<String>, visit: (String, Boolean) -> Unit) {
+    internal fun forEachLine(lines: List<String>, visit: (String, Boolean) -> Unit) {
         var marker = ""
         for (line in lines) {
             val match = fence.matchEntire(line)

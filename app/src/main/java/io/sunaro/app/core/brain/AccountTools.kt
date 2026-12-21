@@ -20,15 +20,15 @@ internal fun parseWallets(raw: String): List<Wallet> {
     val root = CoreJson.parseToJsonElement(raw).jsonObject
     if (root["code"]?.jsonPrimitive?.intOrNull == 40003) throw BrowserSignIn.Denied()
     check(root["code"]?.jsonPrimitive?.intOrNull == 0)
-    val data = root.getValue("data").jsonObject
+    val data = requireNotNull(root["data"]) { "missing data" }.jsonObject
     check(data["biz_code"]?.jsonPrimitive?.intOrNull == 0)
-    val summary = data.getValue("biz_data").jsonObject
+    val summary = requireNotNull(data["biz_data"]) { "missing biz_data" }.jsonObject
     return listOf("normal_wallets", "bonus_wallets").flatMap { name ->
-        summary.getValue(name).jsonArray.map { entry ->
+        requireNotNull(summary[name]) { "missing $name" }.jsonArray.map { entry ->
             val row = entry.jsonObject
-            val currency = row.getValue("currency").jsonPrimitive.content
+            val currency = requireNotNull(row["currency"]) { "missing currency" }.jsonPrimitive.content
             require(currency in setOf("CNY", "USD"))
-            val amount = row.getValue("balance").jsonPrimitive.content
+            val amount = requireNotNull(row["balance"]) { "missing balance" }.jsonPrimitive.content
             require(amount.length <= 48)
             val value = amount.toBigDecimal()
             require(value.scale() in -32..32)
@@ -47,7 +47,7 @@ internal suspend fun DeepSeekChat.recognize(wav: ByteArray): String {
         .addFormDataPart("file","speech.wav",wav.toRequestBody("audio/wav".toMediaType())).build()
     return tool(AccountTool.ASR, body) {
         val result = CoreJson.parseToJsonElement(it.peekBody(65536).string()).jsonObject
-        result.getValue("text").jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotBlank)
+        result["text"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
             ?: error("未听清，请再说一次")
     }
 }
@@ -62,7 +62,7 @@ internal suspend fun DeepSeekChat.speech(text: String, voice: String, receive: s
     }.toString().toRequestBody("application/json".toMediaType())
     tool(AccountTool.TTS, payload) { response ->
         val body = checkNotNull(response.body)
-        val type = body.contentType()?.toString()?.substringBefore(';')
+        val type = body.contentType()?.toString()?.substringBefore(';')?.trim()?.lowercase()
         check(type in setOf("audio/pcm", "application/octet-stream", "audio/x-pcm"))
         val source = body.source()
         val buf = okio.Buffer()

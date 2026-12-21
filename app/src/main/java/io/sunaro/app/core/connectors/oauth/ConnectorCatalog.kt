@@ -88,7 +88,11 @@ data class OAuthConnector(
 
     init {
         require(idPattern.matches(id)) { "Invalid connector id: $id" }
-        require(displayName.isNotBlank() && summary.isNotBlank() && provider.isNotBlank())
+        require(displayName.isNotBlank()) { "$id displayName must not be blank" }
+        require(printableText(displayName, 128)) { "$id displayName is not printable" }
+        require(provider.isNotBlank()) { "$id provider must not be blank" }
+        require(printableText(provider, 256)) { "$id provider is not printable" }
+        require(summary.isNotBlank()) { "$id summary must not be blank" }
         requireHttpsEndpoint("authorizationEndpoint", authorizationEndpoint)
         requireHttpsEndpoint("tokenEndpoint", tokenEndpoint)
         refreshEndpoint?.let { requireHttpsEndpoint("refreshEndpoint", it) }
@@ -128,7 +132,9 @@ data class OAuthConnector(
         }
         for (action in allActions) {
             require(actionPattern.matches(action.id)) { "Invalid action id: ${action.id}" }
-            require(action.title.isNotBlank())
+            require(action.title.isNotBlank()) { "Action ${action.id} title must not be blank" }
+            require(printableText(action.title, 128)) { "Action ${action.id} title is not printable" }
+            action.note?.let { require(printableText(it, 1024)) { "Action ${action.id} note is not printable" } }
             require(action.scopes.isNotEmpty()) { "Action ${action.id} must declare its scopes" }
             require(action.scopes.size == action.scopes.toSet().size) { "Action ${action.id} repeats a scope" }
             for (scope in action.scopes) requireValidScope(scope, scopeSeparator, action.id)
@@ -192,7 +198,8 @@ data class OAuthConnector(
 
         fun printableText(value: String, max: Int): Boolean =
             value.length <= max && value.none {
-                it.isISOControl() || Character.getType(it).toByte() == Character.FORMAT
+                it.isISOControl() || Character.isSurrogate(it) ||
+                    Character.getType(it).toByte() == Character.FORMAT
             }
     }
 }

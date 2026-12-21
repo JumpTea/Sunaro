@@ -2,12 +2,13 @@
 package io.sunaro.app.core.brain
 
 import io.sunaro.app.R
+import java.util.Locale
 
 /** Replies the phone can give immediately without asking the user to set up a model. */
 internal object OfflineGreeting {
     fun message(text: String): Int? {
         if (text.length > 40) return null
-        return when (text.trim().trimEnd('。', '？', '?', '！', '!').lowercase()) {
+        return when (text.trim().trimEnd('。', '？', '?', '！', '!').lowercase(Locale.ROOT)) {
             "你好", "你好呀", "嗨", "哈喽", "在吗", "在不在", "hello", "hi", "早上好", "下午好", "晚上好" ->
                 R.string.local_hello
             "你是谁", "你叫什么", "你叫什么名字", "你的名字" -> R.string.local_intro

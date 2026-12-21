@@ -11,6 +11,7 @@ import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -39,20 +40,21 @@ internal class BrowserSignIn(private val returnPage: String = "") {
     ): T {
         check(running.compareAndSet(false, true)) { "已有登录请求" }
         try {
-            return withTimeout(timeoutMs) {
-                val origin = provider.authorizationOrigin
-                require(origin.isHttps && origin.encodedPath == "/" && origin.query == null &&
-                    origin.username.isEmpty() && origin.password.isEmpty() && origin.fragment == null)
-                val random = SecureRandom()
-                val encode = Base64.getUrlEncoder().withoutPadding()
-                fun nonce() = encode.encodeToString(ByteArray(32).also(random::nextBytes))
-                val verifier = nonce()
-                val challenge = encode.encodeToString(MessageDigest.getInstance("SHA-256")
-                    .digest(verifier.toByteArray(Charsets.US_ASCII)))
-                val state = nonce()
-                try {
-                    withContext(Dispatchers.IO) {
-                        Callback(returnPage.toByteArray()).use { callback ->
+            // Auth timeouts must use real time even if the caller runs on a virtual-time test scheduler.
+            return withContext(Dispatchers.IO) {
+                withTimeout(timeoutMs) {
+                    val origin = provider.authorizationOrigin
+                    require(origin.isHttps && origin.encodedPath == "/" && origin.query == null &&
+                        origin.username.isEmpty() && origin.password.isEmpty() && origin.fragment == null)
+                    val random = SecureRandom()
+                    val encode = Base64.getUrlEncoder().withoutPadding()
+                    fun nonce() = encode.encodeToString(ByteArray(32).also(random::nextBytes))
+                    val verifier = nonce()
+                    val challenge = encode.encodeToString(MessageDigest.getInstance("SHA-256")
+                        .digest(verifier.toByteArray(Charsets.US_ASCII)))
+                    val state = nonce()
+                    try {
+                        Callback(returnPage.toByteArray(Charsets.UTF_8)).use { callback ->
                             val url = provider.begin(callback.redirect, state, challenge)
                             require(url.isHttps && url.host == origin.host && url.port == origin.port &&
                                 url.username.isEmpty() && url.password.isEmpty() && url.fragment == null)
@@ -65,10 +67,16 @@ internal class BrowserSignIn(private val returnPage: String = "") {
                                 provider.exchange(callback.redirect, code, verifier)
                             }
                         }
+                    } catch (error: Exception) {
+                        withContext(NonCancellable) {
+                            try {
+                                provider.cancel(verifier)
+                            } catch (_: Exception) {
+                                // Preserve the primary failure or cancellation.
+                            }
+                        }
+                        throw error
                     }
-                } catch (error: Exception) {
-                    provider.cancel(verifier)
-                    throw error
                 }
             }
         } finally {
@@ -104,7 +112,7 @@ internal class BrowserSignIn(private val returnPage: String = "") {
                             "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; " +
                             "frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n" +
                             "X-Content-Type-Options: nosniff\r\n" +
-                            "Content-Length: ${body.size}\r\n\r\n").toByteArray() + body)
+                            "Content-Length: ${body.size}\r\n\r\n").toByteArray(Charsets.UTF_8) + body)
                     }
                     if (denied) throw Denied()
                     if (valid) return requireNotNull(code)

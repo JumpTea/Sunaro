@@ -49,8 +49,13 @@ internal fun voiceAudioAttributes(communication: Boolean): AudioAttributes {
 internal class SpokenPrefix {
     var text = ""
         private set
+    private var lastNonFinalSnapshot: String? = null
 
     fun append(snapshot: String, final: Boolean): String {
+        if (!final) {
+            if (snapshot == lastNonFinalSnapshot) return ""
+            lastNonFinalSnapshot = snapshot
+        }
         val stable = if (final) snapshot else snapshot.substringBefore('<').substringBefore('`').substringBefore('[')
         if (!stable.startsWith(text)) return ""
         val tail = stable.drop(text.length)

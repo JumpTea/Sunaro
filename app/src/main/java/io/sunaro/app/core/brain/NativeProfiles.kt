@@ -11,6 +11,22 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
+private fun hasLoneSurrogate(text: String): Boolean {
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        if (c.isHighSurrogate()) {
+            if (i + 1 >= text.length || !text[i + 1].isLowSurrogate()) return true
+            i += 2
+        } else if (c.isLowSurrogate()) {
+            return true
+        } else {
+            i++
+        }
+    }
+    return false
+}
+
 @Serializable
 internal data class NativeProfile(
     val id: String, val name: String, val config: BrainConfig,
@@ -32,16 +48,22 @@ internal data class NativeBook(val active: String = "", val items: List<NativePr
     val selected get() = items.singleOrNull { it.id == active }
     fun select(id: String) = copy(active = id).also { require(id.isEmpty() || it.selected != null) }
     fun add(p: NativeProfile): NativeBook {
-        require(p.id.isNotBlank() && p.group == p.id && p.target != null &&
+        require(validId(p.id) && p.group == p.id && p.target != null &&
             p.config.endpoint.length <= 2048 && p.config.model.length <= 256 &&
             p.config.endpoint.none(Char::isISOControl) && p.config.model.none(Char::isISOControl) &&
-            items.none { it.id == p.id || it.name == p.name } && validName(p.name))
+            items.none { it.id == p.id || it.name == p.name } && validName(p.name) &&
+            p.memory.length <= LIMIT && !hasLoneSurrogate(p.memory) &&
+            p.history.size <= 40 && p.history.all { !hasLoneSurrogate(it.content) })
         return copy(active = p.id, items = items + p)
     }
-    private fun validName(name: String) = name.isNotBlank() && name.length <= 32 && name.none(Char::isISOControl)
+    private fun validId(id: String) = id.isNotBlank() && id.length <= 200 &&
+        id.none(Char::isISOControl) && !hasLoneSurrogate(id)
+    private fun validName(name: String) = name.isNotBlank() && name.length <= 32 &&
+        name.none(Char::isISOControl) && !hasLoneSurrogate(name)
     fun edit(id: String, name: String, note: String): NativeBook {
         val p = items.single { it.id == id }
-        require(validName(name) && items.none { it.id != id && it.name == name } && note.length <= LIMIT)
+        require(validName(name) && items.none { it.id != id && it.name == name } &&
+            note.length <= LIMIT && !hasLoneSurrogate(note))
         return copy(items = items.map { when {
             it.id == id -> it.copy(name = name, memory = note)
             it.group == p.group -> it.copy(memory = note)
@@ -68,7 +90,8 @@ internal data class NativeBook(val active: String = "", val items: List<NativePr
         } })
     }
     fun append(id: String, text: String, answer: String): NativeBook {
-        require(selected?.id == id)
+        require(selected?.id == id && text.length <= 8000 && answer.length <= 32000 &&
+            !hasLoneSurrogate(text) && !hasLoneSurrogate(answer))
         return copy(items = items.map {
             if (it.id != id) it else it.copy(history = (it.history + ChatTurn(ChatRole.USER, text) +
                 ChatTurn(ChatRole.ASSISTANT, answer)).takeLast(40))
@@ -83,10 +106,19 @@ internal class NativeProfiles(private val store: JsonStore, private val secrets:
     val book = state.asStateFlow()
     private val file = "native_profiles"
 
+    private fun isStructurallyValid(book: NativeBook): Boolean =
+        book.active.isEmpty() || book.items.count { it.id == book.active } == 1
+
     suspend fun load() = withContext(Dispatchers.IO) {
         lock.withLock {
-            if (state.value == null) state.value = store.read(file, NativeBook.serializer())
-                ?: if (!store.exists(file)) NativeBook() else null
+            if (state.value == null) {
+                val loaded = store.read(file, NativeBook.serializer())
+                state.value = when {
+                    loaded != null && isStructurallyValid(loaded) -> loaded
+                    !store.exists(file) -> NativeBook()
+                    else -> null
+                }
+            }
         }
     }
     private fun save(next: NativeBook): Boolean {
@@ -97,7 +129,13 @@ internal class NativeProfiles(private val store: JsonStore, private val secrets:
     suspend fun update(before: NativeBook, change: (NativeBook) -> NativeBook) = withContext(Dispatchers.IO) {
         lock.withLock {
             if (state.value !== before) return@withLock false
-            val next = runCatching { change(before) }.getOrNull() ?: return@withLock false
+            val next = try {
+                change(before)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@withLock false
+            }
             save(next)
         }
     }
@@ -138,7 +176,7 @@ internal class NativeProfiles(private val store: JsonStore, private val secrets:
             BrainRouter(provider, MimicBrain()).stream(p.request(text)).collect { part ->
                 when (part) {
                     is BrainChunk.Token -> {
-                        require(answer.length + part.text.length <= 32000)
+                        require(part.text.length <= 32000 - answer.length)
                         answer.append(part.text)
                     }
                     BrainChunk.Done -> done = true

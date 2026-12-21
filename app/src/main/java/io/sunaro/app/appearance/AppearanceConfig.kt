@@ -48,9 +48,9 @@ data class SplashConfig(
     val tapToSkip: Boolean = true
 ) {
     // The short animation keeps the saved soundtrack and captions for the long styles.
-    val showCorona: Boolean get() = style == SplashStyle.CORONA && customAssetUri.isNullOrBlank()
-    val showOrbs: Boolean get() = style == SplashStyle.ORBS && customAssetUri.isNullOrBlank()
-    val showMeet: Boolean get() = style == SplashStyle.MEET && customAssetUri.isNullOrBlank()
+    val showCorona: Boolean get() = style == SplashStyle.CORONA && customAssetUri.isNullOrEmpty()
+    val showOrbs: Boolean get() = style == SplashStyle.ORBS && customAssetUri.isNullOrEmpty()
+    val showMeet: Boolean get() = style == SplashStyle.MEET && customAssetUri.isNullOrEmpty()
 }
 
 object OfficialSplashCaptions {

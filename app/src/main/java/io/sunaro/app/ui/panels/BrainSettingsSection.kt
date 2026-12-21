@@ -47,6 +47,7 @@ import io.sunaro.app.ui.theme.SunaroSpace
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material3.AlertDialog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import io.sunaro.app.ui.theme.LocalSunaroVisuals
 import io.sunaro.app.ui.theme.rememberActionHaptic
@@ -89,6 +90,11 @@ fun BrainSettingsSection(vm: SunaroViewModel) {
                         testMessage = result.message
                     } else testMessage = context.getString(saved.message())
                 } else testMessage = context.getString(saved.message())
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                testOk = false
+                testMessage = context.getString(R.string.seek_storage_error)
             } finally { testing = false }
         }
     }
@@ -109,6 +115,11 @@ fun BrainSettingsSection(vm: SunaroViewModel) {
                             apiKey = ""
                             testOk = removed
                             testMessage = if (removed) null else context.getString(R.string.seek_storage_error)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            testOk = false
+                            testMessage = context.getString(R.string.seek_storage_error)
                         } finally { testing = false }
                     }
                 }
@@ -206,11 +217,12 @@ fun BrainSettingsSection(vm: SunaroViewModel) {
 }
 
 private fun normalizeHttpEndpoint(raw: String): String {
-    val trimmed = raw.trim()
+    val trimmed = raw.trim { it.isWhitespace() || it == '\uFEFF' }
     if (trimmed.isEmpty()) return ""
-    return if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-        trimmed
-    } else {
-        "https://$trimmed"
-    }
+    if (trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true)
+    ) return trimmed
+    if (trimmed.startsWith("//")) return "https:$trimmed"
+    if (Regex("^[A-Za-z][A-Za-z0-9+.-]*:").containsMatchIn(trimmed)) return trimmed
+    return "https://$trimmed"
 }

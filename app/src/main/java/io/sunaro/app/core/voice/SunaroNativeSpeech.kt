@@ -310,6 +310,10 @@ internal class SunaroNativeSpeech(private val appContext: Context) {
                         return if (!activeAfter) Result.success(Unit)
                         else Result.failure(IllegalStateException("AudioTrack float write error $written"))
                     }
+                    if (written == 0) {
+                        delay(15L)
+                        continue
+                    }
                     offset += written * 4
                     report(track.playbackHeadPosition.toLong(), totalFrames)
                 }

@@ -300,7 +300,9 @@ internal class LetterBox(
         if (summary.isBlank()) return@launch
         lock.withLock {
             val box = load()
-            val at = maxOf(now, (box.calls.lastOrNull()?.time ?: 0L) + 1)
+            val last = box.calls.lastOrNull()?.time ?: 0L
+            val next = if (last == Long.MAX_VALUE) Long.MAX_VALUE else last + 1
+            val at = maxOf(now, next)
             val record = NimCallRecord(at, summary.take(600).dropLastWhile(Char::isHighSurrogate))
             save(box.copy(calls = (box.calls + record).takeLast(20)))
         }
@@ -382,7 +384,7 @@ internal class LetterBox(
 
     private suspend fun respond(text: String, expected: LetterAccess?,
         caption: (suspend (String) -> Unit)? = null, recipient: ProjectRecipient? = null, capabilities: String = ""): String? {
-        val input = text.trim().take(600)
+        val input = text.trim().take(600).dropLastWhile(Char::isHighSurrogate)
         if (expected != null && (input.isEmpty() || !busy.compareAndSet(false, true))) return null
         return try {
             withContext(Dispatchers.IO) {
@@ -478,7 +480,8 @@ internal class LetterBox(
             val attempt = pending.copy(lastAttempt = time, due = 0)
             val reserved = if (initial.destination.isEmpty()) attempt else {
                 val day = LetterPolicy.day(time)
-                attempt.copy(day = day, attempts = if (pending.day == day) pending.attempts + 1 else 1)
+                attempt.copy(day = day, attempts = if (pending.day == day)
+                    (if (pending.attempts == Int.MAX_VALUE) Int.MAX_VALUE else pending.attempts + 1) else 1)
             }
             if (!save(reserved)) return@withContext
             reserved
@@ -504,7 +507,9 @@ internal class LetterBox(
                 sources = listOf(box.source), expiresAt = expiry)
             val revisit = output?.offer == null && box.round == 0 && initial.destination.isNotEmpty() &&
                 LetterPolicy.topic(box.excerpt) in 1..2 && LetterPolicy.canReserve(next, LetterPolicy.day(now), initial)
-            val followUp = if (revisit) next.copy(round = 1, due = LetterPolicy.daytime(now + 6 * 60 * LetterPolicy.MINUTE))
+            val followAt = if (now > Long.MAX_VALUE - 6 * 60 * LetterPolicy.MINUTE) Long.MAX_VALUE
+                else now + 6 * 60 * LetterPolicy.MINUTE
+            val followUp = if (revisit) next.copy(round = 1, due = LetterPolicy.daytime(followAt))
                 else null
             val final = followUp?.takeIf { LetterPolicy.nextDelivery(it, now, initial) > 0 } ?: next.cleared()
             if (save(final)) {

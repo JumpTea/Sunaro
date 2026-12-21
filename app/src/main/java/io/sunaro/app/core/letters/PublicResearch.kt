@@ -14,6 +14,38 @@ import java.util.concurrent.TimeUnit
 import javax.xml.parsers.SAXParserFactory
 import kotlin.coroutines.resumeWithException
 
+private fun SAXParserFactory.secureFeature(feature: String, value: Boolean) {
+    runCatching { setFeature(feature, value) }
+}
+
+private fun cleanFeedText(text: String): String = buildString(text.length) {
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        when {
+            c.isHighSurrogate() -> {
+                if (i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+                    val cp = Character.toCodePoint(c, text[i + 1])
+                    val type = Character.getType(cp)
+                    if (type != Character.FORMAT.toInt() && type != Character.CONTROL.toInt() &&
+                        type != Character.LINE_SEPARATOR.toInt() && type != Character.PARAGRAPH_SEPARATOR.toInt()) {
+                        append(c).append(text[i + 1])
+                    }
+                    i += 2
+                } else i++
+            }
+            c.isLowSurrogate() -> i++
+            c.category == CharCategory.FORMAT || isUnicodeSeparator(c) ->
+                i++
+            c.isISOControl() && c !in "\r\n\t" -> i++
+            else -> {
+                append(c)
+                i++
+            }
+        }
+    }
+}
+
 internal object PublicResearch {
     private val client by lazy {
         OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
@@ -54,9 +86,16 @@ internal object PublicResearch {
     private suspend fun read(request: Request): String = suspendCancellableCoroutine { continuation ->
         val call = client.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
+        if (!continuation.isActive) return@suspendCancellableCoroutine
         call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+            override fun onFailure(call: Call, e: IOException) {
+                if (continuation.isActive) continuation.resumeWithException(e)
+            }
             override fun onResponse(call: Call, response: Response) {
+                if (!continuation.isActive) {
+                    response.close()
+                    return
+                }
                 val result = runCatching {
                     response.use {
                         check(it.isSuccessful)
@@ -65,7 +104,7 @@ internal object PublicResearch {
                         source.readByteArray().decodeToString(throwOnInvalidSequence = true)
                     }
                 }
-                continuation.resumeWith(result)
+                if (continuation.isActive) continuation.resumeWith(result)
             }
         })
     }
@@ -73,33 +112,55 @@ internal object PublicResearch {
     fun parseFeed(raw: String): List<Evidence> {
         require(!raw.contains("<!DOCTYPE", true) && !raw.contains("<!ENTITY", true))
         val rows = mutableListOf<Evidence>()
-        val parser = SAXParserFactory.newInstance().apply { isNamespaceAware = true }.newSAXParser()
-        parser.parse(InputSource(StringReader(raw)), object : DefaultHandler() {
-            val fields = mutableMapOf<String, String>()
-            val text = StringBuilder()
-            var inside = false
-            override fun startElement(uri: String, local: String, qName: String, attrs: Attributes) {
-                text.clear()
-                if (local == "entry") {
-                    fields.clear()
-                    inside = true
+        val factory = SAXParserFactory.newInstance().apply {
+            isNamespaceAware = true
+            secureFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            secureFeature("http://xml.org/sax/features/external-general-entities", false)
+            secureFeature("http://xml.org/sax/features/external-parameter-entities", false)
+            secureFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+        }
+        val parser = factory.newSAXParser()
+        try {
+            parser.parse(InputSource(StringReader(raw)), object : DefaultHandler() {
+                val fields = mutableMapOf<String, String>()
+                val text = StringBuilder()
+                var inside = false
+                var field: String? = null
+                override fun startElement(uri: String, local: String, qName: String, attrs: Attributes) {
+                    if (local == "entry") {
+                        fields.clear()
+                        text.clear()
+                        field = null
+                        inside = true
+                    } else if (inside && local in listOf("id", "title", "summary")) {
+                        text.clear()
+                        field = local
+                    }
                 }
-            }
-            override fun characters(ch: CharArray, start: Int, length: Int) {
-                text.append(ch, start, length)
-            }
-            override fun endElement(uri: String, local: String, qName: String) {
-                if (!inside) return
-                if (local in listOf("id", "title", "summary")) fields[local] = text.toString()
-                if (local == "entry") {
-                    inside = false
-                    val id = fields["id"].orEmpty()
-                    check(!id.contains("/api/errors"))
-                    if (rows.size < 3) Research.paper(id, fields["title"].orEmpty(),
-                        fields["summary"].orEmpty())?.let { rows.add(it) }
+                override fun characters(ch: CharArray, start: Int, length: Int) {
+                    if (inside && field != null) text.append(ch, start, length)
                 }
-            }
-        })
+                override fun endElement(uri: String, local: String, qName: String) {
+                    if (!inside) return
+                    if (local in listOf("id", "title", "summary") && field == local) {
+                        fields[local] = cleanFeedText(text.toString())
+                        field = null
+                        text.clear()
+                    } else if (local == "entry") {
+                        inside = false
+                        field = null
+                        val id = fields["id"].orEmpty()
+                        if (id.contains("/api/errors")) return
+                        if (rows.size < 3) Research.paper(id, fields["title"].orEmpty(),
+                            fields["summary"].orEmpty())?.let { rows.add(it) }
+                    }
+                }
+            })
+        } catch (failure: org.xml.sax.SAXException) {
+            throw IllegalArgumentException("Invalid feed", failure)
+        } catch (failure: IOException) {
+            throw IllegalArgumentException("Invalid feed", failure)
+        }
         return rows
     }
 }

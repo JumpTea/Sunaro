@@ -14,28 +14,50 @@ class PluginRegistry(private val plugins: List<SunaroPlugin>) {
     val statuses: StateFlow<List<PluginStatus>> = _statuses.asStateFlow()
 
     fun collectDefaultRules() = plugins.flatMap { plugin ->
-        runCatching { plugin.defaultRules() }.getOrDefault(emptyList())
+        try {
+            plugin.defaultRules()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
     }
 
     suspend fun startAll(ctx: PluginContext) {
-        val next = plugins.map { plugin ->
-            try {
-                plugin.start(ctx)
-                PluginStatus(plugin.descriptor, running = true)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (err: Throwable) {
-                PluginStatus(plugin.descriptor, running = false, error = err.message ?: "启动失败")
+        val next = plugins.map { PluginStatus(it.descriptor, running = false) }.toMutableList()
+        _statuses.value = next.toList()
+        try {
+            for (index in plugins.indices) {
+                val plugin = plugins[index]
+                try {
+                    plugin.start(ctx)
+                    next[index] = PluginStatus(plugin.descriptor, running = true)
+                } catch (e: CancellationException) {
+                    _statuses.value = next.toList()
+                    throw e
+                } catch (err: Throwable) {
+                    next[index] = PluginStatus(plugin.descriptor, running = false, error = err.message ?: "启动失败")
+                }
+                _statuses.value = next.toList()
             }
+        } finally {
+            _statuses.value = next.toList()
         }
-        _statuses.value = next
     }
 
     fun stopAll() {
+        var cancellation: CancellationException? = null
         val next = plugins.map { plugin ->
-            runCatching { plugin.stop() }
+            try {
+                plugin.stop()
+            } catch (e: CancellationException) {
+                if (cancellation == null) cancellation = e
+            } catch (_: Throwable) {
+                // Keep stopping remaining plugins; status is cleared below.
+            }
             PluginStatus(plugin.descriptor, running = false)
         }
         _statuses.value = next
+        cancellation?.let { throw it }
     }
 }

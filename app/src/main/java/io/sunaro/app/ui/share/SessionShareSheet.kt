@@ -72,11 +72,24 @@ fun SessionShareSheet(
                 if (exporting) return@ShareOptionRow
                 exporting = true
                 scope.launch {
-                    val res = withContext(Dispatchers.Default) {
-                        SessionShareExporter.shareStyledLongImage(context, meta, lines, palette)
+                    try {
+                        val prep = withContext(Dispatchers.Default) {
+                            runCatching { SessionShareExporter.prepareStyledLongImage(context, meta, lines, palette) }
+                        }
+                        val failure = prep.exceptionOrNull()
+                        if (failure != null) {
+                            onResultMessage("$failPrefix${failure.message.orEmpty()}")
+                        } else {
+                            val launchFailure = withContext(Dispatchers.Main) {
+                                runCatching { context.startActivity(prep.getOrThrow()) }.exceptionOrNull()
+                            }
+                            if (launchFailure != null) {
+                                onResultMessage("$failPrefix${launchFailure.message.orEmpty()}")
+                            }
+                        }
+                    } finally {
+                        exporting = false
                     }
-                    res.onFailure { onResultMessage("$failPrefix${it.message.orEmpty()}") }
-                    exporting = false
                     onDismiss()
                 }
             }
@@ -89,11 +102,24 @@ fun SessionShareSheet(
                 if (exporting) return@ShareOptionRow
                 exporting = true
                 scope.launch {
-                    val res = withContext(Dispatchers.IO) {
-                        SessionShareExporter.shareMarkdownFile(context, meta, lines)
+                    try {
+                        val prep = withContext(Dispatchers.IO) {
+                            runCatching { SessionShareExporter.prepareMarkdownShare(context, meta, lines) }
+                        }
+                        val failure = prep.exceptionOrNull()
+                        if (failure != null) {
+                            onResultMessage("$failPrefix${failure.message.orEmpty()}")
+                        } else {
+                            val launchFailure = withContext(Dispatchers.Main) {
+                                runCatching { context.startActivity(prep.getOrThrow()) }.exceptionOrNull()
+                            }
+                            if (launchFailure != null) {
+                                onResultMessage("$failPrefix${launchFailure.message.orEmpty()}")
+                            }
+                        }
+                    } finally {
+                        exporting = false
                     }
-                    res.onFailure { onResultMessage("$failPrefix${it.message.orEmpty()}") }
-                    exporting = false
                     onDismiss()
                 }
             }
@@ -103,10 +129,32 @@ fun SessionShareSheet(
             subtitle = stringResource(R.string.share_option_text_sub),
             enabled = !exporting,
             onClick = {
-                val res = SessionShareExporter.copyPlainText(context, meta, lines)
-                res.onSuccess { onResultMessage(copiedMsg) }
-                    .onFailure { onResultMessage("$failPrefix${it.message.orEmpty()}") }
-                onDismiss()
+                if (exporting) return@ShareOptionRow
+                exporting = true
+                scope.launch {
+                    try {
+                        val textRes = withContext(Dispatchers.Default) {
+                            runCatching { SessionShareExporter.plainTextFor(meta, lines) }
+                        }
+                        val failure = textRes.exceptionOrNull()
+                        if (failure != null) {
+                            onResultMessage("$failPrefix${failure.message.orEmpty()}")
+                        } else {
+                            val res = withContext(Dispatchers.Main) {
+                                SessionShareExporter.putPlainTextOnClipboard(
+                                    context,
+                                    meta.title,
+                                    textRes.getOrThrow()
+                                )
+                            }
+                            res.onSuccess { onResultMessage(copiedMsg) }
+                                .onFailure { onResultMessage("$failPrefix${it.message.orEmpty()}") }
+                        }
+                    } finally {
+                        exporting = false
+                    }
+                    onDismiss()
+                }
             }
         )
         if (exporting) {

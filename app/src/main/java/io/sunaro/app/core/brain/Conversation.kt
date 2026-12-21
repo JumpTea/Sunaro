@@ -36,6 +36,13 @@ import java.util.concurrent.atomic.AtomicLong
 
 internal val String.isTemporaryChat get() = startsWith("temporary-")
 
+private fun String.takeWellFormed(max: Int): String {
+    if (length <= max) return this
+    if (max <= 0) return ""
+    val end = if (this[max - 1].isHighSurrogate()) max - 1 else max
+    return substring(0, end)
+}
+
 @Serializable
 enum class ChatLineKind {
     TEXT,
@@ -635,7 +642,7 @@ class ConversationEngine(
         return buildString {
             for (line in recent) {
                 append(if (line.role == ChatRole.USER) "先前提问 " else "先前回答 ")
-                appendLine(line.contextText.take(200))
+                appendLine(line.contextText.takeWellFormed(200))
             }
             if (!id.isTemporaryChat && !whale) memory.livePreferences(query).forEach { appendLine("相关偏好 $it") }
         }

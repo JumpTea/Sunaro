@@ -8,6 +8,27 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+private fun String.withValidUtf16(): String {
+    val source = this
+    return buildString(length) {
+        var i = 0
+        while (i < source.length) {
+            val c = source[i]
+            if (c.isHighSurrogate() && i + 1 < source.length && source[i + 1].isLowSurrogate()) {
+                append(c)
+                append(source[i + 1])
+                i += 2
+            } else if (c.isSurrogate()) {
+                append('\uFFFD')
+                i++
+            } else {
+                append(c)
+                i++
+            }
+        }
+    }
+}
+
 internal enum class ReportFormat(val suffix: String, val mime: String) {
     MARKDOWN("md", "text/markdown"), WORD("docx", OfficeText.WORD), EXCEL("xlsx", OfficeText.SHEET),
     PDF("pdf", "application/pdf"), SLIDES("pptx", OfficeText.SLIDES), JSON("json", "application/json"),
@@ -15,17 +36,18 @@ internal enum class ReportFormat(val suffix: String, val mime: String) {
 
     fun encode(text: String): ByteArray {
         require(text.isNotBlank() && text.length <= 24000)
-        val plain = text.encodeToByteArray(throwOnInvalidSequence = true)
+        val safeText = text.withValidUtf16()
+        val plain = safeText.encodeToByteArray()
         return when (this) {
             MARKDOWN -> plain
             JSON -> buildJsonObject {
-                put("report", text)
+                put("report", safeText)
                 put("rows", buildJsonArray {
-                    text.lines().forEach { row -> add(JsonArray(row.split('\t').map(::JsonPrimitive))) }
+                    safeText.lines().forEach { row -> add(JsonArray(row.split('\t').map(::JsonPrimitive))) }
                 })
             }.toString().toByteArray()
-            PDF, CHART -> pdf(text)
-            else -> OfficePackage().encode(this, text)
+            PDF, CHART -> pdf(safeText)
+            else -> OfficePackage().encode(this, safeText)
         }
     }
 
@@ -40,14 +62,17 @@ internal enum class ReportFormat(val suffix: String, val mime: String) {
                     var start = 0
                     while (start < line.length) {
                         var end = start + paint.breakText(line, start, line.length, true, 508f, null)
-                        if (end < line.length && line[end].isLowSurrogate()) end--
-                        require(end > start)
+                        if (end < line.length && end > start && line[end].isLowSurrogate()) end--
+                        if (end <= start) {
+                            val width = if (line[start].isHighSurrogate() && start + 1 < line.length &&
+                                line[start + 1].isLowSurrogate()) 2 else 1
+                            end = minOf(line.length, start + width)
+                        }
                         add(line.substring(start, end))
                         start = end
                     }
                 }
             }
-            require(lines.size <= 4000)
             lines.chunked(40).forEachIndexed { pageIndex, body ->
                 val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, pageIndex + 1).create())
                 try {
@@ -57,17 +82,18 @@ internal enum class ReportFormat(val suffix: String, val mime: String) {
             }
             if (this == CHART) {
                 val bars = ReportBars.parse(text)
-                require(bars.isNotEmpty())
-                val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, doc.pages.size + 1).create())
-                try {
-                    bars.forEachIndexed { index, bar ->
-                        val y = 65f + 53f * index
-                        page.canvas.drawText(bar.label + "    " + bar.value, 42f, y, paint)
-                        paint.alpha = 160
-                        page.canvas.drawRect(42f, y + 8f, 42f + 508f * bar.fraction, y + 21f, paint)
-                        paint.alpha = 255
-                    }
-                } finally { doc.finishPage(page) }
+                if (bars.isNotEmpty()) {
+                    val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, doc.pages.size + 1).create())
+                    try {
+                        bars.forEachIndexed { index, bar ->
+                            val y = 65f + 53f * index
+                            page.canvas.drawText(bar.label + "    " + bar.value, 42f, y, paint)
+                            paint.alpha = 160
+                            page.canvas.drawRect(42f, y + 8f, 42f + 508f * bar.fraction, y + 21f, paint)
+                            paint.alpha = 255
+                        }
+                    } finally { doc.finishPage(page) }
+                }
             }
             doc.writeTo(bytes)
         } finally { doc.close() }
@@ -108,7 +134,18 @@ private class OfficePackage {
     private val files = linkedMapOf<String, String>()
     private val types = mutableMapOf<String, String>()
 
-    private fun xml(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    private fun xml(text: String) = buildString(text.length) {
+        for (ch in text) {
+            when {
+                ch == '&' -> append("&amp;")
+                ch == '<' -> append("&lt;")
+                ch == '>' -> append("&gt;")
+                ch == '\t' || ch == '\n' || ch == '\r' -> append(ch)
+                ch < ' ' || ch == '\uFFFE' || ch == '\uFFFF' -> Unit
+                else -> append(ch)
+            }
+        }
+    }
 
     private fun links(vararg targets: Pair<String, String>) =
         """<Relationships xmlns="$ns/package/2006/relationships">""" +
@@ -122,7 +159,6 @@ private class OfficePackage {
     }
 
     fun encode(format: ReportFormat, text: String): ByteArray {
-        require(text.none { it == '\uFFFE' || it == '\uFFFF' })
         val path = when (format) {
             ReportFormat.WORD -> word(text)
             ReportFormat.EXCEL -> excel(text)
@@ -213,7 +249,6 @@ private class OfficePackage {
                 start = end
             } while (start < line.length)
         }
-        require(pages.size <= 180)
         val group = """<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>"""
         val blank = "<p:cSld><p:spTree>$group</p:spTree></p:cSld>"
         part("ppt/slideMasters/slideMaster1.xml", "presentationml.slideMaster",

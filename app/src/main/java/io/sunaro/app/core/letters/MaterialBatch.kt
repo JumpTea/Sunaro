@@ -80,7 +80,7 @@ internal class MaterialBatch(
         const val MAX_FILES = 6
         const val TITLE_LIMIT = 100
         fun validTitle(title: String) = title.isNotBlank() && title.length <= TITLE_LIMIT &&
-            title.none { it.isISOControl() } &&
+            title.none { LetterPolicy.unsafeChar(it) } &&
             runCatching { title.encodeToByteArray(throwOnInvalidSequence = true) }.isSuccess
     }
 }

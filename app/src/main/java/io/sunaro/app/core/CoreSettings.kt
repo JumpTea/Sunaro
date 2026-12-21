@@ -7,7 +7,46 @@ import io.sunaro.app.core.voice.VoiceConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+
+internal fun clampDigestIntervalMin(value: Int): Int = value.coerceIn(15, 1440)
+internal fun clampDreamIntervalHours(value: Int): Int = value.coerceIn(1, 168)
+internal fun clampUsageSeconds(value: Long): Long = value.coerceAtLeast(0L)
+internal fun clampBurstWindowSec(value: Int): Int = value.coerceIn(0, 120)
+
+internal object DigestIntervalSerializer : KSerializer<Int> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("io.sunaro.app.core.DigestIntervalMin", PrimitiveKind.INT)
+    override fun serialize(encoder: Encoder, value: Int) = encoder.encodeInt(clampDigestIntervalMin(value))
+    override fun deserialize(decoder: Decoder): Int = clampDigestIntervalMin(decoder.decodeInt())
+}
+
+internal object DreamIntervalSerializer : KSerializer<Int> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("io.sunaro.app.core.DreamIntervalHours", PrimitiveKind.INT)
+    override fun serialize(encoder: Encoder, value: Int) = encoder.encodeInt(clampDreamIntervalHours(value))
+    override fun deserialize(decoder: Decoder): Int = clampDreamIntervalHours(decoder.decodeInt())
+}
+
+internal object UsageSecondsSerializer : KSerializer<Long> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("io.sunaro.app.core.UsageSeconds", PrimitiveKind.LONG)
+    override fun serialize(encoder: Encoder, value: Long) = encoder.encodeLong(clampUsageSeconds(value))
+    override fun deserialize(decoder: Decoder): Long = clampUsageSeconds(decoder.decodeLong())
+}
+
+internal object BurstWindowSerializer : KSerializer<Int> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("io.sunaro.app.core.CollapseBurstWindowSec", PrimitiveKind.INT)
+    override fun serialize(encoder: Encoder, value: Int) = encoder.encodeInt(clampBurstWindowSec(value))
+    override fun deserialize(decoder: Decoder): Int = clampBurstWindowSec(decoder.decodeInt())
+}
 
 @Serializable
 data class TranscriptConfig(
@@ -20,6 +59,7 @@ data class TranscriptConfig(
 @Serializable
 data class NotificationFilterConfig(
     val blockOtpCodes: Boolean = true,
+    @Serializable(with = BurstWindowSerializer::class)
     val collapseBurstWindowSec: Int = 15,
     val mutedPackages: Set<String> = emptySet()
 )
@@ -39,8 +79,10 @@ data class CoreSettings(
     // null until the first Live disclosure. Only an explicit selection enables capture.
     val saveLiveMedia: Boolean? = null,
     val backgroundDigestEnabled: Boolean = false,
+    @Serializable(with = DigestIntervalSerializer::class)
     val digestIntervalMin: Int = 30,
     val streamReply: Boolean = false,
+    @Serializable(with = UsageSecondsSerializer::class)
     val usageSeconds: Long = 0L,
     val dshGoHintDismissed: Boolean = false,
     val dshGoPackage: String = "",
@@ -49,19 +91,32 @@ data class CoreSettings(
     val visionBrain: BrainConfig = BrainConfig(),
     val dreamingEnabled: Boolean = false,
     val memoryDeferral: DeferralPermission = DeferralPermission.UNDECIDED,
+    @Serializable(with = DreamIntervalSerializer::class)
     val dreamIntervalHours: Int = 12,
     val hapticsEnabled: Boolean = true,
     val notifFilter: NotificationFilterConfig = NotificationFilterConfig(),
     val voice: VoiceConfig = VoiceConfig(smartDuplex = true)
 )
 
-// Apply the everyday preferences together. Device, sharing and provider grants stay independent.
-internal fun CoreSettings.withIntelligence(level: Int) = copy(
-    letters = letters.withInitiative(level),
-    streamReply = level >= 1,
-    voice = voice.copy(smartDuplex = level >= 1, quickReply = level == 2, fullDuplex = level == 2,
-        preferAccount = level == 2 || voice.preferAccount)
+internal fun CoreSettings.sanitized(): CoreSettings = copy(
+    digestIntervalMin = clampDigestIntervalMin(digestIntervalMin),
+    usageSeconds = clampUsageSeconds(usageSeconds),
+    dreamIntervalHours = clampDreamIntervalHours(dreamIntervalHours),
+    notifFilter = notifFilter.copy(
+        collapseBurstWindowSec = clampBurstWindowSec(notifFilter.collapseBurstWindowSec)
+    )
 )
+
+// Apply the everyday preferences together. Device, sharing and provider grants stay independent.
+internal fun CoreSettings.withIntelligence(level: Int): CoreSettings {
+    val safeLevel = level.coerceIn(0, 2)
+    return copy(
+        letters = letters.withInitiative(safeLevel),
+        streamReply = safeLevel >= 1,
+        voice = voice.copy(smartDuplex = safeLevel >= 1, quickReply = safeLevel == 2,
+            fullDuplex = safeLevel == 2, preferAccount = safeLevel == 2 || voice.preferAccount)
+    )
+}
 
 // Account-specific consent cannot carry over when another account is connected.
 internal fun CoreSettings.resetAccountUses(): CoreSettings {
@@ -88,9 +143,9 @@ class CoreSettingsRepository(private val store: JsonStore) {
     fun update(transform: (CoreSettings) -> CoreSettings) = synchronized(lock) {
         val before = _settings.value
         val candidate = transform(before)
-        val next = if (before.brain != candidate.brain)
+        val next = (if (before.brain != candidate.brain)
             candidate.copy(letters = candidate.letters.offline().copy(useConnectedModel = false))
-        else candidate
+        else candidate).sanitized()
         if (!store.write(STORE_NAME, CoreSettings.serializer(), next)) return@synchronized false
         _settings.value = next
         true

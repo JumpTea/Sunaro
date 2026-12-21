@@ -161,7 +161,7 @@ fun NotebookScreen(
             flush()
         }
     }
-    val review = proposal?.takeIf { it.targetNoteId.isBlank() || it.targetNoteId == doc.id }
+    val review = proposal?.takeIf { it.targetNoteId == doc.id }
     val editing = keyboard && editorFocused
     val scroll = key(doc.id) { rememberScrollState() }
     val previewScroll = key(doc.id) { rememberLazyListState() }

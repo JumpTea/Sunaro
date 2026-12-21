@@ -106,9 +106,17 @@ class LocalCleanStatsNotebookSkill : NotebookSkill {
         val raw = ctx.doc.content
         val charCount = raw.count { !it.isWhitespace() }
         val lines = if (raw.isEmpty()) emptyList() else raw.lines()
-        val headingCount = lines.count { it.trimStart().startsWith("#") }
-        val todoOpen = lines.count { it.trimStart().startsWith("- [ ]") }
-        val todoDone = lines.count { it.trimStart().startsWith("- [x]", ignoreCase = true) }
+        var headingCount = 0
+        var todoOpen = 0
+        var todoDone = 0
+        LocalNotebook.forEachLine(lines) { line, literal ->
+            if (!literal) {
+                val trimmed = line.trimStart()
+                if (trimmed.startsWith("#")) headingCount++
+                if (trimmed.startsWith("- [ ]")) todoOpen++
+                if (trimmed.startsWith("- [x]", ignoreCase = true)) todoDone++
+            }
+        }
 
         val cleaned = LocalNotebook.clean(lines)
 

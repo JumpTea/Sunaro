@@ -77,8 +77,10 @@ class BrainRouter(
         if (accountRoute != null || currentMode == BrainMode.CLOUD || request.isVision) {
             val thinkStripper = ThinkBlockStripper()
             val moodParser = MoodTagParser()
+            var finished = false
 
             (accountRoute ?: cloud).stream(request).collect { chunk ->
+                if (finished && chunk !is BrainChunk.Error) return@collect
                 when (chunk) {
                     is BrainChunk.Token -> {
                         val visible = thinkStripper.feed(chunk.text)
@@ -92,6 +94,7 @@ class BrainRouter(
                     is BrainChunk.Handoff -> emit(chunk)
                     is BrainChunk.Error -> emit(chunk)
                     BrainChunk.Done -> {
+                        if (finished) return@collect
                         val thinkTail = thinkStripper.flush()
                         if (thinkTail.isNotEmpty()) {
                             val parsed = moodParser.feed(thinkTail)
@@ -101,9 +104,21 @@ class BrainRouter(
                         val tail = moodParser.flush()
                         tail.mood?.let { emit(BrainChunk.MoodShift(it)) }
                         if (tail.text.isNotEmpty()) emit(BrainChunk.Token(tail.text))
+                        finished = true
                         emit(BrainChunk.Done)
                     }
                 }
+            }
+            if (!finished) {
+                val thinkTail = thinkStripper.flush()
+                if (thinkTail.isNotEmpty()) {
+                    val parsed = moodParser.feed(thinkTail)
+                    parsed.mood?.let { emit(BrainChunk.MoodShift(it)) }
+                    if (parsed.text.isNotEmpty()) emit(BrainChunk.Token(parsed.text))
+                }
+                val tail = moodParser.flush()
+                tail.mood?.let { emit(BrainChunk.MoodShift(it)) }
+                if (tail.text.isNotEmpty()) emit(BrainChunk.Token(tail.text))
             }
         } else {
             onOfflineReply()
@@ -156,9 +171,8 @@ internal class ThinkBlockStripper {
                     buf.delete(0, closeIdx + CLOSE_TAG.length)
                     inThink = false
                 } else {
-                    if (buf.length > CLOSE_TAG.length) {
-                        buf.delete(0, buf.length - CLOSE_TAG.length)
-                    }
+                    val keep = suffixPrefixLength(CLOSE_TAG)
+                    if (buf.length > keep) buf.delete(0, buf.length - keep)
                     break
                 }
             } else {
@@ -168,7 +182,8 @@ internal class ThinkBlockStripper {
                     buf.delete(0, openIdx + OPEN_TAG.length)
                     inThink = true
                 } else {
-                    val safeEnd = (buf.length - (OPEN_TAG.length - 1)).coerceAtLeast(0)
+                    val keep = suffixPrefixLength(OPEN_TAG)
+                    val safeEnd = buf.length - keep
                     if (safeEnd > 0) {
                         out.append(buf.substring(0, safeEnd))
                         buf.delete(0, safeEnd)
@@ -180,9 +195,18 @@ internal class ThinkBlockStripper {
         return out.toString()
     }
 
+    private fun suffixPrefixLength(tag: String): Int {
+        val max = minOf(buf.length, tag.length - 1)
+        for (len in max downTo 1) {
+            if (tag.startsWith(buf.substring(buf.length - len), ignoreCase = true)) return len
+        }
+        return 0
+    }
+
     fun flush(): String {
         if (inThink) {
             buf.clear()
+            inThink = false
             return ""
         }
         val rest = buf.toString()
@@ -203,6 +227,13 @@ internal class ThinkBlockStripper {
 internal class MoodTagParser {
     private val buf = StringBuilder()
     private var hasEmittedText = false
+    private var leadingMoodSeen = false
+
+    private sealed interface TagProbe {
+        data object Partial : TagProbe
+        data class MoodTag(val mood: Mood, val end: Int) : TagProbe
+        data object Text : TagProbe
+    }
 
     fun feed(token: String): ParsedChunk {
         buf.append(token)
@@ -213,64 +244,99 @@ internal class MoodTagParser {
             val openIdx = buf.indexOf('<')
             if (openIdx < 0) {
                 val chunk = buf.toString()
+                if (!hasEmittedText && !leadingMoodSeen && chunk.all { it.isWhitespace() }) break
                 buf.clear()
-                if (chunk.isNotEmpty()) {
-                    out.append(chunk)
-                    if (chunk.any { !it.isWhitespace() }) hasEmittedText = true
-                }
+                appendVisible(out, chunk)
                 break
             }
 
             if (openIdx > 0) {
                 val prefix = buf.substring(0, openIdx)
-                buf.delete(0, openIdx)
-                if (!hasEmittedText && prefix.isBlank()) {
-                    // Hold leading whitespace until we know if a leading <mood:...> follows
-                    if (buf.length == 1) break
-                } else {
-                    out.append(prefix)
-                    if (prefix.any { !it.isWhitespace() }) hasEmittedText = true
-                }
-            }
-
-            // Now buf[0] == '<'
-            val closeIdx = buf.indexOf('>')
-            if (closeIdx < 0) {
-                // Check if what we have so far could still be "<mood:..."
-                val partial = buf.toString()
-                val couldBeMood = partial.length <= MAX_TAG_LEN &&
-                    ("<mood:".startsWith(partial, ignoreCase = true) ||
-                        partial.startsWith("<mood:", ignoreCase = true))
-                if (couldBeMood) {
-                    break
-                } else {
-                    out.append(buf[0])
-                    buf.deleteCharAt(0)
-                    hasEmittedText = true
-                    continue
-                }
-            }
-
-            val tag = buf.substring(0, closeIdx + 1)
-            val match = MOOD_TAG_REGEX.matchEntire(tag)
-            val mood = match?.groupValues?.getOrNull(1)?.let { Mood.fromKey(it) }
-            if (mood != null) {
-                latestMood = mood
-                buf.delete(0, closeIdx + 1)
-                if (!hasEmittedText) {
-                    while (buf.isNotEmpty() && (buf[0] == ' ' || buf[0] == '\n' || buf[0] == '\r')) {
-                        buf.deleteCharAt(0)
+                if (!hasEmittedText && prefix.all { it.isWhitespace() }) {
+                    when (val probe = probeTag(openIdx)) {
+                        TagProbe.Partial -> {
+                            if (leadingMoodSeen) {
+                                buf.delete(0, openIdx)
+                                continue
+                            }
+                            break
+                        }
+                        is TagProbe.MoodTag -> {
+                            buf.delete(0, openIdx)
+                            continue
+                        }
+                        TagProbe.Text -> {
+                            buf.delete(0, openIdx)
+                            if (!leadingMoodSeen) appendVisible(out, prefix)
+                            continue
+                        }
                     }
                 }
-            } else {
-                out.append(tag)
-                buf.delete(0, closeIdx + 1)
-                hasEmittedText = true
+                buf.delete(0, openIdx)
+                appendVisible(out, prefix)
+                continue
+            }
+
+            when (val probe = probeTag(0)) {
+                TagProbe.Partial -> break
+                is TagProbe.MoodTag -> {
+                    latestMood = probe.mood
+                    buf.delete(0, probe.end)
+                    if (!hasEmittedText) {
+                        leadingMoodSeen = true
+                        while (buf.isNotEmpty() && buf[0].isWhitespace()) buf.deleteCharAt(0)
+                    }
+                }
+                TagProbe.Text -> {
+                    out.append('<')
+                    buf.deleteCharAt(0)
+                    hasEmittedText = true
+                }
             }
         }
 
         return ParsedChunk(mood = latestMood, text = out.toString())
     }
+
+    private fun appendVisible(out: StringBuilder, text: String) {
+        val value = if (!hasEmittedText && leadingMoodSeen) text.trimStart() else text
+        if (value.isEmpty()) return
+        out.append(value)
+        if (value.any { !it.isWhitespace() }) hasEmittedText = true
+    }
+
+    private fun probeTag(start: Int): TagProbe {
+        val closeIdx = buf.indexOf('>', start)
+        if (closeIdx >= 0) {
+            val end = closeIdx + 1
+            val tag = buf.substring(start, end)
+            val mood = MOOD_TAG_REGEX.matchEntire(tag)?.groupValues?.getOrNull(1)?.let { Mood.fromKey(it) }
+            return if (mood != null) TagProbe.MoodTag(mood, end) else TagProbe.Text
+        }
+        val partial = buf.substring(start)
+        if (MOOD_OPEN.startsWith(partial, ignoreCase = true)) return TagProbe.Partial
+        if (!partial.startsWith(MOOD_OPEN, ignoreCase = true)) return TagProbe.Text
+        var phase = 0
+        for (index in MOOD_OPEN.length until partial.length) {
+            val c = partial[index]
+            when (phase) {
+                0 -> when {
+                    c.isWhitespace() -> Unit
+                    isTagLetter(c) -> phase = 1
+                    else -> return TagProbe.Text
+                }
+                1 -> when {
+                    isTagLetter(c) -> Unit
+                    c.isWhitespace() -> phase = 2
+                    else -> return TagProbe.Text
+                }
+                else -> if (!c.isWhitespace()) return TagProbe.Text
+            }
+        }
+        return TagProbe.Partial
+    }
+
+    private fun isTagLetter(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c == '_'
 
     fun flush(): ParsedChunk {
         if (buf.isEmpty()) return ParsedChunk()
@@ -280,7 +346,7 @@ internal class MoodTagParser {
     }
 
     companion object {
-        private const val MAX_TAG_LEN = 28
+        private const val MOOD_OPEN = "<mood:"
         private val MOOD_TAG_REGEX = Regex("^<mood:\\s*([a-zA-Z_]+)\\s*>$", RegexOption.IGNORE_CASE)
         private val MOOD_TAG_GLOBAL = Regex("<mood:\\s*([a-zA-Z_]+)\\s*>", RegexOption.IGNORE_CASE)
 
@@ -305,7 +371,8 @@ internal object ActionTagMask {
         "<world_action>[\\s\\S]*?</world_action>" +
             "|<note_draft>[\\s\\S]*?</note_draft>" +
             "|<gallery_filter>[\\s\\S]*?</gallery_filter>" +
-            "|<memory_story(?:\\s+[^>]*)?>[\\s\\S]*?</memory_story>"
+            "|<memory_story(?:\\s+[^>]*)?>[\\s\\S]*?</memory_story>",
+        RegexOption.IGNORE_CASE
     )
     private val PARTIAL_OPEN_PREFIXES = listOf(
         "<world_action",
@@ -315,17 +382,32 @@ internal object ActionTagMask {
     )
 
     fun maskForDisplay(text: String): String {
+        var current = text
+        while (true) {
+            val next = maskOnce(current)
+            if (next == current) return current
+            current = next
+        }
+    }
+
+    private fun maskOnce(text: String): String {
         val withoutCompleted = COMPLETED_ACTION_REGEX.replace(text, "")
-        val lastLt = withoutCompleted.lastIndexOf('<')
-        if (lastLt >= 0) {
-            val tail = withoutCompleted.substring(lastLt)
-            val isPartialAction = PARTIAL_OPEN_PREFIXES.any { prefix ->
-                prefix.startsWith(tail, ignoreCase = true) || tail.startsWith(prefix, ignoreCase = true)
+        var from = 0
+        while (true) {
+            val lt = withoutCompleted.indexOf('<', from)
+            if (lt < 0) break
+            if (isPartialActionTag(withoutCompleted.substring(lt))) {
+                return withoutCompleted.substring(0, lt).trimEnd()
             }
-            if (isPartialAction) {
-                return withoutCompleted.substring(0, lastLt).trimEnd()
-            }
+            from = lt + 1
         }
         return withoutCompleted.trimEnd()
+    }
+
+    private fun isPartialActionTag(tail: String): Boolean = PARTIAL_OPEN_PREFIXES.any { prefix ->
+        if (prefix.startsWith(tail, ignoreCase = true)) return@any true
+        if (!tail.startsWith(prefix, ignoreCase = true)) return@any false
+        val next = tail.getOrNull(prefix.length) ?: return@any true
+        next == '>' || next.isWhitespace()
     }
 }

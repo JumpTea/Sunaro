@@ -85,6 +85,7 @@ data class BrainRequest(
 
     fun eligibleForAccount(): Boolean {
         if (approvedVision != null) return approvedVision.isAccount && validVisionTurn()
+        if (turns.lastOrNull()?.role != ChatRole.USER) return false
         return turns.none { it.images.isNotEmpty() } &&
             ((homeText && !accountDream && purpose == BrainPurpose.CHAT) ||
                 (accountDream && !homeText && purpose == BrainPurpose.MEMORY_DREAM))

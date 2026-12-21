@@ -85,9 +85,13 @@ internal fun CallReceipt(summary: String) {
 /** Support the existing local call records without rewriting or uploading transcripts. */
 internal fun callHeadline(lines: List<String>): String? {
     if (lines.getOrNull(1) != "通话重点 · 本机摘录") return lines.getOrNull(1)
-    val last = lines.drop(2).lastOrNull { " · " in it } ?: return lines.getOrNull(2)
-    val point = last.substringAfter(" · ").trim()
-    return point.take(60).dropLastWhile(Char::isHighSurrogate) + if (point.length > 60) "…" else ""
+    val points = lines.drop(2)
+    val validPoint = points.asReversed().firstNotNullOfOrNull { line ->
+        if (" · " in line) line.substringAfter(" · ").trim().takeIf { it.isNotEmpty() } else null
+    }
+    val point = validPoint ?: points.firstOrNull { it.isNotBlank() }?.trim() ?: return lines.getOrNull(2)
+    val clipped = point.take(60).dropLastWhile(Char::isHighSurrogate).ifEmpty { "\uFFFD" }
+    return clipped + if (point.length > 60) "…" else ""
 }
 
 @Composable

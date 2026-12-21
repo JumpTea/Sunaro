@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.ByteArrayOutputStream
 import java.util.Base64
+import java.util.Locale
 
 /** Local-only square thumbnails. No URI, EXIF, or full resolution original enters a theme or prompt. */
 @Serializable
@@ -78,7 +79,7 @@ internal class Portraits(private val store: JsonStore) {
     companion object {
         private const val SIDE = 320
         private const val MAX_JPEG = 320 * 1024
-        internal fun key(who: HomePersona) = "avatar_" + who.name.lowercase()
+        internal fun key(who: HomePersona) = "avatar_" + who.name.lowercase(Locale.ROOT)
 
         internal fun sample(width: Int, height: Int): Int {
             require(width in 1..65536 && height in 1..65536)

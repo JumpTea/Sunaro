@@ -27,10 +27,11 @@ internal data class WatchState(
         if (newest <= uid) return null
         val next = copy(uid = newest, notice = if (account.alerts) UUID.randomUUID().toString() else "")
         val to = account.autoTo
-        if (uncertain || account.outgoing != MailCheck.OK || !MailDraft.validAddress(to) ||
-            own.any { it.equals(to, true) } || now - lastReply < 86_400_000L ||
-            messages.size >= 256 || Regex("(?i)no[-_.]?reply|mailer-daemon|postmaster").containsMatchIn(to))
-            return next to null
+        if (uncertain || account.outgoing != MailCheck.OK || MailService.resolve(account.address) == null ||
+            !MailDraft.validAddress(to) || own.any { it.equals(to, true) } ||
+            now !in VALID_CLOCK || lastReply > now || lastReply > now - 86_400_000L ||
+            messages.size >= 256 ||
+            BOTTOM_ADDRESS.containsMatchIn(to)) return next to null
         val origin = page.rows.firstNotNullOfOrNull { row ->
             row.automaticOrigin?.takeIf { row.uid > uid && !row.answeredFlag &&
                 it.uid == row.uid && it.validity == validity && it.current(account, to) &&
@@ -41,6 +42,14 @@ internal data class WatchState(
         return next.copy(messages = messages + origin.messageId, lastReply = now, uncertain = true) to
             MailSubmission(account.address, reply, DispatchRecord(UUID.randomUUID().toString(),
                 account.version, now), origin, automatic = true)
+    }
+
+    private companion object {
+        // RFC 5322 Date must stay a four-digit year; never emit an overflowing timestamp.
+        val VALID_CLOCK = -62_135_596_800_000L..253_402_300_799_999L
+        val BOTTOM_ADDRESS = Regex(
+            "(?i)do[-_.]?not[-_.]?reply|no[-_.]?reply|mailer-daemon|postmaster|bounces?"
+        )
     }
 }
 

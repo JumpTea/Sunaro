@@ -33,10 +33,58 @@ class CompanionName(private val store: JsonStore) {
         private const val KEY = "companion_name"
         const val DEFAULT = "Solano"
         const val TOKEN = "【伙伴名】"
-        private val pattern = Regex("""[\p{L}\p{N}\p{M} ·.'_-]{1,20}""")
+        private fun isLetterOrNumber(cp: Int) = when (Character.getType(cp)) {
+            Character.UPPERCASE_LETTER.toInt(), Character.LOWERCASE_LETTER.toInt(),
+            Character.TITLECASE_LETTER.toInt(), Character.MODIFIER_LETTER.toInt(),
+            Character.OTHER_LETTER.toInt(), Character.DECIMAL_DIGIT_NUMBER.toInt(),
+            Character.LETTER_NUMBER.toInt() -> true
+            else -> false
+        }
+        private fun isMark(cp: Int) = when (Character.getType(cp)) {
+            Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(),
+            Character.ENCLOSING_MARK.toInt() -> true
+            else -> false
+        }
+        private fun wellFormed(name: String): Boolean {
+            var i = 0
+            while (i < name.length) {
+                val c = name[i]
+                if (c.isHighSurrogate()) {
+                    if (i + 1 >= name.length || !name[i + 1].isLowSurrogate()) return false
+                    i += 2
+                } else if (c.isLowSurrogate()) {
+                    return false
+                } else {
+                    i++
+                }
+            }
+            return true
+        }
         // Existing nicknames stay intact. New choices cannot imitate the guest in full-width text.
-        private fun validStoredName(name: String) = name.isEmpty() ||
-            (!name.equals("Refolo", ignoreCase = true) && pattern.matches(name) && name.any { it.isLetterOrDigit() })
+        private fun validStoredName(name: String): Boolean {
+            if (name.isEmpty()) return true
+            if (name.equals("Refolo", ignoreCase = true)) return false
+            if (name.length > 20 || !wellFormed(name)) return false
+            var hasLetterOrDigit = false
+            var i = 0
+            while (i < name.length) {
+                val cp = name.codePointAt(i)
+                val allowed = when (cp) {
+                    ' '.code, 0x00B7, '.'.code, '\''.code, '_'.code, '-'.code -> true
+                    else -> when {
+                        isLetterOrNumber(cp) -> {
+                            hasLetterOrDigit = true
+                            true
+                        }
+                        isMark(cp) -> true
+                        else -> false
+                    }
+                }
+                if (!allowed) return false
+                i += Character.charCount(cp)
+            }
+            return hasLetterOrDigit
+        }
         fun reserved(name: String) = Normalizer.normalize(name.trim(), Normalizer.Form.NFKC)
             .equals("Refolo", ignoreCase = true)
         fun valid(name: String) = validStoredName(name) && !reserved(name)

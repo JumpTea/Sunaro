@@ -5,6 +5,7 @@ import io.sunaro.app.core.agent.HandoffClassifier
 import io.sunaro.app.R
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import java.util.Locale
 
 /**
  * Offline responses. Only the independent local dispatcher can report a completed action.
@@ -25,7 +26,11 @@ class MimicBrain(private val label: (Int) -> String = { "" }) : BrainProvider {
             }
             BrainPurpose.SESSION_TITLE -> {
                 val userLine = request.turns.lastOrNull { it.role == ChatRole.USER }?.content.orEmpty()
-                val title = userLine.lineSequence().firstOrNull().orEmpty().trim().take(14).ifBlank { "新的对话" }
+                val firstLine = userLine.lineSequence()
+                    .map { cleanTitleLine(it) }
+                    .firstOrNull { it.isNotBlank() }
+                    .orEmpty()
+                val title = takeSafely(firstLine, 14).trim().ifBlank { "新的对话" }
                 emit(BrainChunk.Token(title))
                 emit(BrainChunk.Done)
                 return@flow
@@ -67,7 +72,7 @@ class MimicBrain(private val label: (Int) -> String = { "" }) : BrainProvider {
     }
 
     private fun inferMood(input: String, isHandoff: Boolean): Mood {
-        val lower = input.lowercase()
+        val lower = input.lowercase(Locale.ROOT)
         return when {
             isHandoff -> Mood.FOCUSED
             lower.anyContains("not happy", "exhausted", "sad", "anxious", "不开心", "不高兴", "伤心", "紧张", "疲惫", "累", "烦", "难过", "孤单", "焦虑", "压力", "烫", "没电") -> Mood.CONCERNED
@@ -108,6 +113,52 @@ class MimicBrain(private val label: (Int) -> String = { "" }) : BrainProvider {
             mood == Mood.FOCUSED -> R.string.local_focus
             else -> R.string.local_offline
         })
+    }
+
+    private fun cleanTitleLine(raw: String): String {
+        val out = StringBuilder(raw.length)
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            when {
+                c.isHighSurrogate() -> {
+                    if (i + 1 < raw.length && raw[i + 1].isLowSurrogate()) {
+                        out.append(c).append(raw[i + 1])
+                        i += 2
+                    } else {
+                        i++
+                    }
+                }
+                c.isLowSurrogate() -> i++
+                c.isISOControl() -> {
+                    out.append(' ')
+                    i++
+                }
+                else -> {
+                    out.append(c)
+                    i++
+                }
+            }
+        }
+        return out.toString().trim()
+    }
+
+    private fun takeSafely(text: String, maxChars: Int): String {
+        val out = StringBuilder(minOf(text.length, maxChars))
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (c.isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+                if (out.length + 2 > maxChars) break
+                out.append(c).append(text[i + 1])
+                i += 2
+            } else {
+                if (out.length + 1 > maxChars) break
+                out.append(c)
+                i++
+            }
+        }
+        return out.toString()
     }
 
     private fun String.anyContains(vararg words: String): Boolean = words.any { contains(it) }

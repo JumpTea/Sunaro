@@ -18,7 +18,8 @@ data class HomeTemplate(val version: Int, val title: String, val operation: Lamp
             val code = title.codePointAt(offset)
             val type = Character.getType(code)
             require(!Character.isISOControl(code) && type != Character.FORMAT.toInt() &&
-                type != Character.SURROGATE.toInt())
+                type != Character.SURROGATE.toInt() && type != Character.LINE_SEPARATOR.toInt() &&
+                type != Character.PARAGRAPH_SEPARATOR.toInt())
             offset += Character.charCount(code)
         }
     }

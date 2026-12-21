@@ -110,8 +110,9 @@ $instructions
     }
 
     fun finish(time: Long, result: String): AgentTaskState {
-        val next = if (repeatDays in setOf(1, 7)) nextOccurrence(scheduled, time, repeatDays) else 0L
-        return transition(time, if (next > 0) TaskPhase.QUEUED else TaskPhase.DONE, TaskEvent.COMPLETED)
+        val recurring = repeatDays == 1 || repeatDays == 7
+        val next = if (recurring) nextOccurrence(scheduled, time, repeatDays) else 0L
+        return transition(time, if (recurring) TaskPhase.QUEUED else TaskPhase.DONE, TaskEvent.COMPLETED)
             .copy(output = result, scheduled = next, due = next)
     }
 
@@ -119,11 +120,13 @@ $instructions
         fun nextOccurrence(anchor: Long, now: Long, days: Int, zone: ZoneId = ZoneId.systemDefault()): Long {
             require(days == 1 || days == 7)
             val start = Instant.ofEpochMilli(anchor).atZone(zone)
-            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            val nowInstant = Instant.ofEpochMilli(now)
+            val today = nowInstant.atZone(zone).toLocalDate()
             val gap = (today.toEpochDay() - start.toLocalDate().toEpochDay()).coerceAtLeast(0)
             var next = start.plusDays(gap / days * days)
-            if (next.toInstant().toEpochMilli() <= now) next = next.plusDays(days.toLong())
-            return next.toInstant().toEpochMilli()
+            if (!next.toInstant().isAfter(nowInstant)) next = next.plusDays(days.toLong())
+            val result = next.toInstant()
+            return if (result.isAfter(Instant.ofEpochMilli(Long.MAX_VALUE))) Long.MAX_VALUE else result.toEpochMilli()
         }
     }
 }
@@ -154,5 +157,7 @@ internal object DraftProtocol {
     fun pendingItems(input: String): List<String> = input.lineSequence()
         .map { it.trim().removePrefix("- ").trim() }
         .filter { it.isNotBlank() && !it.startsWith("[x]", true) && !it.startsWith("✓") }
-        .map { it.removePrefix("[ ]").trim() }.filter { it.isNotBlank() }.distinct().toList()
+        .map { it.removePrefix("[ ]").trim() }
+        .filter { it.isNotBlank() && !it.startsWith("[x]", true) && !it.startsWith("✓") }
+        .distinct().toList()
 }

@@ -29,6 +29,18 @@ data class TripItinerary(
     val truncated: Boolean = false,
 )
 
+private fun String.safeTripTake(limit: Int): String {
+    if (limit <= 0) return ""
+    val taken = if (length > limit) {
+        val end = if (this[limit - 1].isHighSurrogate()) limit - 1 else limit
+        substring(0, end)
+    } else {
+        this
+    }
+    // Regex captures capped by {1,N} may already end on a high surrogate boundary.
+    return if (taken.isNotEmpty() && taken.last().isHighSurrogate()) taken.dropLast(1) else taken
+}
+
 object TripItineraryExtractor {
     private fun pattern(source: String) = Regex(source, RegexOption.IGNORE_CASE)
 
@@ -123,7 +135,7 @@ object TripItineraryExtractor {
         val missing = mutableListOf<String>()
         val conflicts = mutableListOf<TripConflict>()
         for ((i, item) in segments.withIndex()) {
-            val label = "${i + 1}. ${item.code.ifBlank { item.title.take(60) }}"
+            val label = "${i + 1}. ${item.code.ifBlank { item.title.safeTripTake(60) }}"
             if (item.startTimeIso == null) missing += "$label: 缺少开始时间"
             if (item.endTimeIso == null) missing += "$label: 缺少结束时间"
             if (item.location == null && (item.origin == null || item.destination == null))
@@ -143,7 +155,7 @@ object TripItineraryExtractor {
             }
         }
         return TripItinerary(
-            input.title.ifBlank { segments.first().title }.take(200), segments, conflicts, missing, truncated,
+            input.title.ifBlank { segments.first().title }.safeTripTake(200), segments, conflicts, missing, truncated,
         )
     }
 
@@ -183,7 +195,7 @@ object TripItineraryExtractor {
         }
         return TripSegment(
             kind = header.kind,
-            title = line.take(180),
+            title = line.safeTripTake(180),
             code = header.code,
             startTimeIso = start?.format(iso),
             endTimeIso = end?.format(iso),
@@ -194,5 +206,5 @@ object TripItineraryExtractor {
     }
 
     private fun String.clean(): String? = trim { it.isWhitespace() || it in ":,;|/()[]{}~–—-" }
-        .replace(spaces, " ").take(160).ifBlank { null }
+        .replace(spaces, " ").safeTripTake(160).ifBlank { null }
 }

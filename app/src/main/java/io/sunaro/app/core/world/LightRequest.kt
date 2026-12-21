@@ -32,9 +32,25 @@ private val genericLight = Regex("(?:(?:所有|全部|全屋|全家|每一盏|�
 
 internal fun PhysicalNode.eligibleForDefault(nodes: List<PhysicalNode>): Boolean =
     adapterId == "ha" && lampAction() != null && individualLight.matches(id) &&
-        state["group"] != "true" && name.isNotBlank() && !genericLight.matches(name.trim()) &&
+        state["group"] != "true" && name.isNotBlank() && safeDeviceName(name) &&
+        !genericLight.matches(name.trim()) &&
         nodes.singleOrNull { it.adapterId == adapterId && it.id == id } == this &&
         nodes.singleOrNull { it.name.trim().equals(name.trim(), true) } == this
+
+private fun safeDeviceName(value: String): Boolean {
+    var offset = 0
+    while (offset < value.length) {
+        val code = value.codePointAt(offset)
+        val type = Character.getType(code)
+        if (Character.isISOControl(code) || type == Character.FORMAT.toInt() ||
+            type == Character.SURROGATE.toInt() || type == Character.LINE_SEPARATOR.toInt() ||
+            type == Character.PARAGRAPH_SEPARATOR.toInt()) {
+            return false
+        }
+        offset += Character.charCount(code)
+    }
+    return value.isNotEmpty()
+}
 
 /** Send the action the button explicitly offers even if a wall switch changed since discovery. */
 internal fun PhysicalNode.lampAction(): LampOperation? = if (!isAvailableLamp()) null else when (state["state"]) {
@@ -46,7 +62,8 @@ internal fun PhysicalNode.lampAction(): LampOperation? = if (!isAvailableLamp())
 internal fun exampleLamp(nodes: List<PhysicalNode>): PhysicalNode? {
     val names = nodes.groupingBy { it.name.trim().lowercase() }.eachCount()
     return nodes.firstOrNull { lamp ->
-        lamp.isAvailableLamp() && lamp.name.isNotBlank() && names[lamp.name.trim().lowercase()] == 1 &&
+        lamp.isAvailableLamp() && lamp.name.isNotBlank() && safeDeviceName(lamp.name) &&
+            names[lamp.name.trim().lowercase()] == 1 &&
             planLights("打开${lamp.name}", listOf(lamp))?.direct == true
     }
 }

@@ -1,20 +1,36 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.voice
 
+import java.math.BigInteger
 import okio.ByteString
 
 /** Estimate character progress only when a playback head has actually advanced. */
 internal fun captionAt(text: String, played: Long, total: Long?): String {
     if (played <= 0 || text.isEmpty()) return ""
     if (total != null && total > 0 && played >= total) return text
-    val count = if (total != null && total > 0) {
-        ((played - 1) * text.length / total + 1).toInt()
+    val length = text.length.toLong()
+    val elapsed = played - 1L
+    val raw = if (total != null && total > 0) {
+        when {
+            elapsed <= Long.MAX_VALUE / length -> elapsed * length / total
+            elapsed / total >= 1L -> length
+            else -> BigInteger.valueOf(elapsed)
+                .multiply(BigInteger.valueOf(length))
+                .divide(BigInteger.valueOf(total))
+                .min(BigInteger.valueOf(length))
+                .toLong()
+        }
     } else {
         // Unknown duration: 24 kHz mono, about five characters per second.
-        ((played - 1) / 4800 + 1).toInt()
+        elapsed / 4800L
     }
-    val end = count.coerceIn(1, text.length)
-    return text.take(if (end < text.length && text[end - 1].isHighSurrogate()) end + 1 else end)
+    val end = (if (raw >= length) length else raw + 1L).toInt()
+    val cut = if (end < text.length && text[end - 1].isHighSurrogate()) {
+        if (text[end].isLowSurrogate()) end + 1 else end - 1
+    } else {
+        end
+    }
+    return text.take(cut)
 }
 
 /**

@@ -26,7 +26,7 @@ class DshGoBridge(
 
     fun resolvedPackage(): String? {
         val pm = context.packageManager
-        val custom = customPackageProvider().trim()
+        val custom = runCatching { customPackageProvider() }.getOrDefault("").trim()
         if (custom.isNotEmpty() && isPackageAvailable(pm, custom)) {
             return custom
         }

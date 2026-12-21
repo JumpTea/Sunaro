@@ -14,6 +14,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -48,8 +49,8 @@ class VoiceCloudClient internal constructor(
     fun resolveTtsKey(config: VoiceConfig) = voiceKey(VoiceChannel.SPEAK, config)
 
     suspend fun transcribe(wavBytes: ByteArray, config: VoiceConfig): Result<String> = withContext(Dispatchers.IO) {
-        val speechApiKey = resolveAsrKey(config)
-        if (speechApiKey.isBlank()) {
+        val key = resolveAsrKey(config)
+        if (key.isBlank()) {
             return@withContext Result.failure(IllegalStateException("未配置 ASR 密钥"))
         }
         val url = resolveAsrUrl(config)
@@ -67,13 +68,12 @@ class VoiceCloudClient internal constructor(
             multipartBuilder.addFormDataPart("model", config.asrModel.ifBlank { "whisper-1" })
         }
 
-        val req = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer $speechApiKey")
-            .post(multipartBuilder.build())
-            .build()
-
         return@withContext try {
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $key")
+                .post(multipartBuilder.build())
+                .build()
             val text = client.newCall(req).awaitResponse().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
@@ -97,8 +97,8 @@ class VoiceCloudClient internal constructor(
         if (transport == VoiceTransport.SYSTEM_NATIVE) {
             return@withContext Result.failure(IllegalStateException("系统原生语音不通过云端合成"))
         }
-        val speechApiKey = resolveTtsKey(config)
-        if (speechApiKey.isBlank()) {
+        val key = resolveTtsKey(config)
+        if (key.isBlank()) {
             return@withContext Result.failure(IllegalStateException("未配置 TTS 密钥"))
         }
         val cleanText = text.trim()
@@ -107,7 +107,7 @@ class VoiceCloudClient internal constructor(
         }
         if (transport == VoiceTransport.OPENAI_REALTIME) {
             // Official OpenAI TTS must use the Realtime WebSocket, never /audio/speech.
-            return@withContext realtimeTts.synthesize(cleanText, config, speechApiKey)
+            return@withContext realtimeTts.synthesize(cleanText, config, key)
         }
 
         val url = resolveTtsUrl(config)
@@ -132,26 +132,33 @@ class VoiceCloudClient internal constructor(
             json to "mp3"
         }
 
-        val req = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer $speechApiKey")
-            .header("Content-Type", "application/json")
-            .post(payloadJson.toRequestBody(JSON_MEDIA_TYPE))
-            .build()
-
         return@withContext try {
+            val req = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $key")
+                .header("Content-Type", "application/json")
+                .post(payloadJson.toRequestBody(JSON_MEDIA_TYPE))
+                .build()
             val result = client.newCall(req).awaitResponse().use { resp ->
                 if (!resp.isSuccessful) {
                     val errBody = resp.body?.string().orEmpty()
                     error(extractHttpError("TTS", resp.code, errBody))
                 }
-                val contentType = resp.header("Content-Type")?.lowercase().orEmpty()
-                if (contentType.startsWith("application/json") || contentType.startsWith("text/")) {
-                    val errText = resp.body?.string()?.trim()?.take(120).orEmpty()
+                val contentType = resp.header("Content-Type")
+                    ?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+                if (contentType.startsWith("application/json") ||
+                    contentType.endsWith("+json") ||
+                    contentType.startsWith("text/")
+                ) {
+                    val errText = resp.body?.string()?.trim()?.safeTakeChars(120).orEmpty()
                     error("TTS 返回非音频响应: $errText")
                 }
                 val rawBytes = resp.body?.bytes() ?: ByteArray(0)
                 if (rawBytes.isEmpty()) error("TTS 返回空音频")
+                if (contentType.isEmpty() && looksLikeJsonObject(rawBytes)) {
+                    val errText = String(rawBytes, Charsets.UTF_8).trim().safeTakeChars(120)
+                    error("TTS 返回非音频响应: $errText")
+                }
                 val finalBytes = if (ext == "wav") {
                     if (!isValidWavHeader(rawBytes)) {
                         error("TTS WAV 格式异常")
@@ -179,12 +186,12 @@ class VoiceCloudClient internal constructor(
         recording: LiveRecording? = null
     ): Boolean {
         if (VoiceEndpoints.ttsTransport(config) != VoiceTransport.OPENAI_REALTIME) return false
-        val speechApiKey = resolveTtsKey(config)
-        if (speechApiKey.isBlank()) return false
+        val key = resolveTtsKey(config)
+        if (key.isBlank()) return false
         val spoken = VoiceLiveController.cleanForTts(text)
         if (spoken.isEmpty()) return false
         return try {
-            realtimeTts.stream(spoken, config, speechApiKey, firstFrame, caption, recording)
+            realtimeTts.stream(spoken, config, key, firstFrame, caption, recording)
             true
         } catch (e: CancellationException) {
             throw e
@@ -193,8 +200,10 @@ class VoiceCloudClient internal constructor(
         }
     }
 
-    private fun isValidHttpUrl(url: String): Boolean =
-        url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
+    private fun isValidHttpUrl(url: String): Boolean {
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        return parsed.scheme == "http" || parsed.scheme == "https"
+    }
 
     private fun extractHttpError(tag: String, code: Int, rawBody: String): String {
         val detail = runCatching {
@@ -202,7 +211,7 @@ class VoiceCloudClient internal constructor(
             val errObj = obj["error"]?.jsonObject
             (errObj?.get("message") as? JsonPrimitive)?.contentOrNull
                 ?: (obj["message"] as? JsonPrimitive)?.contentOrNull
-        }.getOrNull()?.trim()?.take(100)
+        }.getOrNull()?.trim()?.safeTakeChars(100)
         return if (!detail.isNullOrBlank()) "$tag HTTP $code: $detail" else "$tag HTTP $code"
     }
 
@@ -227,6 +236,7 @@ class VoiceCloudClient internal constructor(
 
         internal fun patchStreamedWavHeader(raw: ByteArray): ByteArray {
             val bytes = raw.copyOf()
+            if (bytes.size < 8) return bytes
             val expectedRiffSize = bytes.size - 8
             val currentRiffSize = readIntLE(bytes, 4)
             if (currentRiffSize <= 0 || currentRiffSize != expectedRiffSize) {
@@ -266,4 +276,22 @@ class VoiceCloudClient internal constructor(
             dst[offset + 3] = ((value ushr 24) and 0xFF).toByte()
         }
     }
+}
+
+private fun String.safeTakeChars(max: Int): String {
+    if (length <= max) return this
+    var end = max
+    if (end > 0 && this[end - 1].code in 0xD800..0xDBFF && this[end].code in 0xDC00..0xDFFF) {
+        end--
+    }
+    return substring(0, end)
+}
+
+private fun looksLikeJsonObject(bytes: ByteArray): Boolean {
+    for (b in bytes) {
+        val c = b.toInt() and 0xFF
+        if (c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D) continue
+        return c == '{'.code
+    }
+    return false
 }

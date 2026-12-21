@@ -42,7 +42,7 @@ class MqttAdapter internal constructor(
         val cfg = configRepo.current().mqtt
         if (!cfg.enabled || cfg.host.isBlank()) return emptyList()
         return cfg.nodes.map { spec ->
-            val topic = spec.commandTopic.ifBlank { "${cfg.topicPrefix.trim('/')}/${spec.id}/set" }
+            val topic = resolvePublishTopic(cfg.topicPrefix, spec.id, spec.commandTopic).orEmpty()
             PhysicalNode(
                 id = spec.id,
                 adapterId = id,
@@ -94,11 +94,14 @@ class MqttAdapter internal constructor(
                 // 2. Verify CONNACK (0x20, remaining len 2, flags, returnCode == 0)
                 val header = input.read()
                 val remLen = readRemainingLength(input)
-                if (header != 0x20 || remLen < 2) {
+                if (header != 0x20 || remLen != 2) {
                     return@use ActuatorResult.Failed("MQTT Broker 握手响应异常")
                 }
-                input.read() // connack flags
+                val ackFlags = input.read()
                 val rc = input.read()
+                if (ackFlags != 0 || rc < 0) {
+                    return@use ActuatorResult.Failed("MQTT Broker 握手响应异常")
+                }
                 if (rc != 0) {
                     return@use ActuatorResult.Failed("MQTT Broker 拒绝连接 (code=$rc)")
                 }
@@ -148,49 +151,105 @@ class MqttAdapter internal constructor(
     private fun readRemainingLength(input: InputStream): Int {
         var multiplier = 1
         var value = 0
-        var digit: Int
-        do {
-            digit = input.read()
+        for (index in 0 until 4) {
+            val digit = input.read()
             if (digit < 0) return -1
-            value += (digit and 127) * multiplier
+            value += (digit and 0x7F) * multiplier
+            if ((digit and 0x80) == 0) {
+                // MQTT 3.1.1 requires the minimal number of continuation bytes.
+                if (index > 0 && digit == 0) return -1
+                return value
+            }
             multiplier *= 128
-        } while ((digit and 128) != 0 && multiplier <= 128 * 128 * 128)
-        if ((digit and 128) != 0) return -1
-        return value
+        }
+        return -1
     }
 
     companion object {
         private const val TIMEOUT_MS = 4500
+        private const val MAX_UTF8_BYTES = 65535
+        private const val MAX_REMAINING_LENGTH = 268_435_455
 
         internal fun resolvePublishTopic(prefix: String, nodeId: String, explicitTopic: String?): String? {
-            val candidate = if (!explicitTopic.isNullOrBlank()) {
-                explicitTopic.trim()
-            } else {
-                val safePrefix = prefix.trim('/').ifBlank { "sunaro" }
-                val safeNode = nodeId
-                    .replace(Regex("[/+#\\u0000\\r\\n\\s]+"), "")
-                    .ifBlank { "default" }
-                "$safePrefix/$safeNode/set"
+            if (!explicitTopic.isNullOrBlank()) {
+                val candidate = explicitTopic.trim()
+                return candidate.takeIf { isValidPublishTopic(it) }
             }
-            if (candidate.isBlank() ||
-                candidate.contains('+') ||
-                candidate.contains('#') ||
-                candidate.contains('\u0000') ||
-                candidate.contains('\r') ||
-                candidate.contains('\n')
-            ) {
-                return null
+            val safePrefix = sanitizeTopicPart(prefix.trim('/')).ifBlank { "sunaro" }
+            val safeNode = sanitizeTopicPart(
+                nodeId.replace(Regex("[/+#\\u0000\\r\\n\\s]+"), "")
+            ).ifBlank { "default" }
+            val candidate = "$safePrefix/$safeNode/set"
+            return candidate.takeIf { isValidPublishTopic(it) }
+        }
+
+        private fun isValidPublishTopic(candidate: String): Boolean {
+            if (candidate.isBlank()) return false
+            if (candidate.any { it == '+' || it == '#' || it == '\u0000' || it == '\r' || it == '\n' }) return false
+            if (hasUnpairedSurrogate(candidate)) return false
+            return candidate.toByteArray(Charsets.UTF_8).size in 1..MAX_UTF8_BYTES
+        }
+
+        private fun sanitizeTopicPart(value: String): String {
+            val sb = StringBuilder(value.length)
+            var i = 0
+            while (i < value.length) {
+                val c = value[i]
+                when {
+                    c.isHighSurrogate() -> {
+                        if (i + 1 < value.length && value[i + 1].isLowSurrogate()) {
+                            sb.append(c).append(value[i + 1])
+                            i += 2
+                            continue
+                        }
+                    }
+                    c.isLowSurrogate() -> Unit
+                    c == '\u0000' || c == '\r' || c == '\n' -> Unit
+                    else -> sb.append(c)
+                }
+                i++
             }
-            return candidate
+            return sb.toString()
+        }
+
+        private fun hasUnpairedSurrogate(value: String): Boolean {
+            var i = 0
+            while (i < value.length) {
+                val c = value[i]
+                if (c.isHighSurrogate()) {
+                    if (i + 1 >= value.length || !value[i + 1].isLowSurrogate()) return true
+                    i += 2
+                } else if (c.isLowSurrogate()) {
+                    return true
+                } else {
+                    i++
+                }
+            }
+            return false
+        }
+
+        private fun validateMqttString(text: String, label: String, allowNul: Boolean) {
+            if (!allowNul && text.indexOf('\u0000') >= 0) {
+                throw IllegalArgumentException("MQTT $label 不能包含空字符")
+            }
+            if (hasUnpairedSurrogate(text)) {
+                throw IllegalArgumentException("MQTT $label 包含无效的 UTF-16 代理项")
+            }
+            if (text.toByteArray(Charsets.UTF_8).size > MAX_UTF8_BYTES) {
+                throw IllegalArgumentException("MQTT $label 超过 65535 字节上限")
+            }
         }
 
         internal fun encodeConnectPacket(clientId: String, username: String, password: String): ByteArray {
+            validateMqttString(clientId, "clientId", allowNul = false)
+            val hasUser = username.isNotEmpty()
+            val hasPass = hasUser && password.isNotEmpty()
+            if (hasUser) validateMqttString(username, "username", allowNul = false)
+            if (hasPass) validateMqttString(password, "password", allowNul = true)
             val body = ByteArrayOutputStream()
             writeUtf8(body, "MQTT")
             body.write(4) // Protocol Level 4 (MQTT 3.1.1)
             var flags = 0x02 // Clean Session
-            val hasUser = username.isNotEmpty()
-            val hasPass = hasUser && password.isNotEmpty()
             if (hasUser) flags = flags or 0x80
             if (hasPass) flags = flags or 0x40
             body.write(flags)
@@ -203,6 +262,7 @@ class MqttAdapter internal constructor(
         }
 
         internal fun encodePublishPacket(topic: String, payload: ByteArray): ByteArray {
+            validateMqttString(topic, "topic", allowNul = false)
             val body = ByteArrayOutputStream()
             writeUtf8(body, topic)
             body.write(payload)
@@ -211,12 +271,14 @@ class MqttAdapter internal constructor(
 
         private fun writeUtf8(out: ByteArrayOutputStream, text: String) {
             val bytes = text.toByteArray(Charsets.UTF_8)
+            require(bytes.size <= MAX_UTF8_BYTES) { "MQTT UTF-8 字符串超过 65535 字节上限" }
             out.write((bytes.size shr 8) and 0xFF)
             out.write(bytes.size and 0xFF)
             out.write(bytes)
         }
 
         private fun wrapFixedHeader(packetType: Int, variableAndPayload: ByteArray): ByteArray {
+            require(variableAndPayload.size <= MAX_REMAINING_LENGTH) { "MQTT 报文超过剩余长度上限" }
             val out = ByteArrayOutputStream()
             out.write(packetType)
             var x = variableAndPayload.size

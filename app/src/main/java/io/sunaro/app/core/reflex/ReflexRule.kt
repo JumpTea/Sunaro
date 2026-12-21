@@ -2,6 +2,7 @@
 package io.sunaro.app.core.reflex
 
 import io.sunaro.app.core.actuator.ActionCommand
+import io.sunaro.app.core.bus.SafeDoubleSerializer
 import kotlinx.serialization.Serializable
 import kotlin.math.abs
 
@@ -18,7 +19,8 @@ enum class CompareOp {
         LT -> actual < threshold
         GE -> actual >= threshold
         LE -> actual <= threshold
-        EQ -> abs(actual - threshold) < 1e-6
+        EQ -> !actual.isNaN() && !threshold.isNaN() &&
+            (actual == threshold || abs(actual - threshold) < 1e-6)
     }
 }
 
@@ -26,6 +28,7 @@ enum class CompareOp {
 data class RuleCondition(
     val key: String,
     val op: CompareOp,
+    @Serializable(with = SafeDoubleSerializer::class)
     val threshold: Double,
     val tunedParam: String? = null,
     val requireTag: Map<String, String> = emptyMap()

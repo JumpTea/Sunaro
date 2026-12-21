@@ -13,7 +13,10 @@ internal data class AppStep(val tool: NimTool, val target: String, val text: Str
     val mailVersion: String? = null
 ) {
     fun valid() = (mailVersion == null || start != null && mailVersion.length == 44) &&
-        text.length <= 2000 && (start == null ||
+        text.length <= 2000 &&
+        text.none { (it.isISOControl() && it !in "\t\n\r") || isBidiControlChar(it) } &&
+        runCatching { text.encodeToByteArray(throwOnInvalidSequence = true) }.isSuccess &&
+        (start == null ||
         tool == NimTool.CALENDAR && start in 1..Long.MAX_VALUE - 60 * LetterPolicy.MINUTE) && when (tool) {
         NimTool.EMAIL -> MailDraft.validAddress(target) && text.isNotBlank() && MailDraft(target, "", text).validBody
         NimTool.PHONE, NimTool.SMS -> target.matches(Regex("""\+?[0-9]{3,15}""")) &&
@@ -33,7 +36,7 @@ internal data class AppStep(val tool: NimTool, val target: String, val text: Str
                 .putExtra(Intent.EXTRA_TEXT, text)
             NimTool.PHONE -> Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", target, null))
             NimTool.CALENDAR -> Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
-                .putExtra(CalendarContract.Events.TITLE, text.lineSequence().first().take(100))
+                .putExtra(CalendarContract.Events.TITLE, calendarTitle(text))
                 .putExtra(CalendarContract.Events.DESCRIPTION, text).apply {
                     start?.let {
                         putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, it)

@@ -57,23 +57,32 @@ internal object VisualMaterial {
 
     fun readPages(count: Int, prior: String, parts: (Int) -> List<String>): ProjectDocument {
         if (count > MAX_PDF_PAGES) throw ProjectDocument.TooManyPages(MAX_PDF_PAGES)
+        require(count >= 0) { "page count must not be negative" }
         val missing = mutableListOf<Int>()
-        val text = buildString {
-            for (i in 0 until count) {
-                if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException()
-                val blocks = parts(i)
-                if (blocks.none { it.isNotBlank() }) {
-                    missing += i + 1
-                    continue
-                }
-                appendLine("[PDF ${i + 1}]")
-                for (block in blocks) {
-                    val normalized = readingText(block)
-                    if (normalized.length > ProjectDocument.MAX_BYTES - length) throw ProjectDocument.OutputTooLarge()
-                    appendLine(normalized)
-                }
+        val builder = StringBuilder()
+        var usedBytes = 0
+        fun appendChecked(value: String) {
+            if (value.length > ProjectDocument.MAX_BYTES - usedBytes - 1) throw ProjectDocument.OutputTooLarge()
+            val bytes = value.toByteArray(Charsets.UTF_8).size + 1
+            if (bytes > ProjectDocument.MAX_BYTES - usedBytes) throw ProjectDocument.OutputTooLarge()
+            usedBytes += bytes
+            builder.append(value)
+            builder.append('\n')
+        }
+        for (i in 0 until count) {
+            if (Thread.currentThread().isInterrupted) throw java.io.InterruptedIOException()
+            val blocks = parts(i)
+            if (blocks.none { it.isNotBlank() }) {
+                missing += i + 1
+                continue
+            }
+            appendChecked("[PDF ${i + 1}]")
+            for (block in blocks) {
+                val normalized = readingText(block)
+                appendChecked(normalized)
             }
         }
+        val text = builder.toString()
         if (text.isBlank()) throw NeedsPagePreview(ProjectDocument.PreviewMeta.scannedPdf(missing))
         return ProjectDocument.read(extractedText(text).byteInputStream(), "text/plain", prior, missing)
     }
@@ -81,7 +90,9 @@ internal object VisualMaterial {
     private fun renderer(resolver: ContentResolver, uri: Uri): PdfRenderer {
         val file = requireNotNull(resolver.openFileDescriptor(uri, "r"))
         try {
-            if (file.statSize !in 1L..MAX_PDF_BYTES) throw ProjectDocument.PdfTooLarge(MAX_PDF_BYTES)
+            val size = file.statSize
+            if (size > MAX_PDF_BYTES) throw ProjectDocument.PdfTooLarge(MAX_PDF_BYTES)
+            if (size < 0L) throw SourceUnavailable()
             return PdfRenderer(file)
         } catch (e: Throwable) {
             file.close()
@@ -148,7 +159,8 @@ internal object VisualMaterial {
                 options.inSampleSize *= 2
             }
             val bitmap = try {
-                requireNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) })
+                resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+                    ?: throw SourceUnavailable()
             } catch (_: OutOfMemoryError) {
                 throw PreviewTooLarge()
             } catch (_: SecurityException) {
@@ -217,7 +229,7 @@ internal object VisualMaterial {
                         is BrainChunk.Token -> appendWithinLimit(answer, chunk.text, MAX_RESPONSE_CHARS)
                         is BrainChunk.Error -> {
                             error = chunk.message
-                            true
+                            false
                         }
                         BrainChunk.Done -> {
                             done = true
@@ -229,18 +241,20 @@ internal object VisualMaterial {
         }
         val capped = answer.length >= MAX_RESPONSE_CHARS
         if (error != null || answer.isBlank() || !done && !capped) throw IllegalStateException("视觉回复不完整")
-        answer.toString().dropLastWhile(Char::isHighSurrogate)
+        val reply = answer.toString().dropLastWhile(Char::isHighSurrogate)
+        if (reply.isBlank()) throw IllegalStateException("视觉回复不完整")
+        reply
     }
 
     /** Append up to [limit] UTF-16 chars. Returns false as soon as the response budget is full. */
     internal fun appendWithinLimit(target: StringBuilder, chunk: String, limit: Int = MAX_RESPONSE_CHARS): Boolean {
+        if (limit <= 0 || target.length >= limit) return false
         val remaining = limit - target.length
-        if (remaining <= 0) return false
         val count = minOf(remaining, chunk.length)
         if (count > 0) target.append(chunk, 0, count)
         return target.length < limit
     }
 
     internal fun cappedReply(text: String, limit: Int = MAX_RESPONSE_CHARS): String =
-        text.take(limit).dropLastWhile(Char::isHighSurrogate)
+        if (limit <= 0) "" else text.take(limit).dropLastWhile(Char::isHighSurrogate)
 }

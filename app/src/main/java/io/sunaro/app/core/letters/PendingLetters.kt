@@ -34,20 +34,28 @@ internal data class PendingLetters(
     }
 
     fun valid(box: Mailbox, time: Long, access: LetterAccess, exists: (String) -> Boolean): Boolean =
-        remaining.size in 1..2 && remaining.all { it.isNotBlank() && it.length <= 360 } &&
-            started > 0 && time - started in 0..MAX_AGE && due - started in 1..MAX_AGE &&
+        remaining.size in 1..2 && remaining.all(::cleanText) &&
+            (suggestedList.isEmpty() || cleanText(suggestedList)) &&
+            started > 0 && time >= started && time - started <= MAX_AGE &&
+            due > started && due - started <= MAX_AGE &&
             maxOf(due, time) <= expiresAt &&
             access.enabled && grant.sameSources(access) && sources.all { access.watchesHome && exists(it) } &&
-            (!proactive || (!box.paused && LetterPolicy.daytime(time) == time)) &&
+            (!proactive || (!box.paused &&
+                runCatching { LetterPolicy.daytime(time) }.getOrNull() == time)) &&
             box.messages.lastOrNull { it.taskId.isEmpty() }?.dispatch == id && currentThread(box)
+
+    private fun cleanText(text: String) = text.isNotBlank() && text.length <= 360 &&
+        text.none(Char::isISOControl) && cleanLetterText(text) == text &&
+        runCatching { text.encodeToByteArray(throwOnInvalidSequence = true) }.isSuccess
 
     /** No catch-up burst after sleep. Even a late worker only delivers one letter. */
     fun advance(box: Mailbox, now: Long): Mailbox {
-        if (now < due) return box
-        val text = remaining.first()
+        if (now < due || remaining.isEmpty()) return box
+        val text = cleanLetterText(remaining.first())
         val last = remaining.size == 1
+        val list = if (last) cleanLetterText(suggestedList).takeIf { it.isNotBlank() }.orEmpty() else ""
         val line = Letter(text, now, proactive = proactive, thread = thread, offer = offer.takeIf { last },
-            fromHome = sources.isNotEmpty(), dispatch = id, suggestedList = suggestedList.takeIf { last }.orEmpty())
+            fromHome = sources.isNotEmpty(), dispatch = id, suggestedList = list)
         val next = if (last) null else copy(due = nextTime(now, text), remaining = remaining.drop(1))
         val notes = if (thread.isEmpty()) box.thoughts else box.thoughts.map {
             if (it.id != thread) it else it.copy(answer = it.answer + "\n" + text, updated = now)
@@ -59,7 +67,37 @@ internal data class PendingLetters(
         private const val MAX_AGE = 30 * LetterPolicy.MINUTE
 
         // Give the recipient a chance to respond. A new turn invalidates the outstanding delivery.
-        fun nextTime(now: Long, text: String) = now + 1_850L + text.length.coerceAtMost(70) * 55L
+        fun nextTime(now: Long, text: String): Long {
+            val delay = 1_850L + text.length.coerceAtMost(70) * 55L
+            return if (now > Long.MAX_VALUE - delay) Long.MAX_VALUE else now + delay
+        }
+    }
+}
+
+internal fun isUnicodeSeparator(c: Char) = c == '\u2028' || c == '\u2029'
+
+/** Drops forbidden controls/FORMAT/separators and malformed surrogates, keeping ordinary line breaks. */
+internal fun cleanLetterText(text: String): String = buildString(text.length) {
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        when {
+            c.isHighSurrogate() -> {
+                if (i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+                    val type = Character.getType(Character.toCodePoint(c, text[i + 1]))
+                    if (type != Character.FORMAT.toInt() && type != Character.LINE_SEPARATOR.toInt() &&
+                        type != Character.PARAGRAPH_SEPARATOR.toInt()) append(c).append(text[i + 1])
+                    i += 2
+                } else i++
+            }
+            c.isLowSurrogate() -> i++
+            c.isISOControl() && c !in "\r\n\t" -> i++
+            c.category == CharCategory.FORMAT || isUnicodeSeparator(c) -> i++
+            else -> {
+                append(c)
+                i++
+            }
+        }
     }
 }
 
@@ -77,17 +115,19 @@ internal fun Mailbox.receiveFirst(
     thought: Thought? = null,
     expiresAt: Long = Long.MAX_VALUE
 ): Mailbox {
-    val first = reply.lines.firstOrNull() ?: return this
+    val lines = reply.lines.map(::cleanLetterText).filter { it.isNotBlank() }.take(3)
+    val first = lines.firstOrNull() ?: return this
+    val checklist = cleanLetterText(reply.checklist).takeIf { it.isNotBlank() }.orEmpty()
     val thread = thought?.id.orEmpty()
     val homes = sources.filter { it.isNotBlank() }.distinct()
     val dispatch = UUID.randomUUID().toString()
-    val pending = if (reply.lines.size == 1) null else PendingLetters(
-        dispatch, PendingLetters.nextTime(time, first), time, reply.lines.drop(1).take(2),
+    val pending = if (lines.size == 1) null else PendingLetters(
+        dispatch, PendingLetters.nextTime(time, first), time, lines.drop(1).take(2),
         proactive, grant, homes, thread, thought?.linked.orEmpty(), reply.offer,
-        suggestedList = reply.checklist, expiresAt = expiresAt
+        suggestedList = checklist, expiresAt = expiresAt
     )
     val line = Letter(first, time, proactive = proactive, thread = thread,
         offer = reply.offer.takeIf { pending == null }, dispatch = dispatch, fromHome = homes.isNotEmpty(),
-        suggestedList = reply.checklist.takeIf { pending == null }.orEmpty())
+        suggestedList = checklist.takeIf { pending == null }.orEmpty())
     return append(listOf(line)).copy(unread = true, pending = pending)
 }

@@ -94,14 +94,16 @@ internal class MobileHub(
         )
         val deadline = listOfNotNull(
             inbox.nextExpiration(), details.handled?.expiresAt,
-            config.muted?.takeIf { it.fresh(now()) }?.let { it.at + AudioUndo.RESTORE_WINDOW + 1 },
-            reflex.nextRefresh(elapsed())?.plus(now())
+            config.muted?.takeIf { it.fresh(now()) }?.let {
+                addFuture(it.at, AudioUndo.RESTORE_WINDOW + 1)
+            },
+            reflex.nextRefresh(elapsed())?.let { wait -> addFuture(now(), wait) }
         ).minOrNull()
         if (expiryAt != deadline) {
             expiryAt = deadline
             cleanup?.cancel()
             cleanup = if (deadline == null) null else scope.launch(dispatcher) {
-                delay((deadline - now()).coerceAtLeast(1))
+                delay(waitWithin(deadline, now()))
                 locked { expiryAt = null; cleanup = null; reconcile() }
             }
         }
@@ -120,7 +122,9 @@ internal class MobileHub(
         failed = !store.write(FILE, HubConfig.serializer(), next)
         if (failed && revoke) {
             // An old, more permissive snapshot must not regain authority on restart.
-            runCatching { store.fileFor(DENIED).createNewFile() }
+            val marker = store.fileFor(DENIED)
+            val marked = runCatching { marker.exists() || marker.createNewFile() }.getOrDefault(false)
+            if (!marked) runCatching { store.delete(FILE) }
         } else if (!failed && store.exists(DENIED)) {
             failed = !store.delete(DENIED)
         }
@@ -163,6 +167,7 @@ internal class MobileHub(
             }
             Scene.AUDIO -> reflex.reset(scene)
             Scene.MEDIA -> player.cancel()
+            Scene.LEARNING -> if (!enabled) reflex.forgetSample()
             Scene.FOLLOW -> {
                 inbox.forgetFollow()
                 details.clear()
@@ -299,5 +304,21 @@ internal class MobileHub(
     private companion object {
         const val FILE = "mobile_hub_v1"
         const val DENIED = "mobile_hub_revoked"
+
+        fun addFuture(base: Long, delta: Long): Long? = try {
+            Math.addExact(base, delta)
+        } catch (_: ArithmeticException) {
+            null
+        }
+
+        fun waitWithin(deadline: Long, now: Long): Long {
+            if (deadline <= now) return 1L
+            val wait = try {
+                Math.subtractExact(deadline, now)
+            } catch (_: ArithmeticException) {
+                Long.MAX_VALUE
+            }
+            return wait.coerceAtLeast(1L)
+        }
     }
 }

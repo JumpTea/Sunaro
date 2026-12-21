@@ -46,7 +46,7 @@ internal fun readDeviceState(context: Context): DeviceState {
     }.getOrNull()
     val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
     val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-    val power = context.getSystemService(PowerManager::class.java)
+    val power = runCatching { context.getSystemService(PowerManager::class.java) }.getOrNull()
     val memory = runCatching {
         context.getSystemService(ActivityManager::class.java)?.let { manager ->
             ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }

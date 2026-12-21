@@ -38,16 +38,17 @@ class RuleBook(private val store: JsonStore) {
     fun seedIfEmpty(factoryRules: List<ReflexRule>): Unit = synchronized(lock) {
         val current = _state.value
         if (current.seeded || factoryRules.isEmpty()) return
+        val uniqueRules = factoryRules.distinctBy { it.id }
         val snapshot = RuleSnapshot(
             version = 1,
-            rules = factoryRules,
+            rules = uniqueRules,
             reason = "factory"
         )
         updateState(
             current.copy(
                 version = 1,
                 seeded = true,
-                rules = factoryRules,
+                rules = uniqueRules,
                 snapshots = listOf(snapshot)
             )
         )
@@ -57,14 +58,41 @@ class RuleBook(private val store: JsonStore) {
         if (proposal.patches.isEmpty()) {
             return Result.failure(IllegalArgumentException("提案至少需要包含一条规则补丁"))
         }
+        if (proposal.patches.size > MAX_PATCHES) {
+            return Result.failure(IllegalArgumentException("提案包含过多规则补丁"))
+        }
         val current = _state.value
-        if (proposal.id.isBlank() || current.proposals.any { it.id == proposal.id } ||
+        if (!validRuleId(proposal.id) || current.proposals.any { it.id == proposal.id } ||
             !validChanges(current.rules, proposal.patches)) {
             return Result.failure(IllegalArgumentException("提案包含无效的规则补丁定义"))
         }
-        val enforced = proposal.copy(status = ProposalStatus.PENDING)
-        val deduped = current.proposals + enforced
-        if (!updateState(current.copy(proposals = deduped.takeLast(MAX_PROPOSALS)))) {
+        val enforced = proposal.copy(
+            title = proposal.title.safeSingleLine(MAX_TITLE_LENGTH),
+            rationale = proposal.rationale.safeSingleLine(MAX_RATIONALE_LENGTH),
+            status = ProposalStatus.PENDING
+        )
+        val combined = current.proposals + enforced
+        val nextProposals = when {
+            combined.size <= MAX_PROPOSALS -> combined
+            else -> {
+                val overflow = combined.size - MAX_PROPOSALS
+                val remaining = combined.toMutableList()
+                // Prefer evicting oldest already-decided proposals; never silently drop PENDING ones.
+                var removed = 0
+                val iterator = remaining.iterator()
+                while (iterator.hasNext() && removed < overflow) {
+                    if (iterator.next().status != ProposalStatus.PENDING) {
+                        iterator.remove()
+                        removed++
+                    }
+                }
+                if (removed < overflow) {
+                    return Result.failure(IllegalStateException("待审批提案已达上限，请先处理已有提案"))
+                }
+                remaining
+            }
+        }
+        if (!updateState(current.copy(proposals = nextProposals))) {
             return Result.failure(IllegalStateException("提案未能保存，请检查可用空间"))
         }
         Result.success(enforced)
@@ -81,7 +109,7 @@ class RuleBook(private val store: JsonStore) {
             reason = "before:${target.title}"
         )
         val nextRules = applyPatches(current.rules, target.patches)
-        val nextVersion = current.version + 1
+        val nextVersion = nextVersionOrNull(current.version) ?: return false
         val nextProposals = current.proposals.map {
             if (it.id == proposalId) it.copy(status = ProposalStatus.APPROVED) else it
         }
@@ -114,9 +142,10 @@ class RuleBook(private val store: JsonStore) {
             reason = "pre-rollback->v$targetVersion"
         )
         val nextSnapshots = current.appendSnapshot(backup)
+        val nextVersion = nextVersionOrNull(current.version) ?: return false
         updateState(
             current.copy(
-                version = current.version + 1,
+                version = nextVersion,
                 rules = snap.rules,
                 snapshots = nextSnapshots
             )
@@ -136,14 +165,18 @@ class RuleBook(private val store: JsonStore) {
             if (it.id == ruleId) it.copy(state = newState) else it
         }
         val nextSnapshots = current.appendSnapshot(backup)
+        val nextVersion = nextVersionOrNull(current.version) ?: return false
         updateState(
             current.copy(
-                version = current.version + 1,
+                version = nextVersion,
                 rules = nextRules,
                 snapshots = nextSnapshots
             )
         )
     }
+
+    private fun nextVersionOrNull(current: Int): Int? =
+        if (current == Int.MAX_VALUE) null else current + 1
 
     private fun RuleBookState.appendSnapshot(backup: RuleSnapshot) =
         (snapshots.filterNot { it.version == backup.version } + backup).takeLast(MAX_SNAPSHOTS)
@@ -151,7 +184,7 @@ class RuleBook(private val store: JsonStore) {
     private fun validChanges(current: List<ReflexRule>, patches: List<RulePatch>): Boolean {
         if (patches.isEmpty() || patches.map { it.ruleId }.distinct().size != patches.size) return false
         return patches.all { patch ->
-            if (patch.ruleId.isBlank()) return@all false
+            if (!validRuleId(patch.ruleId)) return@all false
             val prior = current.firstOrNull { it.id == patch.ruleId }
             when (patch.op) {
                 PatchOp.ADD, PatchOp.MODIFY -> {
@@ -160,13 +193,30 @@ class RuleBook(private val store: JsonStore) {
                         else prior != null && prior.state == rule.state
                     matchesOperation && rule.id == patch.ruleId && rule.actions.isNotEmpty() &&
                         rule.cooldownMs >= 0 && rule.topic.isNotBlank() && rule.condition.threshold.isFinite() &&
-                        rule.actions.all { it.target.startsWith("l1.") && it.verb.isNotBlank() }
+                        rule.condition.key.isNotBlank() && rule.condition.key.none { it.isISOControl() } &&
+                        rule.actions.all { validL1Target(it.target) && validVerb(it.verb) }
                 }
-                PatchOp.DORMANT -> prior?.state == RuleState.ACTIVE
-                PatchOp.WAKE -> prior?.state == RuleState.DORMANT
+                PatchOp.DORMANT -> patch.rule == null && prior?.state == RuleState.ACTIVE
+                PatchOp.WAKE -> patch.rule == null && prior?.state == RuleState.DORMANT
             }
         }
     }
+
+    private fun validRuleId(id: String): Boolean {
+        if (id.isBlank() || id.length > MAX_ID_LENGTH) return false
+        if ('/' in id || '\\' in id || ".." in id) return false
+        return id.none { it.isISOControl() }
+    }
+
+    private fun validL1Target(target: String): Boolean {
+        if (!target.startsWith("l1.")) return false
+        val actuator = target.substring(3)
+        if (actuator.isBlank() || target.contains("..")) return false
+        return actuator.all { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }
+    }
+
+    private fun validVerb(verb: String): Boolean =
+        verb.isNotBlank() && verb.none { it.isISOControl() }
 
     private fun applyPatches(current: List<ReflexRule>, patches: List<RulePatch>): List<ReflexRule> {
         val map = LinkedHashMap<String, ReflexRule>()
@@ -198,5 +248,9 @@ class RuleBook(private val store: JsonStore) {
         private const val STORE_NAME = "rulebook"
         private const val MAX_SNAPSHOTS = 20
         private const val MAX_PROPOSALS = 30
+        private const val MAX_PATCHES = 64
+        private const val MAX_ID_LENGTH = 200
+        private const val MAX_TITLE_LENGTH = 160
+        private const val MAX_RATIONALE_LENGTH = 1000
     }
 }

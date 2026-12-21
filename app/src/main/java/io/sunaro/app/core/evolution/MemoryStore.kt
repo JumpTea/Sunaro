@@ -54,23 +54,44 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
         var shouldTriggerDream = false
         synchronized(lock) {
             if (!access().shares(scope)) return
-            if (workingWindow.size >= WORKING_CAP) workingWindow.removeFirst()
+            val beforeProfile = _profile.value
+            val beforeTurns = turnsSinceConsolidation
+            val evicted = if (workingWindow.size >= WORKING_CAP) workingWindow.removeFirst() else null
             workingWindow.addLast(WorkingTurn(userText, assistantText, moodKey, sourceScope = scope))
-            turnsSinceConsolidation++
+            turnsSinceConsolidation = if (turnsSinceConsolidation == Int.MAX_VALUE) Int.MAX_VALUE else turnsSinceConsolidation + 1
 
-            if (inferHabits) reinforceHabits(userText)
+            try {
+                if (inferHabits) reinforceHabits(userText)
 
-            if (turnsSinceConsolidation >= CONSOLIDATE_EVERY) {
-                consolidateInternal()
-                turnsSinceConsolidation = 0
+                if (turnsSinceConsolidation >= CONSOLIDATE_EVERY) {
+                    consolidateInternal()
+                    turnsSinceConsolidation = 0
+                }
+                decayInternal()
+                val latest = _profile.value
+                val nextPending = if (latest.pendingTurnsCount == Int.MAX_VALUE) Int.MAX_VALUE else latest.pendingTurnsCount + 1
+                val next = latest.copy(
+                    pendingTurnsCount = nextPending,
+                    version = nextVersion(latest.version)
+                )
+                if (store.write(STORE_NAME, MemoryProfile.serializer(), next)) {
+                    _profile.value = next
+                    if (nextPending >= DREAM_TURN_THRESHOLD) {
+                        shouldTriggerDream = true
+                    }
+                } else {
+                    _profile.value = beforeProfile
+                    turnsSinceConsolidation = beforeTurns
+                    workingWindow.removeLastOrNull()
+                    if (evicted != null) workingWindow.addFirst(evicted)
+                }
+            } catch (t: Throwable) {
+                _profile.value = beforeProfile
+                turnsSinceConsolidation = beforeTurns
+                workingWindow.removeLastOrNull()
+                if (evicted != null) workingWindow.addFirst(evicted)
+                throw t
             }
-            decayInternal()
-            val nextPending = _profile.value.pendingTurnsCount + 1
-            _profile.value = _profile.value.copy(pendingTurnsCount = nextPending, version = _profile.value.version + 1)
-            if (nextPending >= DREAM_TURN_THRESHOLD) {
-                shouldTriggerDream = true
-            }
-            persistLocked()
         }
         if (shouldTriggerDream) {
             onDreamThresholdReached?.invoke()
@@ -93,7 +114,7 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
     /** Never derive a preference from the camera or supply a whole profile with a photo. */
     internal fun livePreferences(question: String): List<String> {
         val shared = sharedProfile("MAIN") ?: return emptyList()
-        val terms = question.lowercase().windowed(2).filter { it.all(Char::isLetterOrDigit) }.distinct().take(64)
+        val terms = twoGramTerms(question, requireLetterOrDigit = true)
         return shared.facts.asSequence()
             .filter { it.sourceScope == "USER" || it.category in setOf("preference", "偏好") }
             .filter { fact -> terms.any { fact.summary.contains(it, true) } }
@@ -102,26 +123,34 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
     }
 
     fun reinforce(key: String, value: String, delta: Double = 0.15) = synchronized(lock) {
+        val before = _profile.value
         reinforceInternal(key, value, delta)
-        persistLocked()
+        val next = _profile.value
+        if (next != before && !store.write(STORE_NAME, MemoryProfile.serializer(), next)) {
+            _profile.value = before
+        }
     }
 
     fun decay(factor: Double = 0.995) = synchronized(lock) {
+        val before = _profile.value
         decayInternal(factor)
-        persistLocked()
+        val next = _profile.value
+        if (next != before && !store.write(STORE_NAME, MemoryProfile.serializer(), next)) {
+            _profile.value = before
+        }
     }
 
     fun editFact(id: String?, value: String): Boolean = synchronized(lock) {
-        val summary = value.trim().take(160)
+        val summary = value.safeSingleLine(MAX_FACT_SUMMARY)
         if (summary.isBlank()) return false
         val p = _profile.value
         if (id != null && p.facts.none { it.id == id }) return false
         val fact = LongTermFact(id ?: java.util.UUID.randomUUID().toString(), "手动保存", summary, 1.0, "USER")
         val others = p.facts.filterNot { it.id == id || it.summary == summary }
-        if (others.count { it.sourceScope == "USER" } >= MAX_FACTS) return false
+        if (others.size >= MAX_FACTS) return false
         val next = p.copy(facts = (listOf(fact) + others.sortedByDescending { it.sourceScope == "USER" }).take(MAX_FACTS),
             forgetBefore = if (id != null) System.currentTimeMillis() else p.forgetBefore,
-            version = p.version + 1)
+            version = nextVersion(p.version))
         if (!store.write(STORE_NAME, MemoryProfile.serializer(), next)) return false
         _profile.value = next
         true
@@ -137,14 +166,14 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
         val current = _profile.value
         val next = current.facts.filterNot { it.id == factId }
         next.size == current.facts.size || commitRemoval(current.copy(
-            facts = next, version = current.version + 1, forgetBefore = System.currentTimeMillis()
+            facts = next, version = nextVersion(current.version), forgetBefore = System.currentTimeMillis()
         ))
     }
 
     fun removeTrait(traitKey: String): Boolean = synchronized(lock) {
         val current = _profile.value
         traitKey !in current.traits || commitRemoval(current.copy(
-            traits = current.traits - traitKey, version = current.version + 1
+            traits = current.traits - traitKey, version = nextVersion(current.version)
         ))
     }
 
@@ -152,12 +181,12 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
         val current = _profile.value
         val next = current.routines.filterNot { it.label == label }
         next.size == current.routines.size || commitRemoval(current.copy(
-            routines = next, version = current.version + 1, forgetBefore = System.currentTimeMillis()
+            routines = next, version = nextVersion(current.version), forgetBefore = System.currentTimeMillis()
         ))
     }
 
     fun clearAllMemory(): Boolean = synchronized(lock) {
-        val next = MemoryProfile(version = _profile.value.version + 1, forgetBefore = System.currentTimeMillis())
+        val next = MemoryProfile(version = nextVersion(_profile.value.version), forgetBefore = System.currentTimeMillis())
         if (!commitRemoval(next)) return false
         workingWindow.clear()
         turnsSinceConsolidation = 0
@@ -180,8 +209,11 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
         var merged = 0
 
         for (incoming in upserts) {
-            val norm = normalizeSummary(incoming.summary)
+            val summary = incoming.summary.safeSingleLine(MAX_FACT_SUMMARY)
+            val norm = normalizeSummary(summary)
             if (norm.isEmpty()) continue
+            val incomingConfidence = safeConfidence(incoming.confidence, DEFAULT_CONFIDENCE)
+            val category = incoming.category.safeSingleLine(MAX_CATEGORY_LENGTH)
             val existingIdx = remaining.indexOfFirst {
                 it.id == incoming.id || normalizeSummary(it.summary) == norm
             }
@@ -189,34 +221,47 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
                 val prev = remaining[existingIdx]
                 if (prev.sourceScope != incoming.sourceScope) continue
                 if (prev.sourceScope == "USER") continue
+                val prevConfidence = safeConfidence(prev.confidence, incomingConfidence)
                 remaining[existingIdx] = prev.copy(
-                    category = incoming.category.ifBlank { prev.category },
-                    summary = incoming.summary,
-                    confidence = maxOf(prev.confidence, incoming.confidence).coerceIn(0.1, 1.0),
+                    category = category.ifBlank { prev.category },
+                    summary = summary,
+                    confidence = maxOf(prevConfidence, incomingConfidence).coerceIn(0.1, 1.0),
                     updatedAt = System.currentTimeMillis()
                 )
                 merged++
             } else {
-                remaining.add(incoming)
+                remaining.add(incoming.copy(
+                    category = category,
+                    summary = summary,
+                    confidence = incomingConfidence
+                ))
                 added++
             }
         }
 
         val routineList = current.routines.toMutableList()
         for (incoming in upsertRoutines) {
-            val norm = normalizeSummary(incoming.label)
+            val label = incoming.label.safeSingleLine(MAX_ROUTINE_LABEL)
+            val norm = normalizeSummary(label)
             if (norm.isEmpty()) continue
+            val incomingConfidence = safeConfidence(incoming.confidence, DEFAULT_CONFIDENCE)
+            val windowHint = incoming.windowHint.safeSingleLine(MAX_ROUTINE_HINT)
             val existingIdx = routineList.indexOfFirst { normalizeSummary(it.label) == norm }
             if (existingIdx >= 0) {
                 val prev = routineList[existingIdx]
+                val prevConfidence = safeConfidence(prev.confidence, incomingConfidence)
                 routineList[existingIdx] = prev.copy(
-                    label = incoming.label,
-                    windowHint = incoming.windowHint.ifBlank { prev.windowHint },
-                    confidence = maxOf(prev.confidence, incoming.confidence).coerceIn(0.1, 1.0),
+                    label = label,
+                    windowHint = windowHint.ifBlank { prev.windowHint },
+                    confidence = maxOf(prevConfidence, incomingConfidence).coerceIn(0.1, 1.0),
                     updatedAt = System.currentTimeMillis()
                 )
             } else {
-                routineList.add(incoming)
+                routineList.add(incoming.copy(
+                    label = label,
+                    windowHint = windowHint,
+                    confidence = incomingConfidence
+                ))
             }
         }
 
@@ -239,7 +284,7 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
             lastDreamAt = finalRecord.timestamp,
             dreamLog = (current.dreamLog + finalRecord).takeLast(MAX_DREAM_LOG),
             pendingTurnsCount = 0,
-            version = current.version + 1
+            version = nextVersion(current.version)
         )
         if (!stillCurrent() || !store.write(STORE_NAME, MemoryProfile.serializer(), next)) return@synchronized null
         _profile.value = next
@@ -254,8 +299,8 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
         val terms = topics + specific.filter { prompt.contains(it) }
         return shared.facts.asSequence()
             .filter { it.category in setOf("preference", "偏好") ||
-                (it.sourceScope == "USER" && Regex("偏好|喜欢|倾向|偏爱").containsMatchIn(it.summary)) }
-            .filter { fact -> terms.any { fact.summary.contains(it) } && fact.summary.length <= 160 }
+                (it.sourceScope == "USER" && PREFERENCE_HINT_REGEX.containsMatchIn(it.summary)) }
+            .filter { fact -> terms.any { fact.summary.contains(it) } && fact.summary.length <= MAX_FACT_SUMMARY }
             .sortedByDescending { it.sourceScope == "USER" }
             .map { it.summary }.distinct().take(3).toList()
     }
@@ -263,7 +308,7 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
     fun promptContext(scope: String = "MAIN", query: String = ""): String {
         val p = sharedProfile(scope) ?: return ""
         if (p.facts.isEmpty() && p.traits.isEmpty() && p.routines.isEmpty() && p.episodes.isEmpty()) return ""
-        val terms = query.lowercase().windowed(2).filter { it.isNotBlank() }.distinct().take(64)
+        val terms = twoGramTerms(query, requireLetterOrDigit = false)
         val factLine = p.facts
             .sortedByDescending { f ->
                 val ageDays = (System.currentTimeMillis() - f.updatedAt).coerceAtLeast(0) / 86_400_000.0
@@ -288,20 +333,61 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
         }.trim()
     }
 
+    /** Extract up to 64 distinct 2-gram terms in order without materializing the entire windowed list. */
+    private fun twoGramTerms(text: String, requireLetterOrDigit: Boolean): List<String> {
+        if (text.length < 2) return emptyList()
+        val lower = text.lowercase()
+        val terms = LinkedHashSet<String>(64)
+        var i = 0
+        while (i < lower.length - 1 && terms.size < 64) {
+            val a = lower[i]
+            val b = lower[i + 1]
+            val keep = if (requireLetterOrDigit) {
+                a.isLetterOrDigit() && b.isLetterOrDigit()
+            } else {
+                a.isWhitespace().not() || b.isWhitespace().not()
+            }
+            if (keep) terms.add(lower.substring(i, i + 2))
+            i++
+        }
+        return terms.toList()
+    }
+
     private fun reinforceInternal(key: String, value: String, delta: Double) {
         val current = _profile.value
         val existing = current.traits[key]
         val nextTrait = if (existing == null) {
-            Trait(value = value, confidence = delta.coerceIn(0.15, 1.0), evidence = 1)
+            val baseDelta = when {
+                delta.isNaN() -> 0.15
+                delta == Double.POSITIVE_INFINITY -> 1.0
+                delta == Double.NEGATIVE_INFINITY -> 0.15
+                else -> delta
+            }
+            Trait(value = value, confidence = safeConfidence(baseDelta, 0.15).coerceIn(0.15, 1.0), evidence = 1)
         } else {
+            val base = safeConfidence(existing.confidence, 0.15)
+            val add = when {
+                delta.isNaN() -> 0.0
+                delta == Double.POSITIVE_INFINITY -> 1.0
+                delta == Double.NEGATIVE_INFINITY -> -1.0
+                else -> delta
+            }
+            val raw = base + add
+            val confidence = when {
+                raw.isNaN() -> base
+                raw == Double.POSITIVE_INFINITY -> 1.0
+                raw == Double.NEGATIVE_INFINITY -> PRUNE_THRESHOLD
+                else -> raw.coerceIn(0.1, 1.0)
+            }
+            val evidence = if (existing.evidence == Int.MAX_VALUE) Int.MAX_VALUE else existing.evidence + 1
             existing.copy(
                 value = value,
-                confidence = (existing.confidence + delta).coerceIn(0.1, 1.0),
-                evidence = existing.evidence + 1,
+                confidence = confidence,
+                evidence = evidence,
                 updatedAt = System.currentTimeMillis()
             )
         }
-        _profile.value = current.copy(traits = current.traits + (key to nextTrait), version = current.version + 1)
+        _profile.value = current.copy(traits = current.traits + (key to nextTrait), version = nextVersion(current.version))
     }
 
     private fun consolidateInternal() {
@@ -313,26 +399,35 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
         val current = _profile.value
         _profile.value = current.copy(
             episodes = (current.episodes + episode).takeLast(MAX_EPISODES),
-            version = current.version + 1
+            version = nextVersion(current.version)
         )
     }
 
     private fun decayInternal(factor: Double = 0.995) {
+        if (!factor.isFinite()) return
         val current = _profile.value
+        if (current.traits.isEmpty()) return
+        val safeFactor = factor.coerceIn(0.0, 1.0)
         val kept = current.traits.mapValues { (_, trait) ->
-            trait.copy(confidence = trait.confidence * factor)
+            val base = trait.confidence.let { if (it.isFinite()) it.coerceIn(0.0, 1.0) else 0.0 }
+            val raw = base * safeFactor
+            trait.copy(confidence = if (raw.isFinite()) raw.coerceIn(0.0, 1.0) else 0.0)
         }.filterValues { it.confidence >= PRUNE_THRESHOLD }
-        if (kept.size != current.traits.size || factor != 1.0) {
-            _profile.value = current.copy(traits = kept)
+        if (kept != current.traits) {
+            _profile.value = current.copy(traits = kept, version = nextVersion(current.version))
         }
     }
 
     private fun normalizeSummary(raw: String): String =
-        raw.trim().lowercase().replace(Regex("[\\s，。！？,.!?]+"), "")
+        raw.trim().lowercase().replace(NORMALIZE_SEPARATORS, "")
 
-    private fun persistLocked() {
-        store.write(STORE_NAME, MemoryProfile.serializer(), _profile.value)
+    private fun safeConfidence(raw: Double, fallback: Double): Double {
+        val seed = if (raw.isFinite()) raw else if (fallback.isFinite()) fallback else DEFAULT_CONFIDENCE
+        return seed.coerceIn(0.1, 1.0)
     }
+
+    private fun nextVersion(current: Int): Int =
+        if (current == Int.MAX_VALUE) Int.MAX_VALUE else current + 1
 
     companion object {
         private const val STORE_NAME = "memory_profile"
@@ -343,6 +438,13 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
         private const val MAX_FACTS = 40
         private const val MAX_ROUTINES = 16
         private const val MAX_DREAM_LOG = 10
+        private const val MAX_FACT_SUMMARY = 160
+        private const val MAX_CATEGORY_LENGTH = 80
+        private const val MAX_ROUTINE_LABEL = 160
+        private const val MAX_ROUTINE_HINT = 80
+        private const val DEFAULT_CONFIDENCE = 0.5
         private const val PRUNE_THRESHOLD = 0.1
+        private val NORMALIZE_SEPARATORS = Regex("[\\s，。！？,.!?]+")
+        private val PREFERENCE_HINT_REGEX = Regex("偏好|喜欢|倾向|偏爱")
     }
 }

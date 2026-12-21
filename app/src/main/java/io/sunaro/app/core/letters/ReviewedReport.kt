@@ -41,13 +41,14 @@ internal class ReviewedReport private constructor(
     fun excerpt(start: Int, end: Int, label: String): Evidence? {
         if (start < 0 || end > text.length || end <= start || end - start > 4000 ||
             text[start].isLowSurrogate() || text[end - 1].isHighSurrogate()) return null
-        val item = Evidence(label, text.substring(start, end).trim(), origin = origin)
+        val selected = text.substring(start, end).trim()
+        if (hasForbiddenText(selected)) return null
+        val item = Evidence(label, selected, origin = origin)
         return item.takeIf { it.valid }
     }
 
     companion object {
         private val citation = Regex("""\[S([ \t]*[+-]?\p{Nd}+[ \t]*)]""", RegexOption.IGNORE_CASE)
-        private val link = Regex("""(?:[a-z][a-z0-9+.-]*://|www\.|mailto:)[^\s\]）)〉>，。；]+""", RegexOption.IGNORE_CASE)
         fun matchingProjects(tasks: List<AgentTaskState>, current: String, item: Evidence,
             oldReference: String): List<String> {
             if (item.url.isNotEmpty() || !item.valid) return emptyList()
@@ -69,11 +70,65 @@ internal class ReviewedReport private constructor(
         }
 
         private fun prepare(task: AgentTaskState, oldReference: String): ReviewedReport? {
-            val text = citation.replace(link.replace(task.output, "")) {
-                "〔" + oldReference + " " + it.groupValues[1].trim() + "〕"
+            val reference = sanitizeVisibleText(oldReference)
+            val cleaned = removeLinks(sanitizeVisibleText(task.output))
+            val text = citation.replace(cleaned) {
+                "〔" + reference + " " + it.groupValues[1].trim() + "〕"
             }.trim()
             if (text.isBlank()) return null
             return ReviewedReport(task.id, task.version, text, task.offline)
+        }
+
+        private fun startsWithAsciiIgnoreCase(text: String, index: Int, prefix: String): Boolean {
+            if (index + prefix.length > text.length) return false
+            for (k in prefix.indices) {
+                val a = text[index + k]
+                val b = prefix[k]
+                if (a != b && a.lowercaseChar() != b.lowercaseChar()) return false
+            }
+            return true
+        }
+
+        private fun isSchemeChar(c: Char) = c in 'a'..'z' || c in 'A'..'Z' ||
+            c in '0'..'9' || c == '+' || c == '.' || c == '-'
+
+        private fun isLinkDelimiter(c: Char) = c.isWhitespace() || c in "]）)〉>，。；"
+
+        // Linear scan replacing the old unbounded scheme-star regex to avoid quadratic backtracking.
+        private fun removeLinks(text: String): String {
+            val out = StringBuilder(text.length)
+            var i = 0
+            var runEnd = -1
+            while (i < text.length) {
+                var bodyStart = -1
+                if (startsWithAsciiIgnoreCase(text, i, "mailto:")) bodyStart = i + 7
+                else if (startsWithAsciiIgnoreCase(text, i, "www.")) bodyStart = i + 4
+                else {
+                    val c = text[i]
+                    if (c in 'a'..'z' || c in 'A'..'Z') {
+                        if (runEnd <= i) {
+                            var j = i + 1
+                            while (j < text.length && isSchemeChar(text[j])) j++
+                            runEnd = j
+                        }
+                        val j = runEnd
+                        if (j + 2 < text.length && text[j] == ':' && text[j + 1] == '/' && text[j + 2] == '/')
+                            bodyStart = j + 3
+                    }
+                }
+                if (bodyStart >= 0) {
+                    var end = bodyStart
+                    while (end < text.length && !isLinkDelimiter(text[end])) end++
+                    if (end > bodyStart) {
+                        i = end
+                        runEnd = -1
+                        continue
+                    }
+                }
+                out.append(text[i])
+                i++
+            }
+            return out.toString()
         }
     }
 }

@@ -15,8 +15,8 @@ internal data class Follow(
     val reference: String,
     val changes: List<Change>
 ) {
-    val latest get() = changes.last()
-    val closed get() = latest.kind == UpdateKind.FINISHED || latest.kind == UpdateKind.CANCELLED
+    val latest get() = changes.lastOrNull()
+    val closed get() = latest?.kind == UpdateKind.FINISHED || latest?.kind == UpdateKind.CANCELLED
 }
 
 internal enum class Clash { NONE, TWO_NOTICES, BUSY, BOTH }
@@ -29,18 +29,83 @@ internal object FollowLogic {
 
     /** Pair revisions by Android notification key or a unique explicit topic in the same app/thread. */
     fun reference(item: InfoItem): String {
+        val title = fastDisplayTitle(item.title)
         val topic = anchor.findAll(item.body).singleOrNull()?.groupValues?.get(1)
-        val raw = if (topic != null && item.displayTitle().isNotBlank()) {
-            listOf(item.sourcePkg, item.displayTitle().take(160), topic)
-        } else listOf(item.sourcePkg, item.id.substringBeforeLast(':', item.id), item.displayTitle().take(160))
-        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
-            MessageDigest.getInstance("SHA-256").digest(raw.joinToString("\u0000").toByteArray())
-        )
+        val fields = if (topic != null && title.isNotBlank()) {
+            listOf(item.sourcePkg, title.take(160), topic)
+        } else listOf(item.sourcePkg, item.id.substringBeforeLast(':', item.id), title.take(160))
+        val digest = MessageDigest.getInstance("SHA-256")
+        val lengthBytes = ByteArray(4)
+        for (field in fields) {
+            val len = field.length
+            lengthBytes[0] = (len ushr 24).toByte()
+            lengthBytes[1] = (len ushr 16).toByte()
+            lengthBytes[2] = (len ushr 8).toByte()
+            lengthBytes[3] = len.toByte()
+            digest.update(lengthBytes)
+            val buffer = ByteArray(len * 2)
+            var offset = 0
+            for (ch in field) {
+                val code = ch.code
+                buffer[offset++] = (code ushr 8).toByte()
+                buffer[offset++] = code.toByte()
+            }
+            digest.update(buffer)
+        }
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest.digest())
     }
+
+    // Mirrors InfoModels.stripCountSuffixes in linear time so long repeated suffixes cannot
+    // trigger quadratic rescanning through the shared displayTitle helper.
+    private fun fastDisplayTitle(raw: String): String {
+        val clean = stripCountSuffixes(raw)
+        return if (clean.isBlank()) raw else clean
+    }
+
+    private fun stripCountSuffixes(raw: String): String {
+        var end = raw.length
+        while (true) {
+            var i = end
+            while (i > 0 && isRegexSpace(raw[i - 1])) i--
+            if (i == 0) break
+            val close = raw[i - 1]
+            if (close != ')' && close != '）') break
+            i--
+            while (i > 0 && isRegexSpace(raw[i - 1])) i--
+            if (i < 3 || raw[i - 1] != '息' || raw[i - 2] != '消' || raw[i - 3] != '新') break
+            i -= 3
+            if (i >= 2 && raw[i - 1] == '上' && raw[i - 2] == '以') i -= 2
+            if (i < 1 || raw[i - 1] != '条') break
+            i--
+            while (i > 0 && isRegexSpace(raw[i - 1])) i--
+            if (i > 0 && raw[i - 1] == '+') i--
+            val digitEnd = i
+            while (i > 0 && isCountDigit(raw[i - 1])) i--
+            if (i == digitEnd) break
+            while (i > 0 && isRegexSpace(raw[i - 1])) i--
+            if (i < 1) break
+            val open = raw[i - 1]
+            if (open != '(' && open != '（') break
+            i--
+            while (i > 0 && isRegexSpace(raw[i - 1])) i--
+            end = i
+        }
+        return raw.substring(0, end).trim()
+    }
+
+    private fun isRegexSpace(ch: Char): Boolean =
+        ch == ' ' || ch == '\t' || ch == '\n' || ch == '\u000B' || ch == '\u000C' || ch == '\r'
+
+    private fun isCountDigit(ch: Char): Boolean =
+        ch in '0'..'9' || ch in '\uFF10'..'\uFF19'
 
     fun advance(item: InfoItem, previous: Follow?, cue: Cue, now: Long): Follow? {
         val id = reference(item)
-        val prior = previous?.takeIf { it.reference == id && item.timestamp - it.latest.at in 1..DAY }
+        val prior = previous?.takeIf {
+            val last = it.latest
+            it.reference == id && last != null && item.timestamp > last.at &&
+                (last.at > Long.MAX_VALUE - DAY || item.timestamp <= last.at + DAY)
+        }
         val text = item.title + " " + item.body
         val before = prior?.latest?.to
         val time = DraftParser.parse(item, now)?.start

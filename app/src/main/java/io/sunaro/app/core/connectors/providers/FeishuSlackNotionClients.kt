@@ -209,12 +209,13 @@ abstract class BaseWorkspaceClient internal constructor(
         headers: Map<String, String> = emptyMap(),
     ): Request {
         requireOfficial(url)
-        val builder = Request.Builder()
-            .url(url)
+        val builder = Request.Builder().url(url)
+        // Caller headers are applied first so they can never override auth/accept headers.
+        for ((name, value) in headers) builder.header(name, value)
+        builder
             .header("Authorization", "Bearer $token")
             .header("Accept", "application/json")
             .get()
-        for ((name, value) in headers) builder.header(name, value)
         return builder.build()
     }
 
@@ -225,13 +226,14 @@ abstract class BaseWorkspaceClient internal constructor(
         headers: Map<String, String> = emptyMap(),
     ): Request {
         requireOfficial(url)
-        val builder = Request.Builder()
-            .url(url)
+        val builder = Request.Builder().url(url)
+        // Caller headers are applied first so they can never override auth/content-type headers.
+        for ((name, value) in headers) builder.header(name, value)
+        builder
             .header("Authorization", "Bearer $token")
             .header("Accept", "application/json")
             .header("Content-Type", "application/json; charset=utf-8")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
-        for ((name, value) in headers) builder.header(name, value)
         return builder.build()
     }
 
@@ -314,6 +316,8 @@ abstract class BaseWorkspaceClient internal constructor(
             CoreJson.parseToJsonElement(body)
         } catch (_: Exception) {
             throw ConnectorProtocolException("${provider.displayName} 返回了无法解析的响应")
+        } catch (_: StackOverflowError) {
+            throw ConnectorProtocolException("${provider.displayName} 返回了无法解析的响应")
         }
         return element as? JsonObject
             ?: throw ConnectorProtocolException("${provider.displayName} 响应格式无效")
@@ -331,25 +335,53 @@ abstract class BaseWorkspaceClient internal constructor(
     }
 }
 
-private val BEARER_SECRET = Regex("""(?i)\b(Bearer)\s+[^\s,;"'}]+""")
-private val TOKEN_FIELD_SECRET =
-    Regex("""(?i)\b(access_token|refresh_token|authorization|token|secret)\b(\s*[:=]\s*"?)[^\s,;"'}]+""")
+private const val REDACTED_PLACEHOLDER = "[redacted]"
+private const val SAFE_REDACTED_PLACEHOLDER = "[***]"
+
+private val BEARER_SECRET = Regex("""(?i)\b(Bearer)\s+("[^"]*"|'[^']*'|[^\s]+)""")
+private val TOKEN_FIELD_SECRET = Regex(
+    """(?i)\b(access_token|refresh_token|authorization|token|secret)\b(["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s]+)""",
+)
+private val CONTROL_WHITESPACE = Regex("[\\r\\n\\t]+")
+
+private fun truncateUtf16(value: String, maxLength: Int): String {
+    if (maxLength <= 0) return ""
+    if (value.length <= maxLength) return value
+    var end = maxLength
+    if (end > 0 && value[end - 1].isHighSurrogate() && value[end].isLowSurrogate()) {
+        end -= 1
+    }
+    return value.substring(0, end)
+}
 
 /** Removes any bearer/access token material from untrusted error text before surfacing it. */
 internal fun redactSecrets(raw: String, token: String?): String {
+    val placeholder = if (
+        token != null &&
+        token.isNotEmpty() &&
+        REDACTED_PLACEHOLDER.contains(token, ignoreCase = true)
+    ) {
+        SAFE_REDACTED_PLACEHOLDER
+    } else {
+        REDACTED_PLACEHOLDER
+    }
     var text = raw
     if (!token.isNullOrEmpty()) {
-        text = text.replace(token, "[redacted]")
+        text = text.replace(token, placeholder)
         val encoded = runCatching { URLEncoder.encode(token, "UTF-8") }.getOrNull()
         if (!encoded.isNullOrEmpty() && encoded != token) {
-            text = text.replace(encoded, "[redacted]")
+            text = text.replace(encoded, placeholder)
         }
     }
-    text = BEARER_SECRET.replace(text) { match -> "${match.groupValues[1]} [redacted]" }
-    text = TOKEN_FIELD_SECRET.replace(text) { match ->
-        "${match.groupValues[1]}${match.groupValues[2]}[redacted]"
+    // Redact bearer values before key/value fields so "Authorization: Bearer X" cannot
+    // leave the token material exposed after only the "Bearer" prefix is replaced.
+    text = BEARER_SECRET.replace(text) { match ->
+        "${match.groupValues[1]} $placeholder"
     }
-    return text.replace(Regex("[\\r\\n\\t]+"), " ").trim().take(160)
+    text = TOKEN_FIELD_SECRET.replace(text) { match ->
+        "${match.groupValues[1]}${match.groupValues[2]}$placeholder"
+    }
+    return truncateUtf16(text.replace(CONTROL_WHITESPACE, " ").trim(), 160)
 }
 
 // ---------------------------------------------------------------------------
@@ -449,10 +481,14 @@ class FeishuWorkspaceClient(
     }
 
     private fun ensureFeishuOk(root: JsonObject, token: String) {
-        val rawCode = root["code"].stringOrNull() ?: return
-        val numericCode = rawCode.toIntOrNull()
+        val rawCode = root["code"].stringOrNull()
+        val numericCode = rawCode?.trim()?.toIntOrNull()
         if (numericCode == 0) return
-        val codeLabel = numericCode?.toString() ?: redactSecrets(rawCode, token).take(40)
+        val codeLabel = when {
+            numericCode != null -> numericCode.toString()
+            rawCode != null -> redactSecrets(rawCode, token).take(40)
+            else -> "malformed"
+        }
         val msg = root.str("msg")?.takeIf { it.isNotBlank() }?.let { redactSecrets(it, token) }
         val detail = if (msg.isNullOrBlank()) "code=$codeLabel" else "code=$codeLabel, msg=$msg"
         throw ConnectorProtocolException("飞书接口错误：$detail")
@@ -466,7 +502,7 @@ class FeishuWorkspaceClient(
         val extracted = extractFeishuText(rawContent, msgType)
         val normalized = extracted.replace(Regex("\\s+"), " ").trim()
         val firstLine = extracted.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
-        val title = firstLine.take(80).ifBlank { "[$msgType]" }
+        val title = truncateUtf16(firstLine, 80).ifBlank { truncateUtf16("[$msgType]", 80) }
         return WorkspaceItem(
             id = id,
             provider = ConnectorProvider.FEISHU,
@@ -519,19 +555,20 @@ class FeishuWorkspaceClient(
             ?: return ""
         val title = locale.str("title").orEmpty()
         val texts = mutableListOf<String>()
-        fun walk(element: JsonElement?) {
+        fun walk(element: JsonElement?, depth: Int) {
+            if (element == null || depth > 64) return
             when (element) {
                 is JsonObject -> {
                     element.str("text")?.takeIf { it.isNotBlank() }?.let { texts.add(it) }
                     for ((key, value) in element) {
-                        if (key != "text") walk(value)
+                        if (key != "text") walk(value, depth + 1)
                     }
                 }
-                is JsonArray -> element.forEach { walk(it) }
+                is JsonArray -> element.forEach { walk(it, depth + 1) }
                 else -> Unit
             }
         }
-        walk(locale["content"])
+        walk(locale["content"], 0)
         val body = texts.filter { it.isNotBlank() }.joinToString(" ")
         return listOf(title, body).filter { it.isNotBlank() }.joinToString("\n")
     }
@@ -800,8 +837,9 @@ class NotionWorkspaceClient(
 
     private fun ensureNotionOk(root: JsonObject, token: String) {
         val objectType = root.str("object")
-        val numericStatus = root["status"].stringOrNull()?.toIntOrNull()
-        val isError = objectType == "error" || (numericStatus != null && numericStatus >= 400)
+        val numericStatus = root["status"].stringOrNull()?.trim()?.toDoubleOrNull()
+        val isError = objectType == "error" ||
+            (numericStatus != null && (numericStatus.isNaN() || numericStatus >= 400.0))
         if (!isError) return
         val code = root.str("code")?.takeIf { it.isNotBlank() }?.let { redactSecrets(it, token) }
         val message = root.str("message")?.takeIf { it.isNotBlank() }?.let { redactSecrets(it, token) }
@@ -819,7 +857,8 @@ class NotionWorkspaceClient(
         if ((obj["in_trash"] as? JsonPrimitive)?.booleanOrNull == true) return null
         val title = extractNotionTitle(obj).trim()
         val plainTexts = extractNotionPlainTexts(obj)
-        val summary = plainTexts.joinToString(" · ").take(280).ifBlank { title }
+        val summary = truncateUtf16(plainTexts.joinToString(" · "), 280)
+            .ifBlank { truncateUtf16(title, 280) }
         val parent = obj.obj("parent")
         val containerId = parent?.str("page_id")
             ?: parent?.str("database_id")
@@ -877,16 +916,32 @@ class NotionWorkspaceClient(
             obj.str("plain_text") ?: obj.obj("text")?.str("content") ?: ""
         }.orEmpty()
 
-    private fun notionRichText(text: String): JsonArray = JsonArray(
-        text.chunked(2_000).map { chunk ->
-            buildJsonObject {
-                put("type", JsonPrimitive("text"))
-                put("text", buildJsonObject {
-                    put("content", JsonPrimitive(chunk))
-                })
+    private fun notionRichText(text: String): JsonArray {
+        val chunks = mutableListOf<String>()
+        if (text.isEmpty()) {
+            chunks.add("")
+        } else {
+            var index = 0
+            while (index < text.length) {
+                var end = minOf(index + 2_000, text.length)
+                if (end < text.length && text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) {
+                    end -= 1
+                }
+                chunks.add(text.substring(index, end))
+                index = end
             }
-        },
-    )
+        }
+        return JsonArray(
+            chunks.map { chunk ->
+                buildJsonObject {
+                    put("type", JsonPrimitive("text"))
+                    put("text", buildJsonObject {
+                        put("content", JsonPrimitive(chunk))
+                    })
+                }
+            },
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------

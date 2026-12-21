@@ -32,6 +32,7 @@ internal class DeepSeekBrowser(
     }
 
     override suspend fun begin(redirect: String, state: String, challengeS256: String): HttpUrl {
+        check(pending == null) { "Authorization already pending" }
         val data = post("dsh/auth_init", buildJsonObject {
             put("code_challenge", challengeS256)
             put("code_challenge_method", "S256")
@@ -46,7 +47,7 @@ internal class DeepSeekBrowser(
         }
         val lifetime = data.getValue("expires_in").jsonPrimitive.double
         require(lifetime.isFinite() && lifetime > 0)
-        authorizationLifetimeMs = (lifetime * 1000L).toLong().coerceAtMost(120_000)
+        authorizationLifetimeMs = (lifetime * 1000L).toLong().coerceIn(1L, 120_000L)
         return destination(data, "authorize_url", "/dsh/authorize")
     }
 
@@ -157,9 +158,12 @@ internal class DeepSeekBrowser(
         fun validToken(input: String) = input.length in 1..8192 && input.all { it.code in 33..126 }
 
         fun destination(data: JsonObject, field: String, path: String): HttpUrl {
-            val url = data.getValue(field).jsonPrimitive.content.toHttpUrl()
+            val value = data[field] as? JsonPrimitive
+            require(value != null && value.isString)
+            val url = value.content.toHttpUrl()
             require(url.isHttps && url.host == "platform.deepseek.com" && url.port == 443 &&
-                url.username.isEmpty() && url.password.isEmpty() && url.fragment == null && url.encodedPath == path)
+                url.username.isEmpty() && url.password.isEmpty() && url.query == null &&
+                url.fragment == null && url.encodedPath == path)
             return url
         }
 

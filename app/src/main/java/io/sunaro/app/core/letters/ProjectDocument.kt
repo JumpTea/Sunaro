@@ -179,7 +179,7 @@ internal class ProjectDocument private constructor(
             stream: InputStream, type: String?, original: String,
             missingTextPages: List<Int> = emptyList(), limitBytes: Int = MAX_BYTES
         ): ProjectDocument {
-            require(limitBytes > 0)
+            require(limitBytes in 1..MAX_BYTES)
             return decode(stream, type, original, missingTextPages, limitBytes, truncate = true)
         }
 
@@ -203,13 +203,40 @@ internal class ProjectDocument private constructor(
                 truncated = true
                 count = trimIncompleteUtf8(bytes, limit)
             }
-            val text = bytes.decodeToString(0, count, throwOnInvalidSequence = true).removePrefix("\uFEFF")
+            val decoded = bytes.decodeToString(0, count, throwOnInvalidSequence = true).removePrefix("\uFEFF")
                 .replace("\r\n", "\n").replace('\r', '\n')
+            val text = stripInvisible(decoded)
             if (text.isBlank()) throw Empty()
             if (text.any { c -> c.isISOControl() && c !in "\n\t" } || markup.containsMatchIn(text)) throw Unsupported()
             val meta = if (truncated) PreviewMeta.truncated(limit, count, text.length)
                 else PreviewMeta.ready(count, text.length, missingTextPages, limit)
             ProjectDocument(original, pages(text), missingTextPages.toList(), meta)
+        }
+
+        /** Remove bidi/FORMAT and line/paragraph separators that previews must not carry. */
+        private fun stripInvisible(text: String): String = buildString(text.length) {
+            var i = 0
+            while (i < text.length) {
+                val c = text[i]
+                when {
+                    c.isHighSurrogate() -> {
+                        if (i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+                            val type = Character.getType(Character.toCodePoint(c, text[i + 1]))
+                            if (type != Character.FORMAT.toInt() && type != Character.LINE_SEPARATOR.toInt() &&
+                                type != Character.PARAGRAPH_SEPARATOR.toInt()) {
+                                append(c).append(text[i + 1])
+                            }
+                            i += 2
+                        } else i++
+                    }
+                    c.isLowSurrogate() -> i++
+                    c.category == CharCategory.FORMAT || isUnicodeSeparator(c) -> i++
+                    else -> {
+                        append(c)
+                        i++
+                    }
+                }
+            }
         }
 
         /** Drop only a trailing, incomplete UTF-8 sequence at a truncation boundary. */

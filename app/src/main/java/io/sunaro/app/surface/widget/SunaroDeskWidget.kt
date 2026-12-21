@@ -199,15 +199,24 @@ class SunaroDeskWidget : GlanceAppWidget() {
 
         val brandText = context.getString(R.string.widget_brand)
         val batteryText = if (snapshot.batteryPct >= 0) {
+            val safePct = snapshot.batteryPct.coerceIn(0, 100)
+            val tempText = if (snapshot.tempC.isFinite()) {
+                String.format(Locale.US, "%.1f", snapshot.tempC.coerceIn(-50.0, 150.0))
+            } else {
+                "--"
+            }
             context.getString(
                 R.string.widget_battery_fmt,
-                snapshot.batteryPct,
-                String.format(Locale.US, "%.1f", snapshot.tempC)
+                safePct,
+                tempText
             )
         } else {
             context.getString(R.string.widget_battery_pending)
         }
-        val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(snapshot.updatedAt))
+        val safeUpdatedAt = snapshot.updatedAt.coerceIn(0L, 253_402_300_799_000L)
+        val timeText = runCatching {
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(safeUpdatedAt))
+        }.getOrDefault("--:--")
         val updatedLabel = context.getString(R.string.widget_updated_fmt, timeText)
         val cardRadius = preset.shape.cardDp.dp
 
@@ -261,7 +270,7 @@ class SunaroDeskWidget : GlanceAppWidget() {
             Spacer(modifier = GlanceModifier.height(8.dp))
 
             Text(
-                text = snapshot.digestHeadline,
+                text = clipSafe(snapshot.digestHeadline, 120),
                 maxLines = 2,
                 style = TextStyle(
                     color = onSurfaceColor,
@@ -273,7 +282,7 @@ class SunaroDeskWidget : GlanceAppWidget() {
             snapshot.digestBullets.take(maxBullets).forEach { bullet ->
                 Spacer(modifier = GlanceModifier.height(4.dp))
                 Text(
-                    text = "· $bullet",
+                    text = "· ${clipSafe(bullet, 80)}",
                     maxLines = 1,
                     style = TextStyle(
                         color = mutedColor,
@@ -319,5 +328,13 @@ class SunaroDeskWidget : GlanceAppWidget() {
                 )
             }
         }
+    }
+
+    private fun clipSafe(raw: String, maxCodeUnits: Int): String {
+        if (maxCodeUnits <= 0) return ""
+        if (raw.length <= maxCodeUnits) return raw
+        var end = maxCodeUnits
+        while (end > 0 && raw[end - 1].isHighSurrogate()) end--
+        return raw.substring(0, end)
     }
 }

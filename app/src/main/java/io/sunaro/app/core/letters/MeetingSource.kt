@@ -13,20 +13,39 @@ internal object MeetingSource {
     private fun version(item: InfoItem): String {
         val digest = MessageDigest.getInstance("SHA-256")
         for (field in listOf(item.sourcePkg, item.id, item.threadKey, item.timestamp.toString(), item.title, item.body)) {
-            digest.update("${field.length}:$field".toByteArray())
+            // Length-prefixed UTF-16 code units keep distinct unpaired surrogates distinct from '?'.
+            val length = field.length
+            digest.update((length ushr 24).toByte())
+            digest.update((length ushr 16).toByte())
+            digest.update((length ushr 8).toByte())
+            digest.update(length.toByte())
+            for (ch in field) {
+                val code = ch.code
+                digest.update((code ushr 8).toByte())
+                digest.update(code.toByte())
+            }
         }
         return Base64.getEncoder().encodeToString(digest.digest())
     }
 
-    fun drafts(items: List<InfoItem>, access: InboxAccess, now: Long): List<AppStep> =
-        MailIntake.notifications(items, access).mapNotNull { (item) ->
-            if (item.handled || items.any { other ->
-                    other !== item && other.sourcePkg == item.sourcePkg &&
-                        other.normalizedThreadKey() == item.normalizedThreadKey() && other.timestamp >= item.timestamp
-                }) return@mapNotNull null
-            val meeting = DraftParser.parse(item, now) ?: return@mapNotNull null
+    fun drafts(items: List<InfoItem>, access: InboxAccess, now: Long): List<AppStep> {
+        val notices = MailIntake.notifications(items, access)
+        return notices.mapIndexedNotNull { index, (item) ->
+            if (item.handled) return@mapIndexedNotNull null
+            val shadowed = notices.withIndex().any { (otherIndex, notice) ->
+                val other = notice.item
+                otherIndex != index && !other.handled &&
+                    other.sourcePkg == item.sourcePkg &&
+                    other.normalizedThreadKey() == item.normalizedThreadKey() &&
+                    (other.timestamp > item.timestamp ||
+                        (other.timestamp == item.timestamp && (other.id < item.id ||
+                            (other.id == item.id && otherIndex < index))))
+            }
+            if (shadowed) return@mapIndexedNotNull null
+            val meeting = DraftParser.parse(item, now) ?: return@mapIndexedNotNull null
             ToolPlan.calendar(meeting).copy(mailVersion = version(item))
         }
+    }
 
     // The user may have edited the title. The source version and meeting time must still match.
     fun current(step: AppStep, items: List<InfoItem>, access: InboxAccess, now: Long) =

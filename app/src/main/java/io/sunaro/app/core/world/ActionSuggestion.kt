@@ -32,7 +32,7 @@ internal fun describeAction(a: SunaroActionDraft, nodes: List<PhysicalNode>): Ac
             }
         }
         "schedule" -> {
-            if (a.title.length > 80 || a.title.any { it.isISOControl() }) return null
+            if (!safeLabelText(a.title, 80)) return null
             when (a.verb) {
                 "alarm" -> if (a.hour in 0..23 && a.minute in 0..59)
                     "设置闹钟 %02d:%02d".format(a.hour, a.minute) + " " + a.title else null
@@ -47,9 +47,28 @@ internal fun describeAction(a: SunaroActionDraft, nodes: List<PhysicalNode>): Ac
             if (n.state["state"] in setOf("unavailable","unknown")) return null
             val op = when (a.verb) { "on" -> "开启"; "off" -> "关闭"; else -> return null }
             if (n.kind != NodeKind.SWITCH && !(n.kind == NodeKind.SCENE && a.verb == "on")) return null
+            if (!isSafeText(n.name) || !isSafeText(n.id) || !isSafeText(n.adapterId)) return null
             "$op ${n.name} · ${n.id} (${n.adapterId})"
         }
         else -> null
     }
     return label?.let { ActionSuggestion(it, a, connection) }
+}
+
+private fun safeLabelText(value: String, maxLength: Int): Boolean =
+    value.length <= maxLength && isSafeText(value)
+
+private fun isSafeText(value: String): Boolean {
+    var offset = 0
+    while (offset < value.length) {
+        val code = value.codePointAt(offset)
+        val type = Character.getType(code)
+        if (Character.isISOControl(code) || type == Character.FORMAT.toInt() ||
+            type == Character.SURROGATE.toInt() || type == Character.LINE_SEPARATOR.toInt() ||
+            type == Character.PARAGRAPH_SEPARATOR.toInt()) {
+            return false
+        }
+        offset += Character.charCount(code)
+    }
+    return true
 }

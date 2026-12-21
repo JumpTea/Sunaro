@@ -38,7 +38,7 @@ class BatteryPlugin : SunaroPlugin {
 
     private var appContext: Context? = null
     private var receiver: BroadcastReceiver? = null
-    private var lastStateSignature: Triple<Int, Int, Boolean>? = null
+    private var lastStateSignature: Triple<Int, Double, Boolean>? = null
 
     override fun defaultRules(): List<ReflexRule> = listOf(
         ReflexRule(
@@ -97,6 +97,7 @@ class BatteryPlugin : SunaroPlugin {
     )
 
     override suspend fun start(ctx: PluginContext) {
+        if (receiver != null) stop()
         ctx.tuner.declare(
             key = PARAM_HOT_C,
             default = 42.0,
@@ -150,14 +151,18 @@ class BatteryPlugin : SunaroPlugin {
     private fun emitFromIntent(ctx: PluginContext, intent: Intent) {
         val rawLevel = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-        val pct = if (rawLevel >= 0) (rawLevel * 100.0 / scale) else 0.0
+        val pct = if (rawLevel >= 0) {
+            (rawLevel.toDouble() * 100.0 / scale).coerceIn(0.0, 100.0)
+        } else {
+            0.0
+        }
         val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
-        val tempC = tempTenths / 10.0
+        val tempC = (tempTenths / 10.0).coerceIn(-50.0, 150.0)
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN)
         val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
 
-        val sig = Triple(pct.toInt(), (tempC * 2.0).toInt(), charging)
+        val sig = Triple(pct.toInt(), tempC, charging)
         if (sig == lastStateSignature) return
         lastStateSignature = sig
 

@@ -496,6 +496,20 @@ class OAuthSessionManager(
     suspend fun exchangeCode(callback: OAuthCallbackResult.Code): OAuthSessionSnapshot {
         val connectorId = callback.connectorId
         val connector = ConnectorCatalog.require(connectorId)
+        if (!isValidAuthorizationCode(callback.code)) {
+            throw OAuthException.CallbackRejected(CallbackRejectionReason.INVALID_CODE)
+        }
+        if (!OAuthPkce.isValidVerifier(callback.verifier)) {
+            throw OAuthException.CallbackRejected(CallbackRejectionReason.MALFORMED_CALLBACK, "code_verifier")
+        }
+        val validatedRedirect = try {
+            validateRedirectUri(callback.redirectUri)
+        } catch (e: IllegalArgumentException) {
+            throw OAuthException.CallbackRejected(CallbackRejectionReason.REDIRECT_URI_MISMATCH, e.message)
+        }
+        if (callback.scopes.isEmpty() || callback.scopes.any { !isValidScopeValue(it) }) {
+            throw OAuthException.CallbackRejected(CallbackRejectionReason.MALFORMED_CALLBACK, "scopes")
+        }
         val config = configFor(connectorId)
         val setup = ConnectorCatalog.setup(connector, config.clientId, config.brokerConfigured)
         if (setup.state != ConnectorSetupState.READY) throw OAuthException.ConfigurationRequired(setup)
@@ -509,7 +523,7 @@ class OAuthSessionManager(
             tokenEndpoint = connector.tokenEndpoint,
             code = callback.code,
             codeVerifier = callback.verifier,
-            redirectUri = callback.redirectUri,
+            redirectUri = validatedRedirect,
         )
         val response = try {
             transport.exchange(request)
@@ -970,10 +984,16 @@ class OAuthSessionManager(
     }
 
     private fun sanitizeDescription(value: String): String =
-        value.filter { !it.isISOControl() }.take(512)
+        value.filter {
+            !it.isISOControl() && !Character.isSurrogate(it) &&
+                Character.getType(it).toByte() != Character.FORMAT
+        }.take(512)
 
     private fun isValidAuthorizationCode(code: String): Boolean =
         code.length in 1..4096 && code.all { it.code in 0x21..0x7E }
+
+    private fun isValidScopeValue(scope: String): Boolean =
+        scope.length in 1..512 && scope.all { it.code in 0x21..0x7E }
 
     private fun grantFromResponse(
         response: OAuthTokenResponse,
@@ -1004,8 +1024,17 @@ class OAuthSessionManager(
                 throw OAuthTransportException("invalid_token_response", "refresh_token_expires_in is out of range")
             }
         }
-        val scopes = response.scopes?.filter { it.isNotBlank() }?.toSet()?.takeIf { it.isNotEmpty() }
-            ?: requestedScopes
+        val scopes = response.scopes?.let { raw ->
+            val nonBlank = raw.filter { it.isNotBlank() }
+            if (nonBlank.isEmpty()) {
+                requestedScopes
+            } else {
+                if (nonBlank.any { !isValidScopeValue(it) }) {
+                    throw OAuthTransportException("invalid_scope", "provider returned a malformed scope")
+                }
+                nonBlank.toSet()
+            }
+        } ?: requestedScopes
         val accessExpiry = expiresIn?.let { addSeconds(now, it) }
         val refreshToken = newRefresh ?: previous?.refreshToken
         val refreshExpiry = when {
@@ -1013,8 +1042,9 @@ class OAuthSessionManager(
             newRefresh == null -> previous?.refreshTokenExpiresAtMillis
             else -> null
         }
+        val token = response.accessToken
         return OAuthTokenGrant(
-            accessToken = bearer,
+            accessToken = token,
             tokenType = "Bearer",
             refreshToken = refreshToken,
             expiresAtMillis = accessExpiry,
@@ -1024,13 +1054,21 @@ class OAuthSessionManager(
     }
 
     private fun addSeconds(now: Long, seconds: Long): Long {
-        val millis = if (seconds > Long.MAX_VALUE / 1000) Long.MAX_VALUE else seconds * 1000
-        return if (Long.MAX_VALUE - now < millis) Long.MAX_VALUE else now + millis
+        val millis = if (seconds > Long.MAX_VALUE / 1000) Long.MAX_VALUE
+        else if (seconds < Long.MIN_VALUE / 1000) Long.MIN_VALUE
+        else seconds * 1000
+        return saturatingAdd(now, millis)
+    }
+
+    private fun saturatingAdd(left: Long, right: Long): Long = try {
+        Math.addExact(left, right)
+    } catch (_: ArithmeticException) {
+        if (right >= 0) Long.MAX_VALUE else Long.MIN_VALUE
     }
 
     private fun needsRefresh(grant: OAuthTokenGrant, now: Long): Boolean {
         val expiry = grant.expiresAtMillis ?: return false
-        return now >= expiry - refreshSkewMillis
+        return saturatingAdd(now, refreshSkewMillis) >= expiry
     }
 
     private fun isExpired(grant: OAuthTokenGrant, now: Long): Boolean =
@@ -1122,7 +1160,11 @@ class OAuthHttpTokenTransport(http: OkHttpClient = CoreHttp.shared) : OAuthToken
     }
 
     private fun directConnector(connectorId: String): OAuthConnector {
-        val connector = ConnectorCatalog.require(connectorId)
+        val connector = try {
+            ConnectorCatalog.require(connectorId)
+        } catch (e: IllegalArgumentException) {
+            throw OAuthTransportException("unknown_connector", "Unknown connector", cause = e)
+        }
         if (!connector.supportsPkce || connector.requiresBroker) {
             throw OAuthTransportException(
                 "broker_required",
@@ -1202,7 +1244,7 @@ class OAuthHttpTokenTransport(http: OkHttpClient = CoreHttp.shared) : OAuthToken
         }
         val user = root["authed_user"] as? JsonObject
         val holder = if (user != null && user.stringValue("access_token") != null) user else root
-        val bearer = holder.stringValue("access_token")
+        val token = holder.stringValue("access_token")
             ?: throw OAuthTransportException("invalid_response", "Slack response omitted access_token")
         val refreshToken = holder.stringValue("refresh_token") ?: root.stringValue("refresh_token")
         val expiresIn = holder.numberValue("expires_in") ?: root.numberValue("expires_in")
@@ -1210,7 +1252,7 @@ class OAuthHttpTokenTransport(http: OkHttpClient = CoreHttp.shared) : OAuthToken
             ?: root.numberValue("refresh_token_expires_in")
         val scopes = parseScopes(holder["scope"] ?: root["scope"])
         return OAuthTokenResponse(
-            accessToken = bearer,
+            accessToken = token,
             tokenType = "Bearer",
             refreshToken = refreshToken,
             expiresInSeconds = expiresIn,
@@ -1220,7 +1262,7 @@ class OAuthHttpTokenTransport(http: OkHttpClient = CoreHttp.shared) : OAuthToken
     }
 
     private fun readToken(holder: JsonObject, root: JsonObject): OAuthTokenResponse {
-        val bearer = holder.stringValue("access_token")
+        val token = holder.stringValue("access_token")
             ?: throw OAuthTransportException("invalid_response", "missing access_token")
         val typeValue = holder.stringValue("token_type") ?: "Bearer"
         val tokenType = when {
@@ -1230,7 +1272,7 @@ class OAuthHttpTokenTransport(http: OkHttpClient = CoreHttp.shared) : OAuthToken
             else -> typeValue
         }
         return OAuthTokenResponse(
-            accessToken = bearer,
+            accessToken = token,
             tokenType = tokenType,
             refreshToken = holder.stringValue("refresh_token"),
             expiresInSeconds = holder.numberValue("expires_in"),

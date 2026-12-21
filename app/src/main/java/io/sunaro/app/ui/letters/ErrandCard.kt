@@ -28,7 +28,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val shortDate = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
-private val fullDate = DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
+private val fullDate = DateTimeFormatter.ofPattern("uuuu年M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
 
 internal fun errandTime(at: Long): String {
     val zone = ZoneId.systemDefault()
@@ -139,11 +139,13 @@ private fun CheckItems(task: AgentTaskState, enabled: Boolean, toggle: (Int) -> 
         Text(stringResource(R.string.task_nothing))
         return
     }
-    Text(stringResource(R.string.nim_list_item_count, task.checked.size, items.size),
+    val validChecked = task.checked.filter { it in items.indices }.toSet()
+    Text(stringResource(R.string.nim_list_item_count, validChecked.size, items.size),
         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-    LinearProgressIndicator(progress = { task.checked.size.toFloat() / items.size }, Modifier.fillMaxWidth())
+    LinearProgressIndicator(progress = { (validChecked.size.toFloat() / items.size).coerceIn(0f, 1f) },
+        Modifier.fillMaxWidth())
     items.take(if (more) items.size else 6).forEachIndexed { index, text ->
-        val checked = index in task.checked
+        val checked = index in validChecked
         Row(Modifier.fillMaxWidth().clip(SunaroRadius.Md)
             .toggleable(checked, enabled, Role.Checkbox) { toggle(index) }
             .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,

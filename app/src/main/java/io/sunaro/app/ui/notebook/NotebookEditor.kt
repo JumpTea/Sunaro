@@ -201,6 +201,8 @@ internal fun NotebookEditor(
                     val title = it.text.replace('\r', ' ').replace('\n', ' ')
                     cursors.title.move(it)
                     if (title != doc.title) edit(title, null)
+                } else {
+                    cursors.title.finishComposing()
                 }
             },
             textStyle = MaterialTheme.typography.headlineSmall.copy(color = colors.onBackground),
@@ -281,17 +283,72 @@ private fun NotebookPreview(doc: NoteDocument, scroll: LazyListState, stats: Str
     }
 }
 
+private const val PREVIEW_CHUNK_LINES = 24
+private const val PREVIEW_CHUNK_CHARS = 2048
+
 /** SimpleMarkdownView renders by line, except inside a fenced code block. */
-internal fun notePreviewChunks(markdown: String): List<String> = buildList {
-    val buffer = ArrayList<String>(24)
+internal fun notePreviewChunks(markdown: String): List<String> {
+    val chunks = ArrayList<String>(24)
+    val buffer = ArrayList<String>(PREVIEW_CHUNK_LINES)
+    var bufferChars = 0
     var fenced = false
-    for (line in markdown.lineSequence()) {
-        if (line.trimStart().startsWith("```")) fenced = !fenced
-        buffer.add(line)
-        if (!fenced && buffer.size >= 24) {
-            if (buffer.any { it.isNotBlank() }) add(buffer.joinToString("\n"))
-            buffer.clear()
-        }
+
+    fun flush() {
+        if (buffer.any { it.isNotBlank() }) chunks.add(buffer.joinToString("\n"))
+        buffer.clear()
+        bufferChars = 0
     }
-    if (buffer.any { it.isNotBlank() }) add(buffer.joinToString("\n"))
+
+    for (line in markdown.lineSequence()) {
+        val fenceLine = line.trimStart().startsWith("```")
+        if (!fenced && !fenceLine) {
+            if (line.length > PREVIEW_CHUNK_CHARS) {
+                flush()
+                if (line.isNotBlank()) {
+                    var start = 0
+                    while (start < line.length) {
+                        val end = safePreviewSplit(line, start, PREVIEW_CHUNK_CHARS)
+                        val part = line.substring(start, end)
+                        if (part.isNotBlank()) chunks.add(part)
+                        start = end
+                    }
+                }
+                continue
+            }
+            if (buffer.isNotEmpty() && bufferChars + 1 + line.length > PREVIEW_CHUNK_CHARS) flush()
+        }
+        if (fenceLine) fenced = !fenced
+        buffer.add(line)
+        bufferChars += line.length + if (buffer.size > 1) 1 else 0
+        if (!fenced && (buffer.size >= PREVIEW_CHUNK_LINES || bufferChars > PREVIEW_CHUNK_CHARS)) flush()
+    }
+    flush()
+    return chunks
+}
+
+private fun safePreviewSplit(text: String, start: Int, maxChars: Int): Int {
+    var end = minOf(start + maxChars, text.length)
+    if (end >= text.length) return end
+    if (text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end--
+    val minEnd = start + maxChars / 2
+    var candidate = end
+    while (candidate > minEnd && startsFenceLine(text, candidate)) {
+        if (text[candidate].isWhitespace()) {
+            var runStart = candidate
+            while (runStart > minEnd && text[runStart - 1].isWhitespace()) runStart--
+            candidate = runStart - 1
+        } else {
+            candidate--
+        }
+        if (candidate > start && text[candidate - 1].isHighSurrogate() && text[candidate].isLowSurrogate()) candidate--
+    }
+    if (candidate > minEnd) end = candidate
+    return end.coerceAtLeast(start + 1)
+}
+
+/** True when the substring at [index] would start a fenced code block after trimming leading blanks. */
+private fun startsFenceLine(text: String, index: Int): Boolean {
+    var i = index
+    while (i < text.length && text[i].isWhitespace()) i++
+    return text.startsWith("```", i)
 }

@@ -18,6 +18,7 @@ import io.sunaro.app.ui.onboarding.ModelDisclosure
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.theme.SunaroIcons
 import io.sunaro.app.ui.theme.SunaroSpace
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -30,7 +31,7 @@ internal fun WhaleOptions(vm: SunaroViewModel) {
     val focus = LocalFocusManager.current
     var busy by remember { mutableStateOf(false) }
     // The text and single undo step are intentionally absent from SavedState and all exports.
-    var draft by remember(saved) { mutableStateOf(saved) }
+    var draft by remember(saved) { mutableStateOf(saved.take(WhaleMemory.LIMIT)) }
     var undo by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableIntStateOf(0) }
 
@@ -45,6 +46,10 @@ internal fun WhaleOptions(vm: SunaroViewModel) {
                     undo = if (!revert) previous else null
                     message = if (value.isBlank()) R.string.whale_memory_removed else R.string.whale_memory_saved
                 } else message = R.string.whale_memory_error
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                message = R.string.whale_memory_error
             } finally { busy = false }
         }
     }
@@ -57,7 +62,7 @@ internal fun WhaleOptions(vm: SunaroViewModel) {
             focus.clearFocus()
             open = it
             if (!it) {
-                draft = saved
+                draft = saved.take(WhaleMemory.LIMIT)
                 message = 0
                 undo = null
             }

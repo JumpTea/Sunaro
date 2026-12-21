@@ -44,9 +44,11 @@ class SystemComfortOverlayController(context: Context) {
         @Suppress("UNUSED_PARAMETER") backgroundHex: String
     ) {
         mainHandler.post {
+            val safeDim = if (comfort.dim.isFinite()) comfort.dim.coerceIn(0f, 1f) else 0f
+            val safeWarmth = if (comfort.warmth.isFinite()) comfort.warmth.coerceIn(0f, 1f) else 0f
             val active = globalEnabled &&
                 canDrawOverlays() &&
-                (comfort.dim > 0.005f || comfort.warmth > 0.005f)
+                (safeDim > 0.005f || safeWarmth > 0.005f)
 
             if (!active) {
                 detachOnMain()
@@ -54,7 +56,7 @@ class SystemComfortOverlayController(context: Context) {
             }
 
             val maxSafeOpacity = resolveMaxPassThroughOpacity()
-            val requestedWindowAlpha = max(comfort.dim, comfort.warmth)
+            val requestedWindowAlpha = max(safeDim, safeWarmth)
                 .coerceIn(0.02f, maxSafeOpacity)
 
             val tintArgb = ColorMath.parseHex(comfortTintHex, 0xFFFF9E4FL).toInt()
@@ -73,15 +75,20 @@ class SystemComfortOverlayController(context: Context) {
 
             view.updateColors(
                 dimArgb = dimArgb,
-                dimWeight = comfort.dim.coerceIn(0f, 0.7f),
+                dimWeight = safeDim.coerceIn(0f, 0.7f),
                 warmArgb = tintArgb,
-                warmWeight = comfort.warmth.coerceIn(0f, 0.6f)
+                warmWeight = safeWarmth.coerceIn(0f, 0.6f)
             )
 
             layoutParams?.let { params ->
                 if (kotlin.math.abs(params.alpha - requestedWindowAlpha) > 0.01f) {
+                    val previousAlpha = params.alpha
                     params.alpha = requestedWindowAlpha
-                    runCatching { windowManager.updateViewLayout(view, params) }
+                    val updated = runCatching {
+                        windowManager.updateViewLayout(view, params)
+                        true
+                    }.getOrDefault(false)
+                    if (!updated) params.alpha = previousAlpha
                 }
             }
         }
@@ -93,15 +100,21 @@ class SystemComfortOverlayController(context: Context) {
 
     private fun detachOnMain() {
         val view = overlayView ?: return
-        overlayView = null
-        layoutParams = null
-        runCatching { windowManager.removeViewImmediate(view) }
+        val removed = runCatching {
+            windowManager.removeViewImmediate(view)
+            true
+        }.getOrDefault(false)
+        if (removed) {
+            overlayView = null
+            layoutParams = null
+        }
     }
 
     private fun resolveMaxPassThroughOpacity(): Float {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val im = appContext.getSystemService(Context.INPUT_SERVICE) as? InputManager
-            val systemMax = im?.maximumObscuringOpacityForTouch ?: 0.8f
+            val rawMax = im?.maximumObscuringOpacityForTouch ?: 0.8f
+            val systemMax = if (rawMax.isFinite()) rawMax.coerceIn(0f, 1f) else 0.8f
             (systemMax * 0.92f).coerceIn(0.15f, 0.75f)
         } else {
             0.72f
@@ -138,12 +151,14 @@ private class ComfortTintView(context: Context) : View(context) {
     private var drawWarm = false
 
     fun updateColors(dimArgb: Int, dimWeight: Float, warmArgb: Int, warmWeight: Float) {
-        val total = (dimWeight + warmWeight).coerceAtLeast(0.01f)
-        val normalizedDim = (dimWeight / total).coerceIn(0f, 1f)
-        val normalizedWarm = (warmWeight / total).coerceIn(0f, 1f)
+        val safeDimWeight = if (dimWeight.isFinite()) dimWeight.coerceAtLeast(0f) else 0f
+        val safeWarmWeight = if (warmWeight.isFinite()) warmWeight.coerceAtLeast(0f) else 0f
+        val total = (safeDimWeight + safeWarmWeight).coerceAtLeast(0.01f)
+        val normalizedDim = (safeDimWeight / total).coerceIn(0f, 1f)
+        val normalizedWarm = (safeWarmWeight / total).coerceIn(0f, 1f)
 
-        drawDim = dimWeight > 0.005f
-        drawWarm = warmWeight > 0.005f
+        drawDim = safeDimWeight > 0.005f
+        drawWarm = safeWarmWeight > 0.005f
 
         dimPaint.color = withAlpha(dimArgb, (normalizedDim * 220f).roundToInt())
         warmPaint.color = withAlpha(warmArgb, (normalizedWarm * 200f).roundToInt())

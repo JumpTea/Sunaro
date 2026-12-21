@@ -39,13 +39,15 @@ class NotificationFilter(
 
         val windowMs = cfg.collapseBurstWindowSec.coerceIn(0, 120) * 1000L
         if (windowMs > 0L) {
-            if (recentByPkg.size > MAX_BURST_CACHE_SIZE) {
+            if (recentByPkg.size >= MAX_BURST_CACHE_SIZE && postTime > Long.MIN_VALUE + STALE_ENTRY_AGE_MS) {
                 val cutoff = postTime - STALE_ENTRY_AGE_MS
                 recentByPkg.entries.removeIf { it.value.atMs < cutoff }
             }
-            val sig = "${title.trim()}|${body.trim().take(48)}"
+            val sig = "${title.trim()}|${safePrefix(body.trim(), 48)}"
             val prev = recentByPkg[pkg]
-            if (prev != null && (postTime - prev.atMs) in 0L..windowMs && prev.signature == sig) {
+            if (prev != null && postTime >= prev.atMs &&
+                (postTime - prev.atMs) in 0L..windowMs && prev.signature == sig
+            ) {
                 return false
             }
             recentByPkg[pkg] = BurstEntry(sig, postTime)
@@ -54,20 +56,19 @@ class NotificationFilter(
     }
 
     private fun isSensitiveOtp(text: String): Boolean {
-        val hasKeyword = OTP_KEYWORDS.any { text.contains(it, ignoreCase = true) }
-        if (!hasKeyword) return false
+        if (!OTP_KEYWORD_REGEX.containsMatchIn(text)) return false
         return OTP_CODE_REGEX.containsMatchIn(text) || OTP_SPACED_CODE_REGEX.containsMatchIn(text)
     }
 
     companion object {
         private const val MAX_BURST_CACHE_SIZE = 128
         private const val STALE_ENTRY_AGE_MS = 5 * 60_000L
-        private val OTP_KEYWORDS = listOf(
-            "验证码", "动态密码", "校验码", "安全码", "动态口令", "登录码",
-            "verification code", "one-time", "otp", "passcode"
+        private val OTP_KEYWORD_REGEX = Regex(
+            """验证码|校验码|安全码|密码|口令|动态码|登录码|取款码|支付码|密钥|动态密码|动态口令|(?:otp|pin|passcode|password|token|api[ _-]?key|one[ -]time|(?:verification|security|login|sign[ -]?in)[ -]?code)(?![A-Za-z])""",
+            RegexOption.IGNORE_CASE
         )
-        private val OTP_CODE_REGEX = Regex("(?<!\\d)\\d{4,8}(?!\\d)")
-        private val OTP_SPACED_CODE_REGEX = Regex("(?<!\\d)\\d{3}[\\s-]\\d{3}(?!\\d)")
+        private val OTP_CODE_REGEX = Regex("(?U)(?<!\\d)\\d{4,8}(?!\\d)")
+        private val OTP_SPACED_CODE_REGEX = Regex("(?U)(?<!\\d)\\d{3}[\\s-]\\d{3}(?!\\d)")
 
         private val KNOWN_APP_LABELS = mapOf(
             "com.tencent.mm" to "微信",
@@ -94,23 +95,60 @@ class NotificationFilter(
             "ui", "core", "system"
         )
 
+        private fun safePrefix(raw: String, maxCodeUnits: Int): String {
+            if (raw.length <= maxCodeUnits) return raw
+            var end = maxCodeUnits
+            if (raw[end - 1].isHighSurrogate() && end < raw.length && raw[end].isLowSurrogate()) {
+                end++
+            }
+            return raw.substring(0, end)
+        }
+
+        private fun Char.isBidiControl(): Boolean =
+            this in '\u202A'..'\u202E' || this in '\u2066'..'\u2069' ||
+                this == '\u200E' || this == '\u200F' || this == '\u061C'
+
         fun resolveReadableAppLabel(
             pkg: String,
             pmLabel: String?,
             substName: String? = null
         ): String {
-            val cleanPm = pmLabel?.trim()?.takeIf { it.isNotEmpty() && !it.equals(pkg, ignoreCase = true) }
+            val trimmedPkg = pkg.trim()
+            val cleanPm = pmLabel?.trim()?.let { sanitizeLabel(it) }
+                ?.takeIf { it.isNotEmpty() && !it.equals(trimmedPkg, ignoreCase = true) }
             if (cleanPm != null) return cleanPm
 
-            val cleanSubst = substName?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanSubst = substName?.trim()?.let { sanitizeLabel(it) }?.takeIf { it.isNotEmpty() }
             if (cleanSubst != null) return cleanSubst
 
             KNOWN_APP_LABELS[pkg]?.let { return it }
+            if (pkg.isEmpty()) return ""
 
             val segments = pkg.split('.').filter { it.isNotBlank() }
-            val meaningful = segments.filterNot { it.lowercase() in GENERIC_PKG_SEGMENTS }
+            val meaningful = segments.filterNot { it.trim().lowercase() in GENERIC_PKG_SEGMENTS }
             val candidate = meaningful.lastOrNull() ?: segments.lastOrNull() ?: pkg
-            return candidate.replaceFirstChar { it.uppercaseChar() }
+            val sanitized = sanitizeLabel(candidate)
+            if (sanitized.isEmpty()) return "?"
+            return sanitized.replaceFirstChar { it.uppercaseChar() }
+        }
+
+        private fun sanitizeLabel(raw: String): String {
+            val sb = StringBuilder(raw.length)
+            var pendingSpace = false
+            for (ch in raw) {
+                if (ch.isISOControl() || ch.isBidiControl() || ch.isWhitespace() ||
+                    Character.isWhitespace(ch) || Character.isSpaceChar(ch)
+                ) {
+                    if (sb.isNotEmpty()) pendingSpace = true
+                } else {
+                    if (pendingSpace) {
+                        sb.append(' ')
+                        pendingSpace = false
+                    }
+                    sb.append(ch)
+                }
+            }
+            return sb.toString()
         }
     }
 }

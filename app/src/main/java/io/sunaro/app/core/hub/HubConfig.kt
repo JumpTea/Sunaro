@@ -24,7 +24,8 @@ internal data class HubConfig(
     val running get() = grants.isNotEmpty() && !paused
     fun allows(scene: Scene) = !paused && scene in grants
 
-    fun valid() = schema == 1 && since >= 0 && contentSince >= 0 && usage.valid() &&
+    fun valid() = schema == 1 && since >= 0 && contentSince >= 0 && followSince >= 0 && missedSince >= 0 &&
+        usage.valid() &&
         (cloud == null || Scene.CONTENT in grants && cloud.after >= contentSince &&
             cloud.destination.matches(Regex("[A-Za-z0-9_-]{43}"))) &&
         (muted == null || muted.valid()) &&
@@ -64,27 +65,35 @@ internal data class HubConfig(
         return when (scene) {
             Scene.INBOX -> removed.copy(
                 grants = removed.grants - Scene.PRIORITY - Scene.CONTENT - Scene.FOLLOW, followSince = 0,
-                since = 0, contentSince = 0, cloud = null, priority = priority.fresh()
+                since = 0, contentSince = 0, cloud = null, priority = safeFresh(priority)
             )
-            Scene.PRIORITY -> removed.copy(priority = priority.fresh())
+            Scene.PRIORITY -> removed.copy(priority = safeFresh(priority))
             Scene.CONTENT -> removed.copy(grants = removed.grants - Scene.FOLLOW,
-                contentSince = 0, followSince = 0, cloud = null, priority = priority.fresh())
+                contentSince = 0, followSince = 0, cloud = null, priority = safeFresh(priority))
             Scene.FOLLOW -> removed.copy(followSince = 0)
             Scene.MISSED -> removed.copy(missedSince = 0)
-            Scene.READING -> removed.copy(reading = reading.fresh())
-            Scene.LEARNING -> removed.copy(reading = reading.fresh(), priority = priority.fresh())
+            Scene.READING -> removed.copy(reading = safeFresh(reading))
+            Scene.LEARNING -> removed.copy(reading = safeFresh(reading), priority = safeFresh(priority))
             else -> removed
         }
     }
 
-    fun resume(now: Long) = copy(
-        paused = false,
-        cloud = cloud?.copy(after = now),
-        followSince = if (Scene.FOLLOW in grants) now else 0,
-        missedSince = if (Scene.MISSED in grants) now else 0,
-        since = if (Scene.INBOX in grants) now else 0,
-        contentSince = if (Scene.CONTENT in grants) now else 0
-    )
+    private fun safeFresh(study: Study): Study {
+        val next = study.fresh()
+        return if (next.valid()) next else study.copy(labels = emptyList(), lastFailed = false)
+    }
+
+    fun resume(now: Long): HubConfig {
+        val stamp = if (now > 0) now else 1L
+        return copy(
+            paused = false,
+            cloud = cloud?.copy(after = stamp),
+            followSince = if (Scene.FOLLOW in grants) stamp else 0,
+            missedSince = if (Scene.MISSED in grants) stamp else 0,
+            since = if (Scene.INBOX in grants) stamp else 0,
+            contentSince = if (Scene.CONTENT in grants) stamp else 0
+        )
+    }
 }
 
 internal data class HubView(

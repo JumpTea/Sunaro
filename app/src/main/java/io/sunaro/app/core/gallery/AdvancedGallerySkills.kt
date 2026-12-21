@@ -2,9 +2,9 @@
 package io.sunaro.app.core.gallery
 
 import io.sunaro.app.core.vision.VisualSignature
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlin.math.abs
 
 /**
  * 1. Local 0-Token perceptual dHash + burst timestamp clustering for duplicate / burst photo filtering.
@@ -27,11 +27,17 @@ class DuplicateGallerySkill : GallerySkill {
         val groups = mutableListOf<MutableList<Pair<MediaItem, VisualSignature>>>()
         for (item in images) {
             currentCoroutineContext().ensureActive()
-            val signature = ctx.signature(item) ?: continue
+            val signature = try {
+                ctx.signature(item)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: continue
             // Prevent chaining: A ~ B and B ~ C must not group unrelated A and C.
             val group = groups.firstOrNull { members ->
                 members.all { (other, sample) ->
-                    val burst = abs(item.dateModifiedSec - other.dateModifiedSec) <= BURST_WINDOW_SEC
+                    val burst = withinBurstWindow(item.dateModifiedSec, other.dateModifiedSec)
                     signature.similarTo(sample, burst)
                 }
             }
@@ -52,6 +58,17 @@ class DuplicateGallerySkill : GallerySkill {
         private const val MAX_SCAN_IMAGES = 80
         private const val BURST_WINDOW_SEC = 8L
         private val KEYWORDS = listOf("相似", "重复", "连拍", "去重", "查重", "挑一张", "选最好")
+
+        /** Overflow-safe check for `abs(a - b) <= BURST_WINDOW_SEC`, including Long.MIN/MAX. */
+        private fun withinBurstWindow(a: Long, b: Long): Boolean {
+            val hi = maxOf(a, b)
+            val lo = minOf(a, b)
+            return if (lo < 0L && hi >= 0L) {
+                hi <= lo + BURST_WINDOW_SEC
+            } else {
+                hi - lo <= BURST_WINDOW_SEC
+            }
+        }
     }
 }
 

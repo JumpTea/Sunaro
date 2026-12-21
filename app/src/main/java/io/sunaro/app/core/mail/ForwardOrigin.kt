@@ -18,11 +18,12 @@ internal class ForwardDraft private constructor(val source: ForwardOrigin, val d
         fun prepare(account: MailAccount, header: InboxHeader, body: MailBody): ForwardDraft? {
             if (body.expired || body.check != MailCheck.OK || body.firstPartOnly || header.key.folder != "INBOX") return null
             val text = body.text ?: return null
+            if (hasInvisibleMark(text)) return null
             val key = header.key
             val origin = ForwardOrigin(key.accountId, key.version, key.validity, header.uid)
             if (!origin.current(account)) return null
             val subject = header.subject
-            if (subject.isBlank()) return null
+            if (subject.isBlank() || hasInvisibleMark(subject)) return null
             val draft = MailDraft("", if (subject.startsWith("Fwd:", true)) subject else "Fwd: $subject", text)
             if (!draft.validBody || !draft.validSubject) return null
             return ForwardDraft(origin, draft)

@@ -8,6 +8,7 @@ import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.core.evolution.AdaptiveTuner
 import io.sunaro.app.core.evolution.RuleBook
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -28,8 +29,8 @@ class ReflexEngine(
     private val tuner: AdaptiveTuner,
     private val actuators: ActuatorHub
 ) {
-    private val lastConditionState = ConcurrentHashMap<String, Boolean>()
-    private val lastFiredAt = ConcurrentHashMap<String, Long>()
+    private val lastConditionState = ConcurrentHashMap<ReflexRule, Boolean>()
+    private val lastFiredAt = ConcurrentHashMap<ReflexRule, Long>()
 
     private val _fireCount = MutableStateFlow(0)
     val fireCount: StateFlow<Int> = _fireCount.asStateFlow()
@@ -42,15 +43,21 @@ class ReflexEngine(
         if (job?.isActive == true) return
         job = scope.launch {
             bus.stream().collect { signal ->
-                if (signal.topic == Topics.REFLEX_FIRED ||
-                    signal.topic == Topics.REFLEX_NOTICE ||
-                    signal.topic == Topics.ACT_RESULT
-                ) {
-                    return@collect
+                try {
+                    if (signal.topic == Topics.REFLEX_FIRED ||
+                        signal.topic == Topics.REFLEX_NOTICE ||
+                        signal.topic == Topics.ACT_RESULT
+                    ) {
+                        return@collect
+                    }
+                    if (signal.topic == Topics.HW_SENSOR || signal.topic == Topics.HW_BATTERY ||
+                        signal.topic == Topics.HW_AUDIO_ROUTE) onDeviceSignal?.invoke(signal)
+                    evaluate(signal)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    // A single malformed signal or failing rule must not terminate the reflex loop.
                 }
-                if (signal.topic == Topics.HW_SENSOR || signal.topic == Topics.HW_BATTERY ||
-                    signal.topic == Topics.HW_AUDIO_ROUTE) onDeviceSignal?.invoke(signal)
-                evaluate(signal)
             }
         }
     }
@@ -59,6 +66,7 @@ class ReflexEngine(
         job?.cancel()
         job = null
         lastConditionState.clear()
+        lastFiredAt.clear()
     }
 
     private suspend fun evaluate(signal: Signal) {
@@ -71,17 +79,26 @@ class ReflexEngine(
             if (isDiscreteEvent) {
                 if (!matched) continue
             } else {
-                val wasMatched = lastConditionState.put(rule.id, matched) ?: false
+                val wasMatched = lastConditionState.put(rule, matched) ?: false
                 if (!matched || wasMatched) continue
             }
 
-            val prevFire = lastFiredAt[rule.id]
-            if (prevFire != null && now - prevFire < rule.cooldownMs) continue
+            val prevFire = lastFiredAt[rule]
+            if (prevFire != null && !cooldownReady(now, prevFire, rule.cooldownMs)) continue
             if (rule.actions.any { tuner.manuallyControlled(it.target) }) continue
 
-            lastFiredAt[rule.id] = now
-            fire(rule)
+            if (fire(rule)) {
+                lastFiredAt[rule] = now
+            }
         }
+    }
+
+    private fun cooldownReady(now: Long, prev: Long, cooldownMs: Long): Boolean {
+        val cooldown = cooldownMs.coerceAtLeast(0L)
+        if (now <= prev) return now == prev && cooldown == 0L
+        val elapsed = now - prev
+        // A negative difference here means signed overflow: the true elapsed time exceeds Long.MAX_VALUE.
+        return if (elapsed < 0L) true else elapsed >= cooldown
     }
 
     private fun matches(condition: RuleCondition, signal: Signal): Boolean {
@@ -96,7 +113,7 @@ class ReflexEngine(
         return condition.op.test(actual, threshold)
     }
 
-    private suspend fun fire(rule: ReflexRule) {
+    private suspend fun fire(rule: ReflexRule): Boolean {
         val completed = mutableMapOf<String, MutableSet<String>>()
         val version = ruleBook.state.value.version
         fun current() = ruleBook.state.value.let { it.version == version && rule in it.rules }
@@ -123,7 +140,7 @@ class ReflexEngine(
             }
         }
         currentCoroutineContext().ensureActive()
-        if (completed.isEmpty()) return
+        if (completed.isEmpty()) return false
         tuner.recordReflexFire(
             ruleId = rule.id,
             targets = completed.keys.toList(),
@@ -138,5 +155,6 @@ class ReflexEngine(
             rule.condition.tunedParam?.let { put("param", it) }
         }
         bus.emit(Signal(topic = Topics.REFLEX_FIRED, tags = tags))
+        return true
     }
 }

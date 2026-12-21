@@ -17,8 +17,24 @@ internal data class ResearchOffer(
         const val INSTRUCTION = """
 仅当查公开证据能实质推进用户当前的事、且用户没有拒绝时，可改用研究提议。第一行只写 RESEARCH_WIKI 或 RESEARCH_ARXIV。第二行写不含个人信息的公开检索词（最多100字，论文用英文），第三行写独立、可编辑的研究目标（5至240字），第四行起用一至三行自然说明值得核对的具体差异和理由。不要包含联系人、地址、网址、私有材料或承诺已开始工作。提议不等于执行，须用户另行授权。"""
         private val unsafe = Regex("""[@:/\\<>]|身份证|手机号码|家庭住址|银行卡|password|secret|token""", RegexOption.IGNORE_CASE)
+        private fun hasBalancedSurrogates(text: String): Boolean {
+            var i = 0
+            while (i < text.length) {
+                val c = text[i]
+                if (c.isHighSurrogate()) {
+                    if (i + 1 >= text.length || !text[i + 1].isLowSurrogate()) return false
+                    i += 2
+                } else if (c.isLowSurrogate()) {
+                    return false
+                } else {
+                    i++
+                }
+            }
+            return true
+        }
         private fun plain(text: String) = text.isNotBlank() && !LetterPolicy.sensitive(text) &&
-            !unsafe.containsMatchIn(text) && text.none { it.isISOControl() || it.category == CharCategory.FORMAT }
+            !unsafe.containsMatchIn(text) && text.none { it.isISOControl() || it.category == CharCategory.FORMAT } &&
+            hasBalancedSurrogates(text)
     }
 }
 

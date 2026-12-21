@@ -145,7 +145,13 @@ class WorldConfigRepository(private val store: JsonStore) {
     internal fun disconnectHome(expected: HomeAssistantConfig, remove: (String) -> Boolean): Boolean = synchronized(lock) {
         val old = _config.value
         if (old.homeAssistant !== expected) return@synchronized false
-        val next = old.copy(homeAssistant = HomeAssistantConfig(connection = expected.connection + 1), defaultLamp = null)
+        val next = old.copy(
+            homeAssistant = HomeAssistantConfig(
+                alternateSlot = !expected.alternateSlot,
+                connection = expected.connection + 1
+            ),
+            defaultLamp = null
+        )
         if (!store.write(STORE_NAME, WorldConfig.serializer(), next)) return@synchronized false
         _config.value = next
         val first = remove(expected.slot)
@@ -188,8 +194,8 @@ class WorldConfigRepository(private val store: JsonStore) {
         stage: (String, String) -> Boolean, remove: (String) -> Boolean
     ): ProtocolSave = synchronized(lock) {
         val current = _config.value
-        if (current.webhook !== expected) return ProtocolSave.FAILED
         if (!validHookToken(token)) return ProtocolSave.INVALID
+        if (current.webhook !== expected) return ProtocolSave.FAILED
         val endpoint = input.endpoints.singleOrNull()
         if ((input.enabled || token.isNotEmpty() || input.endpoints != expected.endpoints) &&
             (endpoint == null || secureHook(endpoint.url) == null)) return ProtocolSave.NEED_TLS

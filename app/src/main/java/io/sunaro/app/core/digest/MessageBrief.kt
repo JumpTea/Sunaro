@@ -12,7 +12,7 @@ internal object MessageBrief {
     private val split = Regex("""(?<=[。！？!?；;])|(?<=\.)\s+|[\r\n]+""")
     private val blanks = Regex("""[\s\u3000]+""")
     private val sensitive = Regex(
-        """验证码|校验码|安全码|密码|口令|动态码|登录码|取款码|支付码|密钥|\b(?:otp|pin|passcode|password|token|api[ _-]?key|(?:verification|security|login|sign[ -]?in)[ -]?code|one[ -]time (?:code|password))\b""",
+        """验证码|校验码|安全码|密码|口令|动态码|登录码|取款码|支付码|密钥|(?<![A-Za-z])(?:otp|pin|passcode|password|token|api[ _-]?key|(?:verification|security|login|sign[ -]?in)[ -]?code|one[ -]time (?:code|password))(?![A-Za-z])""",
         RegexOption.IGNORE_CASE
     )
     private val detachedCode = Regex("""(?:[0-9０-９][ \t-]?){4,10}(?![0-9０-９])|^[A-Za-z0-9_+./=-]{4,128}$""")
@@ -37,9 +37,10 @@ internal object MessageBrief {
         var hidden = false
         val lines = input.lineSequence().filterNot(String::isBlank).toList()
         val privateLines = lines.map(sensitive::containsMatchIn)
+        val hasSecret = privateLines.any { it }
         lines.forEachIndexed { index, raw ->
             val besideSecret = privateLines.getOrNull(index - 1) == true || privateLines.getOrNull(index + 1) == true
-            if (privateLines[index] || (besideSecret && detachedCode.containsMatchIn(raw.trim()))) {
+            if (privateLines[index] || ((besideSecret || hasSecret) && detachedCode.containsMatchIn(raw.trim()))) {
                 hidden = true
                 return@forEachIndexed
             }

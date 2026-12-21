@@ -16,15 +16,28 @@ data class SpiritTrace(val turns: Long = 0, val bright: Long = 0, val gentle: Lo
         turns >= 5 -> 1
         else -> 0
     }
-    val growth: Float get() = (ln(1.0 + turns) / ln(101.0)).toFloat().coerceIn(0f, 1f)
-    val tilt: Float get() = ((bright - gentle).toFloat() / (turns + 4f)).coerceIn(-1f, 1f)
+    val growth: Float get() {
+        if (turns <= 0L) return 0f
+        val raw = (ln(1.0 + turns.toDouble()) / ln(101.0)).toFloat()
+        return if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0f
+    }
+    val tilt: Float get() {
+        if (turns <= 0L) return 0f
+        val denominator = turns.toDouble() + 4.0
+        if (denominator <= 0.0 || !denominator.isFinite()) return 0f
+        val raw = ((bright.toDouble() - gentle.toDouble()) / denominator).toFloat()
+        return if (raw.isFinite()) raw.coerceIn(-1f, 1f) else 0f
+    }
 
     fun next(mood: Mood) = copy(
-        turns = turns + 1,
-        bright = bright + if (mood == Mood.CURIOUS || mood == Mood.PLAYFUL) 1 else 0,
-        gentle = gentle + if (mood == Mood.WARM || mood == Mood.CONCERNED) 1 else 0
+        turns = if (turns == Long.MAX_VALUE) Long.MAX_VALUE else turns + 1L,
+        bright = saturatingIncrement(bright, if (mood == Mood.CURIOUS || mood == Mood.PLAYFUL) 1L else 0L),
+        gentle = saturatingIncrement(gentle, if (mood == Mood.WARM || mood == Mood.CONCERNED) 1L else 0L)
     )
 }
+
+private fun saturatingIncrement(value: Long, delta: Long): Long =
+    if (delta > 0L && value > Long.MAX_VALUE - delta) Long.MAX_VALUE else value + delta
 
 @Serializable
 data class SpiritGrowth(val solano: SpiritTrace = SpiritTrace(), val refolo: SpiritTrace = SpiritTrace()) {

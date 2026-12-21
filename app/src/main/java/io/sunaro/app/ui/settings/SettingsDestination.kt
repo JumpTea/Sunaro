@@ -68,8 +68,9 @@ internal enum class SettingsDestination(
 
     fun matches(terms: List<String>, labels: String): Boolean {
         if (terms.isEmpty()) return true
+        if (terms.any { it == NO_MATCH_TERM }) return false
         val searchable = normalize(labels)
-        return terms.all { it in searchable || it in aliases }
+        return terms.all { it.isNotBlank() && matchesTerm(searchable, aliases, it) }
     }
 
     /** Prefer the most specific control over a broad match on the page name. */
@@ -83,16 +84,84 @@ internal enum class SettingsDestination(
 private val joiners = Regex("[._\\p{Pd}]")
 private val separators = Regex("[\\s\\p{Z},、/]+")
 private val keyless = Regex("免\\s*(?:api\\s*)?key")
-// Treat DS as a provider only when it is a complete alias, leaving DSH-GO unchanged.
-private val deepSeekPrefix = Regex("^(?:deep\\s*seek|深度求索|ds)(?=$|\\s|免|一键|登录|登陆|账号|账户|授权|退出)")
+// Treat DS as a provider only when it is a standalone token or is directly attached to a
+// non-ASCII suffix (e.g. "DS账号"), leaving DSH-GO and embedded ASCII sequences unchanged.
+private val deepSeekAlias = Regex("(?<![a-z0-9])(?:deep\\s*seek|深度求索|ds)(?![a-z0-9])")
+private const val NO_MATCH_TERM = "\u0000"
 
 private fun normalize(value: String) = Normalizer.normalize(value, Normalizer.Form.NFKC)
-    .lowercase().replace(joiners, "")
+    .lowercase().let(::cleanControls).replace(joiners, "")
+
+/** Drop invisible format/control characters and turn control separators into whitespace. */
+private fun cleanControls(value: String): String {
+    val out = StringBuilder(value.length)
+    for (c in value) {
+        when {
+            c in '\u001C'..'\u001F' -> out.append(' ')
+            c.isWhitespace() -> out.append(c)
+            else -> {
+                val type = Character.getType(c)
+                if (type != Character.CONTROL.toInt() && type != Character.FORMAT.toInt()) out.append(c)
+            }
+        }
+    }
+    return out.toString()
+}
+
+private fun matchesTerm(searchable: String, aliases: String, term: String): Boolean {
+    if (containsLinear(searchable, term) || containsLinear(aliases, term)) return true
+    // A control separator can split an ASCII prefix from an attached non-ASCII suffix.
+    var hasAscii = false
+    var hasNonAscii = false
+    for (c in term) {
+        if (c.code < 0x80) hasAscii = true else hasNonAscii = true
+        if (hasAscii && hasNonAscii) break
+    }
+    if (!hasAscii || !hasNonAscii) return false
+    val pieces = ArrayList<String>(2)
+    var start = 0
+    var ascii = term[0].code < 0x80
+    for (i in 1 until term.length) {
+        val nextAscii = term[i].code < 0x80
+        if (nextAscii != ascii) {
+            pieces += term.substring(start, i)
+            start = i
+            ascii = nextAscii
+        }
+    }
+    pieces += term.substring(start)
+    return pieces.size > 1 && pieces.all { containsLinear(searchable, it) || containsLinear(aliases, it) }
+}
+
+/** Linear-time substring probe (KMP) so long repeated labels cannot trigger quadratic scans. */
+private fun containsLinear(haystack: String, needle: String): Boolean {
+    if (needle.isEmpty()) return true
+    if (needle.length > haystack.length) return false
+    if (needle.length == 1) return haystack.indexOf(needle[0]) >= 0
+    val prefix = IntArray(needle.length)
+    var k = 0
+    for (i in 1 until needle.length) {
+        val c = needle[i]
+        while (k > 0 && needle[k] != c) k = prefix[k - 1]
+        if (needle[k] == c) k++
+        prefix[i] = k
+    }
+    var matched = 0
+    for (i in haystack.indices) {
+        val c = haystack[i]
+        while (matched > 0 && needle[matched] != c) matched = prefix[matched - 1]
+        if (needle[matched] == c) {
+            matched++
+            if (matched == needle.length) return true
+        }
+    }
+    return false
+}
 
 internal fun searchTerms(query: String): List<String> {
     if (query.isBlank()) return emptyList()
-    val terms = normalize(query).trim().replace(keyless, "免钥").replace(deepSeekPrefix, "deepseek ")
+    val terms = normalize(query).trim().replace(keyless, "免钥").replace(deepSeekAlias, "deepseek ")
         .split(separators).filter { it.isNotBlank() }
     // Punctuation by itself must not make every setting look like a match.
-    return terms.ifEmpty { listOf(query.trim()) }
+    return terms.ifEmpty { listOf(NO_MATCH_TERM) }
 }

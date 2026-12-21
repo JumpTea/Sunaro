@@ -16,6 +16,12 @@ import kotlinx.coroutines.flow.update
  */
 class SignalBus(private val ringCapacity: Int = DEFAULT_RING_CAPACITY) {
 
+    init {
+        require(ringCapacity in 1..MAX_RING_CAPACITY) {
+            "ringCapacity 必须在 1..$MAX_RING_CAPACITY 范围内: $ringCapacity"
+        }
+    }
+
     private val _events = MutableSharedFlow<Signal>(
         replay = 0,
         extraBufferCapacity = 128,
@@ -42,18 +48,29 @@ class SignalBus(private val ringCapacity: Int = DEFAULT_RING_CAPACITY) {
         return if (prefix.isEmpty()) {
             _events
         } else {
-            _events.filter { it.topic == prefix || it.topic.startsWith("$prefix.") || it.topic.startsWith(prefix) }
+            _events.filter { it.topic == prefix || it.topic.startsWith("$prefix.") }
         }
     }
 
     fun latestFor(topic: String): Signal? = _latest.value[topic]
 
     fun recent(limit: Int = ringCapacity): List<Signal> = synchronized(ringLock) {
+        if (limit <= 0) return@synchronized emptyList()
         if (ring.size <= limit) ring.toList() else ring.takeLast(limit)
     }
 
     private fun record(signal: Signal) {
-        _latest.update { current -> current + (signal.topic to signal) }
+        _latest.update { current ->
+            val next = LinkedHashMap<String, Signal>(minOf(current.size + 1, MAX_LATEST_TOPICS + 1))
+            if (signal.topic !in current && current.size >= MAX_LATEST_TOPICS) {
+                val keep = MAX_LATEST_TOPICS - 1
+                current.entries.toList().takeLast(keep).forEach { (key, value) -> next[key] = value }
+            } else {
+                next.putAll(current)
+            }
+            next[signal.topic] = signal
+            next
+        }
         synchronized(ringLock) {
             if (ring.size >= ringCapacity) {
                 ring.removeFirst()
@@ -64,5 +81,7 @@ class SignalBus(private val ringCapacity: Int = DEFAULT_RING_CAPACITY) {
 
     companion object {
         private const val DEFAULT_RING_CAPACITY = 200
+        private const val MAX_RING_CAPACITY = 1_000_000
+        private const val MAX_LATEST_TOPICS = 512
     }
 }

@@ -21,16 +21,20 @@ internal fun Mailbox.withReceipt(task: AgentTaskState, at: Long): Mailbox {
         at, taskId = task.id, scheduledFor = task.due)))
 }
 
+private fun saturatingAdd(now: Long, delay: Long): Long =
+    if (now > Long.MAX_VALUE - delay) Long.MAX_VALUE else now + delay
+
 /** A tap applies only to the most recent completed one-off, never a different run of a recurring job. */
 internal fun AgentTaskState.edited(action: ErrandAction, now: Long): AgentTaskState? {
     if (cloud || offline || phase != TaskPhase.DONE || repeatDays != 0 ||
         latestReportAt <= 0 || latestReportAt > now) return null
+    if (version == Long.MAX_VALUE) return null
     val next = copy(version = version + 1)
     if (kind == TaskKind.CHECKLIST) {
         val count = DraftProtocol.pendingItems(goal).size
         if (action == ErrandAction.StopCheck && checklistCheckAt > 0) return next.copy(checklistCheckAt = 0L)
         if (action == ErrandAction.CheckLater && !handled && checked.size < count && checklistCheckAt == 0L) {
-            return next.copy(checklistCheckAt = now + 10 * LetterPolicy.MINUTE)
+            return next.copy(checklistCheckAt = saturatingAdd(now, 10 * LetterPolicy.MINUTE))
         }
         if (action !is ErrandAction.Toggle || action.index !in 0 until count) return null
         val marked = if (action.index in checked) checked - action.index else checked + action.index
@@ -43,7 +47,7 @@ internal fun AgentTaskState.edited(action: ErrandAction, now: Long): AgentTaskSt
         ErrandAction.Undo -> next.copy(handled = false).takeIf { handled }
         ErrandAction.Later -> {
             if (handled) return null
-            val at = now + 10 * LetterPolicy.MINUTE
+            val at = saturatingAdd(now, 10 * LetterPolicy.MINUTE)
             transition(now, TaskPhase.QUEUED, TaskEvent.RESUMED).copy(
                 scheduled = at, due = at, latestReportAt = 0L
             )
@@ -54,7 +58,8 @@ internal fun AgentTaskState.edited(action: ErrandAction, now: Long): AgentTaskSt
 
 internal fun AgentTaskState.remainingForCheck(now: Long): List<String> {
     if (phase != TaskPhase.DONE || kind != TaskKind.CHECKLIST || repeatDays != 0 ||
-        handled || offline || checklistCheckAt <= 0L || now - checklistCheckAt !in 0..30 * LetterPolicy.MINUTE)
+        handled || offline || checklistCheckAt <= 0L || now < checklistCheckAt ||
+        now - checklistCheckAt > 30 * LetterPolicy.MINUTE)
         return emptyList()
     return DraftProtocol.pendingItems(goal).filterIndexed { index, _ -> index !in checked }
 }

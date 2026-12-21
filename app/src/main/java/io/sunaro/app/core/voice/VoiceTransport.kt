@@ -123,6 +123,7 @@ internal object VoiceEndpoints {
 
     internal fun realtimeInputEvents(text: String): List<String> {
         val spoken = VoiceLiveController.cleanForTts(text)
+        if (spoken.isEmpty()) return emptyList()
         val item = buildJsonObject {
             put("type", JsonPrimitive("conversation.item.create"))
             put("item", buildJsonObject {

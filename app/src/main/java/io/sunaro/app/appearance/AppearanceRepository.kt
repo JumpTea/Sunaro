@@ -62,7 +62,7 @@ class AppearanceRepository(
         // Only migrate stock labels, preserving user-defined names.
         val currentBrand = migrated.intro.labels.brand
         val label = currentBrand.trim().removePrefix("|||").trim()
-        if (currentBrand != "Sunaro" && label.equals("Sunaro", true)) {
+        if (currentBrand != "Sunaro" && isAsciiStockSunaro(label)) {
             migrated = migrated.copy(
                 intro = migrated.intro.copy(
                     labels = migrated.intro.labels.copy(brand = "Sunaro")
@@ -141,7 +141,7 @@ class AppearanceRepository(
 
     fun update(transform: (AppearanceConfig) -> AppearanceConfig) {
         synchronized(stateLock) {
-            val next = transform(_config.value)
+            val next = sanitizedForStorage(transform(_config.value))
             if (next == _config.value) return
             _config.value = next
             if (_saveState.value == AppearanceSaveState.UNREADABLE) return
@@ -198,13 +198,14 @@ class AppearanceRepository(
             presets = listOf(activePreset(current)) + current.customPresets.filter { it.id != current.activePresetId },
             config = current.forSharing()
         )
-        return CorePrettyJson.encodeToString(AppearancePackage.serializer(), pkg)
+        return CorePrettyJson.encodeToString(AppearancePackage.serializer(), pkg).withValidSurrogates()
     }
 
     fun importPackage(rawJson: String): Result<Int> {
         val pkg = try {
             CoreJson.decodeFromString(AppearancePackage.serializer(), rawJson)
-        } catch (_: IllegalArgumentException) {
+        } catch (t: Throwable) {
+            if (t is VirtualMachineError && t !is StackOverflowError) throw t
             return Result.failure(IllegalArgumentException())
         }
         val supported = 1..AppearanceConfig.CURRENT_SCHEMA_VERSION
@@ -223,6 +224,14 @@ class AppearanceRepository(
             return Result.failure(IllegalArgumentException())
         }
 
+        val before = _config.value
+        val beforePending: AppearanceConfig?
+        val beforeState: AppearanceSaveState
+        synchronized(stateLock) {
+            beforePending = pending
+            beforeState = _saveState.value
+        }
+
         update { existing ->
             val mergedMap = LinkedHashMap<String, ThemePreset>()
             existing.customPresets.forEach { mergedMap[it.id] = it }
@@ -239,26 +248,180 @@ class AppearanceRepository(
                 customPresets = mergedMap.values.toList(),
                 paletteOverride = importedCfg?.paletteOverride?.let(::sanitizeOverride) ?: existing.paletteOverride,
                 splash = importedCfg?.splash?.withLocalAssets(existing.splash) ?: existing.splash,
-                intro = importedCfg?.intro?.copy(labels = existing.intro.labels) ?: existing.intro,
-                background = importedCfg?.background?.let { existing.background.copy(dim = it.dim.coerceIn(0f, 0.85f)) }
-                    ?: existing.background,
+                intro = importedCfg?.intro?.let {
+                    it.copy(
+                        holdMs = it.holdMs.coerceIn(0L, 60_000L),
+                        labels = existing.intro.labels
+                    )
+                } ?: existing.intro,
+                background = importedCfg?.background?.let {
+                    existing.background.copy(dim = sanitizeFloat(it.dim, 0.42f, 0f, 0.85f))
+                } ?: existing.background,
                 microFx = importedCfg?.microFx?.validated() ?: existing.microFx
             )
         }
-        if (!flush()) return Result.failure(IOException())
-        return Result.success(validatedPresets.size)
+        if (!flush()) {
+            synchronized(stateLock) {
+                _config.value = before
+                pending = beforePending
+                _saveState.value = beforeState
+            }
+            return Result.failure(IOException())
+        }
+        return Result.success(validatedPresets.map { it.id }.toSet().size)
     }
+
+    private fun sanitizedForStorage(config: AppearanceConfig): AppearanceConfig = config.copy(
+        activePresetId = config.activePresetId.withValidSurrogates(),
+        customPresets = config.customPresets.map { it.withValidSurrogates() },
+        paletteOverride = sanitizeOverride(config.paletteOverride),
+        splash = config.splash.copy(
+            lines = config.splash.lines.map { it.withValidSurrogates() },
+            customAssetUri = config.splash.customAssetUri?.withValidSurrogates(),
+            customAudioUri = config.splash.customAudioUri?.withValidSurrogates(),
+            soundVolume = sanitizeFloat(config.splash.soundVolume, 0.36f, 0f, 1f),
+            durationMs = config.splash.durationMs.coerceIn(1_800L, 9_000L),
+            silhouetteHex = config.splash.silhouetteHex.takeIf { ColorMath.isValidHex(it) } ?: "#000000"
+        ),
+        intro = config.intro.copy(
+            holdMs = config.intro.holdMs.coerceIn(0L, 60_000L),
+            labels = config.intro.labels.copy(
+                brand = config.intro.labels.brand.withValidSurrogates(),
+                status = config.intro.labels.status.withValidSurrogates(),
+                action = config.intro.labels.action.withValidSurrogates(),
+                sequence = config.intro.labels.sequence.map { it.withValidSurrogates() }
+            )
+        ),
+        background = config.background.copy(
+            imageUri = config.background.imageUri?.withValidSurrogates(),
+            dim = sanitizeFloat(config.background.dim, 0.42f, 0f, 0.85f)
+        ),
+        microFx = config.microFx.validated()
+    )
+
+    private fun sanitizeFloat(value: Float, fallback: Float, min: Float, max: Float): Float =
+        if (value.isFinite()) value.coerceIn(min, max) else fallback
 
     private fun sanitizeOverride(ov: PaletteOverride): PaletteOverride {
         return PaletteOverride(
-            primary = ov.primary?.takeIf { ColorMath.isValidHex(it) },
-            accent = ov.accent?.takeIf { ColorMath.isValidHex(it) },
-            background = ov.background?.takeIf { ColorMath.isValidHex(it) }
+            primary = ov.primary?.takeIf { ColorMath.isValidHex(it) }?.withValidSurrogates(),
+            accent = ov.accent?.takeIf { ColorMath.isValidHex(it) }?.withValidSurrogates(),
+            background = ov.background?.takeIf { ColorMath.isValidHex(it) }?.withValidSurrogates()
         )
     }
 
+    private fun isAsciiStockSunaro(value: String): Boolean {
+        if (value.length != 6) return false
+        val target = "sunaro"
+        return value.indices.all { i ->
+            val c = value[i]
+            c.code <= 0x7F && c.lowercaseChar() == target[i]
+        }
+    }
+
+    private fun String.withValidSurrogates(): String {
+        var i = 0
+        while (i < length) {
+            val c = this[i]
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 < length && Character.isLowSurrogate(this[i + 1])) {
+                    i += 2
+                    continue
+                }
+                break
+            }
+            if (Character.isLowSurrogate(c)) break
+            i++
+        }
+        if (i >= length) return this
+        val sb = StringBuilder(length + 8)
+        i = 0
+        while (i < length) {
+            val c = this[i]
+            when {
+                Character.isHighSurrogate(c) && i + 1 < length && Character.isLowSurrogate(this[i + 1]) -> {
+                    sb.append(c).append(this[i + 1])
+                    i += 2
+                }
+                Character.isHighSurrogate(c) || Character.isLowSurrogate(c) -> {
+                    sb.append('\uFFFD')
+                    i++
+                }
+                else -> {
+                    sb.append(c)
+                    i++
+                }
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun hasDisallowedDisplayChars(value: String): Boolean {
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 < value.length && Character.isLowSurrogate(value[i + 1])) {
+                    i += 2
+                    continue
+                }
+                return true
+            }
+            if (Character.isLowSurrogate(c)) return true
+            val code = c.code
+            if (code < 0x20 || code == 0x7F || code in 0x80..0x9F ||
+                code in 0x202A..0x202E || code in 0x2066..0x2069 ||
+                code == 0x200E || code == 0x200F || code == 0x061C ||
+                code == 0x200B || code == 0xFEFF
+            ) {
+                return true
+            }
+            i++
+        }
+        return false
+    }
+
+    private fun Map<String, String>.withValidSurrogates(): Map<String, String> =
+        entries.associate { (k, v) -> k.withValidSurrogates() to v.withValidSurrogates() }
+
+    private fun ThemePalette.withValidSurrogates(): ThemePalette = copy(
+        background = background.withValidSurrogates(),
+        surface = surface.withValidSurrogates(),
+        surfaceVariant = surfaceVariant.withValidSurrogates(),
+        primary = primary.withValidSurrogates(),
+        secondary = secondary.withValidSurrogates(),
+        accent = accent.withValidSurrogates(),
+        onBackground = onBackground.withValidSurrogates(),
+        onSurface = onSurface.withValidSurrogates(),
+        muted = muted.withValidSurrogates(),
+        outline = outline.withValidSurrogates(),
+        telemetry = telemetry.withValidSurrogates(),
+        error = error.withValidSurrogates(),
+        comfortTint = comfortTint.withValidSurrogates()
+    )
+
+    private fun ThemeVariant.withValidSurrogates(): ThemeVariant = copy(
+        palette = palette.withValidSurrogates(),
+        aurora = aurora.map { it.withValidSurrogates() },
+        edgeA = edgeA.withValidSurrogates(),
+        edgeB = edgeB.withValidSurrogates(),
+        moodTints = moodTints.withValidSurrogates()
+    )
+
+    private fun ThemePreset.withValidSurrogates(): ThemePreset = copy(
+        id = id.withValidSurrogates(),
+        name = name.withValidSurrogates(),
+        palette = palette.withValidSurrogates(),
+        aurora = aurora.map { it.withValidSurrogates() },
+        edgeA = edgeA.withValidSurrogates(),
+        edgeB = edgeB.withValidSurrogates(),
+        moodTints = moodTints.withValidSurrogates(),
+        light = light?.withValidSurrogates()
+    )
+
     private fun validatePreset(preset: ThemePreset): Boolean {
         if (preset.id.isBlank() || preset.name.isBlank() || preset.aurora.size < 2) return false
+        if (hasDisallowedDisplayChars(preset.id) || hasDisallowedDisplayChars(preset.name)) return false
         if (preset.shape.run { minOf(capsuleDp, cardDp, inputDp) < 0 } || preset.blurDp < 0 ||
             preset.glow !in 0f..1f || preset.light?.let { it.glow !in 0f..1f } == true) return false
         if (!validatePaletteHexes(preset.palette, preset.edgeA, preset.edgeB, preset.aurora, preset.moodTints)) {

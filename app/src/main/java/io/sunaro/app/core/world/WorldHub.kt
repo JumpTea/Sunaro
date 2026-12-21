@@ -128,7 +128,7 @@ class WorldHub(
 
     suspend fun dispatch(adapterId: String, action: WorldAction): ActuatorResult {
         val adapter = adapters[adapterId]
-            ?: return ActuatorResult.Unavailable("未接入物理世界适配器: $adapterId")
+            ?: return ActuatorResult.Unavailable("未接入物理世界适配器: ${adapterId.sanitizeForDisplay()}")
         return try {
             adapter.perform(action)
         } catch (e: CancellationException) {

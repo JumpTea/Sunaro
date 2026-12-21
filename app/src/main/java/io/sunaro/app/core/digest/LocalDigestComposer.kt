@@ -48,15 +48,17 @@ object LocalDigestComposer {
 
         val bullets = mutableListOf<String>()
         if (missedCalls.isNotEmpty()) {
-            val topMissed = missedCalls.take(2).joinToString("、") { it.body.ifBlank { it.sourceLabel } }
+            val topMissed = missedCalls.take(2).joinToString("、") {
+                it.body.ifBlank { it.sourceLabel }.takeSafely(60)
+            }
             bullets.add("未接来电：$topMissed")
         }
         // Keep room for missed calls and recordings. Rank actionable sentences across apps.
         val capacity = if (transcriptItems.isEmpty()) 3 else 2
         val noticesBegin = bullets.size
         val candidates = notifItems.take(30).mapNotNull { item ->
-            val title = item.displayTitle().take(36).dropLastWhile(Char::isHighSurrogate)
-            val body = item.body.take(720).dropLastWhile(Char::isHighSurrogate)
+            val title = item.displayTitle().takeSafely(36)
+            val body = item.body.takeSafely(720)
             val point = MessageBrief.summarize(listOf(title, body).filter(String::isNotBlank).joinToString("："))
             if (point.hidden) return@mapNotNull null
             val first = point.points.firstOrNull() ?: return@mapNotNull null
@@ -76,18 +78,19 @@ object LocalDigestComposer {
                 MessageBrief.Kind.TIME -> R.string.brief_time
                 MessageBrief.Kind.NOTE -> R.string.brief_other
             }
-            val excerpt = if (point.text.length > 68) point.text.take(67).dropLastWhile(Char::isHighSurrogate) + "…"
+            val excerpt = if (point.text.length > 68) point.text.takeSafely(67) + "…"
                 else point.text
             bullets.add(listOf(label(kind), excerpt).filter(String::isNotBlank).joinToString(" · "))
         }
         if (transcriptItems.isNotEmpty()) {
             val topNote = transcriptItems.first()
-            val preview = topNote.body.ifBlank { topNote.title }.take(40)
+            val preview = topNote.body.ifBlank { topNote.title }.takeSafely(40)
             bullets.add("录音备忘（${transcriptItems.size}）：$preview")
         }
         if (notifItems.isNotEmpty() && bullets.size < 3) {
-            val topApps = notifItems.groupingBy { it.sourceLabel.ifBlank { it.sourcePkg } }
-                .eachCount().entries.take(3).joinToString(" · ") { "${it.key}(${it.value})" }
+            val topApps = notifItems.map { it.sourceLabel.ifBlank { it.sourcePkg }.takeSafely(40) }
+                .groupingBy { it }.eachCount().entries.take(3)
+                .joinToString(" · ") { "${it.key}(${it.value})" }
             bullets.add("主要通知来源：$topApps")
         }
         if (callItems.isNotEmpty() && missedCalls.isEmpty() && bullets.size < 3) {
@@ -101,4 +104,6 @@ object LocalDigestComposer {
             mode = "LOCAL"
         )
     }
+
+    private fun String.takeSafely(max: Int): String = take(max).dropLastWhile(Char::isHighSurrogate)
 }

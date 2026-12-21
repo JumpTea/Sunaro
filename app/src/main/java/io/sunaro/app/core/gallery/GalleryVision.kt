@@ -1,7 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.gallery
 
-import io.sunaro.app.core.brain.ActionTagMask
 import io.sunaro.app.core.brain.BrainPurpose
 import io.sunaro.app.core.brain.BrainRequest
 import io.sunaro.app.core.brain.BrainRouter
@@ -45,7 +44,8 @@ internal class GalleryVision(
 
     suspend fun indexOne(review: GalleryReview, item: MediaItem): GalleryNotice? {
         val one = listOf(item)
-        if (!ready(review, one) || index.index.value.current(item) != null) return GalleryNotice.STALE
+        if (!ready(review, one)) return GalleryNotice.STALE
+        if (index.index.value.current(item) != null) return GalleryNotice.INDEX_CURRENT
         val attachment = media.encodeForVision(item, indexing = true) ?: return GalleryNotice.READ_FAILED
         if (!ready(review, one)) return GalleryNotice.STALE
         val request = BrainRequest(
@@ -61,14 +61,20 @@ internal class GalleryVision(
         val parsed = runCatching { CoreJson.decodeFromString(GalleryIndexPayload.serializer(), json) }
             .getOrNull()?.takeIf { it.caption.isNotBlank() } ?: return GalleryNotice.INDEX_FAILED
         if (!ready(review, one)) return GalleryNotice.STALE
+        if (index.index.value.current(item) != null) return GalleryNotice.INDEX_CURRENT
         val entry = MediaVisionEntry(
             mediaId = item.id,
             mediaKind = item.kind,
             modifiedSec = item.dateModifiedSec,
             mediaSize = item.sizeBytes,
-            caption = parsed.caption.trim().take(36),
-            tags = parsed.tags.map { it.trim().take(16) }.filter(String::isNotBlank).distinct().take(6),
-            mood = parsed.mood.trim().take(12)
+            caption = parsed.caption.trim().takeWellFormed(36),
+            tags = parsed.tags.asSequence()
+                .map { it.trim().takeWellFormed(16) }
+                .filter { it.isNotBlank() }
+                .distinctBy { it.lowercase() }
+                .take(6)
+                .toList(),
+            mood = parsed.mood.trim().takeWellFormed(12)
         )
         currentCoroutineContext().ensureActive()
         return if (index.put(entry)) null else GalleryNotice.WRITE_FAILED
@@ -80,16 +86,73 @@ internal fun galleryReply(
     raw: String,
     saveDraft: (GalleryStoryDraft) -> Unit
 ): PostReplyOutcome {
-    val clean = ActionTagMask.maskForDisplay(raw).trim()
-    val story = if (task == GalleryAction.STORY) STORY.find(raw) else null
+    val storySource = if (task == GalleryAction.STORY) NON_STORY_BLOCKS.replace(raw, "") else ""
+    val story = if (task == GalleryAction.STORY) STORY.find(storySource) else null
     val body = story?.groupValues?.get(2)?.trim().orEmpty()
     if (body.isNotEmpty()) {
-        val title = story?.groupValues?.get(1)?.trim()?.take(64).orEmpty().ifBlank { "相册回忆随记" }
+        val title = story?.groupValues?.get(1)?.trim().orEmpty()
+            .takeWellFormed(64)
+            .ifBlank { "相册回忆随记" }
         saveDraft(GalleryStoryDraft(UUID.randomUUID().toString(), title, body))
         // The text remains available in this session after the user dismisses the draft.
         return PostReplyOutcome("$title\n\n$body")
     }
+    val clean = cleanForDisplay(raw).trim()
     return PostReplyOutcome(clean.ifBlank { "没有收到可显示的内容，请检查视觉模型。" })
 }
 
-private val STORY = Regex("""<memory_story(?:\s+title="([^"]*)")?>([\s\S]*?)</memory_story>""", RegexOption.IGNORE_CASE)
+private fun cleanForDisplay(raw: String): String =
+    ACTION_TAG.replace(ALL_ACTION_BLOCKS.replace(raw, ""), "")
+
+// Truncate on code-point boundaries and replace unpaired surrogates so output stays valid UTF-16.
+private fun String.takeWellFormed(maxCodeUnits: Int): String {
+    if (maxCodeUnits <= 0) return ""
+    val out = StringBuilder(minOf(length, maxCodeUnits))
+    var i = 0
+    while (i < length) {
+        val c = this[i]
+        when {
+            c.isHighSurrogate() && i + 1 < length && this[i + 1].isLowSurrogate() -> {
+                if (out.length + 2 > maxCodeUnits) break
+                out.append(c).append(this[i + 1])
+                i += 2
+            }
+            c.isHighSurrogate() || c.isLowSurrogate() -> {
+                if (out.length + 1 > maxCodeUnits) break
+                out.append('\uFFFD')
+                i++
+            }
+            else -> {
+                if (out.length + 1 > maxCodeUnits) break
+                out.append(c)
+                i++
+            }
+        }
+    }
+    return out.toString()
+}
+
+private val NON_STORY_BLOCKS = Regex(
+    "<world_action(?:\\s+[^>]*)?>[\\s\\S]*?</world_action\\s*>" +
+        "|<note_draft(?:\\s+[^>]*)?>[\\s\\S]*?</note_draft\\s*>" +
+        "|<gallery_filter(?:\\s+[^>]*)?>[\\s\\S]*?</gallery_filter\\s*>",
+    RegexOption.IGNORE_CASE
+)
+
+private val ALL_ACTION_BLOCKS = Regex(
+    "<world_action(?:\\s+[^>]*)?>[\\s\\S]*?</world_action\\s*>" +
+        "|<note_draft(?:\\s+[^>]*)?>[\\s\\S]*?</note_draft\\s*>" +
+        "|<gallery_filter(?:\\s+[^>]*)?>[\\s\\S]*?</gallery_filter\\s*>" +
+        "|<memory_story(?:\\s+[^>]*)?>[\\s\\S]*?</memory_story\\s*>",
+    RegexOption.IGNORE_CASE
+)
+
+private val ACTION_TAG = Regex(
+    "</?(?:world_action|note_draft|gallery_filter|memory_story)(?:\\s[^>]*)?\\s*>",
+    RegexOption.IGNORE_CASE
+)
+
+private val STORY = Regex(
+    """<memory_story(?:\s+title="([^"]*)")?\s*>([\s\S]*?)</memory_story>""",
+    RegexOption.IGNORE_CASE
+)

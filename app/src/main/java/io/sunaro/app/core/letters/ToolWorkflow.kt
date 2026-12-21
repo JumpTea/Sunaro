@@ -25,6 +25,8 @@ internal data class ToolWorkflow(
     val learning: Boolean = false
 ) {
     val pending get() = reservation.isNotEmpty()
+    private val incrementedRevision: Long
+        get() = if (revision == Long.MAX_VALUE) revision else revision + 1
     // Use the first two repetitions to propose, then validate on a later, disjoint sequence.
     val suggestion: List<NimTool> get() {
         if (!learning || recent.size < 6) return emptyList()
@@ -38,7 +40,7 @@ internal data class ToolWorkflow(
     }
 
     fun record(tool: NimTool, event: StepEvent, now: Long) = copy(
-        revision = revision + 1, history = (history + ToolRecord(tool, event, now)).takeLast(24)
+        revision = incrementedRevision, history = (history + ToolRecord(tool, event, now)).takeLast(24)
     )
 
     private fun ordered(items: List<AppStep>) = items.size <= 5 &&
@@ -50,12 +52,12 @@ internal data class ToolWorkflow(
         val updated = steps.toMutableList()
         updated[index] = steps[index].copy(text = text, requires = requires)
         if (!ordered(updated) || updated == steps) return null
-        return copy(steps = updated, revision = revision + 1)
+        return copy(steps = updated, revision = incrementedRevision)
     }
 
     fun enqueue(additions: List<AppStep>): ToolWorkflow? {
         if (pending || additions.isEmpty() || !ordered(steps + additions)) return null
-        return copy(steps = steps + additions, revision = revision + 1,
+        return copy(steps = steps + additions, revision = incrementedRevision,
             identity = if (steps.isEmpty()) UUID.randomUUID().toString() else identity)
     }
 
@@ -68,14 +70,15 @@ internal data class ToolWorkflow(
             steps[old].copy(requires = steps[old].requires.map { order.indexOf(it - 1) + 1 }.toSet())
         }
         if (!ordered(reordered)) return null
-        return copy(steps = reordered, revision = revision + 1)
+        return copy(steps = reordered, revision = incrementedRevision)
     }
 
     fun transition(action: WorkflowAction, now: Long): ToolWorkflow? {
         val head = steps.firstOrNull()
-        val changed = copy(revision = revision + 1)
+        val changed = copy(revision = incrementedRevision)
         return when (action) {
-            WorkflowAction.REMOVE -> if (!pending && head != null) changed.copy(steps = steps.dropLast(1)) else null
+            WorkflowAction.REMOVE -> if (!pending && head != null && steps.size <= 6)
+                changed.copy(steps = steps.dropLast(1)) else null
             WorkflowAction.RESERVE -> if (!pending && head != null && ordered(steps) && (head.start == null || head.start > now))
                 record(head.tool, StepEvent.RESERVED, now).copy(reservation = UUID.randomUUID().toString()) else null
             WorkflowAction.VERIFY -> if (pending && head != null && ordered(steps))
@@ -83,20 +86,26 @@ internal data class ToolWorkflow(
                     step.copy(requires = step.requires.filter { it > 1 }.map { it - 1 }.toSet())
                 }, reservation = "",
                     recent = if (learning) (recent + head.tool).takeLast(15) else emptyList()) else null
-            WorkflowAction.UNAVAILABLE, WorkflowAction.NOT_DONE -> if (pending && head != null)
+            WorkflowAction.UNAVAILABLE, WorkflowAction.NOT_DONE -> if (pending && head != null && steps.size <= 5)
                 record(head.tool, if (action == WorkflowAction.UNAVAILABLE) StepEvent.UNAVAILABLE else StepEvent.NOT_DONE,
                     now).copy(reservation = "") else null
-            WorkflowAction.CANCEL -> head?.let {
-                record(it.tool, StepEvent.CANCELLED, now).copy(steps = emptyList(), reservation = "")
+            WorkflowAction.CANCEL -> when {
+                head != null -> record(head.tool, StepEvent.CANCELLED, now)
+                    .copy(steps = emptyList(), reservation = "")
+                pending -> changed.copy(steps = emptyList(), reservation = "")
+                else -> null
             }
-            WorkflowAction.DISMISS -> changed.copy(recent = emptyList())
-            WorkflowAction.LEARN -> changed.copy(learning = !learning, recent = emptyList(),
-                defaults = defaults.mapValues { it.value.copy(samples = emptyList()) })
-            WorkflowAction.ACCEPT -> if (suggestion.isNotEmpty())
+            WorkflowAction.DISMISS -> if (steps.size <= 5) changed.copy(recent = emptyList()) else null
+            WorkflowAction.LEARN -> if (steps.size <= 5) changed.copy(learning = !learning, recent = emptyList(),
+                defaults = defaults.mapValues { it.value.copy(samples = emptyList()) }) else null
+            WorkflowAction.ACCEPT -> if (steps.size <= 5 && suggestion.isNotEmpty())
                 changed.copy(template = suggestion, previous = template, recent = emptyList()) else null
-            WorkflowAction.ROLLBACK -> changed.copy(template = previous, previous = emptyList(), recent = emptyList())
-            WorkflowAction.FORGET -> changed.copy(history = emptyList(), recent = emptyList(), defaults = emptyMap(),
-                template = emptyList(), previous = emptyList(), learning = false)
+            WorkflowAction.ROLLBACK -> if (steps.size <= 5)
+                changed.copy(template = previous, previous = emptyList(), recent = emptyList()) else null
+            WorkflowAction.FORGET -> if (steps.size <= 5)
+                changed.copy(history = emptyList(), recent = emptyList(), defaults = emptyMap(),
+                    template = emptyList(), previous = emptyList(), learning = false,
+                    reservation = if (head == null) "" else reservation) else null
         }
     }
 }

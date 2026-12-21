@@ -11,14 +11,20 @@ import io.sunaro.app.core.notebook.NoteDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 object NoteExporter {
 
+    private const val KEEP_RECENT_EXPORT_MS = 5 * 60_000L
+    private val UNSAFE_EXPORT_CHARS = Regex("[^a-zA-Z0-9\\u4e00-\\u9fa5_-]+")
+
     fun copyPlainText(context: Context, doc: NoteDocument): Result<Unit> = runCatching {
-        val text = buildString {
-            if (doc.title.isNotBlank()) append(doc.title).append("\n\n")
-            append(doc.content)
-        }.trim()
+        val title = doc.title.trim()
+        val text = when {
+            title.isEmpty() -> doc.content
+            doc.content.isEmpty() -> title
+            else -> "$title\n\n${doc.content}"
+        }
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText(doc.title, text))
     }
@@ -32,11 +38,17 @@ object NoteExporter {
 
     private fun prepareMarkdownShare(context: Context, doc: NoteDocument): Intent {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(8)?.forEach { runCatching { it.delete() } }
-        val safeTitle = doc.title.replace(Regex("[^a-zA-Z0-9\\u4e00-\\u9fa5_-]+"), "_").take(24).ifBlank { "sunaro_note" }
-        val file = File(dir, "${safeTitle}_${System.currentTimeMillis()}.md")
+        val cutoff = System.currentTimeMillis() - KEEP_RECENT_EXPORT_MS
+        dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(8)?.forEach { file ->
+            if (file.lastModified() < cutoff) runCatching { file.delete() }
+        }
+        val safeTitle = doc.title.replace(UNSAFE_EXPORT_CHARS, "_").trim('_').take(24).ifBlank { "sunaro_note" }
+        val unique = UUID.randomUUID().toString().take(8)
+        val file = File(dir, "${safeTitle}_${System.currentTimeMillis()}_$unique.md")
         val md = buildString {
-            if (doc.title.isNotBlank()) append("# ").append(doc.title).append("\n\n")
+            if (doc.title.isNotBlank()) {
+                append("# ").append(doc.title.replace('\r', ' ').replace('\n', ' ')).append("\n\n")
+            }
             append(doc.content)
         }
         file.writeText(md, Charsets.UTF_8)

@@ -22,6 +22,7 @@ import io.sunaro.app.core.world.WorldAction
 import io.sunaro.app.core.world.WorldAdapter
 import io.sunaro.app.core.world.WorldConfigRepository
 import io.sunaro.app.core.world.WorldProtocol
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
@@ -98,10 +99,24 @@ class BleWorldAdapter(
         val chrUuid = runCatching { UUID.fromString(cfg.charUuid.trim()) }.getOrNull()
             ?: return ActuatorResult.Failed("无效的 BLE Characteristic UUID")
 
+        if (action.verb.isEmpty()) {
+            return ActuatorResult.Failed("BLE 指令内容不能为空")
+        }
+        if (action.verb.length > MAX_PAYLOAD_BYTES) {
+            return ActuatorResult.Failed("BLE 指令载荷超过 $MAX_PAYLOAD_BYTES 字节上限")
+        }
         val payloadBytes = action.verb.toByteArray(Charsets.UTF_8)
+        if (payloadBytes.size > MAX_PAYLOAD_BYTES) {
+            return ActuatorResult.Failed("BLE 指令载荷超过 $MAX_PAYLOAD_BYTES 字节上限")
+        }
 
         val result = withTimeoutOrNull(6500L) {
-            writeGattCommand(device, svcUuid, chrUuid, payloadBytes)
+            runCatching {
+                writeGattCommand(device, svcUuid, chrUuid, payloadBytes)
+            }.getOrElse { err ->
+                if (err is CancellationException) throw err
+                ActuatorResult.Failed("BLE 指令发送失败: ${err.message ?: err::class.java.simpleName}")
+            }
         }
         return result ?: ActuatorResult.Failed("BLE 设备连接超时 (${action.nodeId})")
     }
@@ -127,35 +142,49 @@ class BleWorldAdapter(
 
         val callback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
-                if (newState == BluetoothProfile.STATE_CONNECTED) {
-                    gatt.discoverServices()
-                } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    finish(ActuatorResult.Failed("BLE 连接已断开"))
+                try {
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        finish(ActuatorResult.Failed("BLE 连接失败 (status=$status)"))
+                        return
+                    }
+                    if (newState == BluetoothProfile.STATE_CONNECTED) {
+                        if (!gatt.discoverServices()) {
+                            finish(ActuatorResult.Failed("BLE 服务发现启动失败"))
+                        }
+                    } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                        finish(ActuatorResult.Failed("BLE 连接已断开"))
+                    }
+                } catch (t: Throwable) {
+                    finish(ActuatorResult.Failed("BLE 连接异常: ${t.message ?: t::class.java.simpleName}"))
                 }
             }
 
             @Suppress("DEPRECATION")
             override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-                if (status != BluetoothGatt.GATT_SUCCESS) {
-                    finish(ActuatorResult.Failed("BLE 服务发现失败"))
-                    return
+                try {
+                    if (status != BluetoothGatt.GATT_SUCCESS) {
+                        finish(ActuatorResult.Failed("BLE 服务发现失败"))
+                        return
+                    }
+                    val ch = gatt.getService(serviceUuid)?.getCharacteristic(charUuid)
+                    if (ch == null) {
+                        finish(ActuatorResult.Unavailable("未在设备上找到匹配的 GATT 特征值"))
+                        return
+                    }
+                    val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        gatt.writeCharacteristic(
+                            ch,
+                            payload,
+                            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                        ) == BluetoothStatusCodes.SUCCESS
+                    } else {
+                        ch.value = payload
+                        gatt.writeCharacteristic(ch)
+                    }
+                    if (!started) finish(ActuatorResult.Failed("无法向 BLE 特征值写入数据"))
+                } catch (t: Throwable) {
+                    finish(ActuatorResult.Failed("BLE 写入异常: ${t.message ?: t::class.java.simpleName}"))
                 }
-                val ch = gatt.getService(serviceUuid)?.getCharacteristic(charUuid)
-                if (ch == null) {
-                    finish(ActuatorResult.Unavailable("未在设备上找到匹配的 GATT 特征值"))
-                    return
-                }
-                val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    gatt.writeCharacteristic(
-                        ch,
-                        payload,
-                        BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                    ) == BluetoothStatusCodes.SUCCESS
-                } else {
-                    ch.value = payload
-                    gatt.writeCharacteristic(ch)
-                }
-                if (!started) finish(ActuatorResult.Failed("无法向 BLE 特征值写入数据"))
             }
 
             override fun onCharacteristicWrite(
@@ -171,17 +200,33 @@ class BleWorldAdapter(
             }
         }
 
-        gattRef = device.connectGatt(appContext, false, callback, BluetoothDevice.TRANSPORT_LE)
-        if (gattRef == null) {
+        val gatt = runCatching {
+            device.connectGatt(appContext, false, callback, BluetoothDevice.TRANSPORT_LE)
+        }.getOrNull()
+        if (gatt == null) {
             finish(ActuatorResult.Failed("无法建立 BLE GATT 连接"))
             return@suspendCancellableCoroutine
         }
-        cont.invokeOnCancellation {
-            completed.set(true)
+        gattRef = gatt
+        if (completed.get()) {
             runCatching {
-                gattRef?.disconnect()
-                gattRef?.close()
+                gatt.disconnect()
+                gatt.close()
+            }
+        } else if (!cont.isActive) {
+            finish(ActuatorResult.Failed("BLE 连接已取消"))
+        }
+        cont.invokeOnCancellation {
+            if (completed.compareAndSet(false, true)) {
+                runCatching {
+                    gattRef?.disconnect()
+                    gattRef?.close()
+                }
             }
         }
+    }
+
+    private companion object {
+        const val MAX_PAYLOAD_BYTES = 512
     }
 }

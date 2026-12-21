@@ -53,12 +53,55 @@ interface SurfacePublisher {
     suspend fun publish(snapshot: DeskSnapshot)
 }
 
+private fun safeBatteryPercent(raw: Double?, fallback: Int): Int {
+    val safeFallback = fallback.coerceIn(-1, 100)
+    if (raw == null || !raw.isFinite() || raw < 0.0 || raw > 100.0) return safeFallback
+    return raw.toInt().coerceIn(0, 100)
+}
+
+private fun safeTemperature(raw: Double?, fallback: Double): Double {
+    val safeFallback = if (fallback.isFinite()) fallback else 0.0
+    return if (raw != null && raw.isFinite()) raw else safeFallback
+}
+
+private fun safeCharging(battery: Signal?, fallback: Boolean): Boolean {
+    if (battery == null) return fallback
+    val raw = battery.values["charging"] ?: 0.0
+    return if (raw.isFinite()) raw > 0.5 else fallback
+}
+
+private fun sanitizeStored(snapshot: DeskSnapshot): DeskSnapshot = snapshot.copy(
+    batteryPct = snapshot.batteryPct.coerceIn(-1, 100),
+    tempC = if (snapshot.tempC.isFinite()) snapshot.tempC else 0.0
+)
+
+private fun buildSnapshot(
+    previous: DeskSnapshot,
+    battery: Signal?,
+    mood: Mood,
+    brainMode: BrainMode,
+    digest: Digest,
+    reflexCount: Int
+): DeskSnapshot = DeskSnapshot(
+    batteryPct = safeBatteryPercent(battery?.values?.get("level"), previous.batteryPct),
+    tempC = safeTemperature(battery?.values?.get("tempC"), previous.tempC),
+    charging = safeCharging(battery, previous.charging),
+    mood = mood.key,
+    brainMode = brainMode.name,
+    digestHeadline = digest.headline,
+    digestBullets = digest.bullets.take(3),
+    reflexCount = reflexCount,
+    updatedAt = 0L
+)
+
 class DeskStateHolder(
     private val store: JsonStore,
     private val publishers: List<SurfacePublisher>
 ) {
     private val _snapshot = MutableStateFlow(
-        store.readOrDefault(STORE_NAME, DeskSnapshot.serializer()) { DeskSnapshot() }
+        sanitizeStored(
+            store.readOrDefault(STORE_NAME, DeskSnapshot.serializer()) { DeskSnapshot() }
+        )
     )
     val snapshot: StateFlow<DeskSnapshot> = _snapshot.asStateFlow()
 
@@ -85,18 +128,13 @@ class DeskStateHolder(
                 digestFlow,
                 reflexCountFlow
             ) { signals, mood, brainMode, digest, reflexCount ->
-                val bat = signals[Topics.HW_BATTERY]
-                val prev = _snapshot.value
-                DeskSnapshot(
-                    batteryPct = bat?.values?.get("level")?.toInt() ?: prev.batteryPct,
-                    tempC = bat?.values?.get("tempC") ?: prev.tempC,
-                    charging = bat?.let { (it.values["charging"] ?: 0.0) > 0.5 } ?: prev.charging,
-                    mood = mood.key,
-                    brainMode = brainMode.name,
-                    digestHeadline = digest.headline,
-                    digestBullets = digest.bullets.take(3),
-                    reflexCount = reflexCount,
-                    updatedAt = 0L
+                buildSnapshot(
+                    previous = _snapshot.value,
+                    battery = signals[Topics.HW_BATTERY],
+                    mood = mood,
+                    brainMode = brainMode,
+                    digest = digest,
+                    reflexCount = reflexCount
                 )
             }
                 .distinctUntilChanged()
@@ -117,17 +155,13 @@ class DeskStateHolder(
         digest: Digest,
         reflexCount: Int
     ) {
-        val bat = signals[Topics.HW_BATTERY]
-        val raw = DeskSnapshot(
-            batteryPct = bat?.values?.get("level")?.toInt() ?: _snapshot.value.batteryPct,
-            tempC = bat?.values?.get("tempC") ?: _snapshot.value.tempC,
-            charging = bat?.let { (it.values["charging"] ?: 0.0) > 0.5 } ?: _snapshot.value.charging,
-            mood = mood.key,
-            brainMode = brainMode.name,
-            digestHeadline = digest.headline,
-            digestBullets = digest.bullets.take(3),
-            reflexCount = reflexCount,
-            updatedAt = 0L
+        val raw = buildSnapshot(
+            previous = _snapshot.value,
+            battery = signals[Topics.HW_BATTERY],
+            mood = mood,
+            brainMode = brainMode,
+            digest = digest,
+            reflexCount = reflexCount
         )
         persistAndPublish(raw)
     }

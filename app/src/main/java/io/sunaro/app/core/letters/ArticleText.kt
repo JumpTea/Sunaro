@@ -1,6 +1,10 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.letters
 
+internal fun isBidiControlChar(c: Char): Boolean =
+    c == '\u061C' || c == '\u200E' || c == '\u200F' ||
+        c in '\u202A'..'\u202E' || c in '\u2066'..'\u2069'
+
 /** Extract inert, readable text. Never instantiate a renderer or request embedded resources. */
 internal object ArticleText {
     private val breaks = setOf("main", "article", "section", "br", "p", "li", "blockquote", "pre",
@@ -18,8 +22,35 @@ internal object ArticleText {
         if (!key.startsWith('#')) return@replace entities[key] ?: found.value
         val point = if (key.startsWith("#x", true)) key.substring(2).toIntOrNull(16)
             else key.substring(1).toIntOrNull()
-        if (point == null || !Character.isValidCodePoint(point) || point in 0xd800..0xdfff) ""
+        if (point == null || !Character.isValidCodePoint(point) || point in 0xd800..0xdfff ||
+            (point < 0x20 && point != 0x09 && point != 0x0A && point != 0x0D) || point in 0x7f..0x9f) ""
         else String(Character.toChars(point))
+    }
+
+    private fun sanitize(text: String): String {
+        val out = StringBuilder(text.length)
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            when {
+                c.isHighSurrogate() -> {
+                    if (i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+                        out.append(c).append(text[i + 1])
+                        i += 2
+                    } else {
+                        i++
+                    }
+                }
+                c.isLowSurrogate() -> i++
+                isBidiControlChar(c) -> i++
+                c.isISOControl() && c !in "\t\n\r" -> i++
+                else -> {
+                    out.append(c)
+                    i++
+                }
+            }
+        }
+        return out.toString()
     }
 
     data class Extraction(val text: String, val incomplete: Boolean)
@@ -107,7 +138,7 @@ internal object ArticleText {
             } else if (name in breaks && skip.isEmpty()) line()
         }
         val spacing = Regex("""[\s\p{Zs}]+""")
-        val text = unescape(result.toString()).lineSequence().map { it.replace(spacing, " ").trim() }
+        val text = sanitize(unescape(result.toString())).lineSequence().map { it.replace(spacing, " ").trim() }
             .filter { it.isNotEmpty() }.joinToString("\n")
         return Extraction(text, incomplete || skip.isNotEmpty())
     }

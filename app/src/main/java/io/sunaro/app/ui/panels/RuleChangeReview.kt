@@ -48,7 +48,7 @@ internal fun RuleChangeReview(
                         PatchOp.DORMANT -> R.string.rule_pause
                         PatchOp.WAKE -> R.string.rule_wake
                     }
-                    Text(stringResource(operation, rule?.title ?: patch.ruleId),
+                    Text(stringResource(operation, sanitizeReviewText(rule?.title ?: patch.ruleId)),
                         style = MaterialTheme.typography.titleSmall)
                     if (rule == null) continue
                     val paused = patch.op == PatchOp.DORMANT ||
@@ -72,8 +72,8 @@ internal fun RuleChangeReview(
                     }
                     val key = if (label == null) condition.key else stringResource(label)
                     val expression = if (key.isBlank()) rule.topic else "$key $op $threshold"
-                    Text(listOf(expression, condition.requireTag.entries.joinToString()).filter(String::isNotEmpty)
-                        .joinToString(" · "))
+                    Text(listOf(sanitizeReviewText(expression), condition.requireTag.reviewEntries())
+                        .filter(String::isNotEmpty).joinToString(" · "))
                     rule.actions.forEach { action ->
                         val name = when (action.target) {
                             "l1.comfort" -> R.string.rule_comfort
@@ -84,10 +84,12 @@ internal fun RuleChangeReview(
                             "l1.haptics" -> R.string.rule_haptics
                             else -> null
                         }
-                        Text(listOf(if (name == null) action.target else stringResource(name), action.verb,
-                            action.args.entries.joinToString()).filter(String::isNotEmpty).joinToString(" · "))
+                        Text(listOf(sanitizeReviewText(if (name == null) action.target else stringResource(name)),
+                            sanitizeReviewText(action.verb), action.args.reviewEntries())
+                            .filter(String::isNotEmpty).joinToString(" · "))
                     }
-                    Text(stringResource(R.string.rule_cooldown, rule.cooldownMs / 1000.0))
+                    Text(stringResource(R.string.rule_cooldown,
+                        rule.cooldownMs.coerceAtLeast(0L) / 1000.0))
                 }
                 Text(stringResource(R.string.rule_review_help))
             }
@@ -95,4 +97,39 @@ internal fun RuleChangeReview(
         confirmButton = { TextButton(onClick = confirm) { Text(stringResource(R.string.home_proposal_approve)) } },
         dismissButton = { TextButton({ tap(); dismiss() }) { Text(stringResource(R.string.action_cancel)) } }
     )
+}
+
+private fun Map<String, String>.reviewEntries(): String =
+    entries.joinToString(" ") { (key, value) ->
+        "${sanitizeReviewText(key, 48)}=${sanitizeReviewText(value, 120)}"
+    }
+
+private fun sanitizeReviewText(raw: String, max: Int = 160): String {
+    val out = StringBuilder(minOf(raw.length, max))
+    var index = 0
+    while (index < raw.length && out.length < max) {
+        val c = raw[index]
+        when {
+            c == '\n' || c == '\r' || c == '\t' -> {
+                out.append(' ')
+                index++
+            }
+            Character.isHighSurrogate(c) && index + 1 < raw.length &&
+                Character.isLowSurrogate(raw[index + 1]) -> {
+                if (out.length + 2 > max) break
+                out.append(c).append(raw[index + 1])
+                index += 2
+            }
+            Character.isSurrogate(c) -> index++
+            c.code < 0x20 || c.code == 0x7F || c.code in 0x80..0x9F ||
+                c == '\u202A' || c == '\u202B' || c == '\u202C' || c == '\u202D' ||
+                c == '\u202E' || c == '\u2066' || c == '\u2067' || c == '\u2068' ||
+                c == '\u2069' -> index++
+            else -> {
+                out.append(c)
+                index++
+            }
+        }
+    }
+    return out.toString().trim()
 }

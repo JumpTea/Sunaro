@@ -14,6 +14,17 @@ import io.sunaro.app.core.hub.postNewNotification
 import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 
+internal const val NOTIFICATION_TITLE_MAX_CHARS = 200
+internal const val NOTIFICATION_BODY_MAX_CHARS = 220
+
+internal fun takeSafely(raw: String, maxCodeUnits: Int): String {
+    if (maxCodeUnits <= 0) return ""
+    if (raw.length <= maxCodeUnits) return raw
+    var end = maxCodeUnits
+    while (end > 0 && raw[end - 1].isHighSurrogate()) end--
+    return raw.substring(0, end)
+}
+
 /**
  * Passive notification metadata collector feeding [InfoBuffer] and [SignalBus].
  * Requires explicit user opt-in in Android Notification Access settings.
@@ -106,20 +117,21 @@ class NotificationTapService : NotificationListenerService() {
             substName = extras.getString("android.substName")
         )
 
-        val cleanTitle = title.replace(COUNT_SUFFIX_REGEX, "").trim().ifBlank { sbn.key }
+        val cleanTitle = takeSafely(stripCountSuffix(title).trim(), NOTIFICATION_TITLE_MAX_CHARS)
+            .ifBlank { takeSafely(sbn.key, NOTIFICATION_TITLE_MAX_CHARS) }
         val item = InfoItem(
             id = "notif:${sbn.key}:${sbn.postTime}",
             kind = InfoSourceKind.NOTIFICATION,
             sourcePkg = pkg,
             sourceLabel = appLabel,
-            title = title,
-            body = body.take(220),
+            title = takeSafely(title, NOTIFICATION_TITLE_MAX_CHARS),
+            body = takeSafely(body, NOTIFICATION_BODY_MAX_CHARS),
             timestamp = sbn.postTime,
             threadKey = "$pkg|$cleanTitle"
         )
         if (!core.infoBuffer.add(item)) return false
         if (!bypassRateLimit) {
-            core.mobileHub.postNewNotification(notification, item, body)
+            runCatching { core.mobileHub.postNewNotification(notification, item, body) }
             core.bus.tryEmit(
                 Signal(
                     topic = Topics.INFO_NOTIFICATION,
@@ -133,8 +145,52 @@ class NotificationTapService : NotificationListenerService() {
         return true
     }
 
+    private fun stripCountSuffix(raw: String): String {
+        val end = raw.indexOfLast { !it.isWhitespace() } + 1
+        if (end <= 0) return raw
+        val expectedOpen = when (raw[end - 1]) {
+            ')' -> '('
+            '）' -> '（'
+            else -> return raw
+        }
+        val searchFrom = maxOf(0, end - MAX_COUNT_SUFFIX_CHARS)
+        var openIdx = -1
+        for (i in end - 2 downTo searchFrom) {
+            if (raw[i] == expectedOpen) {
+                openIdx = i
+                break
+            }
+        }
+        if (openIdx < 0) return raw
+        if (!isNewMessageCount(raw.substring(openIdx + 1, end - 1))) return raw
+        var cut = openIdx
+        while (cut > 0 && raw[cut - 1].isWhitespace()) cut--
+        return raw.substring(0, cut)
+    }
+
+    private fun isNewMessageCount(inner: String): Boolean {
+        var i = 0
+        fun skipWhitespace() {
+            while (i < inner.length && inner[i].isWhitespace()) i++
+        }
+        skipWhitespace()
+        val digitsStart = i
+        while (i < inner.length && (inner[i] in '0'..'9' || inner[i] in '０'..'９')) i++
+        if (i == digitsStart) return false
+        skipWhitespace()
+        if (i < inner.length && inner[i] == '+') i++
+        skipWhitespace()
+        if (!inner.startsWith("条", i)) return false
+        i += 1
+        if (inner.startsWith("以上", i)) i += 2
+        if (!inner.startsWith("新消息", i)) return false
+        i += 3
+        skipWhitespace()
+        return i == inner.length
+    }
+
     companion object {
-        private val COUNT_SUFFIX_REGEX = Regex("\\s*[（(]\\s*\\d+\\+?\\s*条(?:以上)?新消息\\s*[)）]\\s*$")
+        private const val MAX_COUNT_SUFFIX_CHARS = 128
 
         @Volatile
         private var activeInstance: WeakReference<NotificationTapService>? = null

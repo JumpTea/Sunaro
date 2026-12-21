@@ -38,7 +38,13 @@ class InfoBuffer(private val store: JsonStore, private val accessProvider: (() -
     }
 
     internal fun recheckAccess() = synchronized(lock) {
-        val next = accessProvider?.invoke()
+        val next = try {
+            accessProvider?.invoke()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            access
+        }
         if (next != access) {
             access = next
             publishLocked()
@@ -49,9 +55,11 @@ class InfoBuffer(private val store: JsonStore, private val accessProvider: (() -
         if (access?.allows(item) == false) recheckAccess()
         if (access?.allows(item) == false) return false
         upsertAll(listOf(item))
+        stored.any { it.id == item.id }
     }
 
     fun upsertAll(incoming: List<InfoItem>): Boolean = synchronized(lock) {
+        if (accessProvider != null) recheckAccess()
         val current = stored
         val known = current.mapTo(mutableSetOf()) { it.id }
         val additions = incoming.filter { item ->
@@ -121,8 +129,42 @@ class InfoBuffer(private val store: JsonStore, private val accessProvider: (() -
         private const val STORE_NAME = "info_buffer"
         private const val MAX_ITEMS = 300
         private const val MAX_DISMISSED = MAX_ITEMS * 2
-        private fun fingerprint(id: String) = java.util.Base64.getUrlEncoder().withoutPadding()
-            .encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).copyOf(16))
+        private fun fingerprint(id: String): String {
+            val bytes = if (!hasUnpairedSurrogate(id)) {
+                id.toByteArray(Charsets.UTF_8)
+            } else {
+                // Prefix 0xFF never occurs in well-formed UTF-8, so malformed UTF-16 input
+                // stays collision-free against valid strings while preserving old hashes.
+                val out = ByteArray(1 + id.length * 2)
+                out[0] = 0xFF.toByte()
+                for (i in id.indices) {
+                    val code = id[i].code
+                    out[1 + i * 2] = (code ushr 8).toByte()
+                    out[2 + i * 2] = code.toByte()
+                }
+                out
+            }
+            return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                java.security.MessageDigest.getInstance("SHA-256").digest(bytes).copyOf(16)
+            )
+        }
+
+        private fun hasUnpairedSurrogate(text: String): Boolean {
+            var i = 0
+            while (i < text.length) {
+                val c = text[i]
+                when {
+                    c.isHighSurrogate() -> {
+                        if (i + 1 >= text.length || !text[i + 1].isLowSurrogate()) return true
+                        i += 2
+                    }
+                    c.isLowSurrogate() -> return true
+                    else -> i++
+                }
+            }
+            return false
+        }
+
         private const val MAX_PER_THREAD = 12
     }
 }

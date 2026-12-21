@@ -75,7 +75,7 @@ class AdaptiveTuner(
     private val manualAt = mutableMapOf<String, Long>()
 
     private val _state = MutableStateFlow(
-        store.readOrDefault(STORE_NAME, TunerState.serializer()) { TunerState() }
+        sanitizeState(store.readOrDefault(STORE_NAME, TunerState.serializer()) { TunerState() })
     )
     val state: StateFlow<TunerState> = _state.asStateFlow()
 
@@ -87,15 +87,19 @@ class AdaptiveTuner(
         step: Double,
         polarity: TunePolarity = TunePolarity.HIGHER_IS_STRICTER
     ) {
-        val safeDefault = default.coerceIn(min, max)
+        val (safeMin, safeMax) = finiteRange(min, max)
+        val safeDefault = safeClamp(default, safeMin, safeMax, safeMin)
+        val safeStep = if (step.isFinite() && step > 0.0) step else DEFAULT_STEP
         synchronized(lock) {
             val existing = _state.value.params[key]
             val param = if (existing != null) {
+                val safeExisting = sanitizeParam(existing)
                 existing.copy(
-                    value = existing.value.coerceIn(min, max),
-                    min = min,
-                    max = max,
-                    step = step,
+                    value = safeClamp(safeExisting.value, safeMin, safeMax, safeDefault),
+                    min = safeMin,
+                    max = safeMax,
+                    step = safeStep,
+                    samples = safeExisting.samples,
                     defaultValue = safeDefault,
                     polarity = polarity
                 )
@@ -103,9 +107,9 @@ class AdaptiveTuner(
                 TunedParam(
                     key = key,
                     value = safeDefault,
-                    min = min,
-                    max = max,
-                    step = step,
+                    min = safeMin,
+                    max = safeMax,
+                    step = safeStep,
                     samples = 0,
                     defaultValue = safeDefault,
                     polarity = polarity
@@ -139,16 +143,22 @@ class AdaptiveTuner(
 
     private fun adjustedParam(key: String, feedback: Feedback): TunedParam? {
         val existing = _state.value.params[key] ?: return null
-        val sign = if (existing.polarity == TunePolarity.HIGHER_IS_STRICTER) 1.0 else -1.0
+        val safeParam = sanitizeParam(existing)
+        val sign = if (safeParam.polarity == TunePolarity.HIGHER_IS_STRICTER) 1.0 else -1.0
         val delta = when (feedback) {
             Feedback.ACCEPT -> 0.0
-            Feedback.REJECT_TOO_EAGER -> existing.step * sign
-            Feedback.REJECT_TOO_LATE -> -existing.step * sign
+            Feedback.REJECT_TOO_EAGER -> safeParam.step * sign
+            Feedback.REJECT_TOO_LATE -> -safeParam.step * sign
         }
-        return existing.copy(
-            value = (existing.value + delta).coerceIn(existing.min, existing.max),
-            samples = existing.samples + 1
-        )
+        val raw = safeParam.value + delta
+        val value = when {
+            raw.isNaN() -> safeParam.value
+            raw > safeParam.max -> safeParam.max
+            raw < safeParam.min -> safeParam.min
+            else -> raw
+        }
+        val samples = if (safeParam.samples == Int.MAX_VALUE) Int.MAX_VALUE else safeParam.samples + 1
+        return safeParam.copy(value = value, samples = samples)
     }
 
     private fun saveChoice(key: String, updated: TunedParam): Boolean {
@@ -178,7 +188,7 @@ class AdaptiveTuner(
 
     internal fun manuallyControlled(target: String): Boolean = synchronized(lock) {
         val at = manualAt[target] ?: return false
-        elapsedMs() - at in 0L..OVERRIDE_WINDOW_MS
+        withinWindow(elapsedMs(), at)
     }
 
     fun recordReflexFire(
@@ -221,10 +231,13 @@ class AdaptiveTuner(
                 }) return null
             val elapsed = elapsedMs()
             manualAt[target] = elapsed
+            if (manualAt.size > MAX_MANUAL_TARGETS) {
+                manualAt.entries.minByOrNull { it.value }?.let { manualAt.remove(it.key) }
+            }
             if (userAction == "ui_comfort_adjust") return null
             val fire = recentFires.remove(target) ?: return null
             if (!reversed || !_state.value.automaticAdjustment || !fire.stillActive() ||
-                elapsed - fire.firedAt !in 0L..OVERRIDE_WINDOW_MS) return null
+                !withinWindow(elapsed, fire.firedAt)) return null
             if (userAction == "ui_dim_zero" && "dim" !in fire.verbs ||
                 userAction == "ui_warm_zero" && "warm" !in fire.verbs) return null
             val now = System.currentTimeMillis()
@@ -276,10 +289,12 @@ class AdaptiveTuner(
     fun notifyFeedback(pkg: String, opened: Boolean): Boolean = synchronized(lock) {
         if (pkg.isBlank()) return false
         // An explicit reversal takes effect on the first tap, even after repeated feedback.
-        val previous = importance(pkg)
+        val rawPrevious = importance(pkg)
+        val previous = if (rawPrevious.isFinite()) rawPrevious.coerceIn(0.05, 1.0) else DEFAULT_IMPORTANCE
         val current = if (opened) maxOf(previous, DEFAULT_IMPORTANCE) else minOf(previous, DEFAULT_IMPORTANCE)
         val target = if (opened) 1.0 else 0.15
-        val next = (current * (1.0 - EMA_ALPHA) + target * EMA_ALPHA).coerceIn(0.05, 1.0)
+        val computed = current * (1.0 - EMA_ALPHA) + target * EMA_ALPHA
+        val next = if (computed.isFinite()) computed.coerceIn(0.05, 1.0) else DEFAULT_IMPORTANCE
         val previousWeights = _state.value.pkgImportance - pkg
         val kept = if (previousWeights.size < MAX_PKG_ENTRIES) previousWeights else {
             previousWeights.entries.sortedByDescending { kotlin.math.abs(it.value - DEFAULT_IMPORTANCE) }
@@ -303,12 +318,75 @@ class AdaptiveTuner(
         store.write(STORE_NAME, TunerState.serializer(), _state.value)
     }
 
+    private fun sanitizeState(state: TunerState): TunerState {
+        val cleanWeights = state.pkgImportance.entries
+            .filter { it.value.isFinite() }
+            .map { it.key to it.value.coerceIn(0.05, 1.0) }
+            .let { list ->
+                val trimmed = if (list.size <= MAX_PKG_ENTRIES) list else
+                    list.sortedByDescending { kotlin.math.abs(it.second - DEFAULT_IMPORTANCE) }
+                        .take(MAX_PKG_ENTRIES)
+                trimmed.toMap()
+            }
+        return state.copy(
+            params = state.params.mapValues { sanitizeParam(it.value) },
+            pkgImportance = cleanWeights,
+            overrides = state.overrides.takeLast(MAX_OVERRIDES)
+        )
+    }
+
+    private fun sanitizeParam(param: TunedParam): TunedParam {
+        val (lo, hi) = finiteRange(param.min, param.max)
+        val defaultSeed = param.defaultValue.takeIf { it.isFinite() }
+            ?: param.value.takeIf { it.isFinite() }
+            ?: lo
+        val safeDefault = defaultSeed.coerceIn(lo, hi)
+        val cleanValue = safeClamp(param.value, lo, hi, safeDefault)
+        val safeStep = if (param.step.isFinite() && param.step > 0.0) param.step else DEFAULT_STEP
+        val safeSamples = param.samples.coerceAtLeast(0)
+        if (param.value == cleanValue && param.min == lo && param.max == hi &&
+            param.step == safeStep && param.defaultValue == safeDefault && param.samples == safeSamples
+        ) return param
+        return param.copy(
+            value = cleanValue,
+            min = lo,
+            max = hi,
+            step = safeStep,
+            samples = safeSamples,
+            defaultValue = safeDefault
+        )
+    }
+
     companion object {
         private const val STORE_NAME = "adaptive_tuner"
         private const val DEFAULT_IMPORTANCE = 0.5
+        private const val DEFAULT_STEP = 0.1
         private const val EMA_ALPHA = 0.25
         private const val OVERRIDE_WINDOW_MS = 60_000L
         private const val MAX_OVERRIDES = 40
         private const val MAX_PKG_ENTRIES = 200
+        private const val MAX_MANUAL_TARGETS = 200
+
+        private fun finiteRange(min: Double, max: Double): Pair<Double, Double> {
+            val a = min.takeIf { it.isFinite() }
+            val b = max.takeIf { it.isFinite() }
+            return when {
+                a != null && b != null -> if (a <= b) a to b else b to a
+                a != null -> a to a
+                b != null -> b to b
+                else -> 0.0 to 1.0
+            }
+        }
+
+        private fun safeClamp(value: Double, lo: Double, hi: Double, fallback: Double): Double {
+            val seed = if (value.isFinite()) value else fallback
+            return if (seed.isFinite()) seed.coerceIn(lo, hi) else lo
+        }
+
+        private fun withinWindow(now: Long, since: Long): Boolean {
+            if (now < since) return false
+            val elapsed = now - since
+            return elapsed in 0L..OVERRIDE_WINDOW_MS
+        }
     }
 }

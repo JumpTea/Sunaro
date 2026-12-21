@@ -28,26 +28,23 @@ internal class DraftSlot private constructor(val raw: String?, val draft: MailDr
         )
 
         fun read(raw: String?): DraftSlot {
-            var remote: RemoteDraft? = null
-            var record: DispatchRecord? = null
-            var reply: ReplyOrigin? = null
-            var forward: ForwardOrigin? = null
-            val draft = try {
-                raw?.let { Json.decodeFromString<Stored>(it) }?.let {
-                    remote = it.remote
-                    record = it.dispatch
-                    reply = it.reply
-                    forward = it.forward
-                    require(reply == null || forward == null)
-                    require(it.attachment == null || (reply == null && forward == null))
-                    MailDraft(it.to, it.subject, it.body, it.extraTo, it.cc, it.bcc, it.attachment).takeIf { mail ->
-                        (reply == null || !mail.multiple) && mail.validTo && mail.validSubject && mail.validBody
-                    }
-                }
+            if (raw == null) return DraftSlot(null, null, null, null, null, null)
+            val stored = try {
+                Json.decodeFromString<Stored>(raw)
             } catch (_: IllegalArgumentException) {
-                null
+                return DraftSlot(raw, null, null, null, null, null)
             }
-            return DraftSlot(raw, draft, record, reply, forward, remote)
+            val mail = MailDraft(stored.to, stored.subject, stored.body, stored.extraTo, stored.cc, stored.bcc, stored.attachment)
+            val clean = listOf(stored.to, stored.subject, stored.body, stored.extraTo, stored.cc, stored.bcc)
+                .none(::hasInvisibleMark)
+            val valid = clean &&
+                (stored.reply == null || stored.forward == null) &&
+                (stored.attachment == null || (stored.reply == null && stored.forward == null)) &&
+                (stored.reply == null || !mail.multiple) &&
+                mail.validTo && mail.validSubject && mail.validBody &&
+                (stored.reply == null || stored.reply.validTarget(mail.to))
+            return if (valid) DraftSlot(raw, mail, stored.dispatch, stored.reply, stored.forward, stored.remote)
+            else DraftSlot(raw, null, null, null, null, null)
         }
     }
 }

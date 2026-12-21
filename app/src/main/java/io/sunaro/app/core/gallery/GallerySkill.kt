@@ -47,8 +47,20 @@ class GallerySkillRegistry(initialSkills: List<GallerySkill>) {
     }
 
     fun resolve(ctx: GallerySkillContext): GallerySkill {
-        return skills.firstOrNull { it.matches(ctx) } ?: skills.last()
+        return skills.firstOrNull { it.matches(ctx) } ?: skills.lastOrNull() ?: EMPTY_FALLBACK
     }
 
     fun all(): List<GallerySkill> = skills.toList()
+
+    private companion object {
+        val EMPTY_FALLBACK: GallerySkill = object : GallerySkill {
+            override val id: String = "gallery.help"
+            override val title: String = "Gallery Help"
+
+            override fun matches(ctx: GallerySkillContext): Boolean = false
+
+            override suspend fun prepare(ctx: GallerySkillContext): GallerySkillResult =
+                GallerySkillResult(action = GalleryAction.HELP)
+        }
+    }
 }

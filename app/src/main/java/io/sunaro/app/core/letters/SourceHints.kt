@@ -10,8 +10,8 @@ import io.sunaro.app.core.hub.NoticePrivacy
 import io.sunaro.app.core.mail.MailReply
 
 internal fun voicePreview(clean: String): String {
-    val visible = clean.trimStart()
-    if (visible.isBlank() || "RESEARCH_".startsWith(visible) || visible.startsWith("RESEARCH_") ||
+    val visible = sanitizeVisibleText(clean).trimStart()
+    if (visible.isBlank() || "RESEARCH_".startsWith(visible, true) || visible.startsWith("RESEARCH_", true) ||
         "SILENT".startsWith(visible, true)) return ""
     return LetterPolicy.split(visible).joinToString("\n")
 }
@@ -23,7 +23,8 @@ internal object SourceHints {
     private const val DAY = 24 * PageMonitor.HOUR
 
     fun update(box: Mailbox, expected: Map<String, Long>, selected: Set<String>, now: Long): Mailbox? {
-        if (expected != box.sourceHints || selected.size > 32 || selected.any { it.isBlank() || it.length > 255 }) return null
+        if (expected != box.sourceHints || selected.size > 32 ||
+            selected.any { it.isBlank() || it.length > 255 || hasForbiddenText(it) }) return null
         if (selected.isNotEmpty() && (!box.permits(NimTool.MEMORY, now) || box.paused)) return null
         return box.copy(sourceHints = selected.associateWith { expected[it] ?: now })
     }
@@ -33,7 +34,7 @@ internal object SourceHints {
         val cues = items.asSequence().filter { item ->
             val since = box.sourceHints[item.sourcePkg] ?: return@filter false
             item.kind == InfoSourceKind.NOTIFICATION && item.timestamp > since &&
-                now - item.timestamp in 0 until DAY && access.allows(item)
+                item.timestamp <= now && now - item.timestamp in 0 until DAY && access.allows(item)
         }.sortedByDescending { it.timestamp }
             .distinctBy { it.sourcePkg to it.normalizedThreadKey() }
             .filter { !it.handled && NoticePrivacy.safe(it.title, it.body) && matches(it, query) }

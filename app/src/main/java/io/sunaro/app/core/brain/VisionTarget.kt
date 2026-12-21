@@ -28,9 +28,12 @@ class VisionTarget private constructor(
             if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() ||
                 url.query != null || url.fragment != null || model.isBlank()
             ) return null
-            val origin = url.newBuilder().encodedPath("/").build().toString().trimEnd('/')
+            val host = url.host.trimEnd('.')
+            if (host.isEmpty()) return null
+            val normalized = if (host == url.host) url else url.newBuilder().host(host).build()
+            val origin = normalized.newBuilder().encodedPath("/").build().toString().trimEnd('/')
             if (origin == DEEPSEEK && model !in setOf(FLASH, "deepseek-v4-flash-vision-exp")) return null
-            return VisionTarget(url.toString(), origin, model)
+            return VisionTarget(normalized.toString(), origin, model)
         }
     }
 }

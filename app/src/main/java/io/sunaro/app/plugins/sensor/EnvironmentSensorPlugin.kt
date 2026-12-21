@@ -10,6 +10,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import io.sunaro.app.core.actuator.ActionCommand
 import io.sunaro.app.core.actuator.CapabilityTier
@@ -97,6 +98,7 @@ class EnvironmentSensorPlugin : SunaroPlugin, SensorEventListener {
     )
 
     override suspend fun start(ctx: PluginContext) {
+        if (screenReceiver != null || sensorsRegistered) stop()
         this.ctx = ctx
         declareDarkThreshold(ctx.tuner)
 
@@ -129,6 +131,7 @@ class EnvironmentSensorPlugin : SunaroPlugin, SensorEventListener {
 
     override fun stop() {
         unregisterSensors()
+        resetState()
         val receiver = screenReceiver
         screenReceiver = null
         if (receiver != null) {
@@ -141,40 +144,66 @@ class EnvironmentSensorPlugin : SunaroPlugin, SensorEventListener {
     private fun registerSensors() {
         if (sensorsRegistered) return
         val mgr = sensorManager ?: return
-        sensorsRegistered = true
-        lightSensor?.let { mgr.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, BATCH_LATENCY_US) }
-        proxSensor?.let { mgr.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, BATCH_LATENCY_US) }
-        gravitySensor?.let { mgr.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, BATCH_LATENCY_US) }
+        var registered = false
+        fun register(sensor: Sensor?) {
+            if (sensor == null) return
+            runCatching {
+                mgr.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, BATCH_LATENCY_US)
+                registered = true
+            }
+        }
+        register(lightSensor)
+        register(proxSensor)
+        register(gravitySensor)
+        sensorsRegistered = registered
     }
 
     private fun unregisterSensors() {
         if (!sensorsRegistered) return
         sensorsRegistered = false
-        faceDownCandidateSince = 0L
+        resetState()
         runCatching { sensorManager?.unregisterListener(this) }
+    }
+
+    private fun resetState() {
+        lastLux = 120.0
+        isNear = false
+        gravityZ = 9.8f
+        faceDownCandidateSince = 0L
+        faceDownConfirmed = false
+        lastEmitMs = 0L
+        lastEmittedLux = Double.NaN
+        lastEmittedNear = false
+        lastEmittedFaceDown = false
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null) return
-        val now = System.currentTimeMillis()
-        when (event.sensor.type) {
+        val sensor = event.sensor ?: return
+        val values = event.values ?: FloatArray(0)
+        val now = SystemClock.elapsedRealtime()
+        when (sensor.type) {
             Sensor.TYPE_LIGHT -> {
-                lastLux = event.values.firstOrNull()?.toDouble() ?: lastLux
+                val lux = values.firstOrNull()?.toDouble()
+                if (lux != null && lux.isFinite()) lastLux = lux
             }
             Sensor.TYPE_PROXIMITY -> {
-                val maxRange = event.sensor.maximumRange.coerceAtLeast(1f)
-                val dist = event.values.firstOrNull() ?: maxRange
-                isNear = dist < maxRange && dist < 5f
+                val rawMax = sensor.maximumRange
+                val maxRange = if (rawMax.isFinite() && rawMax > 0f) rawMax else 1f
+                val dist = values.firstOrNull() ?: maxRange
+                isNear = dist.isFinite() && dist < maxRange && dist < 5f
             }
             Sensor.TYPE_GRAVITY, Sensor.TYPE_ACCELEROMETER -> {
-                gravityZ = event.values.getOrNull(2) ?: gravityZ
+                val z = values.getOrNull(2)
+                if (z != null && z.isFinite()) gravityZ = z
             }
         }
 
         val rawFaceDown = isNear && gravityZ < -8.2f
         if (rawFaceDown) {
             if (faceDownCandidateSince == 0L) faceDownCandidateSince = now
-            if (!faceDownConfirmed && now - faceDownCandidateSince >= FACE_DOWN_DEBOUNCE_MS) {
+            val candidateElapsed = if (now >= faceDownCandidateSince) now - faceDownCandidateSince else 0L
+            if (!faceDownConfirmed && candidateElapsed >= FACE_DOWN_DEBOUNCE_MS) {
                 faceDownConfirmed = true
                 emitSignal(now, force = true)
                 return
@@ -191,7 +220,7 @@ class EnvironmentSensorPlugin : SunaroPlugin, SensorEventListener {
         val changed = isNear != lastEmittedNear ||
             faceDownConfirmed != lastEmittedFaceDown ||
             isSignificantLuxDelta(lastLux, lastEmittedLux)
-        val elapsed = now - lastEmitMs
+        val elapsed = if (now >= lastEmitMs) now - lastEmitMs else 0L
         if ((changed && elapsed >= EMIT_THROTTLE_MS) || elapsed >= HEARTBEAT_INTERVAL_MS) {
             emitSignal(now, force = true)
         }
@@ -200,7 +229,8 @@ class EnvironmentSensorPlugin : SunaroPlugin, SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     private fun emitSignal(now: Long, force: Boolean) {
-        if (!force && now - lastEmitMs < EMIT_THROTTLE_MS) return
+        val elapsed = if (now >= lastEmitMs) now - lastEmitMs else 0L
+        if (!force && elapsed < EMIT_THROTTLE_MS) return
         lastEmitMs = now
         lastEmittedLux = lastLux
         lastEmittedNear = isNear
@@ -237,7 +267,8 @@ class EnvironmentSensorPlugin : SunaroPlugin, SensorEventListener {
             )
 
         internal fun isSignificantLuxDelta(currentLux: Double, previousLux: Double): Boolean {
-            if (previousLux.isNaN()) return true
+            if (previousLux.isNaN() || currentLux.isNaN()) return true
+            if (!previousLux.isFinite() || !currentLux.isFinite()) return currentLux != previousLux
             return kotlin.math.abs(currentLux - previousLux) >= maxOf(2.0, previousLux * 0.12)
         }
     }

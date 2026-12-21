@@ -5,8 +5,10 @@ package io.sunaro.app.core.mail
 internal class InboxSearch private constructor(val term: String, val includeBody: Boolean) {
     companion object {
         fun create(input: String, includeBody: Boolean = false): InboxSearch? {
-            if (input.length !in 1..100 || input.any(Char::isISOControl) || MailIntake.blocked(input) != null) return null
-            return InboxSearch(input.trim(), includeBody)
+            val term = input.trim()
+            if (term.length !in 1..100 || input.any(Char::isISOControl) || hasInvisibleMark(term) ||
+                hasInvisibleMark(input) || quickBlocked(term) != null) return null
+            return InboxSearch(term, includeBody)
         }
     }
 }

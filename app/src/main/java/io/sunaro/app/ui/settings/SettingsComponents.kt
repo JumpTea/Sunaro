@@ -52,6 +52,8 @@ internal fun LabeledSlider(
     onValueChange: (Float) -> Unit
 ) {
     val visuals = LocalSunaroVisuals.current
+    val safeValue = value.takeIf { it.isFinite() }
+        ?.coerceIn(valueRange.start, valueRange.endInclusive) ?: valueRange.start
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -75,7 +77,7 @@ internal fun LabeledSlider(
                 contentDescription = label
                 stateDescription = valueText
             },
-            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            value = safeValue,
             onValueChange = onValueChange,
             valueRange = valueRange,
             colors = SliderDefaults.colors(

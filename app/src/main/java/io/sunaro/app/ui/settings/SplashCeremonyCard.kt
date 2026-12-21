@@ -245,10 +245,12 @@ internal fun SplashCeremonySection(
                     }
                 )
                 if (config.splash.soundEnabled) {
+                    val safeVolume = config.splash.soundVolume.takeIf { it.isFinite() }
+                        ?.coerceIn(0f, 1f) ?: 0f
                     LabeledSlider(
                         label = stringResource(R.string.label_splash_volume),
-                        valueText = "${(config.splash.soundVolume * 100f).roundToInt()}%",
-                        value = config.splash.soundVolume,
+                        valueText = "${(safeVolume * 100f).roundToInt()}%",
+                        value = safeVolume,
                         valueRange = 0.05f..1.0f,
                         onValueChange = { vol ->
                             vm.updateAppearance { it.copy(splash = it.splash.copy(soundVolume = vol)) }

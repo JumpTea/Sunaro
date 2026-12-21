@@ -21,8 +21,10 @@ internal class RegionTracker {
     fun acquire(frame: IntArray, point: FocusPoint): FocusPoint? {
         require(frame.size == WIDTH * HEIGHT)
         reset()
-        x = (point.x * WIDTH).roundToInt().coerceIn(R, WIDTH - R - 1)
-        y = (point.y * HEIGHT).roundToInt().coerceIn(R, HEIGHT - R - 1)
+        val focusX = if (point.x.isNaN()) 0.5f else point.x
+        val focusY = if (point.y.isNaN()) 0.5f else point.y
+        x = (focusX * WIDTH).roundToInt().coerceIn(R, WIDTH - R - 1)
+        y = (focusY * HEIGHT).roundToInt().coerceIn(R, HEIGHT - R - 1)
         val patch = IntArray(SIDE * SIDE) {
             frame[(y - R + it / SIDE) * WIDTH + x - R + it % SIDE]
         }

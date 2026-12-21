@@ -33,6 +33,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Waits for an explicit permission refresh, mute, or pause instead of polling the microphone
@@ -473,21 +475,23 @@ class VoiceLiveController internal constructor(
             val stream = cfg.ttsVendor == VoiceVendor.DEEPSEEK && key.isNotBlank() &&
                 cfg.ttsEndpoint.trimEnd('/') == VoiceConfig.DEFAULT_DEEPSEEK_TTS
             val updates = Channel<VoiceText>(1, BufferOverflow.DROP_OLDEST)
-            var audible = false
+            val audible = AtomicBoolean(false)
             fun show(text: String) {
                 if (isActive && !_state.value.paused) {
-                    audible = true
+                    audible.set(true)
                     feedback.update { it.copy(phase = VoicePhase.SPEAKING, assistantTranscript = text, micEnergy = 0.52f) }
                 }
             }
-            var streamFailure = "流式合成未完成"
+            val streamFailure = AtomicReference("流式合成未完成")
             val audio = if (stream) async(Dispatchers.IO) {
                 try {
                     streamSpeech(cfg, updates, recording = recording, show = ::show)
                     true
                 } catch (e: CancellationException) { throw e }
                 catch (error: Exception) {
-                    if (error is java.net.UnknownHostException) streamFailure = "无法解析语音服务域名，请检查网络"
+                    if (error is java.net.UnknownHostException) {
+                        streamFailure.set("无法解析语音服务域名，请检查网络")
+                    }
                     false
                 }
             } else null
@@ -514,11 +518,11 @@ class VoiceLiveController internal constructor(
             updates.trySend(VoiceText(spoken, true))
             updates.close()
             if (audio?.await() == true) return@launch
-            if (audible) {
+            if (audible.get()) {
                 feedback.update { it.copy(assistantTranscript = reply, statusHint = "播报中断，已保留文字") }
             } else if (stream || cfg.ttsVendor == VoiceVendor.SYSTEM_NATIVE || key.isBlank()) {
                 val native = cfg.ttsVendor == VoiceVendor.SYSTEM_NATIVE
-                val reason = if (stream) streamFailure else "缺少语音密钥"
+                val reason = if (stream) streamFailure.get() else "缺少语音密钥"
                 if (native || cfg.autoFallbackSystem) {
                     if (!native) feedback.update { it.copy(statusHint = "$reason，改用系统朗读") }
                     val ok = nativeSpeech.speakWithSystemTts(spoken, cfg.fullDuplex, ::show, recording)
@@ -588,28 +592,175 @@ class VoiceLiveController internal constructor(
     }
 
     companion object {
-        private val ACTION_TAG_BLOCK = Regex(
-            "<world_action>[\\s\\S]*?</world_action>|<note_draft>[\\s\\S]*?</note_draft>|<gallery_filter>[\\s\\S]*?</gallery_filter>|<memory_story(?:\\s+[^>]*)?>[\\s\\S]*?</memory_story>",
-            RegexOption.IGNORE_CASE
+        private const val TTS_MAX_CHARS = 1500
+        private val ACTION_OPENERS = arrayOf(
+            "<world_action>",
+            "<note_draft>",
+            "<gallery_filter>",
+            "<memory_story"
+        )
+        private val ACTION_CLOSERS = arrayOf(
+            "</world_action>",
+            "</note_draft>",
+            "</gallery_filter>",
+            "</memory_story>"
         )
         private val MOOD_TAG_REGEX = Regex("<mood:\\s*[a-zA-Z_]+\\s*>", RegexOption.IGNORE_CASE)
-        private val MARKDOWN_LINK_REGEX = Regex("\\[([^\\]]+)\\]\\([^)]+\\)")
         private val URL_REGEX = Regex("https?://\\S+")
         private val MARKDOWN_CODE_BLOCK = Regex("```[\\s\\S]*?```")
         private val MARKDOWN_SYMBOLS = Regex("[*_`#~>\\[\\]]")
         private val WHITESPACE_RUN = Regex("\\s+")
+        // Unicode bidi overrides/isolates, BOM, and C0/C1 control characters (excluding
+        // tab/newline/CR which are collapsed as whitespace below).
+        private val INVISIBLE_CONTROL_REGEX = Regex(
+            "[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F" +
+                "\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFEFF]"
+        )
 
         internal fun cleanForTts(raw: String): String {
-            return raw
-                .replace(ACTION_TAG_BLOCK, " ")
-                .replace(MOOD_TAG_REGEX, " ")
-                .replace(MARKDOWN_LINK_REGEX, "$1")
-                .replace(URL_REGEX, " ")
-                .replace(MARKDOWN_CODE_BLOCK, " ")
-                .replace(MARKDOWN_SYMBOLS, "")
-                .replace(WHITESPACE_RUN, " ")
-                .trim()
-                .take(1500)
+            var text = stripActionTags(raw)
+            text = text.replace(INVISIBLE_CONTROL_REGEX, " ")
+            text = text.replace(MOOD_TAG_REGEX, " ")
+            text = stripMarkdownLinks(text)
+            text = text.replace(URL_REGEX, " ")
+            text = text.replace(MARKDOWN_CODE_BLOCK, " ")
+            text = text.replace(MARKDOWN_SYMBOLS, "")
+            text = text.replace(WHITESPACE_RUN, " ").trim()
+            return safeTruncateTts(text, TTS_MAX_CHARS).trimEnd()
+        }
+
+        private fun safeTruncateTts(text: String, max: Int): String {
+            if (text.length <= max) return text
+            var end = max
+            if (end > 0 && text[end - 1].code in 0xD800..0xDBFF && text[end].code in 0xDC00..0xDFFF) {
+                end--
+            }
+            return text.substring(0, end)
+        }
+
+        private fun isRegexSpace(c: Char): Boolean =
+            c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\u000B' || c == '\u000C'
+
+        private fun actionOpenEnd(raw: String, index: Int, type: Int): Int {
+            val opener = ACTION_OPENERS[type]
+            if (!raw.regionMatches(index, opener, 0, opener.length, ignoreCase = true)) return -1
+            val after = index + opener.length
+            if (type != 3) return after
+            if (after >= raw.length) return -1
+            val next = raw[after]
+            if (next == '>') return after + 1
+            if (!isRegexSpace(next)) return -1
+            var p = after
+            while (p < raw.length && raw[p] != '>') p++
+            return if (p < raw.length) p + 1 else NO_GT_FOUND
+        }
+
+        private fun indexOfIgnoreCase(text: String, target: String, from: Int): Int {
+            val last = text.length - target.length
+            var i = if (from < 0) 0 else from
+            while (i <= last) {
+                if (text.regionMatches(i, target, 0, target.length, ignoreCase = true)) return i
+                i++
+            }
+            return -1
+        }
+
+        private const val NO_GT_FOUND = -2
+
+        /** Linear-time equivalent of the lazy action/memory tag regex, immune to quadratic rescanning. */
+        private fun stripActionTags(raw: String): String {
+            val out = StringBuilder(raw.length)
+            val noCloserFrom = IntArray(ACTION_OPENERS.size) { Int.MAX_VALUE }
+            // Once a "<memory_story " opener finds no '>' anywhere to the end of input,
+            // no later opener can find one either; remember that to keep the scan linear.
+            var memoryHasNoGt = false
+            var i = 0
+            while (i < raw.length) {
+                if (raw[i] != '<') {
+                    out.append(raw[i])
+                    i++
+                    continue
+                }
+                var type = -1
+                var openEnd = -1
+                for (t in ACTION_OPENERS.indices) {
+                    if (t == 3 && memoryHasNoGt) continue
+                    val end = actionOpenEnd(raw, i, t)
+                    if (end == NO_GT_FOUND) {
+                        memoryHasNoGt = true
+                        continue
+                    }
+                    if (end > 0) {
+                        type = t
+                        openEnd = end
+                        break
+                    }
+                }
+                if (type < 0) {
+                    out.append(raw[i])
+                    i++
+                    continue
+                }
+                if (openEnd >= noCloserFrom[type]) {
+                    out.append(raw[i])
+                    i++
+                    continue
+                }
+                val close = ACTION_CLOSERS[type]
+                val closeStart = indexOfIgnoreCase(raw, close, openEnd)
+                if (closeStart < 0) {
+                    noCloserFrom[type] = minOf(noCloserFrom[type], openEnd)
+                    out.append(raw[i])
+                    i++
+                    continue
+                }
+                out.append(' ')
+                i = closeStart + close.length
+            }
+            return out.toString()
+        }
+
+        /** Linear-time equivalent of `\\[([^\\]]+)\\]\\([^)]+\\)`, avoiding rescans on unclosed brackets. */
+        private fun stripMarkdownLinks(raw: String): String {
+            if (raw.indexOf('[') < 0) return raw
+            val out = StringBuilder(raw.length)
+            var i = 0
+            while (i < raw.length) {
+                val ch = raw[i]
+                if (ch != '[') {
+                    out.append(ch)
+                    i++
+                    continue
+                }
+                val closeBracket = raw.indexOf(']', i + 1)
+                if (closeBracket < 0) {
+                    out.append(raw, i, raw.length)
+                    break
+                }
+                if (closeBracket == i + 1) {
+                    out.append(ch)
+                    i++
+                    continue
+                }
+                if (closeBracket + 1 >= raw.length || raw[closeBracket + 1] != '(') {
+                    out.append(raw, i, closeBracket)
+                    i = closeBracket
+                    continue
+                }
+                val closeParen = raw.indexOf(')', closeBracket + 2)
+                if (closeParen < 0) {
+                    out.append(raw, i, raw.length)
+                    break
+                }
+                if (closeParen == closeBracket + 2) {
+                    out.append(raw, i, closeParen)
+                    i = closeParen
+                    continue
+                }
+                out.append(raw, i + 1, closeBracket)
+                i = closeParen + 1
+            }
+            return out.toString()
         }
     }
 }

@@ -39,10 +39,16 @@ internal data class MonitorSummary(
         val price = if (target == null) null else PagePrice.extract(text)
         val important = if (target == null) changed
             else price != null && price <= target && (lastPrice == null || lastPrice > target)
-        val total = waiting + if (important) 1 else 0
+        val total = (waiting.coerceAtLeast(0).toLong() + if (important) 1 else 0)
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val anchor = since.takeIf { it > 0 } ?: now
+        val period = cadence.days.toLong() * 24L * PageMonitor.HOUR
+        val elapsed = if (now <= anchor) false else {
+            val diff = now - anchor
+            diff < 0 || diff >= period
+        }
         val report = total > 0 && (cadence == MonitorCadence.EVENT ||
-            cadence.days > 0 && now - anchor >= cadence.days * 24 * PageMonitor.HOUR)
+            cadence.days > 0 && elapsed)
         return copy(
             lastPrice = price ?: lastPrice,
             uncertain = target != null && price == null,

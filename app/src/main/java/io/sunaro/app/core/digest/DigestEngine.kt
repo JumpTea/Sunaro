@@ -70,7 +70,15 @@ class DigestEngine(
     suspend fun rebuildLocal(): Digest = reconcile(forceLocal = true)
 
     internal fun observeInbox(scope: CoroutineScope) = scope.launch(Dispatchers.IO) {
-        buffer.itemsFlow.collect { reconcile() }
+        buffer.itemsFlow.collect {
+            try {
+                reconcile()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A transient read/persist failure must not kill passive inbox observation.
+            }
+        }
     }
 
     internal suspend fun reconcile(forceLocal: Boolean = false): Digest = withContext(Dispatchers.IO) {
@@ -127,7 +135,10 @@ class DigestEngine(
     private suspend fun distillWithCloud(items: List<InfoItem>): Digest? {
         val candidates = selectCloudCandidates(items)
         val summaryInput = candidates.joinToString("\n") { item ->
-            "[${item.kind.name}] ${item.sourceLabel}: ${item.displayTitle()} - ${item.body.take(80)}"
+            val label = item.sourceLabel.safeTake(40)
+            val title = item.displayTitle().safeTake(120)
+            val body = item.body.safeTake(80)
+            "[${item.kind.name}] $label: $title - $body"
         }
         val req = BrainRequest(
             turns = listOf(
@@ -142,13 +153,23 @@ class DigestEngine(
             CoreJson.decodeFromString(CloudDigestPayload.serializer(), jsonText)
         }.getOrNull() ?: return null
         if (parsed.headline.isBlank()) return null
+        val headline = parsed.headline.trim().safeTake(200).trim()
+        if (headline.isBlank()) return null
+        val bullets = parsed.bullets.asSequence()
+            .map { it.trim().safeTake(300).trim() }
+            .filter { it.isNotEmpty() }
+            .take(3)
+            .toList()
         return Digest(
-            headline = parsed.headline.trim(),
-            bullets = parsed.bullets.map { it.trim() }.filter { it.isNotEmpty() }.take(3),
+            headline = headline,
+            bullets = bullets,
             itemCount = items.size,
             mode = "CLOUD"
         )
     }
+
+    private fun String.safeTake(max: Int): String =
+        if (length <= max) this else substring(0, max).dropLastWhile(Char::isHighSurrogate)
 
     companion object {
         private const val STORE_NAME = "digest"
@@ -160,10 +181,11 @@ class DigestEngine(
             maxPerThread: Int = 3
         ): List<InfoItem> {
             val pool = items.filterNot { it.handled }
+            val limit = maxItems.coerceAtLeast(0)
             val counts = HashMap<String, Int>()
-            val selected = ArrayList<InfoItem>(minOf(maxItems, pool.size))
+            val selected = ArrayList<InfoItem>(minOf(limit, pool.size))
             for (item in pool) {
-                if (selected.size >= maxItems) break
+                if (selected.size >= limit) break
                 val key = item.normalizedThreadKey()
                 val used = counts[key] ?: 0
                 if (used < maxPerThread) {

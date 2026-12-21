@@ -28,7 +28,7 @@ internal data class LiveMediaRef(
     val session: String,
     val key: String = "${System.currentTimeMillis()}_${UUID.randomUUID()}"
 ) {
-    val time get() = key.substringBefore('_').toLong()
+    val time get() = key.substringBefore('_').toLongOrNull() ?: 0L
 }
 
 internal class LiveMediaItem(

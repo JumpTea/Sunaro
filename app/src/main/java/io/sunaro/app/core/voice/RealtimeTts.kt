@@ -85,6 +85,7 @@ internal class RealtimeTts(
             "仅官方 OpenAI 端点支持 Realtime 语音合成"
         }
         require(apiKey.isNotBlank()) { "未配置 TTS 密钥" }
+        require(apiKey.all { it.code in 33..126 }) { "TTS 密钥格式无效" }
         val spoken = VoiceLiveController.cleanForTts(text)
         require(spoken.isNotEmpty()) { "空白文本无需合成" }
 
@@ -376,8 +377,8 @@ internal class RealtimeTts(
         internal val AUDIO_DELTA_EVENTS = setOf(AUDIO_OUTPUT_DELTA, AUDIO_LEGACY_DELTA)
 
         private const val RESPONSE_TIMEOUT_MS = 45_000L
-        private val BEARER_PATTERN = Regex("(?i)bearer\\s+[^\\s\"']+")
-        private val SK_PATTERN = Regex("\\bsk-[A-Za-z0-9_-]{6,}")
+        private val BEARER_PATTERN = Regex("(?i)bearer\\s+\\S+")
+        private val SK_PATTERN = Regex("(?i)sk-[A-Za-z0-9_-]{6,}")
         private val API_KEY_FIELD = Regex("(?i)(api[_-]?key[\"']?\\s*[:=]\\s*[\"']?)([^\\s\"',}]+)")
 
         internal fun defaultClient(): OkHttpClient =
@@ -463,7 +464,12 @@ internal class RealtimeTts(
                 .replace(API_KEY_FIELD) { match -> match.groupValues[1] + "[redacted]" }
                 .replace(Regex("\\s+"), " ")
                 .trim()
-            return cleaned.ifEmpty { "实时语音服务返回错误" }.take(160)
+            val fallback = cleaned.ifEmpty { "实时语音服务返回错误" }
+            if (fallback.length <= 160) return fallback
+            var end = 160
+            if (fallback[end - 1].isHighSurrogate()) end--
+            val cut = fallback.substring(0, end).trimEnd()
+            return cut.ifEmpty { "实时语音服务返回错误" }
         }
     }
 }

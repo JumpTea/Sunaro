@@ -133,7 +133,11 @@ class NimConnectorHub(
         redirectUri: String = ConnectorCatalog.CALLBACK_URI_EXAMPLE
     ): ConnectorSetup {
         ConnectorCatalog.require(connectorId)
-        val uri = URI(redirectUri)
+        val uri = try {
+            URI(redirectUri)
+        } catch (_: Exception) {
+            throw IllegalArgumentException("无效的 OAuth 回调地址")
+        }
         require(redirectUri.length <= 2048 && !uri.host.isNullOrBlank() &&
             uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null &&
             when (uri.scheme?.lowercase()) {
@@ -209,6 +213,7 @@ class NimConnectorHub(
     @Synchronized
     fun setProxyMailbox(rawAddress: String?): Result<AgentProxyAddress?> = runCatching {
         val proxy = if (rawAddress.isNullOrBlank()) null else {
+            require(rawAddress.none { it.code < 0x20 || it.code in 0x7f..0x9f }) { "代理邮箱不能包含控制字符" }
             val address = rawAddress.trim()
             require(address.none { it.isWhitespace() }) { "代理邮箱不能包含空白字符" }
             requireNotNull(AgentProxyAddress.parse(address)) { "代理邮箱格式应为 nim+别名@域名" }

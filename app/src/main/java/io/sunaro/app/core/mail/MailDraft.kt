@@ -2,6 +2,7 @@
 package io.sunaro.app.core.mail
 
 import io.sunaro.app.R
+import java.util.Locale
 
 internal enum class ReplyTone(val title: Int, val content: Int) {
     RECEIVED(R.string.mail_ack, R.string.mail_ack_body),
@@ -35,7 +36,7 @@ internal data class MailDraft(
                 it.length > 2300 || it.any(Char::isISOControl) || it.count { c -> c == ',' || c == '，' } > 8
             }) return false
         val all = recipients
-        return all.size <= 10 && all.all(::validAddress) && all.distinctBy { it.lowercase() }.size == all.size
+        return all.size <= 10 && all.all(::validAddress) && all.distinctBy { it.lowercase(Locale.ROOT) }.size == all.size
     }
 
     private fun addresses(raw: String) =

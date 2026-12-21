@@ -38,7 +38,8 @@ internal class MailReply(
         fun eligible(item: InfoItem, access: InboxAccess, tool: NimTool? = null): Boolean {
             if (tool != null) return channel(item) == tool && item.kind == InfoSourceKind.NOTIFICATION &&
                 access.allows(item) && item.title.isNotBlank() && item.body.isNotBlank() && !item.handled &&
-                MailIntake.blocked(item.body) == null && MailIntake.blocked(item.title) == null
+                MailIntake.blocked(item.body) == null && MailIntake.blocked(item.title) == null &&
+                MailIntake.blocked(item.title + "\n" + item.body) == null
 
             val mail = MailIntake.notifications(listOf(item), access).singleOrNull()?.preview ?: return false
             return !mail.noReply && !mail.ambiguousReply && !item.handled &&

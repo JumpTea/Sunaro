@@ -46,10 +46,13 @@ internal fun transcriptEndpoint(settings: CoreSettings, dedicated: Boolean): Str
     val raw = (if (custom) settings.voice.asrEndpoint else settings.brain.endpoint).trim().trimEnd('/')
     val endpoint = if (raw.endsWith("/audio/transcriptions")) raw
         else "${raw.removeSuffix("/chat/completions")}/audio/transcriptions"
+    // Reject raw characters that URL parsers silently normalize (e.g. backslash treated as slash)
+    // so the returned endpoint is canonical and matches the validated origin exactly.
+    if (endpoint.any { it == '\\' || it.code <= 0x20 || it.code == 0x7F }) return null
     val parsed = endpoint.toHttpUrlOrNull() ?: return null
     if (!parsed.isHttps || parsed.username.isNotEmpty() || parsed.password.isNotEmpty() ||
         parsed.query != null || parsed.fragment != null) return null
-    if (!dedicated && !CoreHttp.sameSecureOrigin(settings.brain.endpoint, endpoint)) return null
+    if (!dedicated && !CoreHttp.sameSecureOrigin(settings.brain.endpoint.trim(), endpoint)) return null
     return endpoint
 }
 
@@ -126,10 +129,10 @@ class LocalFolderTranscriptSource(
                     kind = InfoSourceKind.TRANSCRIPT,
                     sourcePkg = "local.recordings",
                     sourceLabel = "本地录音",
-                    title = audio.baseName.take(36),
-                    body = summary.take(180),
+                    title = takeSafely(audio.baseName, 36),
+                    body = takeSafely(summary, 180),
                     timestamp = audio.lastModified,
-                    threadKey = "transcript:$folder:${audio.baseName.lowercase()}"
+                    threadKey = "transcript:$folder:${takeSafely(audio.baseName.lowercase(), 80)}"
                 )
             )
         }
@@ -217,7 +220,7 @@ class LocalFolderTranscriptSource(
                 String(buf, 0, total, Charsets.UTF_8)
                     .trim()
                     .replace(Regex("\\s+"), " ")
-                    .take(200)
+                    .let { takeSafely(it, 200) }
             }?.takeIf { it.isNotBlank() }
         }.getOrNull()
     }
@@ -252,13 +255,15 @@ class LocalFolderTranscriptSource(
         currentCoroutineContext().ensureActive()
         if (!allowed()) return null
         val extension = entry.displayName.substringAfterLast('.', "").lowercase().takeIf { it in AUDIO_EXTENSIONS }
+        val mediaType = runCatching { entry.mimeType.toMediaType() }.getOrNull()
+            ?: "audio/mp4".toMediaType()
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("model", reviewed.transcript.model.ifBlank { "whisper-1" })
             .addFormDataPart(
                 "file",
                 if (extension == null) "recording" else "recording.$extension",
-                audioBytes.toRequestBody(entry.mimeType.toMediaType())
+                audioBytes.toRequestBody(mediaType)
             )
             .build()
 
@@ -269,11 +274,15 @@ class LocalFolderTranscriptSource(
             .build()
 
         return try {
-            httpClient.newCall(request).awaitResponse().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val raw = resp.body?.string().orEmpty()
+            httpClient.newCall(request).awaitResponse().use outer@{ resp ->
+                if (!resp.isSuccessful) return@outer null
+                val raw = resp.body?.byteStream()?.use {
+                    readBoundedUtf8(it, MAX_ASR_RESPONSE_BYTES)
+                } ?: return@outer null
                 CoreJson.parseToJsonElement(raw).jsonObject["text"]?.jsonPrimitive?.content
                     ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { takeSafely(it, MAX_SUMMARY_CHARS).trim() }
                     ?.takeIf { it.isNotBlank() }
             }
         } catch (e: CancellationException) {
@@ -281,6 +290,18 @@ class LocalFolderTranscriptSource(
         } catch (_: Throwable) {
             null
         }
+    }
+
+    private fun readBoundedUtf8(input: java.io.InputStream, maxBytes: Int): String? {
+        val buf = ByteArray(maxBytes + 1)
+        var total = 0
+        while (total < buf.size) {
+            val read = input.read(buf, total, buf.size - total)
+            if (read <= 0) break
+            total += read
+        }
+        if (total > maxBytes) return null
+        return String(buf, 0, total, Charsets.UTF_8)
     }
 
     private fun buildLocalAudioSummary(entry: FolderEntry): String {
@@ -303,7 +324,7 @@ class LocalFolderTranscriptSource(
             }
             "本地录音备忘（时长 $formatted）"
         } else {
-            "本地录音备忘（${entry.displayName}）"
+            "本地录音备忘（${takeSafely(entry.displayName.trim(), 80)}）"
         }
     }
 
@@ -327,6 +348,8 @@ class LocalFolderTranscriptSource(
         private const val MAX_CACHE_ENTRIES = 100
         private const val MAX_PULL_FILES = 10
         private const val MAX_SIDECAR_BYTES = 16_384
+        private const val MAX_ASR_RESPONSE_BYTES = 1_048_576
+        private const val MAX_SUMMARY_CHARS = 4_000
         private const val MAX_CLOUD_AUDIO_BYTES = 15L * 1024L * 1024L
         private val AUDIO_EXTENSIONS = setOf("m4a", "mp3", "wav", "amr", "aac", "ogg", "opus")
         private val TEXT_EXTENSIONS = setOf("txt", "srt", "md")

@@ -87,7 +87,10 @@ fun SunaroViewModel.newGallerySession() {
     core.galleryConversation.newSession()
 }
 fun SunaroViewModel.switchGallerySession(id: String) {
-    if (id != galleryActiveSessionId.value) core.galleryAgent.reset(changeSession = true)
+    if (id == galleryActiveSessionId.value) return
+    val target = core.sessions.getMeta(id)
+    if (target == null || target.scope != io.sunaro.app.core.session.SessionScope.GALLERY) return
+    core.galleryAgent.reset(changeSession = true)
     core.galleryConversation.switchSession(id)
 }
 fun SunaroViewModel.deleteGallerySession(id: String) {

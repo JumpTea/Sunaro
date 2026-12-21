@@ -229,8 +229,9 @@ internal fun LazyListScope.mailText(text: String) {
     else items((text.length + 1199) / 1200) { index ->
         val start = index * 1200
         val end = minOf(start + 1200, text.length)
-        Text(text.substring(if (text[start].isLowSurrogate()) start - 1 else start,
-            if (text[end - 1].isHighSurrogate()) end - 1 else end))
+        val from = if (start > 0 && text[start].isLowSurrogate() && text[start - 1].isHighSurrogate()) start - 1 else start
+        val to = if (end < text.length && text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()) end - 1 else end
+        Text(text.substring(from, to))
     }
 }
 

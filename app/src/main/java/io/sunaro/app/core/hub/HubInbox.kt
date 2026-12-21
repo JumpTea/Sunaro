@@ -49,8 +49,12 @@ internal data class Entry(
     val follow: Follow? = null,
     val contentAt: Long = item.timestamp
 ) {
-    val expiresAt get() = item.timestamp + MAX_NOTICE_AGE + 1
-    fun fresh(now: Long) = now in item.timestamp until expiresAt
+    val expiresAt get() = if (item.timestamp > Long.MAX_VALUE - MAX_NOTICE_AGE - 1) Long.MAX_VALUE
+        else item.timestamp + MAX_NOTICE_AGE + 1
+    fun fresh(now: Long): Boolean {
+        if (now < item.timestamp) return false
+        return now - item.timestamp in 0..MAX_NOTICE_AGE
+    }
 
     fun card(config: HubConfig, weights: Map<String, Double>): Card {
         val marked = item.priority(weights)
@@ -76,11 +80,34 @@ internal data class Entry(
             else -> cue.hint != Hint.CANCELLED &&
                 Decision.PRIORITY.predict(cue.score, config.priority.current.threshold)
         }
-        return Card(token, item.sourceLabel.take(36), cue, basis, urgent,
+        return Card(token, truncateSafely(item.sourceLabel, 36), cue, basis, urgent,
             !labelled && active?.closed != true && basis in setOf(Basis.MODEL, Basis.LOCAL) &&
                 cue.hint != Hint.CANCELLED,
             active?.changes.orEmpty())
     }
+}
+
+internal fun hasUnpairedSurrogate(value: String): Boolean {
+    var i = 0
+    while (i < value.length) {
+        val c = value[i]
+        if (c.isHighSurrogate()) {
+            if (i + 1 >= value.length || !value[i + 1].isLowSurrogate()) return true
+            i += 2
+        } else if (c.isLowSurrogate()) {
+            return true
+        } else {
+            i++
+        }
+    }
+    return false
+}
+
+internal fun truncateSafely(value: String, max: Int): String {
+    if (max <= 0) return ""
+    if (value.length <= max) return value
+    val end = if (value[max - 1].isHighSurrogate()) max - 1 else max
+    return if (end <= 0) "" else value.substring(0, end)
 }
 
 /** Notification text has no path to actuator commands, model instructions or executable links. */
@@ -127,7 +154,7 @@ internal object NoticePrivacy {
         """验证码|动态(口令|密码|码)|口令|密码|密钥|秘钥|安全码|授权码|登录码|校验码|提取码|助记词|支付|付款|银行卡|信用卡|借记卡|卡号|转账|收款|交易|扣款|账单|余额|红包|otp|pass(code|word)|one.?time|verif(ication|y)|validat(ion|e)|security.?code|\bcode\b|bearer|token|secret|private.?key|api.?key|auth(entication|orization)|\b(pin|cvv2?|cvc2?)\b|payment|credit.?card|debit.?card|bank|wallet|pay.?code|https?://|www\.|://|[a-z0-9_+/=-]{22,}""",
         RegexOption.IGNORE_CASE
     )
-    private val digits = Regex("""(?:\p{Nd}[\s._·-]*){4}""")
+    private val digits = Regex("""(?:\p{Nd}[^\p{L}\p{N}:：]*){4}""")
     private val hidden = Regex("""[\p{Cf}\p{Cc}]""")
     private val separated = Regex("""[\s\p{P}\p{S}]+""")
     private val credential = Regex(
@@ -137,7 +164,13 @@ internal object NoticePrivacy {
 
     fun safe(title: String, body: String): Boolean {
         if (title.length > 160 || body.length > 4096) return false
-        val value = Normalizer.normalize("$title $body", Normalizer.Form.NFKC).replace(hidden, "")
+        if (hasUnpairedSurrogate(title) || hasUnpairedSurrogate(body)) return false
+        // Reject invisible format/control characters. Ordinary tabs and line breaks stay allowed
+        // and are stripped before keyword matching so they cannot split sensitive terms.
+        val raw = "$title $body"
+        val visibleOnly = raw.replace("\t", "").replace("\n", "").replace("\r", "")
+        if (hidden.containsMatchIn(visibleOnly)) return false
+        val value = Normalizer.normalize(raw, Normalizer.Form.NFKC).replace(hidden, "")
         val joined = value.replace(separated, "")
         return !digits.containsMatchIn(value) && !sensitive.containsMatchIn(value) &&
             !sensitive.containsMatchIn(joined) && !credential.containsMatchIn(value) &&
@@ -157,7 +190,8 @@ internal class HubInbox {
         saved: List<SavedTask> = emptyList(), contentAt: Long = item.timestamp): Entry? {
         if (!config.allows(Scene.INBOX) || item.kind != InfoSourceKind.NOTIFICATION || item.handled ||
             contentAt <= config.since || contentAt > item.timestamp || item.timestamp > now ||
-            now - item.timestamp > MAX_NOTICE_AGE ||
+            item.timestamp > Long.MAX_VALUE - MAX_NOTICE_AGE - 1 ||
+            now - item.timestamp !in 0..MAX_NOTICE_AGE ||
             !seen.add(item.id)) return null
         if (seen.size > 300) seen.remove(seen.first())
         val eligible = config.allows(Scene.CONTENT) && contentAt > config.contentSince && safe &&
@@ -166,9 +200,11 @@ internal class HubInbox {
         val follow = if (cue != null && config.allows(Scene.FOLLOW) && contentAt > config.followSince) {
             val ref = FollowLogic.reference(item)
             val previous = rows.values.lastOrNull { it.follow?.reference == ref }?.follow
-                ?: saved.firstOrNull { it.reference == ref && it.changes.last().at > config.followSince }
-                    ?.let { Follow(it.reference, it.changes) }
-            if (previous != null && previous.latest.at >= item.timestamp) return null
+                ?: saved.firstOrNull {
+                    it.reference == ref &&
+                        it.changes.lastOrNull()?.let { change -> change.at > config.followSince } == true
+                }?.let { Follow(it.reference, it.changes) }
+            if (previous?.latest?.at?.let { at -> at >= item.timestamp } == true) return null
             FollowLogic.advance(item, previous, cue, now)
         } else null
         val row = Entry(++sequence, item, category, eligible, cue, follow = follow, contentAt = contentAt)

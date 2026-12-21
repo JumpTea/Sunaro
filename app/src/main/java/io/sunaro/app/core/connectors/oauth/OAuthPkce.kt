@@ -84,10 +84,17 @@ object OAuthPkce {
 
     /** Compares two values without leaking content or length through early byte exits. */
     fun constantTimeEquals(a: String, b: String): Boolean {
+        // Hash the UTF-16 code units directly. Encoding via UTF-8 would replace
+        // unpaired surrogates with '?' and make distinct strings compare equal.
         val digest = MessageDigest.getInstance("SHA-256")
-        val left = digest.digest(a.toByteArray(Charsets.UTF_8))
-        val right = digest.digest(b.toByteArray(Charsets.UTF_8))
-        return MessageDigest.isEqual(left, right)
+        fun hash(value: String): ByteArray {
+            for (ch in value) {
+                digest.update((ch.code ushr 8).toByte())
+                digest.update((ch.code and 0xFF).toByte())
+            }
+            return digest.digest()
+        }
+        return MessageDigest.isEqual(hash(a), hash(b))
     }
 }
 
@@ -128,6 +135,22 @@ class OAuthStateStore(private val maxPending: Int = 32) {
     private val lock = Any()
     private val pending = LinkedHashMap<String, PendingOAuthAuthorization>()
 
+    private companion object {
+        const val MAX_STATE_RETRIES = 8
+        val connectorIdPattern = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+        fun isValidRedirectField(value: String): Boolean =
+            value.length in 1..2048 && value.all { it.code in 0x21..0x7E }
+
+        fun isValidScopeField(value: String): Boolean =
+            value.length in 1..512 && value.all { it.code in 0x21..0x7E }
+
+        fun saturatingAdd(left: Long, right: Long): Long =
+            if (right > 0 && left > Long.MAX_VALUE - right) Long.MAX_VALUE
+            else if (right < 0 && left < Long.MIN_VALUE - right) Long.MIN_VALUE
+            else left + right
+    }
+
     init {
         require(maxPending in 1..1024) { "maxPending must be 1..1024" }
     }
@@ -145,9 +168,10 @@ class OAuthStateStore(private val maxPending: Int = 32) {
         ttlMillis: Long,
         random: SecureRandom = SecureRandom(),
     ): PendingOAuthAuthorization {
-        require(connectorId.isNotBlank()) { "connectorId must not be blank" }
-        require(redirectUri.isNotBlank()) { "redirectUri must not be blank" }
+        require(connectorIdPattern.matches(connectorId)) { "connectorId is missing or malformed" }
+        require(isValidRedirectField(redirectUri)) { "redirectUri is missing or malformed" }
         require(scopes.isNotEmpty()) { "At least one scope is required" }
+        require(scopes.all { isValidScopeField(it) }) { "scope is malformed" }
         require(ttlMillis > 0) { "ttlMillis must be positive" }
         synchronized(lock) {
             removeWhere { now >= it.expiresAtMillis }
@@ -158,11 +182,16 @@ class OAuthStateStore(private val maxPending: Int = 32) {
             }
             var state: String
             var pair: OAuthPkce.PkcePair
-            do {
+            var attempts = 0
+            while (true) {
+                if (attempts++ >= MAX_STATE_RETRIES) {
+                    throw IllegalStateException("Could not generate a unique OAuth state")
+                }
                 state = OAuthPkce.generateState(random)
                 pair = OAuthPkce.generatePkce(random)
-            } while (pending.containsKey(state))
-            val expiresAt = if (Long.MAX_VALUE - now < ttlMillis) Long.MAX_VALUE else now + ttlMillis
+                if (!pending.containsKey(state)) break
+            }
+            val expiresAt = saturatingAdd(now, ttlMillis)
             val item = PendingOAuthAuthorization(
                 state = state,
                 connectorId = connectorId,

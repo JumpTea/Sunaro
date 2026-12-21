@@ -56,31 +56,46 @@ internal data class CalendarWindow(val label: String, val start: Long, val end: 
 internal data class MailFollow(val index: Int, val reply: Boolean, val text: String)
 
 internal object NimConnectors {
-    private val digits = "零一二三四五六七八九十百"
     private fun number(value: String): Int? {
         value.toIntOrNull()?.let { return it }
         if (value.isEmpty()) return null
-        var total = 0
-        var current = 0
-        for (ch in value) {
-            when (ch) {
-                '十' -> {
-                    total += (if (current == 0) 1 else current) * 10
-                    current = 0
+        val mapped = value.replace('两', '二')
+        val numerals = "一二三四五六七八九"
+        var total = 0L
+        var digit: Int? = null
+        var lastUnit = Int.MAX_VALUE
+        var zero = false
+        for (ch in mapped) {
+            when {
+                ch == '零' -> {
+                    if (digit != null || zero) return null
+                    zero = true
                 }
-                '百' -> {
-                    total += (if (current == 0) 1 else current) * 100
-                    current = 0
+                ch in numerals -> {
+                    if (digit != null) return null
+                    digit = numerals.indexOf(ch) + 1
+                    zero = false
                 }
-                in digits -> current = digits.indexOf(ch)
-                '两' -> current = 2
+                ch == '十' || ch == '百' -> {
+                    if (zero) return null
+                    val unit = if (ch == '十') 10 else 100
+                    if (unit >= lastUnit) return null
+                    val d = digit ?: 1
+                    total += d.toLong() * unit
+                    if (total > Int.MAX_VALUE) return null
+                    digit = null
+                    lastUnit = unit
+                }
                 else -> return null
             }
         }
-        return (total + current).takeIf { it > 0 }
+        if (zero) return null
+        total += (digit ?: 0).toLong()
+        if (total > Int.MAX_VALUE) return null
+        return total.toInt().takeIf { it > 0 }
     }
     private val reference = Regex("""^(?:请)?(?:帮我)?(?:给)?(回复|回|打开|看看|查看|读)?第([0-9]{1,3}|[零一二三四五六七八九十百两]{1,6})封(?:邮件)?(.*)$""", RegexOption.DOT_MATCHES_ALL)
-    private val clock = Regex("""(今天|明天|后天)(上午|中午|下午|晚上|早上)?([0-9]{1,2}|十[一二]?|[一二三四五六七八九两])(?:[点时](半|[0-5]?[0-9]分)?|[:：]([0-5][0-9]))""")
+    private val clock = Regex("""(今天|明天|后天)(上午|中午|下午|晚上|早上)?([0-9]{1,2}|十[一二]?|[一二三四五六七八九两])(?:[点时](半|一刻|[0-5]?[0-9]分?|[零〇一二两三四五六七八九十]{1,3}分)?|[:：]([0-5][0-9]))""")
     private val availability = Regex("""有(?:没有)?空|空闲|日历|有(?:没有)?安排|忙不忙|有(?:没有)?时间|有(?:没有)?冲突|有会吗""")
     private val period = Regex("""(今天|明天|后天)(上午|下午|晚上)(?=有|忙|空|的?日历)""")
     private val timezoneCue = Regex(
@@ -90,7 +105,7 @@ internal object NimConnectors {
 
     fun follow(input: String): MailFollow? {
         val (verb, ordinal, suffix) = reference.matchEntire(input.trim())?.destructured ?: return null
-        val index = number(ordinal)?.minus(1) ?: return null
+        val index = number(ordinal)?.takeIf { it >= 1 }?.minus(1) ?: return null
         val tail = suffix.trimStart('，', ',', ' ', '：', ':')
         val action = Regex("""^(?:帮我)?(?:回复|回)(?:一下)?[，,：: ]*""").find(tail)
             ?.takeUnless { ReplyWriter.intent(tail) }
@@ -102,21 +117,26 @@ internal object NimConnectors {
 
     fun window(input: String, today: LocalDate, zone: ZoneId): CalendarWindow? {
         if (timezoneCue.containsMatchIn(input)) return null
+        if (TemporalSemantics.range.containsMatchIn(input)) return null
+        if (Regex("今天|明天|后天").findAll(input).count() > 1) return null
+        fun dayAfter(token: String): LocalDate? =
+            runCatching { today.plusDays(listOf("今天", "明天", "后天").indexOf(token).toLong()) }.getOrNull()
+        fun epoch(date: LocalDate, hour: Int, minute: Int): Long? =
+            runCatching { date.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli() }.getOrNull()
         val gaps = Regex("""(?:请)?(?:帮我)?(?:看看|查查|查一下|找找|找一下|找个|找)?(今天|明天|后天)(上午|下午|晚上)?(?:的)?(?:有哪(?:些|个)|什么|什么时候|几点|哪段时间|有|有没有|找个|找)?(?:连续)?(半小时|30分钟|一小时|一个小时|60分钟)?(?:的)?(?:空档|空闲时间|空闲时段|空闲|有空|时间有空)(?:吗)?[?？。]?""")
             .matchEntire(input)
         if (gaps != null && (gaps.groupValues[3].isNotEmpty() ||
             listOf("空档", "空闲时间", "空闲时段", "什么时候", "几点", "哪段时间").any(input::contains))) {
             val (day, part, duration) = gaps.destructured
-            val date = today.plusDays(listOf("今天", "明天", "后天").indexOf(day).toLong())
+            val date = dayAfter(day) ?: return null
             val (from, until) = when (part) {
                 "上午" -> 8 to 12
                 "下午" -> 12 to 18
                 "晚上" -> 18 to 22
                 else -> 8 to 22
             }
-            fun epoch(h: Int) = date.atTime(h, 0).atZone(zone).toInstant().toEpochMilli()
-            val start = epoch(from)
-            val end = epoch(until)
+            val start = epoch(date, from, 0) ?: return null
+            val end = epoch(date, until, 0) ?: return null
             if (end - start != (until - from) * 3_600_000L) return null
             val minutes = if (duration in listOf("一小时", "一个小时", "60分钟")) 60 else 30
             return CalendarWindow("$day $from:00–$until:00", start, end, minutes, zone)
@@ -125,15 +145,16 @@ internal object NimConnectors {
         val match = clock.find(input) ?: return period.find(input)?.let {
             if (it.next() != null) return null
             val (day, part) = it.destructured
-            val date = today.plusDays(listOf("今天", "明天", "后天").indexOf(day).toLong())
+            val date = dayAfter(day) ?: return null
             val hours = when (part) {
                 "上午" -> 8 to 12
                 "下午" -> 12 to 18
                 else -> 18 to 22
             }
+            val start = epoch(date, hours.first, 0) ?: return null
+            val end = epoch(date, hours.second, 0) ?: return null
             CalendarWindow("$day " + hours.first + ":00–" + hours.second + ":00",
-                date.atTime(hours.first, 0).atZone(zone).toInstant().toEpochMilli(),
-                date.atTime(hours.second, 0).atZone(zone).toInstant().toEpochMilli())
+                start, end, 0, zone)
         }
         if (match.next() != null) return null
         val (day, part, value, fraction, digital) = match.destructured
@@ -142,12 +163,24 @@ internal object NimConnectors {
         // 上午/下午/晚上十二点 cannot be mapped without guessing noon versus midnight.
         if (hour == 12 && part in setOf("上午", "下午", "晚上", "早上")) return null
         if (part in setOf("中午", "下午", "晚上") && hour < 12) hour += 12
-        val minute = if (fraction == "半") 30 else (fraction.removeSuffix("分") + digital).toIntOrNull() ?: 0
-        val date = today.plusDays(listOf("今天", "明天", "后天").indexOf(day).toLong())
+        val minute = when {
+            fraction.isEmpty() && digital.isEmpty() -> 0
+            fraction == "半" -> 30
+            fraction == "一刻" -> 15
+            digital.isNotEmpty() -> digital.toIntOrNull() ?: return null
+            else -> {
+                val raw = fraction.removeSuffix("分")
+                if (raw.all { it in '0'..'9' }) raw.toIntOrNull() ?: return null
+                else number(raw) ?: return null
+            }
+        }
+        if (minute !in 0..59) return null
+        val date = dayAfter(day) ?: return null
         val local = date.atTime(hour, minute)
         if (zone.rules.getValidOffsets(local).size != 1) return null
-        val start = local.atZone(zone).toInstant().toEpochMilli()
-        return CalendarWindow("$day " + local.toLocalTime() + " 起一小时", start, start + 3_600_000L)
+        val start = epoch(date, hour, minute) ?: return null
+        if (start > Long.MAX_VALUE - 3_600_000L) return null
+        return CalendarWindow("$day " + local.toLocalTime() + " 起一小时", start, start + 3_600_000L, 0, zone)
     }
 
     /** A meeting with a past or missing day needs a choice, never an implicit rollover. */

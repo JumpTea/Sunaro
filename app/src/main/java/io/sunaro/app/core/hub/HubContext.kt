@@ -50,10 +50,14 @@ internal class PlayerReview {
     fun claim(request: MediaRequest, now: Long): Boolean {
         if (request != pending) return false
         pending = null
-        return now - request.elapsed in 0..30_000
+        if (now < request.elapsed) return false
+        return request.elapsed > Long.MAX_VALUE - CLAIM_WINDOW ||
+            now <= request.elapsed + CLAIM_WINDOW
     }
 
     fun cancel() { pending = null }
+
+    private companion object { const val CLAIM_WINDOW = 30_000L }
 }
 
 internal suspend fun MobileHub.requestPlayback(action: Playback) = locked {
@@ -78,8 +82,14 @@ internal fun MobileHub.updateContext() {
     val revokeCalls = permission.allows(Scene.MISSED) && !context.callPermission
     if (revokeCalendar || revokeCalls) {
         var updated = permission
-        if (revokeCalendar) updated = updated.setScene(Scene.CALENDAR, false, now())!!
-        if (revokeCalls) updated = updated.setScene(Scene.MISSED, false, now())!!
+        if (revokeCalendar) {
+            updated = updated.setScene(Scene.CALENDAR, false, now())
+                ?: updated.copy(grants = updated.grants - Scene.CALENDAR)
+        }
+        if (revokeCalls) {
+            updated = updated.setScene(Scene.MISSED, false, now())
+                ?: updated.copy(grants = updated.grants - Scene.MISSED)
+        }
         save(updated, revoke = true)
     }
     val before = contextState

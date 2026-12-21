@@ -51,7 +51,7 @@ internal class AndroidContextPort(private val app: Context) : ContextPort {
         return readBusy(start, until)
     }
 
-    private fun readBusy(now: Long, until: Long = now + LOOKAHEAD): List<BusySlot>? {
+    private fun readBusy(now: Long, until: Long = saturatingAdd(now, LOOKAHEAD)): List<BusySlot>? {
         if (!calendarPermission || !CalendarRead.validRange(now, until)) return null
         val visible = hasVisibleCalendar() ?: return null
         if (!visible) return null
@@ -100,7 +100,7 @@ internal class AndroidContextPort(private val app: Context) : ContextPort {
     private fun missed(since: Long, now: Long): Int? = runCatching {
         app.contentResolver.query(CallLog.Calls.CONTENT_URI, arrayOf(CallLog.Calls._ID),
             "type = ? AND date > ? AND date <= ? AND is_read = 0",
-            arrayOf(CallLog.Calls.MISSED_TYPE.toString(), maxOf(since, now - DAY).toString(), now.toString()),
+            arrayOf(CallLog.Calls.MISSED_TYPE.toString(), maxOf(since, saturatingSub(now, DAY)).toString(), now.toString()),
             null)?.use { it.count }
     }.getOrNull()
 
@@ -116,11 +116,15 @@ internal class AndroidContextPort(private val app: Context) : ContextPort {
             resolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, observer)
         }
         trySend(Unit)
-        awaitClose { resolver.unregisterContentObserver(observer) }
+        awaitClose { runCatching { resolver.unregisterContentObserver(observer) } }
     }.conflate()
 
     private companion object {
         const val DAY = 86_400_000L
         const val LOOKAHEAD = 3 * DAY
+        fun saturatingAdd(value: Long, delta: Long): Long =
+            if (value > Long.MAX_VALUE - delta) Long.MAX_VALUE else value + delta
+        fun saturatingSub(value: Long, delta: Long): Long =
+            if (value < Long.MIN_VALUE + delta) Long.MIN_VALUE else value - delta
     }
 }

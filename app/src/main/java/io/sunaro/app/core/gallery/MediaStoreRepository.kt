@@ -72,7 +72,14 @@ class MediaStoreRepository(context: Context) : GalleryMedia {
             }
             currentCoroutineContext().ensureActive()
             synchronized(this) {
-                if (generation == token && grants == access()) _items.value = combined
+                if (generation == token) {
+                    if (grants == access()) {
+                        _items.value = combined
+                    } else {
+                        // Permission changed while querying: discard mixed results and expose the failure.
+                        _failed.value = true
+                    }
+                }
             }
         } catch (e: CancellationException) {
             throw e
@@ -86,7 +93,10 @@ class MediaStoreRepository(context: Context) : GalleryMedia {
     override suspend fun isCurrent(item: MediaItem): Boolean = withContext(Dispatchers.IO) {
         if (!access().allows(item.kind) || item !in items.value) return@withContext false
         try {
-            query(item.kind, item.contentUri.toUri()).singleOrNull() == item
+            val row = query(item.kind, item.contentUri.toUri()).singleOrNull()
+                ?: return@withContext false
+            row.id == item.id && row.kind == item.kind &&
+                row.dateModifiedSec == item.dateModifiedSec && row.sizeBytes == item.sizeBytes
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -118,6 +128,7 @@ class MediaStoreRepository(context: Context) : GalleryMedia {
             while (rows.size < MAX_QUERY_ITEMS && c.moveToNext()) {
                 currentCoroutineContext().ensureActive()
                 val id = c.getLong(col[0])
+                if (id < 0L) continue
                 rows.add(
                     MediaItem(
                         id = id,
@@ -127,10 +138,10 @@ class MediaStoreRepository(context: Context) : GalleryMedia {
                         mimeType = c.getString(col[3]).orEmpty(),
                         kind = kind,
                         dateModifiedSec = c.getLong(col[4]),
-                        sizeBytes = c.getLong(col[5]),
-                        width = c.getInt(col[6]),
-                        height = c.getInt(col[7]),
-                        durationMs = if (image) 0 else c.getLong(col[8]),
+                        sizeBytes = c.getLong(col[5]).coerceAtLeast(0L),
+                        width = c.getInt(col[6]).coerceAtLeast(0),
+                        height = c.getInt(col[7]).coerceAtLeast(0),
+                        durationMs = if (image) 0L else c.getLong(col[8]).coerceAtLeast(0L),
                         orientationDeg = if (image) c.getInt(col[8]) else 0
                     )
                 )

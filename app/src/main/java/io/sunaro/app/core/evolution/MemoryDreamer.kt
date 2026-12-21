@@ -170,31 +170,43 @@ class MemoryDreamer(
         val parsed = runCatching { CoreJson.decodeFromString(DreamOutputPayload.serializer(), cleaned) }.getOrNull()
             ?: return null
 
-        val upserts = parsed.upsertFacts
-            .filter { it.summary.isNotBlank() }
-            .map { draft ->
+        val upserts = parsed.upsertFacts.asSequence()
+            .mapNotNull { draft ->
+                val summary = draft.summary.safeSingleLine(MAX_CLOUD_FACT_SUMMARY)
+                if (summary.isBlank()) return@mapNotNull null
                 LongTermFact(
                     id = UUID.randomUUID().toString().take(8),
-                    category = draft.category.ifBlank { "context" },
-                    summary = draft.summary.trim().take(60),
-                    confidence = draft.confidence.coerceIn(0.3, 1.0),
+                    category = draft.category.safeSingleLine(MAX_CATEGORY_LENGTH).ifBlank { "context" },
+                    summary = summary,
+                    confidence = safeConfidence(draft.confidence),
                     sourceScope = "CROSS_SCOPE"
                 )
             }
-        val routines = parsed.upsertRoutines
-            .filter { it.label.isNotBlank() }
-            .map { draft ->
+            .take(MAX_CLOUD_FACTS)
+            .toList()
+        val routines = parsed.upsertRoutines.asSequence()
+            .mapNotNull { draft ->
+                val label = draft.label.safeSingleLine(MAX_ROUTINE_LABEL)
+                if (label.isBlank()) return@mapNotNull null
                 Routine(
-                    label = draft.label.trim().take(36),
-                    windowHint = draft.windowHint.trim().take(24),
-                    confidence = draft.confidence.coerceIn(0.3, 1.0)
+                    label = label,
+                    windowHint = draft.windowHint.safeSingleLine(MAX_ROUTINE_HINT),
+                    confidence = safeConfidence(draft.confidence)
                 )
             }
+            .take(MAX_CLOUD_ROUTINES)
+            .toList()
         val record = DreamRecord(
             mode = "CLOUD",
-            summary = parsed.summary.ifBlank { "已完成云端跨会话记忆整理" }
+            summary = parsed.summary.safeSingleLine(MAX_DREAM_SUMMARY)
+                .ifBlank { "已完成云端跨会话记忆整理" }
         )
-        return Plan(upserts.take(8), parsed.pruneIds.toSet().intersect(profile.facts.map { it.id }.toSet()), record, routines.take(4))
+        val factIds = profile.facts.map { it.id }.toSet()
+        val prune = parsed.pruneIds.asSequence()
+            .take(MAX_PRUNE_IDS)
+            .filter { it in factIds }
+            .toSet()
+        return Plan(upserts, prune, record, routines)
     }
 
     private fun runLocalDream(
@@ -237,7 +249,8 @@ class MemoryDreamer(
                 }
                 val key = if (action.endsWith("喜欢")) "喜欢" else action
                 if (!seen.add(key + subject)) continue
-                val summary = "$label · 我$action$subject"
+                val summary = "$label · 我$action$subject".safeSingleLine(MAX_LOCAL_FACT_SUMMARY)
+                if (summary.isBlank()) continue
                 if (key == "喜欢") {
                     val opposite = if (action == "喜欢") "不喜欢" else "喜欢"
                     profile.facts.filter { it.sourceScope != "USER" && it.summary.endsWith(" · 我$opposite$subject") }
@@ -267,5 +280,23 @@ class MemoryDreamer(
         val record = DreamRecord(mode = "LOCAL",
             summary = if (fallback) "云端未完成，已改用本机整理" else summary)
         return Plan(upserts, prune, record, localRoutines)
+    }
+
+    private fun safeConfidence(raw: Double): Double {
+        val base = if (raw.isFinite()) raw else DEFAULT_CONFIDENCE
+        return base.coerceIn(0.3, 1.0)
+    }
+
+    private companion object {
+        const val DEFAULT_CONFIDENCE = 0.78
+        const val MAX_CLOUD_FACT_SUMMARY = 60
+        const val MAX_CATEGORY_LENGTH = 40
+        const val MAX_ROUTINE_LABEL = 36
+        const val MAX_ROUTINE_HINT = 24
+        const val MAX_CLOUD_FACTS = 8
+        const val MAX_CLOUD_ROUTINES = 4
+        const val MAX_DREAM_SUMMARY = 400
+        const val MAX_PRUNE_IDS = 128
+        const val MAX_LOCAL_FACT_SUMMARY = 120
     }
 }

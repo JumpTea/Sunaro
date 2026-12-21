@@ -7,6 +7,18 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
+private fun String.safePreviewTake(limit: Int): String {
+    if (limit <= 0) return ""
+    val taken = if (length > limit) {
+        val end = if (this[limit - 1].isHighSurrogate()) limit - 1 else limit
+        substring(0, end)
+    } else {
+        this
+    }
+    // Regex captures capped by {0,N} may already end on a high surrogate boundary.
+    return if (taken.isNotEmpty() && taken.last().isHighSurrogate()) taken.dropLast(1) else taken
+}
+
 enum class FormFieldKind { TEXT, DATE, CHOICE, SIGNATURE, PAYMENT, CONTACT, OTHER }
 
 data class FormFieldItem(
@@ -116,7 +128,7 @@ object MailFormExtractor {
     )
     private val explicitField = pattern("""^[-*\d.) ]*+([\p{L}][\p{L} ]{0,45}?) *+(?:\((?:选填|必填|optional|required)\))? *+\*? *+: *(.*)$""")
     private val metadata = pattern("""截止|地点|地址|日期$|标题|时间|说明|主题|^(?:title|subject|date|time|where|venue|location|deadline|due date|instructions)$""")
-    private val valuePrefix = pattern("""^ *(?:\((?:选填|必填|optional|required)\))? *\*? *: *([^;,\n。]{0,120})""")
+    private val valuePrefix = pattern("""^ *+(?:\((?:选填|必填|optional|required)\))? *+\*? *+: *+([^;,\n。]{0,120})""")
 
     fun extract(subject: String, body: String, nowEpochMillis: Long = System.currentTimeMillis()): MailFormPreview? {
         val input = MailInput(subject, body)
@@ -137,7 +149,8 @@ object MailFormExtractor {
                 if (date != null) {
                     val rest = tail.substring(date.range.last + 1)
                     val clock = MailDates.clock.find(rest)?.takeIf {
-                        rest.take(it.range.first).trim() in listOf("", "T", "at", ",", "下午", "上午")
+                        rest.take(it.range.first).trim().lowercase() in
+                            listOf("", "t", "at", ",", "下午", "上午")
                     }
                     deadline = date.value + (clock?.let { " ${it.value}" } ?: "")
                     val day = MailDates.day(date)
@@ -174,9 +187,9 @@ object MailFormExtractor {
             else -> FormPreviewState.ACTIVE
         }
         return MailFormPreview(
-            title = input.title.ifBlank { input.text.substringBefore('\n') }.take(200),
+            title = input.title.ifBlank { input.text.substringBefore('\n') }.safePreviewTake(200),
             deadline = deadline,
-            location = place.find(text)?.groupValues?.get(1)?.trim()?.substringBefore(" 截止"),
+            location = place.find(text)?.groupValues?.get(1)?.trim()?.substringBefore(" 截止")?.safePreviewTake(180),
             fields = fields.values.toList(),
             state = state,
             statusNote = when (state) {
@@ -190,7 +203,7 @@ object MailFormExtractor {
 
     private fun addField(fields: MutableMap<String, FormFieldItem>, label: String, raw: String, context: String) {
         val key = label.trim().lowercase()
-        val value = raw.trim().take(120).trim('_', ' ')
+        val value = raw.trim().safePreviewTake(120).trim('_', ' ').safePreviewTake(120)
         if (fields[key]?.value?.isNotEmpty() == true) return
         val kind = when {
             signature.containsMatchIn(key) -> FormFieldKind.SIGNATURE

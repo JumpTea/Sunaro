@@ -36,18 +36,25 @@ class WorldPlugin : SunaroPlugin {
         ctx.world.register(NfcWorldAdapter(ctx.app, ctx.worldConfig, ctx.bus))
 
         ctx.scope.launch {
-            runCatching { ctx.world.refreshNodes() }
-                .onFailure { if (it is CancellationException) throw it }
+            try {
+                ctx.world.refreshNodes()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Throwable) {
+            }
         }
 
         nfcListenerJob?.cancel()
         nfcListenerJob = ctx.scope.launch {
             ctx.bus.stream(Topics.WORLD_NFC_TAG).collect { signal ->
                 val tagId = signal.tags["tagId"].orEmpty()
-                if (tagId.isBlank()) return@collect
-                ctx.worldConfig.update { cur ->
-                    cur.copy(nfc = cur.nfc.copy(lastScannedTag = tagId))
-                }
+                if (tagId.isBlank() || !isValidTagId(tagId)) return@collect
+                val saved = runCatching {
+                    ctx.worldConfig.update { cur ->
+                        cur.copy(nfc = cur.nfc.copy(lastScannedTag = tagId))
+                    }
+                }.getOrDefault(false)
+                if (!saved) return@collect
                 val binding = ctx.worldConfig.current().nfc.bindings.firstOrNull {
                     it.tagId.equals(tagId, ignoreCase = true)
                 }
@@ -63,5 +70,26 @@ class WorldPlugin : SunaroPlugin {
     override fun stop() {
         nfcListenerJob?.cancel()
         nfcListenerJob = null
+    }
+
+    private fun isValidTagId(value: String): Boolean {
+        if (value.length > MAX_TAG_ID_LENGTH || value.any { it.isISOControl() }) return false
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (c.isHighSurrogate()) {
+                if (i + 1 >= value.length || !value[i + 1].isLowSurrogate()) return false
+                i += 2
+            } else if (c.isLowSurrogate()) {
+                return false
+            } else {
+                i++
+            }
+        }
+        return true
+    }
+
+    private companion object {
+        const val MAX_TAG_ID_LENGTH = 256
     }
 }

@@ -13,22 +13,43 @@ class GalleryIndexStore(private val store: JsonStore) {
 
     private val lock = Any()
     private val _index = MutableStateFlow(
-        store.readOrDefault(STORE_NAME, MediaVisionIndex.serializer()) { MediaVisionIndex() }
+        try {
+            store.readOrDefault(STORE_NAME, MediaVisionIndex.serializer()) { MediaVisionIndex() }
+        } catch (_: StackOverflowError) {
+            // Deeply nested corrupt JSON must not crash gallery startup; fall back to an empty index.
+            MediaVisionIndex()
+        }
     )
     val index: StateFlow<MediaVisionIndex> = _index.asStateFlow()
 
     fun get(mediaId: Long): MediaVisionEntry? = _index.value.entries[mediaId]
 
-    fun put(entry: MediaVisionEntry) = synchronized(lock) {
+    fun put(entry: MediaVisionEntry): Boolean = synchronized(lock) {
         val merged = _index.value.entries + (entry.mediaId to entry)
         val bounded = if (merged.size > MAX_ENTRIES) {
             merged.entries
-                .sortedByDescending { it.value.indexedAt }
+                .withIndex()
+                .sortedWith { a, b ->
+                    val byTime = b.value.value.indexedAt.compareTo(a.value.value.indexedAt)
+                    if (byTime != 0) {
+                        byTime
+                    } else {
+                        val aIsEntry = a.value.key == entry.mediaId
+                        val bIsEntry = b.value.key == entry.mediaId
+                        when {
+                            aIsEntry && !bIsEntry -> -1
+                            bIsEntry && !aIsEntry -> 1
+                            else -> a.index.compareTo(b.index)
+                        }
+                    }
+                }
                 .take(MAX_ENTRIES)
-                .associate { it.key to it.value }
+                .associate { it.value.key to it.value.value }
         } else {
             merged
         }
+        // Never report success when capacity eviction would silently drop the entry just written.
+        if (entry.mediaId !in bounded) return false
         val next = _index.value.copy(entries = bounded)
         commit(next)
     }

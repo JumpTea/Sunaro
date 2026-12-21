@@ -19,19 +19,20 @@ internal fun DraftField(
     value: String, label: String, limit: Int, minLines: Int = 1, maxLines: Int = 1,
     invalid: Boolean = false, enabled: Boolean = true, change: (String) -> Unit
 ) {
-    val over = value.length > limit
+    val safeLimit = limit.coerceAtLeast(0)
+    val over = value.length > safeLimit
     OutlinedTextField(
         value, change, Modifier.fillMaxWidth(), minLines = minLines, maxLines = maxLines,
         singleLine = maxLines == 1, isError = over || invalid, enabled = enabled,
         label = { Text(label) },
-        supportingText = if (value.length < limit * 3 / 4) null else {
+        supportingText = if (value.length.toLong() < safeLimit.toLong() * 3L / 4L) null else {
             {
-                Text(stringResource(R.string.reply_length, value.length, limit),
+                Text(stringResource(R.string.reply_length, value.length, safeLimit),
                     style = MaterialTheme.typography.labelMedium)
             }
         }
     )
-    if (over) Text(stringResource(R.string.draft_too_long, value.length - limit),
+    if (over) Text(stringResource(R.string.draft_too_long, value.length - safeLimit),
         Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.error)
 }

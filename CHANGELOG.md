@@ -2,6 +2,12 @@
 
 Sunaro 采用 **CalVer 年历版本体系（`YY.MINOR-stage.BUILD`）**，当前处于早期开发阶段（`Dev (Pre-Alpha) → Alpha → Beta → RC → Stable`）。
 
+## `26.1-dev.27` — Security & Fuzz-Hardening（全库模糊测试与安全加固）
+
+### 核心变更
+- **全库安全与边界加固**：覆盖 265 个 Kotlin 源码文件，修复 `JsonStore` / `RemotePcPolicy` 路径穿越与 RTL 双向控制符拦截、本机验证码与通知隐私过滤、端到端同步 AAD 与路由保护、OAuth 过期与回调校验、多模块 `NaN`/`Infinity` 浮点崩溃、`Long`/时间戳溢出、ReDoS 正则与循环热点、UTF-16 代理对安全截断，以及 IMAP / MQTT / SSE 解析与协程取消传播问题。
+- **模糊与对抗测试套件**：新增 70 套 JUnit 4 模糊测试与专项对抗测试套件（496 项模糊测试），全量 JVM 单元测试达到 1,674 项全部通过。
+
 ## `26.1-dev.26` — First Open-Source Release（首次开源）
 
 ### 核心亮点

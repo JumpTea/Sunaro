@@ -212,9 +212,10 @@ fun WorkflowProgressCapsule(
     val status = when (snapshot.state) {
         WorkflowState.PENDING -> "待开始"
         WorkflowState.RUNNING, WorkflowState.WAITING_APPROVAL -> buildList {
-            if (running > 0 || snapshot.state == WorkflowState.RUNNING) add("$running 步运行中")
+            if (running > 0) add("$running 步运行中")
             if (waiting > 0) add("$waiting 步待审批")
             else if (snapshot.state == WorkflowState.WAITING_APPROVAL) add("待审批")
+            if (isEmpty() && snapshot.state == WorkflowState.RUNNING) add("运行中")
         }.joinToString(" · ")
         WorkflowState.PAUSED -> "已暂停"
         WorkflowState.COMPLETED -> "已完成"

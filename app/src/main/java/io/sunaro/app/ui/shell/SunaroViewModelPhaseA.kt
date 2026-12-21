@@ -50,24 +50,30 @@ fun SunaroViewModel.setBlockOtpCodes(enabled: Boolean) = changeInbox {
 }
 
 fun SunaroViewModel.muteNotificationPackage(pkg: String) {
-    if (pkg.isBlank()) return
+    val name = pkg.trim()
+    if (name.isEmpty()) return
     changeInbox {
         core.settings.update {
-            it.copy(notifFilter = it.notifFilter.copy(mutedPackages = it.notifFilter.mutedPackages + pkg))
+            it.copy(notifFilter = it.notifFilter.copy(mutedPackages = it.notifFilter.mutedPackages + name))
         }
     }
 }
 
-fun SunaroViewModel.unmuteNotificationPackage(pkg: String) = changeInbox {
-    core.settings.update {
-        it.copy(notifFilter = it.notifFilter.copy(mutedPackages = it.notifFilter.mutedPackages - pkg))
+fun SunaroViewModel.unmuteNotificationPackage(pkg: String) {
+    val name = pkg.trim()
+    if (name.isEmpty()) return
+    changeInbox {
+        core.settings.update {
+            it.copy(notifFilter = it.notifFilter.copy(mutedPackages = it.notifFilter.mutedPackages - name))
+        }
     }
 }
 
 fun SunaroViewModel.rateInfoSource(pkg: String, important: Boolean?) {
-    if (pkg.isBlank()) return
+    val name = pkg.trim()
+    if (name.isEmpty()) return
     changeInbox {
-        if (important == null) core.tuner.resetNotificationPriority(pkg)
-        else core.tuner.notifyFeedback(pkg, opened = important)
+        if (important == null) core.tuner.resetNotificationPriority(name)
+        else core.tuner.notifyFeedback(name, opened = important)
     }
 }

@@ -28,8 +28,8 @@ class ComfortChannel {
         _state.update { current ->
             val next = transform(current)
             ComfortState(
-                dim = next.dim.coerceIn(0f, 0.7f),
-                warmth = next.warmth.coerceIn(0f, 0.6f)
+                dim = clampValue(next.dim, current.dim, 0f, 0.7f),
+                warmth = clampValue(next.warmth, current.warmth, 0f, 0.6f)
             )
         }
     }
@@ -37,8 +37,19 @@ class ComfortChannel {
     fun setDim(dim: Float) = update { it.copy(dim = dim) }
     fun setWarmth(warmth: Float) = update { it.copy(warmth = warmth) }
     fun reset() { _state.value = ComfortState() }
-    internal fun replaceIfUnchanged(before: ComfortState, after: ComfortState) =
-        _state.compareAndSet(before, after)
+    internal fun replaceIfUnchanged(before: ComfortState, after: ComfortState): Boolean {
+        val sanitized = ComfortState(
+            dim = clampValue(after.dim, before.dim, 0f, 0.7f),
+            warmth = clampValue(after.warmth, before.warmth, 0f, 0.6f)
+        )
+        return _state.compareAndSet(before, sanitized)
+    }
+
+    private fun clampValue(value: Float, fallback: Float, min: Float, max: Float): Float {
+        if (!value.isNaN()) return value.coerceIn(min, max)
+        val safeFallback = if (fallback.isNaN()) min else fallback.coerceIn(min, max)
+        return safeFallback
+    }
 }
 
 class VolumeActuator(context: Context) : Actuator {
@@ -61,10 +72,11 @@ class VolumeActuator(context: Context) : Actuator {
     fun setFraction(channel: String = "music", fraction: Float): Int {
         val stream = resolveStream(channel)
         val max = audio.getStreamMaxVolume(stream).coerceAtLeast(1)
-        val target = (max * fraction.coerceIn(0f, 1f)).roundToInt().coerceIn(0, max)
+        val safeFraction = if (fraction.isNaN()) 0f else fraction.coerceIn(0f, 1f)
+        val target = (max * safeFraction).roundToInt().coerceIn(0, max)
         runCatching { audio.setStreamVolume(stream, target, 0) }
             .onFailure { return (getFraction(channel) * 100f).roundToInt() }
-        return (fraction.coerceIn(0f, 1f) * 100f).roundToInt()
+        return (safeFraction * 100f).roundToInt()
     }
 
     override suspend fun execute(command: ActionCommand): ActuatorResult {
@@ -76,7 +88,9 @@ class VolumeActuator(context: Context) : Actuator {
         return try {
             when (command.verb.lowercase()) {
                 "set" -> {
-                    val fraction = command.args["fraction"]?.toFloatOrNull()?.coerceIn(0f, 1f)
+                    val fraction = command.args["fraction"]?.toFloatOrNull()
+                        ?.takeIf { it.isFinite() }
+                        ?.coerceIn(0f, 1f)
                         ?: return ActuatorResult.Failed("缺少有效的 fraction 参数")
                     val target = (max * fraction).roundToInt().coerceIn(0, max)
                     audio.setStreamVolume(stream, target, 0)
@@ -84,7 +98,8 @@ class VolumeActuator(context: Context) : Actuator {
                     ActuatorResult.Done("${label}音量已调至 $pct%")
                 }
                 "adjust" -> {
-                    val delta = command.args["delta"]?.toFloatOrNull() ?: 0.1f
+                    val parsedDelta = command.args["delta"]?.toFloatOrNull()
+                    val delta = parsedDelta?.takeIf { it.isFinite() } ?: 0.1f
                     val next = (getFraction(ch) + delta).coerceIn(0f, 1f)
                     val target = (max * next).roundToInt().coerceIn(0, max)
                     audio.setStreamVolume(stream, target, 0)
@@ -126,6 +141,7 @@ class VolumeActuator(context: Context) : Actuator {
 
 class DndActuator(context: Context) : Actuator {
     private val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    @Volatile
     private var previousFilter: Int? = null
 
     override val id: String = "l1.dnd"
@@ -143,18 +159,15 @@ class DndActuator(context: Context) : Actuator {
         return try {
             when (command.verb.lowercase()) {
                 "on", "enable", "priority" -> {
-                    savePriorFilter()
-                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                    applyFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
                     ActuatorResult.Done("已开启优先勿扰模式")
                 }
                 "alarms" -> {
-                    savePriorFilter()
-                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALARMS)
+                    applyFilter(NotificationManager.INTERRUPTION_FILTER_ALARMS)
                     ActuatorResult.Done("已开启仅闹钟勿扰模式")
                 }
                 "none", "silent" -> {
-                    savePriorFilter()
-                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+                    applyFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
                     ActuatorResult.Done("已开启完全静音勿扰")
                 }
                 "off", "disable" -> {
@@ -175,10 +188,10 @@ class DndActuator(context: Context) : Actuator {
         }
     }
 
-    private fun savePriorFilter() {
-        if (previousFilter == null) {
-            previousFilter = nm.currentInterruptionFilter
-        }
+    private fun applyFilter(filter: Int) {
+        val prior = previousFilter ?: nm.currentInterruptionFilter
+        nm.setInterruptionFilter(filter)
+        if (previousFilter == null) previousFilter = prior
     }
 }
 
@@ -193,12 +206,12 @@ class ComfortActuator(private val channel: ComfortChannel) : Actuator {
     override suspend fun execute(command: ActionCommand): ActuatorResult {
         return when (command.verb.lowercase()) {
             "dim" -> {
-                val clamped = (command.args["level"]?.toFloatOrNull() ?: 0.15f).coerceIn(0f, 0.7f)
+                val clamped = parseLevel(command.args["level"], 0.15f, 0.7f)
                 channel.update { it.copy(dim = clamped) }
                 ActuatorResult.Done("已调柔和亮度遮罩 (${(clamped * 100).roundToInt()}%)")
             }
             "warm" -> {
-                val clamped = (command.args["level"]?.toFloatOrNull() ?: 0.2f).coerceIn(0f, 0.6f)
+                val clamped = parseLevel(command.args["level"], 0.2f, 0.6f)
                 channel.update { it.copy(warmth = clamped) }
                 ActuatorResult.Done("已开启暖色护眼滤光 (${(clamped * 100).roundToInt()}%)")
             }
@@ -208,6 +221,11 @@ class ComfortActuator(private val channel: ComfortChannel) : Actuator {
             }
             else -> ActuatorResult.Failed("未知护眼指令: ${command.verb}")
         }
+    }
+
+    private fun parseLevel(raw: String?, default: Float, max: Float): Float {
+        val parsed = raw?.toFloatOrNull()
+        return if (parsed == null || parsed.isNaN()) default else parsed.coerceIn(0f, max)
     }
 }
 
@@ -223,7 +241,7 @@ class NoticeActuator(private val bus: SignalBus) : Actuator {
             return ActuatorResult.Failed("未知提示指令: ${command.verb}")
         }
         val text = command.args["text"].orEmpty()
-        if (text.isBlank()) return ActuatorResult.Failed("提示文案为空")
+        if (!hasVisibleContent(text)) return ActuatorResult.Failed("提示文案为空")
         val tags = buildMap {
             put("text", text)
             command.args["ruleId"]?.let { put("ruleId", it) }
@@ -231,5 +249,31 @@ class NoticeActuator(private val bus: SignalBus) : Actuator {
         }
         bus.emit(Signal(topic = Topics.REFLEX_NOTICE, tags = tags))
         return ActuatorResult.Done(text)
+    }
+
+    companion object {
+        /** True when the text contains at least one visible, non-control code point. */
+        internal fun hasVisibleContent(text: String): Boolean {
+            if (text.isEmpty()) return false
+            var index = 0
+            while (index < text.length) {
+                val codePoint = text.codePointAt(index)
+                index += Character.charCount(codePoint)
+                if (isVisibleCodePoint(codePoint)) return true
+            }
+            return false
+        }
+
+        private fun isVisibleCodePoint(codePoint: Int): Boolean {
+            if (Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint) ||
+                Character.isISOControl(codePoint)) return false
+            return when (Character.getType(codePoint)) {
+                Character.CONTROL.toInt(),
+                Character.FORMAT.toInt(),
+                Character.SURROGATE.toInt(),
+                Character.UNASSIGNED.toInt() -> false
+                else -> true
+            }
+        }
     }
 }

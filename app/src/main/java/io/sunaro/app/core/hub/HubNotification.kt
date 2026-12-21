@@ -14,8 +14,8 @@ internal fun MobileHub.postNewNotification(notification: Notification, item: Inf
         if (extras.containsKey(Notification.EXTRA_MESSAGES) || extras.containsKey(Notification.EXTRA_HISTORIC_MESSAGES)) {
             val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
             val latest = style?.messages?.lastOrNull() ?: return
-            if (latest.text?.toString()?.trim() != original) return
-            latest.timestamp
+            if (latest.text?.toString()?.trim() != original.trim()) return
+            latest.timestamp.takeIf { it > 0 } ?: item.timestamp
         } else item.timestamp
     }.getOrNull() ?: return
     posted(item, notification.category, original, at)

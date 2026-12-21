@@ -37,12 +37,15 @@ internal class HomeGrant(
         // The reserved prefix contains whitespace which a pasted bearer token cannot contain.
         const val MARKER = "ha-oauth-1\n"
 
+        private val CLIENT_ID = Regex("http://127\\.0\\.0\\.1:([1-9][0-9]{0,4})/sunaro")
+
         fun parse(value: String, address: String): HomeGrant? {
             if (!value.startsWith(MARKER)) return null
             return runCatching {
                 val result = Json.decodeFromString(serializer(), value.removePrefix(MARKER))
                 require(result.address == address && secureHomeAddress(address) == address)
-                require(result.clientId.matches(Regex("http://127\\.0\\.0\\.1:[0-9]{1,5}/sunaro")))
+                val port = CLIENT_ID.matchEntire(result.clientId)?.groupValues?.get(1)?.toIntOrNull()
+                require(port != null && port in 1..65535)
                 require(validToken(result.refresh) && validToken(result.access) && result.expires > 0)
                 result
             }.getOrNull()
@@ -69,6 +72,7 @@ internal class HomeAuthorization(
 
     // A cancellation can race delivery of the grant from BrowserSignIn's IO context.
     override suspend fun cancel(verifier: String) {
+        initiated = null
         val pending = exchanged ?: return
         exchanged = null
         revoke(pending)
@@ -135,9 +139,13 @@ internal class HomeAuthorization(
                     throw DiscoveryFailure(DiscoveryIssue.RESPONSE)
                 }
             }
+        } catch (failure: DiscoveryFailure) {
+            throw failure
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (_: java.io.IOException) {
             throw DiscoveryFailure(DiscoveryIssue.CONNECTION)
-        } catch (_: IllegalArgumentException) {
+        } catch (_: Exception) {
             throw DiscoveryFailure(DiscoveryIssue.RESPONSE)
         }
     }
@@ -146,21 +154,44 @@ internal class HomeAuthorization(
         id: String, form: FormBody, prior: String? = null, current: () -> Boolean = { true }
     ): HomeGrant {
         val req = Request.Builder().url("$address/auth/token").post(form).build()
-        val data = http.homeCall(req, current).awaitResponse().use {
-            if (!it.isSuccessful) {
-                throw DiscoveryFailure(if (it.code in setOf(400, 401, 403)) DiscoveryIssue.ACCESS else DiscoveryIssue.SERVER)
+        val data = try {
+            http.homeCall(req, current).awaitResponse().use {
+                if (!it.isSuccessful) {
+                    throw DiscoveryFailure(if (it.code in setOf(400, 401, 403)) DiscoveryIssue.ACCESS else DiscoveryIssue.SERVER)
+                }
+                val raw = it.peekBody(48 * 1024L).string()
+                Json.parseToJsonElement(raw).jsonObject
             }
-            val raw = it.peekBody(48 * 1024L).string()
-            Json.parseToJsonElement(raw).jsonObject
+        } catch (failure: DiscoveryFailure) {
+            throw failure
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: java.io.IOException) {
+            throw DiscoveryFailure(DiscoveryIssue.CONNECTION)
+        } catch (_: Exception) {
+            throw DiscoveryFailure(DiscoveryIssue.RESPONSE)
         }
-        fun token(key: String) = data.getValue(key).jsonPrimitive.also {
-            require(it.isString && HomeGrant.validToken(it.content))
-        }.content
-        require(data.getValue("token_type").jsonPrimitive.content.equals("Bearer", ignoreCase = true))
-        val seconds = data.getValue("expires_in").jsonPrimitive.long
-        require(seconds in 1..86_400 * 30L)
-        val refresh = prior ?: token("refresh_token")
-        return HomeGrant(address, id, refresh, token("access_token"), clock() + seconds * 1000L)
+        return try {
+            fun token(key: String) = data.getValue(key).jsonPrimitive.also {
+                require(it.isString && HomeGrant.validToken(it.content))
+            }.content
+            require(data.getValue("token_type").jsonPrimitive.content.equals("Bearer", ignoreCase = true))
+            val expires = data.getValue("expires_in").jsonPrimitive
+            require(!expires.isString)
+            val seconds = expires.long
+            require(seconds in 1..86_400 * 30L)
+            val refresh = prior ?: token("refresh_token")
+            val lifetime = seconds * 1000L
+            val now = clock()
+            require(now <= Long.MAX_VALUE - lifetime)
+            HomeGrant(address, id, refresh, token("access_token"), now + lifetime)
+        } catch (failure: DiscoveryFailure) {
+            throw failure
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            throw DiscoveryFailure(DiscoveryIssue.RESPONSE)
+        }
     }
 
     suspend fun revoke(old: HomeGrant): Boolean = withContext(NonCancellable) {
@@ -204,7 +235,9 @@ internal class HomeAccess(
         if (!saved.startsWith(HomeGrant.MARKER)) return saved.takeIf(HomeGrant::validToken)
         val grant = HomeGrant.parse(saved, home.baseUrl) ?: return null
         val last = cached?.takeIf { it.first === home && it.second.refresh == grant.refresh }?.second ?: grant
-        if (last.expires > clock() + 30_000L) return last.access
+        val now = clock()
+        val isFresh = last.expires > now && (now > Long.MAX_VALUE - 30_000L || last.expires > now + 30_000L)
+        if (isFresh) return last.access
         val fresh = try {
             renew?.invoke(last) ?: HomeAuthorization(last.address).renew(last) { current(home) }
         } catch (failure: DiscoveryFailure) {

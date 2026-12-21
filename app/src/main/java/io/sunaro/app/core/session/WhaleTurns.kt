@@ -14,14 +14,16 @@ internal val HomePersona.historyScope: SessionScope
  */
 internal fun List<ChatLine>.withoutWhaleTurns(): List<ChatLine> {
     if (none { it.tags["persona"] == HomePersona.WHALE.name }) return this
-    val excluded = mutableSetOf<String>()
-    var userId: String? = null
-    for (line in this) {
-        if (line.role == ChatRole.USER) userId = line.id
+    // Exclude by position, not by id: duplicated ids must not drop unrelated lines.
+    val excluded = mutableSetOf<Int>()
+    var userIndex: Int? = null
+    for (index in indices) {
+        val line = this[index]
+        if (line.role == ChatRole.USER) userIndex = index
         if (line.tags["persona"] == HomePersona.WHALE.name) {
-            excluded.add(line.id)
-            userId?.let(excluded::add)
+            excluded.add(index)
+            userIndex?.let(excluded::add)
         }
     }
-    return filterNot { it.id in excluded }
+    return filterIndexed { index, _ -> index !in excluded }
 }

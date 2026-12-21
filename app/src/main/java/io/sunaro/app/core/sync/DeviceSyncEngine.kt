@@ -17,6 +17,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
@@ -175,8 +176,10 @@ class SyncCipher(key: ByteArray) {
      */
     private fun aad(deviceId: String, recordId: String): ByteArray {
         val domain = AAD_DOMAIN.toByteArray(Charsets.UTF_8)
-        val device = deviceId.toByteArray(Charsets.UTF_8)
-        val record = recordId.toByteArray(Charsets.UTF_8)
+        // WTF-8 keeps valid strings byte-identical to UTF-8 while preserving unpaired
+        // surrogates, so distinct ids can never collapse to the same AAD bytes.
+        val device = encodeWtf8(deviceId)
+        val record = encodeWtf8(recordId)
         val buffer = ByteBuffer.allocate(4 + domain.size + 4 + device.size + 4 + record.size)
         buffer.putInt(domain.size).put(domain)
         buffer.putInt(device.size).put(device)
@@ -281,14 +284,16 @@ object SyncPrivacyFilter {
         Regex("""(?:授权码|密码|口令|密钥|私钥|令牌|验证码|安全码|动态码)\s*(?:是|为|[:：=])\s*[^\s，。；;,]{3,}""")
     )
 
-    private val FILE_URI = Regex("""(?i)(?:^|[\s"'(])(?:file|content)://""")
+    // Paths are private even when preceded by a key/value separator such as `=`, `:`, `,`
+    // or markup punctuation, so only an alphanumeric predecessor disqualifies a boundary.
+    private val FILE_URI = Regex("""(?i)(?:^|[^a-z0-9])(?:file|content)://""")
     private val DATA_URI = Regex("""(?i)data:[a-z0-9.+-]+/[a-z0-9.+-]+;base64,""")
     private val PRIVATE_ABSOLUTE_PATH = Regex(
-        "(?i)(?:^|[\\s\"'(])(?:[a-z]:\\\\|" +
+        "(?i)(?:^|[^a-z0-9])(?:[a-z]:\\\\|" +
             listOf("users", "home", "storage", "sdcard", "private", "var/mobile").joinToString("|") { "/$it/" } +
             "|~/)"
     )
-    private val PATH_TRAVERSAL = Regex("""(?:^|[\s"'(])\.\.[\\/]""")
+    private val PATH_TRAVERSAL = Regex("""(?:^|[^A-Za-z0-9])\.\.[\\/]""")
     private val BASE64_BLOB = Regex("""^[A-Za-z0-9+/]{200,}={0,2}$""")
 
     /** Inspect a payload without mutating anything. An empty list means the payload is safe to sync. */
@@ -624,8 +629,11 @@ class DeviceSyncEngine(
             val response = transport.push(SyncPushRequest(senderDeviceId = deviceId, envelopes = outgoing))
             val outgoingIds = outgoing.mapTo(HashSet()) { it.envelopeId }
             val acceptedIds = response.acceptedEnvelopeIds.filterTo(HashSet()) { it in outgoingIds }
-            val rejectedIds = response.rejectedEnvelopeIds.toSet()
-            rejected = outgoingIds.count { it in rejectedIds }
+            // A malformed server response may list the same envelope as both accepted and
+            // rejected. Acknowledgement wins so the report never double-counts one envelope.
+            val rejectedIds = response.rejectedEnvelopeIds
+                .filterTo(HashSet()) { it in outgoingIds && it !in acceptedIds }
+            rejected = rejectedIds.size
             synchronized(lock) {
                 for (id in acceptedIds) {
                     if (outbox.remove(id) != null) acknowledged++
@@ -642,18 +650,18 @@ class DeviceSyncEngine(
             if (pages > MAX_PULL_PAGES) throw SyncTransportException("Sync pull exceeded the page limit")
             val beforeCursor = synchronized(lock) { cursor }
             val response = transport.pull(SyncPullRequest(deviceId = deviceId, cursor = beforeCursor))
+            val next = response.nextCursor
+            if (response.hasMore && (next == null || next == beforeCursor)) {
+                throw SyncTransportException("Sync server did not advance its pull cursor")
+            }
             if (response.envelopes.isNotEmpty()) {
                 val merged = importEnvelopes(response.envelopes)
                 pulled += response.envelopes.size
                 applied += merged.applied
                 ignored += merged.ignored
             }
-            val next = response.nextCursor
             if (next != null) synchronized(lock) { cursor = next }
             if (!response.hasMore) break
-            if (next == null || next == beforeCursor) {
-                throw SyncTransportException("Sync server did not advance its pull cursor")
-            }
         }
         SyncReport(
             pushed = outgoing.size,
@@ -752,7 +760,9 @@ private fun contentFingerprint(record: SyncRecord): String {
             return
         }
         digest.update(1)
-        val bytes = value.toByteArray(Charsets.UTF_8)
+        // Lossless encoding: distinct UTF-16 strings (including lone surrogates) must produce
+        // distinct fingerprints so merge tie-breaking stays commutative.
+        val bytes = encodeWtf8(value)
         digest.update((bytes.size ushr 24).toByte())
         digest.update((bytes.size ushr 16).toByte())
         digest.update((bytes.size ushr 8).toByte())
@@ -781,6 +791,46 @@ private fun contentFingerprint(record: SyncRecord): String {
         }
     }
     return hex(digest.digest())
+}
+
+/**
+ * WTF-8 style lossless encoding: well-formed surrogate pairs use standard UTF-8 bytes
+ * (existing hashes/AAD for valid strings stay byte-for-byte identical), while unpaired
+ * surrogates are preserved as 3-byte sequences instead of collapsing to '?'.
+ */
+private fun encodeWtf8(value: String): ByteArray {
+    val out = ByteArrayOutputStream(value.length * 3 + 4)
+    var i = 0
+    while (i < value.length) {
+        val ch = value[i]
+        val codePoint: Int
+        if (ch.isHighSurrogate() && i + 1 < value.length && value[i + 1].isLowSurrogate()) {
+            codePoint = 0x10000 + ((ch.code - 0xD800) shl 10) + (value[i + 1].code - 0xDC00)
+            i += 2
+        } else {
+            codePoint = ch.code
+            i += 1
+        }
+        when {
+            codePoint < 0x80 -> out.write(codePoint)
+            codePoint < 0x800 -> {
+                out.write(0xC0 or (codePoint shr 6))
+                out.write(0x80 or (codePoint and 0x3F))
+            }
+            codePoint < 0x10000 -> {
+                out.write(0xE0 or (codePoint shr 12))
+                out.write(0x80 or ((codePoint shr 6) and 0x3F))
+                out.write(0x80 or (codePoint and 0x3F))
+            }
+            else -> {
+                out.write(0xF0 or (codePoint shr 18))
+                out.write(0x80 or ((codePoint shr 12) and 0x3F))
+                out.write(0x80 or ((codePoint shr 6) and 0x3F))
+                out.write(0x80 or (codePoint and 0x3F))
+            }
+        }
+    }
+    return out.toByteArray()
 }
 
 private fun hex(bytes: ByteArray): String {
@@ -833,7 +883,7 @@ class HttpsSelfHostedSyncTransport(
         pushUrl = (prefix + "v1/sync/push").toHttpUrl()
         pullUrl = (prefix + "v1/sync/pull").toHttpUrl()
         authorizationHeader = bearerToken?.trim()?.takeIf { it.isNotEmpty() }?.let { "Bearer $it" }
-        require(authorizationHeader == null || authorizationHeader.none { it == '\r' || it == '\n' }) {
+        require(authorizationHeader == null || authorizationHeader.all { it.code in 0x20..0x7e }) {
             "Invalid sync transport bearer token"
         }
     }

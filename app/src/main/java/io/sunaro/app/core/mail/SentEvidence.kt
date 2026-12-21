@@ -74,9 +74,12 @@ internal fun MailExchange.checkSent(account: MailAccount, operation: String, rec
 
 // Request special-use folders only. Never interpolate arbitrary server text into a command.
 private val specialFolder = Regex(
-    """\* LIST \(([^()]*)\) (?:NIL|"[^"]") (?:"([^"]+)"|([^ "]+))""", RegexOption.IGNORE_CASE
+    """\* LIST \(([^()]*)\) (?:NIL|"(?:[^"\\]|\\.)+") (?:"([^"]+)"|([^ "]+))""", RegexOption.IGNORE_CASE
 )
 private val safeFolder = Regex("""[A-Za-z0-9&,+._/ -]{1,255}""")
+
+private fun validFolderPath(name: String) =
+    ".." !in name && name.split('/').all { it.isNotEmpty() && it != "." && it != ".." }
 
 private fun MailExchange.examineSpecialSent(): Boolean {
     var sent: String? = null
@@ -86,8 +89,8 @@ private fun MailExchange.examineSpecialSent(): Boolean {
             if ("\\sent" in flags) {
                 if (sent != null || "\\noselect" in flags || "\\nonexistent" in flags) return false
                 val name = match.groupValues[2].ifEmpty { match.groupValues[3] }
-                if (!safeFolder.matches(name) || name.isBlank() || name.equals("INBOX", true) ||
-                    name in sentFolders) return false
+                if (!safeFolder.matches(name) || !validFolderPath(name) || name.isBlank() ||
+                    name.equals("INBOX", true) || name in sentFolders) return false
                 sent = name
             }
             true

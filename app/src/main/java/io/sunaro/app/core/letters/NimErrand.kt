@@ -43,9 +43,11 @@ internal data class NimErrand(
         fun items(text: String): List<String> =
             DraftProtocol.pendingItems(text.replace(separate, "\n"))
 
-        fun tomorrowMorning(now: Long, zone: ZoneId = ZoneId.systemDefault()) =
-            Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1)
-                .atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+        fun tomorrowMorning(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
+            runCatching {
+                Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1)
+                    .atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
+            }.getOrNull()?.takeIf { it > 0L } ?: Long.MAX_VALUE
 
         fun from(text: String, now: Long, zone: ZoneId = ZoneId.systemDefault()): NimErrand? {
             val user = text.trim()
@@ -98,7 +100,9 @@ internal data class NimErrand(
             if (subject.isNotEmpty() && !event.matches(subject)) return null
             val duration = schedule.substringAfter("提前").trimEnd('。', '！', '!')
             val offset = leadMinutes(duration)?.takeIf { it in 1..1440 } ?: return null
-            val due = anchor.at - offset * LetterPolicy.MINUTE
+            val due = runCatching {
+                Math.subtractExact(anchor.at, offset * LetterPolicy.MINUTE)
+            }.getOrNull() ?: return null
             val local = Instant.ofEpochMilli(due).atZone(zone).toLocalDateTime()
             if (due <= now || epoch(local, zone) != due) return null
             val action = after.trimEnd('。', '！', '!')
@@ -138,7 +142,10 @@ internal data class NimErrand(
                     count * when (unit) { "天" -> 1440; "小时" -> 60; else -> 1 }
                 }
                 if (minutes !in 1..31 * 1440) return null
-                return Parsed(match.value.length, now + minutes * LetterPolicy.MINUTE)
+                val at = runCatching {
+                    Math.addExact(now, minutes * LetterPolicy.MINUTE)
+                }.getOrNull() ?: return null
+                return Parsed(match.value.length, at)
             }
             val match = dayClock.find(value) ?: return null
             val (day, part, hours, minutes, digital) = match.destructured
@@ -172,8 +179,9 @@ internal data class NimErrand(
             return Parsed(match.value.length, time, if (day == "每天") 1 else 0)
         }
 
-        private fun epoch(local: LocalDateTime, zone: ZoneId): Long? =
+        private fun epoch(local: LocalDateTime, zone: ZoneId): Long? = runCatching {
             zone.rules.getValidOffsets(local).singleOrNull()?.let { local.toInstant(it).toEpochMilli() }
+        }.getOrNull()
 
         private fun String.toCount(): Int? {
             toIntOrNull()?.let { return it }

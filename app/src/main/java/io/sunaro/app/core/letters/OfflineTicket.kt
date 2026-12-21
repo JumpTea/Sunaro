@@ -61,6 +61,7 @@ internal data class OfflineTicket(
     fun verify(raw: String, now: Long) = (inspect(raw, now) as? ReceiptReview.Preview)?.output
 
     fun inspect(raw: String, now: Long): ReceiptReview {
+        if (now < 0) return ReceiptReview.Rejected(ReceiptIssue.FORMAT)
         if (expires <= now || expires - now > WINDOW) return ReceiptReview.Rejected(ReceiptIssue.EXPIRED)
         if (!valid(now)) return ReceiptReview.Rejected(ReceiptIssue.FORMAT)
         if (raw.length > MAX_RECEIPT || raw.toByteArray().size > MAX_RECEIPT)

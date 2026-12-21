@@ -119,12 +119,9 @@ class UnifiedControlDispatcher(
     }
 
     internal suspend fun processModelReply(userText: String, rawReply: String): ControlDispatchResult {
-        val matches = ACTION_REGEX.findAll(rawReply).toList()
-        val cleaned = rawReply.replace(ACTION_REGEX, "").trim()
-        val parsedList = matches.mapNotNull { match ->
-            match.groupValues.getOrNull(1)?.let { jsonStr ->
-                runCatching { CoreJson.decodeFromString(SunaroActionDraft.serializer(), jsonStr) }.getOrNull()
-            }
+        val (actionBodies, cleaned) = splitActions(rawReply)
+        val parsedList = actionBodies.mapNotNull { jsonStr ->
+            runCatching { CoreJson.decodeFromString(SunaroActionDraft.serializer(), jsonStr) }.getOrNull()
         }
 
         val nodes = worldHub.nodes.value
@@ -153,7 +150,7 @@ class UnifiedControlDispatcher(
                     confirmation = LightConfirmation(options, operation))
             }
         }
-        if (matches.size == 1 && !isControlQuestionOrRefusal(userText)) {
+        if (actionBodies.size == 1 && !isControlQuestionOrRefusal(userText)) {
             val action = parsedList.singleOrNull()
             if (action != null) {
                 val suggestion = describeAction(action, nodes)
@@ -165,8 +162,31 @@ class UnifiedControlDispatcher(
             }
         }
         // A reply is never proof of user intent.
-        return if (matches.isNotEmpty()) ControlDispatchResult("尚未操作。请直接告诉我要执行的具体动作。")
+        return if (actionBodies.isNotEmpty()) ControlDispatchResult("尚未操作。请直接告诉我要执行的具体动作。")
         else ControlDispatchResult(cleaned)
+    }
+
+    /** Linear-time tag extraction; avoids quadratic backtracking on repeated unclosed tags. */
+    private fun splitActions(raw: String): Pair<List<String>, String> {
+        val bodies = ArrayList<String>()
+        val cleaned = StringBuilder(raw.length)
+        var cursor = 0
+        while (true) {
+            val open = raw.indexOf(ACTION_OPEN, cursor)
+            if (open < 0) {
+                cleaned.append(raw, cursor, raw.length)
+                break
+            }
+            val close = raw.indexOf(ACTION_CLOSE, open + ACTION_OPEN.length)
+            if (close < 0) {
+                cleaned.append(raw, cursor, raw.length)
+                break
+            }
+            cleaned.append(raw, cursor, open)
+            bodies += raw.substring(open + ACTION_OPEN.length, close)
+            cursor = close + ACTION_CLOSE.length
+        }
+        return bodies to cleaned.toString().trim()
     }
 
     internal suspend fun confirm(request: ActionSuggestion): String {
@@ -292,6 +312,7 @@ class UnifiedControlDispatcher(
 
     companion object {
         private const val MAX_ACTIONS_PER_TURN = 4
-        private val ACTION_REGEX = Regex("<world_action>([\\s\\S]*?)</world_action>")
+        private const val ACTION_OPEN = "<world_action>"
+        private const val ACTION_CLOSE = "</world_action>"
     }
 }

@@ -15,7 +15,7 @@ internal class StartupDns(
         try {
             return resolver.lookup(hostname)
         } catch (error: UnknownHostException) {
-            if (!hostname.equals("api.deepseek.com", ignoreCase = true) || uptimeMs() > 6000L) throw error
+            if (!isDeepSeekHost(hostname) || uptimeMs() > 6000L) throw error
             try {
                 waitMs(2200L)
             } catch (_: InterruptedException) {
@@ -24,5 +24,22 @@ internal class StartupDns(
             }
             return resolver.lookup(hostname)
         }
+    }
+
+    // ASCII-only case-insensitive match: Unicode equals(ignoreCase = true) folds lookalikes
+    // such as U+017F, U+0131 and U+212A onto "api.deepseek.com".
+    private fun isDeepSeekHost(hostname: String): Boolean {
+        if (hostname.length != DEEPSEEK_HOST.length) return false
+        for (i in hostname.indices) {
+            val c = hostname[i]
+            if (c.code >= 128) return false
+            val lower = if (c in 'A'..'Z') (c.code + 32).toChar() else c
+            if (lower != DEEPSEEK_HOST[i]) return false
+        }
+        return true
+    }
+
+    private companion object {
+        const val DEEPSEEK_HOST = "api.deepseek.com"
     }
 }

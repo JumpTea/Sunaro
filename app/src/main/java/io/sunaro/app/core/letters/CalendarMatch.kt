@@ -20,12 +20,34 @@ internal data class CalendarReview(val reservation: String, val match: CalendarM
         }
 }
 
+internal fun calendarTitle(text: String): String {
+    val line = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+    val out = StringBuilder()
+    var i = 0
+    while (i < line.length && out.length < 100) {
+        val c = line[i]
+        when {
+            c.isHighSurrogate() && i + 1 < line.length && line[i + 1].isLowSurrogate() -> {
+                if (out.length + 2 > 100) break
+                out.append(c).append(line[i + 1])
+                i += 2
+            }
+            c.isHighSurrogate() || c.isLowSurrogate() -> i++
+            else -> {
+                out.append(c)
+                i++
+            }
+        }
+    }
+    return out.toString()
+}
+
 // A match proves local presence only. Never advance the queue or retain event identifiers.
 internal fun ToolWorkflow.calendarArguments(): Array<String>? {
     val step = steps.firstOrNull() ?: return null
     val start = step.start ?: return null
     if (!pending || !step.valid() || step.tool != NimTool.CALENDAR) return null
-    return arrayOf(step.text.lineSequence().first().take(100), start.toString(),
+    return arrayOf(calendarTitle(step.text), start.toString(),
         (start + 60 * LetterPolicy.MINUTE).toString())
 }
 

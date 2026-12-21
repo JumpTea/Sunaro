@@ -155,13 +155,12 @@ fun VisionBrainSettingsSection(vm: SunaroViewModel, standalone: Boolean = false)
 }
 
 private fun normalizeVisionEndpoint(raw: String): String {
-    val trimmed = raw.trim()
+    val trimmed = raw.trim { it.isWhitespace() || it == '\uFEFF' }
     if (trimmed.isEmpty()) return ""
-    return if (trimmed.startsWith("http://", ignoreCase = true) ||
+    if (trimmed.startsWith("http://", ignoreCase = true) ||
         trimmed.startsWith("https://", ignoreCase = true)
-    ) {
-        trimmed
-    } else {
-        "https://$trimmed"
-    }
+    ) return trimmed
+    if (trimmed.startsWith("//")) return "https:$trimmed"
+    if (Regex("^[A-Za-z][A-Za-z0-9+.-]*:").containsMatchIn(trimmed)) return trimmed
+    return "https://$trimmed"
 }

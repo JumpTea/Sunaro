@@ -41,6 +41,21 @@ internal enum class DrawerTool(private val terms: String) {
     GALLERY("图库 相册 照片 视频"),
     GUIDE("引导 帮助 新手 教程 工具 加号 + ＋");
 
-    fun matches(query: String): Boolean = query.isNotBlank() &&
-        query.trim().split(' ').all { terms.contains(it, ignoreCase = true) }
+    fun matches(query: String): Boolean {
+        if (query.isBlank()) return false
+        val tokens = ArrayList<String>()
+        val current = StringBuilder()
+        for (ch in query) {
+            if (ch.isWhitespace()) {
+                if (current.isNotEmpty()) {
+                    tokens += current.toString()
+                    current.setLength(0)
+                }
+            } else {
+                current.append(ch)
+            }
+        }
+        if (current.isNotEmpty()) tokens += current.toString()
+        return tokens.isNotEmpty() && tokens.all { terms.contains(it, ignoreCase = true) }
+    }
 }

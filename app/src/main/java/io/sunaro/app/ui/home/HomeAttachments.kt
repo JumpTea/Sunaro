@@ -170,7 +170,7 @@ internal class HomeAttachment(
     val title get() = if (document != null) buildString {
             append("文档 · ").append(document.length).append(" 字")
             if (truncated) append(" · 已截断")
-        } else if (pages.first().number > 0) (if (scannedPdf) "扫描 PDF · " else "PDF · ") + pages.size + " 页"
+        } else if (pages.isNotEmpty() && pages.first().number > 0) (if (scannedPdf) "扫描 PDF · " else "PDF · ") + pages.size + " 页"
         else "图片 · " + pages.size + " 张"
     val destination get() = if (document != null) textTarget?.label else vision?.let { it.origin + " · " + it.model }
     fun release() {

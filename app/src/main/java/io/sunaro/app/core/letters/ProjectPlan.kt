@@ -34,7 +34,11 @@ internal data class ProjectPlan(
 
     companion object {
         fun valid(labels: List<String>, limit: Int) = labels.size in 1..limit &&
-            labels.all { it.isNotBlank() && it.length <= 100 && it.none(Char::isISOControl) } &&
+            labels.all { label ->
+                label.isNotBlank() && label.length <= 100 && label.none(Char::isISOControl) &&
+                    cleanLetterText(label) == label &&
+                    runCatching { label.encodeToByteArray(throwOnInvalidSequence = true) }.isSuccess
+            } &&
             labels.distinct().size == labels.size
 
         fun instruction(task: AgentTaskState): String {
@@ -47,8 +51,11 @@ internal data class ProjectPlan(
 
         fun decode(raw: String, task: AgentTaskState): StepResult {
             val parts = raw.trim().split('\n', limit = 3)
-            if (parts.first().trim() != "CONTINUE" || parts.size < 2 || !parts[1].trim().startsWith("PLAN "))
-                return Research.decode(raw, task)
+            if (parts.first().trim() != "CONTINUE" || parts.size < 2 || !parts[1].trim().startsWith("PLAN ")) {
+                val fallback = Research.decode(raw, task)
+                return if (fallback.state == TaskPhase.QUEUED && fallback.plan.isEmpty() &&
+                    task.plan.remaining.isEmpty()) StepResult(TaskPhase.REVIEW, fallback.text) else fallback
+            }
             val labels = runCatching {
                 Json.decodeFromString<List<String>>(parts[1].trim().removePrefix("PLAN ")).map { it.trim() }
             }.getOrNull().orEmpty()
@@ -60,6 +67,38 @@ internal data class ProjectPlan(
             return StepResult(TaskPhase.QUEUED, body, plan = labels)
         }
     }
+}
+
+private fun cleanQuestion(text: String): String {
+    val out = StringBuilder(minOf(text.length, 800))
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        when {
+            c.isHighSurrogate() -> {
+                if (i + 1 >= text.length || !text[i + 1].isLowSurrogate()) {
+                    i++
+                } else {
+                    val type = Character.getType(Character.toCodePoint(c, text[i + 1]))
+                    if (type == Character.FORMAT.toInt() || type == Character.LINE_SEPARATOR.toInt() ||
+                        type == Character.PARAGRAPH_SEPARATOR.toInt()) {
+                        i += 2
+                    } else if (out.length + 2 <= 800) {
+                        out.append(c).append(text[i + 1])
+                        i += 2
+                    } else break
+                }
+            }
+            c.isLowSurrogate() -> i++
+            LetterPolicy.unsafeChar(c) -> i++
+            else -> {
+                if (out.length >= 800) break
+                out.append(c)
+                i++
+            }
+        }
+    }
+    return out.toString()
 }
 
 internal fun AgentTaskState.resultState(result: StepResult?): TaskPhase {
@@ -77,7 +116,7 @@ internal fun AgentTaskState.withProgress(original: AgentTaskState, result: StepR
     if (!cloud || result == null || phase == TaskPhase.INTERRUPTED) return this
     if (result.state == TaskPhase.WAITING) return copy(
         output = original.output,
-        plan = plan.copy(question = result.text.take(800))
+        plan = plan.copy(question = cleanQuestion(result.text))
     )
     val updated = if (phase == TaskPhase.WAITING || result.text in original.versions) plan
         else plan.advance(result, phase == TaskPhase.REVIEW)

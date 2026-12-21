@@ -18,7 +18,8 @@ internal data class Speaker(
 @Serializable
 internal data class AudioUndo(val level: Int, val max: Int, val at: Long) {
     fun valid() = at > 0 && level in 1..max && max in 1..1024
-    fun fresh(now: Long) = valid() && now - at in 0..RESTORE_WINDOW
+    fun fresh(now: Long) = valid() && now >= at &&
+        (at > Long.MAX_VALUE - RESTORE_WINDOW || now <= at + RESTORE_WINDOW)
     fun fits(current: Speaker, now: Long) = fresh(now) && current.builtInOnly && current.changeable &&
         current.level == 0 && current.max == max
 
@@ -53,8 +54,15 @@ internal class HubActions(private val port: DevicePort) {
 
     fun endReading(): Outcome? {
         val (before, after) = tint ?: return null
+        if (port.manual(COMFORT)) {
+            tint = null
+            return Outcome.MANUAL
+        }
+        if (!port.swap(after, before)) {
+            if (port.comfort != after) tint = null
+            return Outcome.MANUAL
+        }
         tint = null
-        if (port.manual(COMFORT) || !port.swap(after, before)) return Outcome.MANUAL
         return Outcome.READING_OFF
     }
 
@@ -63,7 +71,9 @@ internal class HubActions(private val port: DevicePort) {
         if (port.manual(VOLUME)) return Outcome.MANUAL
         val before = port.speaker() ?: return Outcome.FAILED
         if (!before.canMute) return Outcome.SKIPPED
-        if (!record(AudioUndo(before.level, before.max, at))) return Outcome.SAVE_FAILED
+        val undo = AudioUndo(before.level, before.max, at)
+        if (!undo.valid()) return Outcome.SAVE_FAILED
+        if (!record(undo)) return Outcome.SAVE_FAILED
         if (port.manual(VOLUME) || port.conflict(VOLUME) || !port.change(before, 0)) {
             return if (record(null)) Outcome.AUDIO_CHANGED else Outcome.SAVE_FAILED
         }

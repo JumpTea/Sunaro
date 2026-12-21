@@ -73,7 +73,7 @@ internal object Research {
         }
         if (raw.trim().substringBefore('\n').trim() != "LOOKUP") return DraftProtocol.decode(raw, task.output)
         val reason = raw.trim().substringAfter('\n', "").trim().take(300)
-        if (task.lookup == null || task.steps + 1 >= task.maxSteps || reason.isBlank())
+        if (task.lookup == null || task.steps.toLong() + 1L >= task.maxSteps.toLong() || reason.isBlank())
             return StepResult(TaskPhase.WAITING, reason.ifBlank { raw })
         return StepResult(TaskPhase.QUEUED, reason, reason)
     }
@@ -147,20 +147,29 @@ internal object Research {
 
     fun wiki(raw: String, host: String): List<Evidence> {
         require(host == "en.wikipedia.org" || host == "zh.wikipedia.org")
-        val root = Json.parseToJsonElement(raw).jsonObject
+        val root = try {
+            Json.parseToJsonElement(raw) as? JsonObject ?: return emptyList()
+        } catch (_: Exception) {
+            return emptyList()
+        }
         check("error" !in root && "errors" !in root)
-        if ("query" !in root && "batchcomplete" in root) return emptyList()
-        val pages = root.getValue("query").jsonObject.getValue("pages").jsonArray
-        return pages.map { it.jsonObject }
-            .sortedBy { it["index"]?.jsonPrimitive?.intOrNull ?: Int.MAX_VALUE }
+        if ("query" !in root) {
+            if ("batchcomplete" in root) return emptyList()
+            check(root.isNotEmpty())
+            return emptyList()
+        }
+        val query = root["query"] as? JsonObject ?: return emptyList()
+        val pages = query["pages"] as? JsonArray ?: return emptyList()
+        return pages.asSequence().mapNotNull { it as? JsonObject }
+            .sortedBy { row -> (row["index"] as? JsonPrimitive)?.intOrNull ?: Int.MAX_VALUE }
             .mapNotNull { row ->
-                val id = row["pageid"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0 } ?: return@mapNotNull null
-                val title = row["title"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val text = row["extract"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                val revision = row["lastrevid"]?.jsonPrimitive?.longOrNull ?: 0L
+                val id = (row["pageid"] as? JsonPrimitive)?.longOrNull?.takeIf { it > 0 } ?: return@mapNotNull null
+                val title = (row["title"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                val text = (row["extract"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                val revision = (row["lastrevid"] as? JsonPrimitive)?.longOrNull ?: 0L
                 Evidence(title.clipped(200), text.clipped(1200), "https://$host/?curid=$id", revision)
                     .takeIf { it.valid }
-            }.distinctBy { it.url }.take(3)
+            }.distinctBy { it.url }.take(3).toList()
     }
 
     private fun String.clipped(limit: Int) = trim().take(limit).dropLastWhile { it.isHighSurrogate() }

@@ -58,12 +58,18 @@ internal data class LetterTarget(val id: String, val label: String) {
     companion object {
         const val ACCOUNT = "deepseek-account"
         fun api(config: BrainConfig): LetterTarget? {
-            val url = config.endpoint.trim().toHttpUrlOrNull() ?: return null
+            val endpoint = config.endpoint.trim()
+            val model = config.model
+            if (endpoint.isEmpty() || model.isBlank()) return null
+            if ('?' in endpoint || '#' in endpoint || endpoint.any { it.isWhitespace() || LetterPolicy.unsafeChar(it) } ||
+                !LetterPolicy.wellFormed(endpoint)) return null
+            if (model.any { LetterPolicy.unsafeChar(it) } || !LetterPolicy.wellFormed(model)) return null
+            val url = endpoint.toHttpUrlOrNull() ?: return null
             if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() ||
-                url.fragment != null || url.query != null || config.model.isBlank()) return null
+                url.fragment != null || url.query != null) return null
             val digest = MessageDigest.getInstance("SHA-256")
-                .digest("$url\n${config.model}".toByteArray()).joinToString("") { "%02x".format(it) }
-            return LetterTarget(digest, "${url.host}:${url.port} · ${config.model}")
+                .digest("$url\n$model".toByteArray()).joinToString("") { "%02x".format(it) }
+            return LetterTarget(digest, "${url.host}:${url.port} · $model")
         }
     }
 }
@@ -127,28 +133,144 @@ internal object LetterPolicy {
     private val plans = Regex("准备|打算|计划|记得|待会|明天|稍后|下次|还没|继续|提醒|一会|再看|等会|我要|想做|马上|就要|出门前|出发前")
     private val decisions = Regex("纠结|犹豫|选哪|怎么选|拿不准|好难|卡住|不知道怎么办")
     private val interests = Regex("喜欢|好奇|感兴趣|想学|想试|希望")
-    fun sensitive(text: String) = sensitive.containsMatchIn(text)
-    fun topic(text: String): Int = when {
-        decline.containsMatchIn(text) || sensitive.containsMatchIn(text) || LocalInitiative.resolved(text) -> -1
-        decisions.containsMatchIn(text) -> 1
-        plans.containsMatchIn(text) -> 2
-        interests.containsMatchIn(text) -> 3
-        else -> 0
+
+    internal fun unsafeChar(ch: Char): Boolean = ch.isISOControl() || ch.category == CharCategory.FORMAT ||
+        ch == '\u2028' || ch == '\u2029'
+
+    internal fun wellFormed(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            when {
+                ch.isHighSurrogate() -> {
+                    if (i + 1 >= text.length || !text[i + 1].isLowSurrogate()) return false
+                    i += 2
+                }
+                ch.isLowSurrogate() -> return false
+                else -> i++
+            }
+        }
+        return true
+    }
+
+    // Strip invisible controls and malformed surrogates before matching keywords such as secrets.
+    internal fun normalized(text: String): String = buildString(text.length) {
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            when {
+                ch.isHighSurrogate() -> {
+                    if (i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+                        append(ch).append(text[i + 1])
+                        i += 2
+                        continue
+                    }
+                }
+                ch.isLowSurrogate() -> Unit
+                unsafeChar(ch) -> Unit
+                else -> append(ch)
+            }
+            i++
+        }
+    }
+
+    internal fun sanitize(text: String, limit: Int = Int.MAX_VALUE): String {
+        val out = StringBuilder(minOf(text.length, limit))
+        var i = 0
+        while (i < text.length && out.length < limit) {
+            val ch = text[i]
+            when {
+                ch.isHighSurrogate() -> {
+                    if (i + 1 >= text.length || !text[i + 1].isLowSurrogate()) {
+                        i++
+                        continue
+                    }
+                    if (out.length + 2 > limit) break
+                    out.append(ch).append(text[i + 1])
+                    i += 2
+                    continue
+                }
+                ch.isLowSurrogate() -> {
+                    i++
+                    continue
+                }
+                unsafeChar(ch) -> Unit
+                else -> out.append(ch)
+            }
+            i++
+        }
+        return out.toString()
+    }
+
+    // Stop at the first control/bidi/line-separator boundary so text cannot inject another line.
+    internal fun safePrefix(text: String, limit: Int): String {
+        val out = StringBuilder(minOf(text.length, limit))
+        var i = 0
+        while (i < text.length && out.length < limit) {
+            val ch = text[i]
+            when {
+                ch.isHighSurrogate() -> {
+                    if (i + 1 >= text.length || !text[i + 1].isLowSurrogate() || out.length + 2 > limit) break
+                    out.append(ch).append(text[i + 1])
+                    i += 2
+                }
+                ch.isLowSurrogate() -> break
+                unsafeChar(ch) -> break
+                else -> {
+                    out.append(ch)
+                    i++
+                }
+            }
+        }
+        return out.toString()
+    }
+
+    internal fun excerpt(text: String): String = sanitize(text, 220)
+
+    fun sensitive(text: String) = sensitive.containsMatchIn(normalized(text))
+    fun topic(text: String): Int {
+        val clean = normalized(text)
+        return when {
+            decline.containsMatchIn(clean) || sensitive.containsMatchIn(clean) ||
+                LocalInitiative.resolved(clean) -> -1
+            decisions.containsMatchIn(clean) -> 1
+            plans.containsMatchIn(clean) -> 2
+            interests.containsMatchIn(clean) -> 3
+            else -> 0
+        }
+    }
+
+    private val MAX_INSTANT = Instant.ofEpochMilli(Long.MAX_VALUE)
+    private val MIN_INSTANT = Instant.ofEpochMilli(Long.MIN_VALUE)
+
+    private fun Instant.epochMilliClamped(): Long = when {
+        isAfter(MAX_INSTANT) -> Long.MAX_VALUE
+        isBefore(MIN_INSTANT) -> Long.MIN_VALUE
+        else -> toEpochMilli()
+    }
+
+    private fun addClamped(time: Long, delta: Long): Long = when {
+        delta > 0 && time > Long.MAX_VALUE - delta -> Long.MAX_VALUE
+        delta < 0 && time < Long.MIN_VALUE - delta -> Long.MIN_VALUE
+        else -> time + delta
     }
 
     fun day(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
     fun daytime(time: Long): Long {
         val date = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault())
         if (date.hour in 8..21) return time
-        return date.plusDays(if (date.hour >= 22) 1 else 0).withHour(8).withMinute(15).withSecond(0)
-            .toInstant().toEpochMilli()
+        val next = date.plusDays(if (date.hour >= 22) 1 else 0)
+            .withHour(8).withMinute(15).withSecond(0).withNano(0)
+            .toInstant().epochMilliClamped()
+        return if (next < time) time else next
     }
 
     fun queue(box: Mailbox, text: String, source: String, time: Long, access: LetterAccess): Mailbox {
         if (!access.allows(source, time)) return box
         val kind = topic(text)
         if (kind < 0) return if (source.isEmpty() || box.source == source) box.cleared() else box
-        if (box.paused || text.isBlank() || LocalInitiative.smallTalk(text)) return box
+        val cleanExcerpt = excerpt(text)
+        if (box.paused || text.isBlank() || cleanExcerpt.isBlank() || LocalInitiative.smallTalk(text)) return box
         if (kind == 0 && (access.destination.isEmpty() || box.due > 0)) return box
         val delay = when {
             kind == 2 && LocalInitiative.soon(text) -> 2
@@ -156,12 +278,13 @@ internal object LetterPolicy {
             kind == 2 -> 45
             else -> 90
         }
-        val nextDay = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).plusDays(1)
-            .withHour(9).withMinute(0).withSecond(0).toInstant().toEpochMilli()
-        val planned = if ("明天" in text) nextDay else time + delay * MINUTE
-        val due = daytime(maxOf(planned, box.lastAttempt + 90 * MINUTE))
+        val planned = if ("明天" in text) {
+            Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).plusDays(1)
+                .withHour(9).withMinute(0).withSecond(0).withNano(0).toInstant().epochMilliClamped()
+        } else addClamped(time, delay * MINUTE)
+        val due = daytime(maxOf(planned, addClamped(box.lastAttempt, 90 * MINUTE)))
         if (due > LocalInitiative.expiresAt(text, time)) return if (box.source == source) box.cleared() else box
-        return box.copy(source = source, excerpt = text.take(220).dropLastWhile(Char::isHighSurrogate),
+        return box.copy(source = source, excerpt = cleanExcerpt,
             received = time, round = 0, due = due)
     }
 
@@ -172,17 +295,17 @@ internal object LetterPolicy {
     fun budgetWake(box: Mailbox, now: Long, access: LetterAccess, due: Long): Long {
         if (due <= 0 || canReserve(box, day(now), access)) return due
         val tomorrow = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).plusDays(1)
-            .withHour(8).withMinute(15).withSecond(0).withNano(0).toInstant().toEpochMilli()
+            .withHour(8).withMinute(15).withSecond(0).withNano(0).toInstant().epochMilliClamped()
         return maxOf(due, tomorrow)
     }
 
     // Keep the original due time so an explicit budget increase can unblock a pending clue.
     fun nextDelivery(box: Mailbox, now: Long, access: LetterAccess): Long {
         if (box.paused || box.due <= 0 || !access.allows(box.source, box.received)) return 0
-        val due = daytime(maxOf(now, box.due, box.lastAttempt + 90 * MINUTE))
+        val due = daytime(maxOf(now, box.due, addClamped(box.lastAttempt, 90 * MINUTE)))
         val wake = budgetWake(box, now, access, due)
-        return if (wake - box.received in 0..(36 * 60 * MINUTE) &&
-            wake <= LocalInitiative.expiresAt(box.excerpt, box.received)) wake else 0
+        val withinWindow = wake >= box.received && wake <= addClamped(box.received, 36 * 60 * MINUTE)
+        return if (withinWindow && wake <= LocalInitiative.expiresAt(box.excerpt, box.received)) wake else 0
     }
 
     fun canSend(box: Mailbox, now: Long, access: LetterAccess): Boolean =
@@ -190,8 +313,8 @@ internal object LetterPolicy {
 
     fun split(text: String): List<String> {
         val lines = text.trim().lines()
-        if (lines.first().trim().equals("SILENT", ignoreCase = true)) return emptyList()
-        return lines.map { it.trim().take(360).dropLastWhile(Char::isHighSurrogate) }
+        if (lines.firstOrNull()?.trim().equals("SILENT", ignoreCase = true)) return emptyList()
+        return lines.map { line -> sanitize(line.trim(), 360).trim() }
             .filter { it.isNotBlank() && !it.equals("SILENT", ignoreCase = true) }.distinct().take(3)
     }
 }

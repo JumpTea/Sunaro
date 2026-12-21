@@ -28,7 +28,7 @@ internal fun PhysicalNode.eligibleLocalDevice(nodes: List<PhysicalNode>): Boolea
     if (state["group"] == "true" || state["state"] in setOf("unavailable", "unknown")) return false
     if (name.isBlank() || id.isBlank() || name.length > 80 || id.length > 255) return false
     val identity = "$name $id"
-    if (identity.any { it.isISOControl() || it.category == CharCategory.FORMAT } ||
+    if (identity.hasUnsafeTextChars() ||
         restrictedDevice.containsMatchIn(identity) || multipleDevices.containsMatchIn(identity)) return false
     if (nodes.singleOrNull { it.adapterId == adapterId && it.id == id } != this ||
         nodes.singleOrNull { it.name.trim().equals(name.trim(), ignoreCase = true) } != this) return false

@@ -36,15 +36,23 @@ class NfcWorldAdapter(
         val cfg = configRepo.current().nfc
         if (!cfg.enabled) return emptyList()
         val hwState = if (isHardwareReady()) "ready" else "disabled"
-        return cfg.bindings.map { binding ->
+        return cfg.bindings.mapNotNull { binding ->
+            if (!isSafeField(binding.tagId, MAX_TAG_ID_LENGTH) ||
+                !isSafeField(binding.target, MAX_TARGET_LENGTH) ||
+                !isSafeField(binding.verb, MAX_VERB_LENGTH)) {
+                return@mapNotNull null
+            }
+            val label = binding.label.takeIf { isSafeField(it, MAX_LABEL_LENGTH) } ?: binding.tagId
             PhysicalNode(
                 id = binding.tagId,
                 adapterId = id,
                 protocol = protocol,
                 kind = NodeKind.TAG,
-                name = binding.label,
+                name = label,
                 state = mapOf(
                     "nfc" to hwState,
+                    "target" to binding.target,
+                    "verb" to binding.verb,
                     "action" to "${binding.target}:${binding.verb}"
                 )
             )
@@ -57,16 +65,47 @@ class NfcWorldAdapter(
             return ActuatorResult.Unavailable("NFC 贴纸联动已关闭")
         }
         val tagId = action.nodeId.ifBlank { cfg.lastScannedTag }.ifBlank { "demo_tag" }
+        if (!isSafeField(tagId, MAX_TAG_ID_LENGTH)) {
+            return ActuatorResult.Failed("无效的 NFC 标签 ID")
+        }
+        val verb = action.verb.ifBlank { "touch" }
+        if (!isSafeField(verb, MAX_VERB_LENGTH)) {
+            return ActuatorResult.Failed("无效的 NFC 触发动作")
+        }
         bus.emit(
             Signal(
                 topic = Topics.WORLD_NFC_TAG,
                 values = mapOf("touched" to 1.0),
                 tags = mapOf(
                     "tagId" to tagId,
-                    "verb" to action.verb.ifBlank { "touch" }
+                    "verb" to verb
                 )
             )
         )
         return ActuatorResult.Done("已触发 NFC 贴纸场景 ($tagId)")
+    }
+
+    private fun isSafeField(value: String, maxLength: Int): Boolean {
+        if (value.length > maxLength || value.any { it.isISOControl() }) return false
+        var i = 0
+        while (i < value.length) {
+            val c = value[i]
+            if (c.isHighSurrogate()) {
+                if (i + 1 >= value.length || !value[i + 1].isLowSurrogate()) return false
+                i += 2
+            } else if (c.isLowSurrogate()) {
+                return false
+            } else {
+                i++
+            }
+        }
+        return true
+    }
+
+    private companion object {
+        const val MAX_TAG_ID_LENGTH = 256
+        const val MAX_LABEL_LENGTH = 256
+        const val MAX_TARGET_LENGTH = 256
+        const val MAX_VERB_LENGTH = 128
     }
 }

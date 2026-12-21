@@ -130,7 +130,7 @@ internal class ReportExport private constructor(
                     appendLine()
                 }
             }
-            return report.takeIf { safe(task.output, task) }
+            return report.takeIf { it.length <= 24000 && safe(task.output, task) }
         }
 
         private fun safe(text: String, task: AgentTaskState): Boolean =

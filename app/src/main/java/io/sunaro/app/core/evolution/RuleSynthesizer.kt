@@ -14,6 +14,7 @@ import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.core.reflex.RuleOrigin
 import io.sunaro.app.core.store.CoreJson
 import io.sunaro.app.core.store.JsonExtractor
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
@@ -39,7 +40,6 @@ class RuleSynthesizer(
 ) {
     suspend fun synthesize(): Result<RuleProposal> {
         if (!allowCloud()) return Result.failure(IllegalStateException("请先在记忆与规则中允许云端规则提案"))
-        val allowedL1Targets = actuators.list(includeL2 = false).map { it.id }.toSet()
 
         val prompt = buildString {
             appendLine("可用信号 Topic 与核心指标：")
@@ -87,29 +87,48 @@ class RuleSynthesizer(
             purpose = BrainPurpose.RULE_SYNTHESIS
         )
 
-        val raw = router.complete(request).getOrElse { return Result.failure(it) }
+        val raw: String = try {
+            router.complete(request).getOrElse { return Result.failure(it) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (err: Throwable) {
+            return Result.failure(err)
+        }
         val jsonBlock = JsonExtractor.extractFirstObject(raw)
             ?: return Result.failure(IllegalStateException("未能从响应中解析出 JSON 提案块"))
 
         val draft = runCatching {
             CoreJson.decodeFromString(SynthesizedProposalDraft.serializer(), jsonBlock)
         }.getOrElse { err ->
+            if (err is CancellationException) throw err
             return Result.failure(IllegalStateException("提案 JSON 解析失败: ${err.message}"))
         }
 
         if (!allowCloud()) return Result.failure(IllegalStateException("已撤回云端提案授权"))
-        val normalizedPatches = draft.patches.mapNotNull { patch ->
+        // Re-read the L1 allow-list after the suspend point so actuator changes during the
+        // cloud call cannot leave a stale whitelist in effect.
+        val allowedL1Targets = actuators.list(includeL2 = false).map { it.id }.toSet()
+        val normalizedPatches = mutableListOf<RulePatch>()
+        for (patch in draft.patches) {
             when (patch.op) {
                 PatchOp.ADD, PatchOp.MODIFY -> {
-                    val rule = patch.rule ?: return@mapNotNull null
+                    val rule = patch.rule
+                        ?: return Result.failure(IllegalStateException("生成的规则提案包含无效的规则补丁"))
                     val validActions = rule.actions.filter { act ->
                         act.target in allowedL1Targets && !act.target.startsWith("world:")
                     }
-                    if (validActions.isEmpty()) return@mapNotNull null
-                    patch.copy(rule = rule.copy(actions = validActions, origin = RuleOrigin.EMERGED))
+                    if (validActions.isEmpty()) {
+                        return Result.failure(IllegalStateException("生成的规则提案不包含有效的 L1 可执行补丁"))
+                    }
+                    normalizedPatches += patch.copy(
+                        rule = rule.copy(actions = validActions, origin = RuleOrigin.EMERGED)
+                    )
                 }
                 PatchOp.DORMANT, PatchOp.WAKE -> {
-                    if (patch.ruleId.isBlank()) null else patch
+                    if (patch.ruleId.isBlank()) {
+                        return Result.failure(IllegalStateException("生成的规则提案包含无效的规则补丁"))
+                    }
+                    normalizedPatches += patch
                 }
             }
         }
@@ -118,9 +137,10 @@ class RuleSynthesizer(
         }
 
         val proposal = RuleProposal(
-            id = "prop_${UUID.randomUUID().toString().take(8)}",
-            title = draft.title.ifBlank { "自涌现规则提案" },
-            rationale = draft.rationale.ifBlank { "基于近期设备与交互行为生成的自适应建议" },
+            id = "prop_${UUID.randomUUID()}",
+            title = draft.title.safeSingleLine(MAX_TITLE_LENGTH).ifBlank { "自涌现规则提案" },
+            rationale = draft.rationale.safeSingleLine(MAX_RATIONALE_LENGTH)
+                .ifBlank { "基于近期设备与交互行为生成的自适应建议" },
             patches = normalizedPatches,
             origin = RuleOrigin.EMERGED,
             status = ProposalStatus.PENDING
@@ -137,5 +157,10 @@ class RuleSynthesizer(
             habitLog.markAutoSynthesized()
         }
         return result
+    }
+
+    private companion object {
+        const val MAX_TITLE_LENGTH = 160
+        const val MAX_RATIONALE_LENGTH = 1000
     }
 }

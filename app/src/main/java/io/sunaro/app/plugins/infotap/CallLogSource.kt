@@ -60,7 +60,7 @@ class CallLogSource(private val context: Context) : InfoSource {
                     val callType = if (typeIdx >= 0) cursor.getInt(typeIdx) else 0
                     val date = if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
                     val duration = if (durIdx >= 0) cursor.getLong(durIdx) else 0L
-                    val name = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim().orEmpty() else ""
+                    val name = if (nameIdx >= 0) sanitizeContact(cursor.getString(nameIdx)?.trim().orEmpty()) else ""
                     val rawNumber = if (numIdx >= 0) cursor.getString(numIdx)?.trim().orEmpty() else ""
                     val masked = maskNumber(rawNumber)
                     val displayContact = name.ifBlank { masked }
@@ -95,12 +95,43 @@ class CallLogSource(private val context: Context) : InfoSource {
         else -> "${seconds / 60L} 分 ${seconds % 60L} 秒"
     }
 
+    private fun sanitizeContact(raw: String): String {
+        val sb = StringBuilder()
+        var lastSpace = false
+        for (ch in raw) {
+            when {
+                ch.isISOControl() || isBidiControl(ch) -> Unit
+                ch.isWhitespace() -> if (sb.isNotEmpty() && !lastSpace) {
+                    sb.append(' ')
+                    lastSpace = true
+                }
+                else -> {
+                    sb.append(ch)
+                    lastSpace = false
+                }
+            }
+        }
+        val cleaned = sb.toString().trim()
+        if (cleaned.length <= MAX_CONTACT_CHARS) return cleaned
+        var end = MAX_CONTACT_CHARS
+        while (end > 0 && cleaned[end - 1].isHighSurrogate()) end--
+        return cleaned.substring(0, end).trimEnd()
+    }
+
+    private fun isBidiControl(ch: Char): Boolean = ch == '\u202A' || ch == '\u202B' ||
+        ch == '\u202C' || ch == '\u202D' || ch == '\u202E' ||
+        ch == '\u2066' || ch == '\u2067' || ch == '\u2068' || ch == '\u2069'
+
     private fun maskNumber(raw: String): String {
-        val digits = raw.filter { it.isDigit() }
+        val digits = raw.filter { it in '0'..'9' }
         return if (digits.length >= 4) {
             "尾号 ${digits.takeLast(4)}"
         } else {
             "未知号码"
         }
+    }
+
+    private companion object {
+        private const val MAX_CONTACT_CHARS = 60
     }
 }

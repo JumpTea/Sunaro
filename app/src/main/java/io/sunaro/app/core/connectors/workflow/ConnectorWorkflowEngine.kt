@@ -36,6 +36,8 @@ class ConnectorWorkflowEngine(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val executors = ConcurrentHashMap<String, WorkflowStepExecutor>()
     private val lock = Any()
+    @Volatile
+    private var closed = false
     private val runtimes = LinkedHashMap<String, Runtime>()
     private val _snapshots = MutableStateFlow<Map<String, WorkflowSnapshot>>(emptyMap())
 
@@ -57,7 +59,7 @@ class ConnectorWorkflowEngine(
 
     /** Registers a workflow in PENDING state without starting it. */
     fun registerWorkflow(definition: WorkflowDefinition): WorkflowSnapshot? {
-        if (!validDefinition(definition)) return null
+        if (closed || !validDefinition(definition)) return null
         synchronized(lock) {
             if (definition.id in runtimes) return null
             val rt = installDefinitionLocked(definition) ?: return null
@@ -67,7 +69,7 @@ class ConnectorWorkflowEngine(
 
     /** Registers and starts a workflow atomically. */
     fun submit(definition: WorkflowDefinition): WorkflowSnapshot? {
-        if (!validDefinition(definition)) return null
+        if (closed || !validDefinition(definition)) return null
         var starts: List<Job> = emptyList()
         val result: WorkflowSnapshot
         synchronized(lock) {
@@ -82,6 +84,7 @@ class ConnectorWorkflowEngine(
     fun start(workflowId: String): Boolean {
         var starts: List<Job> = emptyList()
         val started = synchronized(lock) {
+            if (closed) return false
             val rt = runtimes[workflowId] ?: return false
             if (rt.flow.value.state != WorkflowState.PENDING) return false
             starts = startLocked(rt)
@@ -142,6 +145,7 @@ class ConnectorWorkflowEngine(
             val step = snap.step(stepId) ?: return false
             if (step.state != WorkflowStepState.PENDING && step.state != WorkflowStepState.WAITING_APPROVAL) return false
             val nextParameters = parameters.toMap()
+            if (nextParameters.keys.any { it.isBlank() }) return false
             if (nextParameters == step.parameters) return false
             val updated = step.copy(
                 parameters = nextParameters,
@@ -302,6 +306,7 @@ class ConnectorWorkflowEngine(
 
     /** Releases the engine scope and cancels in-flight coroutines. */
     fun close() {
+        closed = true
         scope.cancel()
     }
 
@@ -490,7 +495,7 @@ class ConnectorWorkflowEngine(
                 val grant = if (step.requiresApproval) requireNotNull(step.approval) else null
                 val running = step.copy(
                     state = WorkflowStepState.RUNNING,
-                    attempts = step.attempts + 1,
+                    attempts = if (step.attempts == Int.MAX_VALUE) Int.MAX_VALUE else step.attempts + 1,
                     startedAt = now,
                     finishedAt = null,
                     output = "",
@@ -583,7 +588,7 @@ class ConnectorWorkflowEngine(
         } catch (cancelled: CancellationException) {
             interruptedStep(launch)
             throw cancelled
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             WorkflowStepResult.Failure(
                 error.message?.takeIf { it.isNotBlank() } ?: error::class.simpleName ?: "Step execution failed"
             )
@@ -715,7 +720,7 @@ class ConnectorWorkflowEngine(
     }
 
     private fun restoreSnapshot(original: WorkflowSnapshot): WorkflowSnapshot? {
-        if (!validSnapshot(original)) return null
+        if (closed || !validSnapshot(original)) return null
         var starts: List<Job> = emptyList()
         val result: WorkflowSnapshot?
         synchronized(lock) {
@@ -819,7 +824,7 @@ class ConnectorWorkflowEngine(
         var revision = snapshot.revision
         val appended = ArrayList<WorkflowEvent>(events.size)
         for (event in events) {
-            revision += 1
+            if (revision < Long.MAX_VALUE) revision += 1
             appended += WorkflowEvent(
                 sequence = ++rt.nextEvent,
                 at = now,
@@ -847,11 +852,16 @@ class ConnectorWorkflowEngine(
 
     private fun validSnapshot(snapshot: WorkflowSnapshot): Boolean {
         if (snapshot.workflowId.isBlank()) return false
+        if (snapshot.revision < 0L) return false
         if (snapshot.steps.any { step ->
-                step.connector.isBlank() || step.action.isBlank() || step.parameters.keys.any { it.isBlank() }
+                step.connector.isBlank() || step.action.isBlank() ||
+                    step.parameters.keys.any { it.isBlank() } || step.attempts < 0
             }
         ) return false
         if (snapshot.steps.any { it.state == WorkflowStepState.WAITING_APPROVAL && !it.requiresApproval }) return false
+        if (snapshot.events.size > MAX_EVENTS) return false
+        if (snapshot.events.any { it.sequence !in 1L..MAX_SAFE_EVENT_SEQUENCE }) return false
+        if (snapshot.events.zipWithNext().any { it.first.sequence >= it.second.sequence }) return false
         return validGraph(snapshot.steps.map { it.id to it.dependsOn })
     }
 
@@ -887,6 +897,7 @@ class ConnectorWorkflowEngine(
 
     private companion object {
         const val MAX_EVENTS = 256
+        const val MAX_SAFE_EVENT_SEQUENCE = Long.MAX_VALUE / 2
 
         val TERMINAL_STATES = setOf(
             WorkflowState.COMPLETED,

@@ -82,6 +82,7 @@ class ScopedConversationEngine(
     @Synchronized
     fun switchSession(sessionId: String) {
         if (sessionId == _activeSessionId.value) return
+        if (sessions.getMeta(sessionId)?.scope != scope) return
         stop()
         val target = sessions.selectSession(scope, sessionId) ?: return
         _activeSessionId.value = target.id
@@ -90,19 +91,22 @@ class ScopedConversationEngine(
 
     @Synchronized
     fun deleteSession(sessionId: String) {
+        if (sessions.getMeta(sessionId)?.scope != scope) return
         if (sessionId == _activeSessionId.value) stop()
         val nextActive = sessions.deleteSession(sessionId, fallbackGreeting = defaultGreeting)
-        if (nextActive != null && nextActive.id != _activeSessionId.value) {
+        if (nextActive != null && nextActive.scope == scope && nextActive.id != _activeSessionId.value) {
             _activeSessionId.value = nextActive.id
             _lines.value = sessions.loadLines(nextActive.id)
         }
     }
 
     fun renameSession(sessionId: String, title: String) {
+        if (sessions.getMeta(sessionId)?.scope != scope) return
         sessions.renameSession(sessionId, title, manual = true)
     }
 
     fun togglePinSession(sessionId: String) {
+        if (sessions.getMeta(sessionId)?.scope != scope) return
         sessions.togglePin(sessionId)
     }
 

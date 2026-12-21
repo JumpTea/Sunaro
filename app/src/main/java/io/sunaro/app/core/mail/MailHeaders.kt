@@ -4,6 +4,7 @@ package io.sunaro.app.core.mail
 import java.io.ByteArrayOutputStream
 import java.nio.charset.Charset
 import java.util.Base64
+import java.util.Locale
 
 private val encodedWord = Regex("""=\?([a-zA-Z0-9_-]{1,32})\?([bBqQ])\?([^?\r\n]{1,2048})\?=""")
 private val controls = Regex("""[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]""")
@@ -13,14 +14,14 @@ internal fun decodeHeader(key: InboxKey, uid: Long, bytes: ByteArray, answered: 
     val raw = bytes.toString(Charsets.UTF_8).substringBefore("\r\n\r\n").replace(folding, " ")
     val fields = mutableMapOf<String, String>()
     for (line in raw.split("\r\n")) {
-        val name = line.substringBefore(':').lowercase()
+        val name = line.substringBefore(':').lowercase(Locale.ROOT)
         if (name in setOf("subject", "from", "date") && name !in fields) {
             fields[name] = decodeWords(line.substringAfter(':', "").trim())
         }
     }
     val base = InboxHeader(key, uid, fields["subject"].orEmpty(), fields["from"].orEmpty(), fields["date"].orEmpty(),
         ReplyOrigin.threadIds(raw), answered)
-    val names = raw.split("\r\n").map { it.substringBefore(':').trim().lowercase() }
+    val names = raw.split("\r\n").map { it.substringBefore(':').trim().lowercase(Locale.ROOT) }
     if (answered || names.any { it !in setOf("from", "subject", "message-id", "date", "return-path") } ||
         names.distinct().size != names.size || names.count { it == "return-path" } != 1) return base
     val reply = ReplyOrigin.parse(base, bytes) ?: return base
@@ -47,7 +48,31 @@ internal fun decodeWords(raw: String, strict: Boolean = false): String = buildSt
         start = match.range.last + 1
     }
     append(raw.substring(start))
-}.let { if (strict) it else it.replace(controls, " ").trim().take(500) }
+}.let { value ->
+    if (strict) value
+    else {
+        val text = value.replace(controls, " ").trim()
+        val clipped = StringBuilder(minOf(text.length, 500))
+        var i = 0
+        while (i < text.length && clipped.length < 500) {
+            val c = text[i]
+            if (c.isHighSurrogate()) {
+                if (i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+                    if (clipped.length + 2 <= 500) clipped.append(c).append(text[i + 1])
+                    i += 2
+                } else {
+                    i++
+                }
+            } else if (c.isLowSurrogate()) {
+                i++
+            } else {
+                clipped.append(c)
+                i++
+            }
+        }
+        clipped.toString()
+    }
+}
 
 private fun decodeQ(text: String): ByteArray {
     val out = ByteArrayOutputStream()
@@ -65,7 +90,7 @@ private fun decodeQ(text: String): ByteArray {
     return out.toByteArray()
 }
 
-internal fun mailCharset(charset: String): Charset = when (charset.lowercase()) {
+internal fun mailCharset(charset: String): Charset = when (charset.lowercase(Locale.ROOT)) {
     "utf8", "utf-8" -> Charsets.UTF_8
     "us-ascii", "ascii" -> Charsets.US_ASCII
     "iso-8859-1" -> Charsets.ISO_8859_1

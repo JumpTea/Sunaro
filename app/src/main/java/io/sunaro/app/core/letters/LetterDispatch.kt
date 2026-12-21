@@ -46,7 +46,12 @@ internal class LetterDispatch(
         scope.launch(Dispatchers.IO) {
             state.map { it.pending }.distinctUntilChanged().collectLatest { pending ->
                 if (pending != null) {
-                    delay((pending.due - clock()).coerceIn(0, 30 * LetterPolicy.MINUTE))
+                    val remaining = try {
+                        Math.subtractExact(pending.due, clock())
+                    } catch (_: ArithmeticException) {
+                        Long.MAX_VALUE
+                    }
+                    delay(remaining.coerceIn(0, 30 * LetterPolicy.MINUTE))
                     deliver()
                 }
             }

@@ -11,9 +11,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /** Parse before displaying. The exact normalized URL the user chooses is the one the adapter uses. */
 internal fun secureHomeAddress(raw: String): String? {
     val input = raw.trim()
+    val explicitHttps = input.startsWith("https://", ignoreCase = true)
+    val looksLikeScheme = explicitHttps || "://" in input ||
+        input.startsWith("http:", ignoreCase = true) || input.startsWith("https:", ignoreCase = true)
     if (input.isBlank() || input.length > 1024 || input.any { it.isWhitespace() || it.isISOControl() } ||
-        '@' in input || '\\' in input || ("://" in input && !input.startsWith("https://", ignoreCase = true))) return null
-    val endpoint = (if ("://" in input) input else "https://$input").toHttpUrlOrNull() ?: return null
+        '@' in input || '\\' in input || (looksLikeScheme && !explicitHttps)) return null
+    val endpoint = (if (explicitHttps) input else "https://$input").toHttpUrlOrNull() ?: return null
     if (!endpoint.isHttps || endpoint.query != null || endpoint.fragment != null ||
         endpoint.username.isNotEmpty() || endpoint.password.isNotEmpty()) return null
     return endpoint.toString().trimEnd('/')

@@ -23,57 +23,98 @@ class ActuatorHub(
     }
 
     fun register(actuator: Actuator) {
+        require(actuator.id.isNotBlank()) { "执行器 id 不能为空" }
         actuators[actuator.id] = actuator
     }
 
     fun get(id: String): Actuator? = actuators[id]
 
     fun list(includeL2: Boolean = false): List<ActuatorInfo> {
-        val base = actuators.values
+        val infos = actuators.values
             .filter { includeL2 || it.tier == CapabilityTier.L1_STANDARD }
-            .map { ActuatorInfo(it.id, it.tier, it.title, it.available()) }
-            .sortedBy { it.id }
-        return if (includeL2) {
-            base + ActuatorInfo(
+            .map { actuator ->
+                val available = try {
+                    actuator.available()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    false
+                }
+                ActuatorInfo(actuator.id, actuator.tier, actuator.title, available)
+            }
+            .toMutableList()
+        if (includeL2 && infos.none { it.id == l2Bridge.id }) {
+            val l2Available = try {
+                l2Bridge.enabled && l2Bridge.hasPermission()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                false
+            }
+            infos += ActuatorInfo(
                 id = l2Bridge.id,
                 tier = CapabilityTier.L2_BRIDGE,
                 title = "Shizuku 进阶系统桥接",
-                available = l2Bridge.enabled && l2Bridge.hasPermission()
+                available = l2Available
             )
-        } else {
-            base
         }
+        return infos.sortedBy { it.id }
     }
 
     suspend fun dispatch(command: ActionCommand): ActuatorResult {
-        val result = when {
-            command.target.startsWith("world:") -> {
-                val adapterId = command.target.removePrefix("world:")
-                val nodeId = command.args["nodeId"].orEmpty()
-                worldHub.dispatch(
-                    adapterId = adapterId,
-                    action = WorldAction(nodeId = nodeId, verb = command.verb, params = command.args)
-                )
-            }
-            command.target.startsWith("l2.") -> {
-                if (!isL2Enabled()) {
-                    ActuatorResult.Unavailable("L2 扩展桥接当前处于关闭状态")
-                } else {
-                    l2Bridge.execute(command)
+        val result = try {
+            when {
+                command.target.startsWith("world:") -> {
+                    val adapterId = command.target.removePrefix("world:")
+                    val nodeId = command.args["nodeId"].orEmpty()
+                    try {
+                        worldHub.dispatch(
+                            adapterId = adapterId,
+                            action = WorldAction(nodeId = nodeId, verb = command.verb, params = command.args)
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        ActuatorResult.Failed(t.message ?: "物理设备执行失败")
+                    }
                 }
-            }
-            else -> {
-                val actuator = actuators[command.target]
-                if (actuator == null) {
-                    ActuatorResult.Unavailable("未找到执行器: ${command.target}")
-                } else {
-                    runCatching { actuator.execute(command) }
-                        .getOrElse {
-                            if (it is CancellationException) throw it
-                            ActuatorResult.Failed(it.message ?: "执行器异常")
+                command.target.startsWith("l2.") -> {
+                    val enabled = try {
+                        isL2Enabled()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        false
+                    }
+                    if (!enabled) {
+                        ActuatorResult.Unavailable("L2 扩展桥接当前处于关闭状态")
+                    } else {
+                        try {
+                            l2Bridge.execute(command)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            ActuatorResult.Failed(t.message ?: "L2 扩展执行异常")
                         }
+                    }
+                }
+                else -> {
+                    val actuator = actuators[command.target]
+                    if (actuator == null) {
+                        ActuatorResult.Unavailable("未找到执行器: ${command.target}")
+                    } else {
+                        try {
+                            actuator.execute(command)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            ActuatorResult.Failed(t.message ?: "执行器异常")
+                        }
+                    }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         }
         publishResult(command, result)
         return result

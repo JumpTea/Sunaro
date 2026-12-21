@@ -55,10 +55,14 @@ internal class NimRegistry(val tools: List<NimConnectorTool>) {
                 Regex("""^(?:请)?(?:帮我)?(?:打开|看看|查看|读|看一下|读一下|看)?(?:第)?([一二三四五六七八九十两]|[0-9]{1,3})(?:封|条|个)?(?:邮件)?(?:的)?(?:原信|正文|内容|原文)?$""")
                     .matchEntire(query)?.let {
                         val item = NimConnectors.follow("第" + it.groupValues[1] + "封")
-                        return if (item == null) NimPlan.Clarify else NimPlan.Read(item, null)
+                        return if (item == null || item.index !in 0 until i.count) NimPlan.Clarify
+                        else NimPlan.Read(item, null)
                     }
             }
-            NimConnectors.follow(i.text)?.let { return NimPlan.Read(it, i.window) }
+            NimConnectors.follow(i.text)?.let {
+                if (i.count > 0 && it.index !in 0 until i.count) return NimPlan.Clarify
+                return NimPlan.Read(it, i.window)
+            }
             if (i.selected >= 0) {
                 val reply = Regex("""^(?:帮我)?回复(?:他|她|发件人)?(?:[，,：: ]+(.*))?$""").matchEntire(i.text)
                 if (reply != null) return NimPlan.Read(MailFollow(i.selected, true,
@@ -133,12 +137,20 @@ internal class NimRegistry(val tools: List<NimConnectorTool>) {
 }
 
 
+/** Truncate without splitting a UTF-16 surrogate pair. */
+private fun String.safeTake(limit: Int): String {
+    if (length <= limit) return this
+    if (limit <= 0) return ""
+    val cut = if (this[limit - 1].isHighSurrogate() && this[limit].isLowSurrogate()) limit - 1 else limit
+    return substring(0, cut)
+}
+
 /** Read only the requested surface. No model access, discovery scan or device command. */
 internal fun NimPlan.localResult(box: Mailbox, deviceNames: () -> List<String>): String = when (val action = this) {
     NimPlan.Agenda -> NimAgenda.pending(box.tasks).let { tasks ->
         if (box.paused) "待办已暂停，请检查设置。"
         else if (tasks.isEmpty()) "当前没有待处理的提醒或清单。"
-        else "待处理 · " + tasks.size + "\n" + tasks.take(6).joinToString("\n") { "• " + it.goal.take(90) }
+        else "待处理 · " + tasks.size + "\n" + tasks.take(6).joinToString("\n") { "• " + it.goal.safeTake(90) }
     }
     NimPlan.Photo -> "仅预览你选中的一张照片。"
     NimPlan.Devices -> deviceNames().let { nodes ->
@@ -149,6 +161,6 @@ internal fun NimPlan.localResult(box: Mailbox, deviceNames: () -> List<String>):
     else if (box.paused) "本机记录暂不可用。"
     else (box.messages.asReversed().asSequence().map { it.text } + box.tasks.asSequence().map { it.goal })
         .filter { it.contains(action.query, true) }.distinct().take(8)
-        .joinToString("\n") { "• " + it.take(120) }.ifEmpty { "Nim 消息和任务中没有匹配内容。" }
+        .joinToString("\n") { "• " + it.safeTake(120) }.ifEmpty { "Nim 消息和任务中没有匹配内容。" }
     else -> "此操作暂不可用。"
 }

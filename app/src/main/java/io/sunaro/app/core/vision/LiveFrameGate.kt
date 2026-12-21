@@ -19,7 +19,7 @@ internal class LiveFrameGate {
     private var movementSince: Long? = null
 
     fun isDue(now: Long, question: Boolean) =
-        question || lastSampleAt?.let { now - it >= SAMPLE_MS } != false
+        question || lastSampleAt?.let { gap(now, it) >= SAMPLE_MS } != false
 
     fun accept(now: Long, sample: VisualSignature, question: Boolean): Boolean {
         if (!isDue(now, question)) return false
@@ -32,14 +32,23 @@ internal class LiveFrameGate {
                 return false
             }
             val since = movementSince ?: now.also { movementSince = now }
-            if (sentAt?.let { now - it < SPACING_MS } == true) return false
+            if (sentAt?.let { gap(now, it) < SPACING_MS } == true) return false
             // Let exposure settle, but keep following a slow pan.
-            if ((before == null || sample.changedFrom(before)) && now - since < PAN_MS) return false
+            if ((before == null || sample.changedFrom(before)) && gap(now, since) < PAN_MS) return false
         }
         sent = sample
         sentAt = now
         movementSince = null
         return true
+    }
+
+    private fun gap(now: Long, then: Long): Long {
+        val diff = now - then
+        return when {
+            now >= then && diff < 0 -> Long.MAX_VALUE
+            now < then && diff >= 0 -> Long.MAX_VALUE
+            else -> diff
+        }
     }
 
     companion object {

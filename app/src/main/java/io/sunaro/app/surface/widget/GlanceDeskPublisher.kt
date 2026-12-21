@@ -9,7 +9,13 @@ import kotlinx.coroutines.CancellationException
 
 class GlanceDeskPublisher(private val context: Context) : SurfacePublisher {
     override suspend fun publish(snapshot: DeskSnapshot) {
-        SunaroDeskWidget().updateAll(context)
+        try {
+            SunaroDeskWidget().updateAll(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The next snapshot or explicit refresh will update the host.
+        }
     }
 
     suspend fun refreshOnly() {

@@ -126,7 +126,7 @@ internal class TaskBoard(
         if (task.checklistCheckAt != 0L || task.handled || task.checked.isNotEmpty() ||
             task.watch != null || task.reviewed || task.id.isBlank() || task.version != 1L || task.phase != TaskPhase.QUEUED ||
             task.timeline.isNotEmpty() || task.latestReportAt != 0L || box.messages.any { it.taskId == task.id || it.projectRef == task.id }) return false
-        if (task.steps != 0 || task.reservedSteps != 0 || task.offline || box.paused || box.tasks.size >= 24 || task.maxSteps !in 1..3 || task.goal.isBlank() || task.goal.length > 4000 || task.scheduled <= 0 ||
+        if (task.steps != 0 || task.reservedSteps != 0 || task.offline || box.paused || box.tasks.size >= 24 || task.maxSteps !in 1..3 || task.goal.isBlank() || task.goal.length > 4000 || hasForbiddenText(task.goal) || task.scheduled <= 0 ||
             task.repeatDays !in setOf(0, 1, 7) || !approved(task) || box.tasks.any { it.id == task.id }) return false
         if (!task.permitsValid() || task.checks.isNotEmpty() || task.lookupRecord != null ||
             task.proposed != null || task.declined || task.candidates.isNotEmpty()) return false
@@ -244,7 +244,7 @@ internal class TaskBoard(
             (command == TaskEvent.RESUMED && (instruction.isNotBlank() ||
                 task.phase !in setOf(TaskPhase.PAUSED, TaskPhase.INTERRUPTED))) ||
             (command == TaskEvent.EDITED && (!task.cloud || instruction.isBlank() || instruction.length > 800 ||
-                task.runnable || task.phase == TaskPhase.RUNNING))) return false
+                hasForbiddenText(instruction) || task.runnable || task.phase == TaskPhase.RUNNING))) return false
         if (additions.any { it.origin?.current(box.tasks, task.id) == false }) return false
         if (additions.isNotEmpty() && (command != TaskEvent.EDITED ||
             !Research.valid(task.evidence + additions))) return false
@@ -521,14 +521,16 @@ internal class TaskBoard(
         }
         val report = state != TaskPhase.QUEUED
         val canSearch = !report && task.reservedSteps + 1 < task.maxSteps
-        val updated = box.replace(next.withProgress(task, result).copy(
+        val progressResult = if (result != null && task.cloud && result.state == TaskPhase.WAITING)
+            result.copy(text = sanitizeVisibleText(result.text.take(800))) else result
+        val updated = box.replace(next.withProgress(task, progressResult).copy(
             lookup = task.lookup.takeIf { canSearch }, secondLookup = task.secondLookup.takeIf { canSearch },
             checks = checks, latestReportAt = if (report) time else 0L
         ))
         val final = if (report) {
             val message = if (state == TaskPhase.INTERRUPTED) label(R.string.task_interrupted)
                 else if (state == TaskPhase.WAITING) text else next.output
-            val preview = message.take(500)
+            val preview = message.take(500).dropLastWhile(Char::isHighSurrogate)
             val refs = if (task.cloud && state == TaskPhase.REVIEW)
                 Research.references(preview, task.evidence) else emptyList()
             updated.append(listOf(Letter(preview, time, taskId = task.id, citedSources = refs))).copy(unread = true)

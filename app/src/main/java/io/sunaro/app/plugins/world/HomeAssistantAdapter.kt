@@ -21,11 +21,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.util.Locale
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -84,17 +85,24 @@ class HomeAssistantAdapter(
                 val body = resp.body ?: throw DiscoveryFailure(DiscoveryIssue.RESPONSE)
                 if (body.source().request(MAX_STATE_BYTES + 1)) throw DiscoveryFailure(DiscoveryIssue.RESPONSE)
                 val raw = body.string()
-                val arr = CoreJson.parseToJsonElement(raw) as? JsonArray ?: throw DiscoveryFailure(DiscoveryIssue.RESPONSE)
+                val arr = try {
+                    CoreJson.parseToJsonElement(raw) as? JsonArray
+                } catch (_: StackOverflowError) {
+                    null
+                } catch (_: IllegalArgumentException) {
+                    null
+                } ?: throw DiscoveryFailure(DiscoveryIssue.RESPONSE)
                 arr.mapNotNull { elem ->
-                    val obj = elem.jsonObject
-                    val entityId = obj["entity_id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val obj = elem as? JsonObject ?: return@mapNotNull null
+                    val entityId = (obj["entity_id"] as? JsonPrimitive)?.contentOrNull
+                        ?: return@mapNotNull null
                     val domain = entityId.substringBefore('.', "")
                     val kind = mapDomainToKind(domain) ?: return@mapNotNull null
                     if (!validEntityId(entityId)) throw DiscoveryFailure(DiscoveryIssue.RESPONSE)
-                    val stateVal = obj["state"]?.jsonPrimitive?.contentOrNull
+                    val stateVal = (obj["state"] as? JsonPrimitive)?.contentOrNull
                         ?.takeIf { it.isNotBlank() } ?: "unknown"
-                    val attrs = obj["attributes"]?.jsonObject
-                    val friendly = attrs?.get("friendly_name")?.jsonPrimitive?.contentOrNull
+                    val attrs = obj["attributes"] as? JsonObject
+                    val friendly = (attrs?.get("friendly_name") as? JsonPrimitive)?.contentOrNull
                         ?: entityId
                     PhysicalNode(
                         id = entityId,
@@ -119,6 +127,8 @@ class HomeAssistantAdapter(
         } catch (_: java.io.IOException) {
             throw DiscoveryFailure(DiscoveryIssue.CONNECTION)
         } catch (_: IllegalArgumentException) {
+            throw DiscoveryFailure(DiscoveryIssue.RESPONSE)
+        } catch (_: StackOverflowError) {
             throw DiscoveryFailure(DiscoveryIssue.RESPONSE)
         }
     }
@@ -204,7 +214,7 @@ class HomeAssistantAdapter(
 
         internal fun serviceFor(id: String, verb: String): String? {
             if (!validEntityId(id)) return null
-            val service = when (verb.lowercase()) {
+            val service = when (verb.lowercase(Locale.ROOT)) {
                 "on", "turn_on" -> "turn_on"
                 "off", "turn_off" -> "turn_off"
                 "toggle" -> "toggle"

@@ -46,6 +46,7 @@ internal fun MailExchange.readBody(account: MailAccount, header: InboxHeader): M
 }
 
 internal fun MailExchange.fetchPart(uid: Long, field: String, tag: String): ByteArray? {
+    if (field.isEmpty() || field.any { it.code < 0x20 || it.code == 0x7F }) return null
     val text = field == "TEXT" || field.last().isDigit()
     val limit = when {
         text -> TEXT_LIMIT + 1
@@ -75,9 +76,9 @@ internal fun mimeHeaders(bytes: ByteArray): Map<String, String>? {
     for (line in headers.split("\r\n")) {
         if (line.isEmpty()) continue
         if (':' !in line) return null
-        val key = line.substringBefore(':').lowercase()
+        val key = line.substringBefore(':').lowercase(Locale.ROOT)
         if (key == "references" || key == "in-reply-to") continue
-        if (values.put(key, line.substringAfter(':').trim().lowercase()) != null) return null
+        if (values.put(key, line.substringAfter(':').trim().lowercase(Locale.ROOT)) != null) return null
     }
     return values
 }
@@ -125,7 +126,7 @@ internal class PlainFormat(val charset: Charset, val encoding: String) {
             else -> bytes
         }
         charset.newDecoder().decode(ByteBuffer.wrap(raw)).toString().replace("\r\n", "\n")
-            .replace(Regex("""[\p{Cf}\p{Cc}&&[^\n\t]]"""), " ")
+            .replace(Regex("""[\p{Cf}\p{Cc}\p{Zl}\p{Zp}&&[^\n\t]]"""), " ")
     } catch (_: CharacterCodingException) {
         null
     } catch (_: IllegalArgumentException) {
@@ -213,6 +214,11 @@ internal fun htmlToPlainText(html: String, limit: Int = TEXT_LIMIT): String {
             ch == '\n' -> {
                 if (pendingBreak < 2) pendingBreak = 2
             }
+            Character.getType(ch) == Character.FORMAT.toInt() -> return
+            Character.getType(ch) == Character.LINE_SEPARATOR.toInt() ||
+                Character.getType(ch) == Character.PARAGRAPH_SEPARATOR.toInt() -> {
+                if (pendingBreak < 2) pendingBreak = 2
+            }
             Character.isWhitespace(ch) || Character.isSpaceChar(ch) -> {
                 if (pendingBreak < 1) pendingBreak = 1
             }
@@ -270,6 +276,11 @@ internal fun htmlToPlainText(html: String, limit: Int = TEXT_LIMIT): String {
             }
             val closing = i + 1 < html.length && html[i + 1] == '/'
             val nameStart = i + if (closing) 2 else 1
+            if (nameStart >= html.length || !html[nameStart].isLetter()) {
+                emitTextChar('<')
+                i++
+                continue
+            }
             val gt = html.indexOf('>', nameStart)
             if (gt < 0 || gt >= scanLimit) {
                 var j = i
@@ -279,11 +290,6 @@ internal fun htmlToPlainText(html: String, limit: Int = TEXT_LIMIT): String {
                 }
                 if (j < html.length) truncated = true
                 break
-            }
-            if (nameStart >= html.length || !html[nameStart].isLetter()) {
-                emitTextChar('<')
-                i++
-                continue
             }
             var nameEnd = nameStart
             while (nameEnd < html.length && nameEnd - nameStart < 12 &&
@@ -334,6 +340,7 @@ internal fun htmlToPlainText(html: String, limit: Int = TEXT_LIMIT): String {
             if (cut > 0 && out[cut - 1].isHighSurrogate()) cut--
             out.setLength(cut)
         }
+        if (out.isNotEmpty() && out.last().isHighSurrogate()) out.setLength(out.length - 1)
         out.append(TEXT_TRUNCATED)
     } else {
         while (out.isNotEmpty() && (out.last() == '\n' || out.last() == ' ')) out.setLength(out.length - 1)

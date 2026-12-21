@@ -69,11 +69,12 @@ internal object NotificationReply {
             (extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.size ?: 0) > 1) return null
         if (tool != null && (extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) != null ||
                 notification.category != Notification.CATEGORY_MESSAGE)) return null
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: return null
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val big = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
         val displayed = if (big.length > text.length) big else text
-        if (title != item.title || displayed != item.body) return null
+        if (takeSafely(title, NOTIFICATION_TITLE_MAX_CHARS) != item.title ||
+            takeSafely(displayed, NOTIFICATION_BODY_MAX_CHARS) != item.body) return null
         val action = notification.actions?.singleOrNull {
             it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY
         } ?: return null

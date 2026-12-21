@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors.providers
 
+import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -173,12 +174,52 @@ data class WriteApproval(
         private fun sha256Hex(parts: List<String>): String {
             val digest = MessageDigest.getInstance("SHA-256")
             for (part in parts) {
-                val bytes = part.toByteArray(Charsets.UTF_8)
+                val bytes = encodeWtf8(part)
                 digest.update("${bytes.size}:".toByteArray(Charsets.UTF_8))
                 digest.update(bytes)
                 digest.update('\n'.code.toByte())
             }
             return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        /**
+         * WTF-8 style lossless encoding: well-formed surrogate pairs use standard UTF-8 bytes
+         * (so existing hashes for valid strings stay byte-for-byte identical), while unpaired
+         * surrogates are preserved as 3-byte sequences instead of collapsing to '?'.
+         */
+        private fun encodeWtf8(value: String): ByteArray {
+            val out = ByteArrayOutputStream(value.length * 3 + 4)
+            var i = 0
+            while (i < value.length) {
+                val ch = value[i]
+                val codePoint: Int
+                if (ch.isHighSurrogate() && i + 1 < value.length && value[i + 1].isLowSurrogate()) {
+                    codePoint = 0x10000 + ((ch.code - 0xD800) shl 10) + (value[i + 1].code - 0xDC00)
+                    i += 2
+                } else {
+                    codePoint = ch.code
+                    i += 1
+                }
+                when {
+                    codePoint < 0x80 -> out.write(codePoint)
+                    codePoint < 0x800 -> {
+                        out.write(0xC0 or (codePoint shr 6))
+                        out.write(0x80 or (codePoint and 0x3F))
+                    }
+                    codePoint < 0x10000 -> {
+                        out.write(0xE0 or (codePoint shr 12))
+                        out.write(0x80 or ((codePoint shr 6) and 0x3F))
+                        out.write(0x80 or (codePoint and 0x3F))
+                    }
+                    else -> {
+                        out.write(0xF0 or (codePoint shr 18))
+                        out.write(0x80 or ((codePoint shr 12) and 0x3F))
+                        out.write(0x80 or ((codePoint shr 6) and 0x3F))
+                        out.write(0x80 or (codePoint and 0x3F))
+                    }
+                }
+            }
+            return out.toByteArray()
         }
     }
 }

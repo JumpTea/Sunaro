@@ -49,9 +49,20 @@ internal class VoiceCapture {
 
 /** Count actual 16 kHz speech samples so scheduling delays cannot turn a click into speech. */
 internal class BargeInDetector {
-    private var loudSamples = 0
+    private var loudSamples = 0L
     fun accept(rms: Float, samples: Int): Boolean {
-        loudSamples = if (rms >= 1650f) loudSamples + samples else 0
-        return loudSamples >= 16_000 * 240 / 1000
+        if (rms >= 1650f) {
+            // Ignore non-positive frames and cap at the threshold so accumulation can never overflow.
+            if (samples > 0) {
+                loudSamples = minOf(loudSamples + samples.toLong(), THRESHOLD_SAMPLES)
+            }
+        } else {
+            loudSamples = 0L
+        }
+        return loudSamples >= THRESHOLD_SAMPLES
+    }
+
+    private companion object {
+        const val THRESHOLD_SAMPLES = 16_000L * 240L / 1000L
     }
 }

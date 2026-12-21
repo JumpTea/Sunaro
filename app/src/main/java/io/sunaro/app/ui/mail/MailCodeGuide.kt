@@ -30,6 +30,8 @@ internal fun openMailCodePage(service: MailService, launch: (String) -> Unit): B
         false
     } catch (_: SecurityException) {
         false
+    } catch (_: Exception) {
+        false
     }
 }
 

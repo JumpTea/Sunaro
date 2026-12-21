@@ -183,17 +183,19 @@ class VoiceAudioRecorder(private val appContext: Context) {
     }.getOrNull()
 
     private fun computeRms(buf: ShortArray, count: Int): Float {
+        val length = count.coerceIn(0, buf.size)
         var sum = 0.0
-        for (i in 0 until count) {
+        for (i in 0 until length) {
             val s = buf[i].toDouble()
             sum += s * s
         }
-        return sqrt(sum / count.coerceAtLeast(1)).toFloat()
+        return sqrt(sum / length.coerceAtLeast(1)).toFloat()
     }
 
     private fun shortsToLittleEndianBytes(buf: ShortArray, count: Int): ByteArray {
-        val out = ByteArray(count * 2)
-        for (i in 0 until count) {
+        val length = count.coerceIn(0, buf.size)
+        val out = ByteArray(length * 2)
+        for (i in 0 until length) {
             val v = buf[i].toInt()
             out[i * 2] = (v and 0xFF).toByte()
             out[i * 2 + 1] = ((v ushr 8) and 0xFF).toByte()
@@ -232,8 +234,11 @@ class VoiceAudioRecorder(private val appContext: Context) {
     companion object {
         // Keep 200 ms after the last non-quiet frame, including low volume word endings.
         internal fun payloadBytes(size: Int, quietBytes: Int): Int {
-            val trim = (quietBytes - SAMPLE_RATE * 2 / 5).coerceAtLeast(0)
-            return (size - trim).coerceAtLeast(MIN_VALID_PCM_BYTES).coerceAtMost(size)
+            val trim = (quietBytes.toLong() - SAMPLE_RATE.toLong() * 2L / 5L).coerceAtLeast(0L)
+            return (size.toLong() - trim)
+                .coerceAtLeast(MIN_VALID_PCM_BYTES.toLong())
+                .coerceAtMost(size.toLong())
+                .toInt()
         }
 
         private const val SAMPLE_RATE = 16_000

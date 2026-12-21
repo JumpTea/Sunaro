@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.Dns
@@ -208,13 +209,13 @@ class McpClient(
         if (approval == null) {
             throw McpException.ApprovalRequired(serverId, toolName, risk = null)
         }
-        val tool = resolveTool(toolName)
         if (toolName in config.deniedTools) {
             throw McpException.ToolNotAllowed(serverId, toolName)
         }
         config.allowedTools?.let { allowed ->
             if (toolName !in allowed) throw McpException.ToolNotAllowed(serverId, toolName)
         }
+        val tool = resolveTool(toolName)
         val failure = approvals.verifyAndConsume(approval, serverId, toolName, arguments)
         if (failure != null) {
             throw McpException.ApprovalInvalid(failure, serverId, toolName, tool.risk)
@@ -428,7 +429,14 @@ class McpClient(
             }
             else -> throw McpException.InvalidResponse(serverId, "tools/call content must be an array")
         }
-        val isError = result["isError"].asBoolOrNull() ?: false
+        val isErrorElement = result["isError"]
+        val isError = when {
+            isErrorElement == null -> false
+            isErrorElement is JsonPrimitive && !isErrorElement.isString && isErrorElement !is JsonNull &&
+                (isErrorElement.content == "true" || isErrorElement.content == "false") ->
+                isErrorElement.content == "true"
+            else -> throw McpException.InvalidResponse(serverId, "isError must be a boolean")
+        }
         val structuredContent = when (val structured = result["structuredContent"]) {
             null, is JsonNull -> null
             is JsonObject -> structured
@@ -526,7 +534,12 @@ class McpClient(
         if (errorElement != null && errorElement !is JsonNull) {
             val errorObject = errorElement as? JsonObject
                 ?: throw McpException.InvalidResponse(serverId, "malformed JSON-RPC error")
-            val code = errorObject["code"].asLongOrNull()?.toInt() ?: McpProtocol.INTERNAL_ERROR
+            val rawCode = errorObject["code"].asLongOrNull()
+            val code = if (rawCode != null && rawCode in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
+                rawCode.toInt()
+            } else {
+                McpProtocol.INTERNAL_ERROR
+            }
             val message = errorObject["message"].asStringOrNull().orEmpty().ifBlank { "MCP server error" }
             throw McpException.ProtocolError(McpJsonRpcError(code, message, errorObject["data"]))
         }
@@ -537,9 +550,7 @@ class McpClient(
     }
 
     private fun validateSessionId(raw: String): String {
-        if (raw.isBlank() || raw.length > 256 ||
-            raw.any { it == '\r' || it == '\n' || it.code < 0x20 || it.code == 0x7f }
-        ) {
+        if (raw.isBlank() || raw.length > 256 || raw.any { it.code !in 0x20..0x7e }) {
             throw McpException.InvalidResponse(serverId, "invalid MCP session id header")
         }
         return raw

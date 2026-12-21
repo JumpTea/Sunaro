@@ -112,7 +112,12 @@ class NotebookAgent(
             val context = buildString {
                 append("【当前笔记本标题】").append(doc.title).append('\n')
                 append("【当前笔记正文（Markdown）】\n")
-                append(doc.content.take(MAX_CONTEXT_CHARS).ifBlank { "（当前正文为空）" })
+                val excerpt = if (doc.content.length > MAX_CONTEXT_CHARS) {
+                    doc.content.take(MAX_CONTEXT_CHARS).dropLastWhile(Char::isHighSurrogate)
+                } else {
+                    doc.content
+                }
+                append(excerpt.ifBlank { "（当前正文为空）" })
                 if (doc.content.length > MAX_CONTEXT_CHARS) {
                     append("\n…（已截取前 $MAX_CONTEXT_CHARS 字）")
                 }
@@ -129,11 +134,11 @@ class NotebookAgent(
             engine.send(effectivePrompt, extraSystemContext = context) { _, rawReply ->
                 val strippedReply = MoodTagParser.stripAll(rawReply).second
                 val match = DRAFT_REGEX.find(strippedReply)
-                val draft = match?.groupValues?.getOrNull(1)?.trim()
+                val draft = match?.groupValues?.getOrNull(1)?.replace(DRAFT_TAG_REGEX, "")?.trim()
                 if (!draft.isNullOrBlank() && !current()) {
                     return@send PostReplyOutcome(cleanedText = label(R.string.notebook_local_changed))
                 }
-                val cleaned = strippedReply.replace(DRAFT_REGEX, "").trim()
+                val cleaned = strippedReply.replace(DRAFT_REGEX, "").replace(DRAFT_TAG_REGEX, "").trim()
                     .ifBlank { if (!draft.isNullOrBlank()) "已为你生成一版修改建议，请查看下方预览卡片。" else strippedReply }
 
                 if (!draft.isNullOrBlank()) {
@@ -179,5 +184,6 @@ class NotebookAgent(
     companion object {
         private const val MAX_CONTEXT_CHARS = 4000
         private val DRAFT_REGEX = Regex("<note_draft>([\\s\\S]*?)</note_draft>", RegexOption.IGNORE_CASE)
+        private val DRAFT_TAG_REGEX = Regex("</?\\s*note_draft\\s*>", RegexOption.IGNORE_CASE)
     }
 }

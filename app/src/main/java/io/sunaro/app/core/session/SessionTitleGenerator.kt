@@ -49,8 +49,9 @@ class SessionTitleGenerator(
     }
 
     private fun localFallbackTitle(text: String): String {
-        val singleLine = text.replace('\n', ' ').trim()
-        return if (singleLine.length <= 14) singleLine else singleLine.take(13) + "…"
+        val singleLine = sanitizeSingleLine(text, Int.MAX_VALUE)
+        if (singleLine.isEmpty()) return FALLBACK_TITLE
+        return if (singleLine.length <= 14) singleLine else singleLine.takeWellFormed(13).trimEnd() + "…"
     }
 
     internal fun sanitizeTitle(raw: String): String {
@@ -61,10 +62,13 @@ class SessionTitleGenerator(
             .replace("__", "")
             .replace("`", "")
             .replace("#", "")
-        return noPrefix.trim()
+        val cleaned = sanitizeSingleLine(noPrefix, Int.MAX_VALUE)
             .trim('"', '\'', '“', '”', '「', '」', '《', '》', '。', '.', '!', '！', '?', '？')
-            .replace('\n', ' ')
             .trim()
-            .take(16)
+        return sanitizeSingleLine(cleaned, 16)
+    }
+
+    private companion object {
+        private const val FALLBACK_TITLE = "新对话"
     }
 }

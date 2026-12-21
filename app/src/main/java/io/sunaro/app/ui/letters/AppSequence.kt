@@ -23,6 +23,9 @@ import java.util.Date
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
+private fun toolName(names: Array<String>, tool: NimTool): String =
+    names.getOrNull(tool.ordinal)?.takeIf { it.isNotBlank() } ?: tool.name
+
 @Composable
 internal fun AppSequence(vm: SunaroViewModel, draft: String, close: () -> Unit) {
     val context = LocalContext.current
@@ -101,7 +104,7 @@ internal fun AppSequence(vm: SunaroViewModel, draft: String, close: () -> Unit) 
         if (box.paused) { Text(stringResource(R.string.task_pause_hint)); return@SunaroSheet }
         val first = flow.steps.firstOrNull()
         flow.steps.forEachIndexed { i, step ->
-            Text(stringResource(R.string.nt_step, i + 1, names[step.tool.ordinal], step.target),
+            Text(stringResource(R.string.nt_step, i + 1, toolName(names, step.tool), step.target),
                 style = MaterialTheme.typography.titleMedium)
             if (step.text.isNotBlank()) Text(step.text)
             step.start?.let { MeetingStatus(vm, it) }
@@ -135,7 +138,7 @@ internal fun AppSequence(vm: SunaroViewModel, draft: String, close: () -> Unit) 
                 if (legacy) Text(stringResource(R.string.nw_legacy_meeting))
                 else if (expired) Text(stringResource(R.string.nw_past))
                 Button({ applyChange(WorkflowAction.RESERVE) }, enabled = !busy && !expired && !legacy) {
-                    Text(stringResource(R.string.nt_launch, names[first.tool.ordinal]))
+                    Text(stringResource(R.string.nt_launch, toolName(names, first.tool)))
                 }
                 TextButton({ applyChange(WorkflowAction.REMOVE) }, enabled = !busy) {
                     Text(stringResource(R.string.nt_undo))
@@ -152,10 +155,10 @@ internal fun AppSequence(vm: SunaroViewModel, draft: String, close: () -> Unit) 
                 }
                 var choosing by remember { mutableStateOf(false) }
                 Box {
-                    TextButton({ choosing = true }) { Text(stringResource(R.string.nw_tool, names[tool.ordinal])) }
+                    TextButton({ choosing = true }) { Text(stringResource(R.string.nw_tool, toolName(names, tool))) }
                     DropdownMenu(choosing, { choosing = false }) {
-                        NimTool.entries.take(5).forEach { choice ->
-                            DropdownMenuItem({ Text(names[choice.ordinal]) }, {
+                        NimTool.entries.forEach { choice ->
+                            DropdownMenuItem({ Text(toolName(names, choice)) }, {
                                 tool = choice
                                 target = ""
                                 choosing = false
@@ -175,7 +178,7 @@ internal fun AppSequence(vm: SunaroViewModel, draft: String, close: () -> Unit) 
                     if (tool == NimTool.PHONE) emptyList() else ToolPlan.parse(text)
                 }
                 if (plan.isNotEmpty() && first == null) {
-                    plan.forEach { Text(names[it.tool.ordinal] + " " + it.target + " " + it.text) }
+                    plan.forEach { Text(toolName(names, it.tool) + " " + it.target + " " + it.text) }
                     Button({ applyChange(additions = plan) }, enabled = !busy) {
                         Text(stringResource(R.string.nw_plan, plan.size))
                     }
@@ -187,7 +190,7 @@ internal fun AppSequence(vm: SunaroViewModel, draft: String, close: () -> Unit) 
                 if (flow.template.size > flow.steps.size &&
                     flow.steps.map { it.tool } == flow.template.take(flow.steps.size)) {
                     TextButton({ tool = flow.template[flow.steps.size]; target = "" }) {
-                        Text(stringResource(R.string.nw_use, flow.template.joinToString(" → ") { names[it.ordinal] }))
+                        Text(stringResource(R.string.nw_use, flow.template.joinToString(" → ") { toolName(names, it) }))
                     }
                 }
             }

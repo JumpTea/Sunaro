@@ -17,23 +17,25 @@ object DigestWorkScheduler {
 
     fun sync(context: Context, enabled: Boolean, intervalMinutes: Int) {
         val wm = runCatching { WorkManager.getInstance(context.applicationContext) }.getOrNull() ?: return
-        if (!enabled) {
-            wm.cancelUniqueWork(UNIQUE_WORK_NAME)
-            return
+        runCatching {
+            if (!enabled) {
+                wm.cancelUniqueWork(UNIQUE_WORK_NAME)
+                return
+            }
+            val safeMinutes = intervalMinutes.coerceIn(15, 360).toLong()
+            val constraints = Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
+                .build()
+
+            val request = PeriodicWorkRequestBuilder<DigestSyncWorker>(safeMinutes, TimeUnit.MINUTES)
+                .setConstraints(constraints)
+                .build()
+
+            wm.enqueueUniquePeriodicWork(
+                UNIQUE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request
+            )
         }
-        val safeMinutes = intervalMinutes.coerceIn(15, 360).toLong()
-        val constraints = Constraints.Builder()
-            .setRequiresBatteryNotLow(true)
-            .build()
-
-        val request = PeriodicWorkRequestBuilder<DigestSyncWorker>(safeMinutes, TimeUnit.MINUTES)
-            .setConstraints(constraints)
-            .build()
-
-        wm.enqueueUniquePeriodicWork(
-            UNIQUE_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            request
-        )
     }
 }

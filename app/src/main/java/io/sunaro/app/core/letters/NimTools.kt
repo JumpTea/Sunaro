@@ -29,7 +29,15 @@ internal data class PageMonitor(
         ArticleAddress.parse(url)?.url?.toString() == url
 
     fun due(now: Long) = authorized(now) && LetterPolicy.daytime(now) == now &&
-        (maxOf(checked, attempted) == 0L || now - maxOf(checked, attempted) >= hours * HOUR)
+        maxOf(checked, attempted).let { last ->
+            last == 0L || elapsed(last, now) >= hours.toLong() * HOUR
+        }
+
+    private fun elapsed(from: Long, to: Long): Long {
+        if (to <= from) return 0L
+        val diff = to - from
+        return if (diff < 0) Long.MAX_VALUE else diff
+    }
 
 
     fun acknowledged() = copy(change = "", summary = summary.copy(before = "", count = 0, waiting = 0))
@@ -73,7 +81,7 @@ internal class NimTools(
             val now = clock()
             save(box.copy(
                 grants = if (enable) box.grants + tool.name else box.grants - tool.name,
-                grantEnds = if (enable) box.grantEnds + (tool.name to now + days * 24 * PageMonitor.HOUR)
+                grantEnds = if (enable) box.grantEnds + (tool.name to now + days.toLong() * 24L * PageMonitor.HOUR)
                     else box.grantEnds - tool.name,
                 sourceHints = if (tool == NimTool.MEMORY) emptyMap() else box.sourceHints,
                 workflow = box.workflow.record(tool, if (enable) StepEvent.GRANTED else StepEvent.REVOKED, now)

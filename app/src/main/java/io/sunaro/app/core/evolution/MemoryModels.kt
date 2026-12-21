@@ -59,6 +59,82 @@ data class MemoryProfile(
     val version: Int = 1
 )
 
+/** Drop unpaired UTF-16 surrogates without touching valid surrogate pairs. */
+internal fun String.stripUnpairedSurrogates(): String {
+    var clean = true
+    var i = 0
+    while (i < length) {
+        val c = this[i]
+        if (c.isHighSurrogate()) {
+            if (i + 1 >= length || !this[i + 1].isLowSurrogate()) {
+                clean = false
+                break
+            }
+            i += 2
+        } else if (c.isLowSurrogate()) {
+            clean = false
+            break
+        } else {
+            i++
+        }
+    }
+    if (clean) return this
+    val sb = StringBuilder(length)
+    i = 0
+    while (i < length) {
+        val c = this[i]
+        if (c.isHighSurrogate()) {
+            if (i + 1 < length && this[i + 1].isLowSurrogate()) {
+                sb.append(c).append(this[i + 1])
+                i += 2
+            } else {
+                i++
+            }
+        } else if (c.isLowSurrogate()) {
+            i++
+        } else {
+            sb.append(c)
+            i++
+        }
+    }
+    return sb.toString()
+}
+
+/**
+ * Clean a user/model-supplied string into a single trimmed line no longer than
+ * [maxCodeUnits] UTF-16 units, never splitting a surrogate pair or leaving
+ * unpaired surrogates / line-breaking control characters behind.
+ */
+internal fun String.safeSingleLine(maxCodeUnits: Int): String {
+    if (maxCodeUnits <= 0) return ""
+    val input = stripUnpairedSurrogates()
+    val sb = StringBuilder(minOf(input.length, maxCodeUnits))
+    var pendingSpace = false
+    var i = 0
+    while (i < input.length && sb.length < maxCodeUnits) {
+        val cp = input.codePointAt(i)
+        val count = Character.charCount(cp)
+        val isBreak = cp < 0x20 || cp == 0x7F || cp in 0x80..0x9F ||
+            cp == 0x061C || cp in 0x200E..0x200F ||
+            cp == 0x2028 || cp == 0x2029 ||
+            cp in 0x202A..0x202E || cp in 0x2066..0x2069
+        if (isBreak) {
+            pendingSpace = sb.isNotEmpty()
+            i += count
+            continue
+        }
+        if (pendingSpace) {
+            if (sb.length + 1 > maxCodeUnits) break
+            sb.append(' ')
+            pendingSpace = false
+        }
+        if (sb.length + count > maxCodeUnits) break
+        sb.appendCodePoint(cp)
+        i += count
+    }
+    return sb.toString().trim()
+}
+
 internal fun io.sunaro.app.core.AccessOptions.sharesAllPages() =
     io.sunaro.app.core.session.SessionScope.entries.all { it == io.sunaro.app.core.session.SessionScope.WHALE || shares(it.name) }
 

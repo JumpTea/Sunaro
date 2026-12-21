@@ -2,15 +2,17 @@
 package io.sunaro.app.core.mail
 
 import kotlinx.coroutines.*
+import java.time.DateTimeException
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
 
 internal class AccountHeader(val account: MailAccount, val header: InboxHeader, val number: Int = 0) {
     val sentAt = try {
         ZonedDateTime.parse(header.date.substringBefore(" (").trim(), DateTimeFormatter.RFC_1123_DATE_TIME)
             .toInstant().toEpochMilli()
-    } catch (_: DateTimeParseException) {
+    } catch (_: DateTimeException) {
+        null
+    } catch (_: ArithmeticException) {
         null
     }
 }
@@ -99,7 +101,6 @@ internal suspend fun MailAccounts.combined(
             refresh && response.check == MailCheck.NETWORK -> {
                 interrupted += account
                 previous?.next?.get(account)?.let { more[account] = it }
-                fresh += previous?.rows.orEmpty().filter { it.account == account }
             }
             cursor != null && response.check == MailCheck.NETWORK -> {
                 interrupted += account
@@ -114,8 +115,10 @@ internal suspend fun MailAccounts.combined(
         }
     }
     // Never reassign a previously shown number on a partial failure or a late-dated message.
-    val kept = if (refresh) emptyList() else previous?.rows.orEmpty().filter { it.account in selected && it.account !in failures }
-    val offset = if (refresh) 0 else previous?.lastNumber ?: 0
+    val kept = previous?.rows.orEmpty().filter {
+        it.account in selected && it.account !in failures && (!refresh || it.account in interrupted)
+    }
+    val offset = maxOf(previous?.lastNumber ?: 0, kept.maxOfOrNull { it.number } ?: 0)
     val added = fresh.sortedByDescending { it.sentAt }.mapIndexed { index, row ->
         AccountHeader(row.account, row.header, offset + index + 1)
     }

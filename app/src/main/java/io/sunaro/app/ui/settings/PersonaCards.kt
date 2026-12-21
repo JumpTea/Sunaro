@@ -29,6 +29,7 @@ import io.sunaro.app.ui.onboarding.ModelButton
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.shell.selectPersona
 import io.sunaro.app.ui.theme.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -47,6 +48,10 @@ internal fun PersonaCards(vm: SunaroViewModel, current: HomePersona) {
         scope.launch {
             try {
                 failed = !vm.portraits.choose(who, context.contentResolver, source)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
             } finally {
                 busy = false
             }

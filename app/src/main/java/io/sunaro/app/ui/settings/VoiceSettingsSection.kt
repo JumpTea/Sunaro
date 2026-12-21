@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import io.sunaro.app.core.voice.VoiceChannel
 import io.sunaro.app.core.voice.VoiceEndpoints
@@ -104,6 +105,11 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
                     VoiceVendor.SYSTEM_NATIVE -> voice.asrEndpoint
                 }
                 asrEndpoint = defaultUrl
+                asrModel = if (vendor == VoiceVendor.OPENAI_COMPAT) {
+                    VoiceEndpoints.DEFAULT_OPENAI_ASR_MODEL
+                } else {
+                    "whisper-1"
+                }
                 asrVendor = vendor
                 asrKey = ""
             }
@@ -179,6 +185,7 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
                 if (vendor == VoiceVendor.OPENAI_COMPAT) {
                     ttsRealtimeModel = VoiceEndpoints.DEFAULT_OPENAI_REALTIME_MODEL
                 }
+                ttsModel = if (vendor == VoiceVendor.OPENAI_COMPAT) "gpt-4o-mini-tts" else "tts-1"
                 ttsVendor = vendor
                 ttsKey = ""
             }
@@ -378,6 +385,10 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
                         }
                         vm.showBanner(context.getString(if (ok) R.string.msg_voice_settings_saved
                             else R.string.voice_connection_not_saved))
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        vm.showBanner(context.getString(R.string.voice_connection_not_saved))
                     } finally {
                         saving = false
                     }
@@ -389,15 +400,14 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
 }
 
 private fun normalizeEndpoint(raw: String): String {
-    val trimmed = raw.trim()
+    val trimmed = raw.trim { it.isWhitespace() || it == '\uFEFF' }
     if (trimmed.isEmpty()) return ""
-    return if (trimmed.startsWith("http://", ignoreCase = true) ||
+    if (trimmed.startsWith("http://", ignoreCase = true) ||
         trimmed.startsWith("https://", ignoreCase = true)
-    ) {
-        trimmed
-    } else {
-        "https://$trimmed"
-    }
+    ) return trimmed
+    if (trimmed.startsWith("//")) return "https:$trimmed"
+    if (Regex("^[A-Za-z][A-Za-z0-9+.-]*:").containsMatchIn(trimmed)) return trimmed
+    return "https://$trimmed"
 }
 
 @Composable

@@ -40,7 +40,8 @@ internal fun shortcutColumns(widthDp: Float, fontScale: Float): Int {
     val effectiveWidth = widthDp / fontScale.coerceAtLeast(1f)
     // Four columns leave too little room for Chinese labels on a phone-sized drawer.
     // Reserve that layout for wide windows and keep two readable columns on phones.
-    return if (effectiveWidth < 840f) 2 else 4
+    // NaN (including from Infinity / Infinity or NaN inputs) also falls back to two columns.
+    return if (effectiveWidth.isNaN() || effectiveWidth < 840f) 2 else 4
 }
 
 @Composable

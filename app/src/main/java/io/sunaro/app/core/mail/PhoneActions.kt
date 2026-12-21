@@ -61,7 +61,7 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
         private val event = Regex(
             """(?:添加日程|安排日程|新建日程|创建日程|添加到日历|日历添加|加个日程|加日程|记一下日程|记个日程|安排|预约|约)[：:\s]*""" +
             """((?:今天|明天|后天)(?:上午|下午|晚上|早上|中午)""" +
-            """(?:\d{1,2}|十[一二]?|[一二三四五六七八九两])(?:[点时](?:半|[0-5]?\d分)?|[:：][0-5]\d))""" +
+            """(?:\d{1,2}|十[一二]?|[一二三四五六七八九两])(?:[点时](?:半|一刻|[0-5]?\d分|[零〇一二两三四五六七八九十]{1,3}分)?|[:：][0-5]\d))""" +
             """[，,:：\s]*(.{1,80})"""
         )
         private val ambiguousHour = Regex("""(?:晚上|上午|早上|下午)(?:十二|12)""")
@@ -202,27 +202,36 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
             raw.toDoubleOrNull()?.let { return it }
             val s = raw.replace('两', '二').replace('〇', '零')
             if (s.isEmpty()) return null
-            var total = 0
-            var current = 0
+            var total = 0L
+            var digit: Int? = null
+            var lastUnit = Int.MAX_VALUE
+            var zero = false
             for (c in s) {
-                when (c) {
-                    '十' -> {
-                        if (current == 0) current = 1
-                        total += current * 10
-                        current = 0
+                when {
+                    c == '零' -> {
+                        if (digit != null || zero) return null
+                        zero = true
                     }
-                    '百' -> {
-                        if (current == 0) current = 1
-                        total += current * 100
-                        current = 0
+                    c in zhDigits && zhDigits[c] != 0 -> {
+                        if (digit != null) return null
+                        digit = zhDigits[c]
+                        zero = false
                     }
-                    else -> {
-                        val digit = zhDigits[c] ?: return null
-                        current = current * 10 + digit
+                    c == '十' || c == '百' -> {
+                        if (zero) return null
+                        val unit = if (c == '十') 10 else 100
+                        if (unit >= lastUnit) return null
+                        val d = digit ?: 1
+                        total += d.toLong() * unit
+                        digit = null
+                        lastUnit = unit
                     }
+                    else -> return null
                 }
             }
-            return (total + current).toDouble()
+            if (zero) return null
+            total += (digit ?: 0).toLong()
+            return total.toDouble()
         }
 
         private fun parseEvent(command: String, now: Long, zone: ZoneId): PhoneAction? {
@@ -230,7 +239,7 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
             val moment = match.groupValues[1]
             val title = match.groupValues[2].trim().trimEnd('。')
             if (title.isBlank() || anotherTime.containsMatchIn(title) || ambiguousHour.containsMatchIn(moment)) return null
-            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            val today = runCatching { Instant.ofEpochMilli(now).atZone(zone).toLocalDate() }.getOrNull() ?: return null
             val start = NimConnectors.window(moment + "有空吗", today, zone)?.start ?: return null
             if (start <= now) return null
             val step = AppStep(NimTool.CALENDAR, "", title, start)
@@ -247,8 +256,10 @@ internal object DayBrief {
 
     fun calendar(now: Long, zone: ZoneId, slots: List<BusySlot>?): String {
         if (slots == null) return "日历暂时读不到"
-        val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val day = runCatching { Instant.ofEpochMilli(now).atZone(zone).toLocalDate() }.getOrNull()
+            ?: return "日历暂时读不到"
+        val end = runCatching { day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() }
+            .getOrDefault(Long.MAX_VALUE)
         val busy = slots.filter { it.end > now && it.start < end && it.end > it.start }.sortedBy { it.start }
         if (busy.isEmpty()) return "今天接下来没有忙碌时段"
         val fmt = DateTimeFormatter.ofPattern("HH:mm").withZone(zone)

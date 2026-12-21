@@ -17,7 +17,7 @@ internal fun Mailbox.activities(decisions: Boolean): List<ActivityEntry> = build
     for (task in tasks) {
         if (decisions && !task.needsDecision) continue
         val logs = task.timeline.asReversed()
-        val title = task.goal.take(100)
+        val title = task.goal.take(100).dropLastWhile(Char::isHighSurrogate)
         if (logs.isEmpty()) add(ActivityEntry(task.scheduled, task.id, title, TaskEvent.CREATED))
         for (log in if (decisions) logs.take(1) else logs)
             add(ActivityEntry(log.time, task.id, title, log.event))

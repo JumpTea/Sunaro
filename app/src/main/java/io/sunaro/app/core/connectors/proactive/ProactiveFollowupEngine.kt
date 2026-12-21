@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors.proactive
 
+import java.math.BigInteger
 import java.time.Instant
 import java.time.ZoneId
 
@@ -46,7 +47,9 @@ class ProactiveFollowupEngine(
         val fresh = buildCandidates(input)
 
         if (quiet) {
-            for (suggestion in fresh) buffer[suggestion.id] = suggestion
+            for (suggestion in fresh) {
+                if (!isExpired(suggestion, input.now)) buffer[suggestion.id] = suggestion
+            }
             keepTopBuffered()
             return ProactiveFollowupResult(
                 suggestions = emptyList(),
@@ -141,7 +144,7 @@ class ProactiveFollowupEngine(
     private fun suppress(id: String) {
         if (id.isBlank()) return
         suppressed.add(id)
-        snoozedUntil.keys.removeAll { it == id || it.substringAfter(':', "") == id }
+        snoozedUntil.keys.removeAll { it == id || it == "email:$id" || it == "todo:$id" }
         removeFromBuffer(id)
     }
 
@@ -190,6 +193,30 @@ class ProactiveFollowupEngine(
         return false
     }
 
+    private fun saturatingAdd(a: Long, b: Long): Long {
+        val result = a + b
+        if (((a xor result) and (b xor result)) < 0) {
+            return if (a >= 0L) Long.MAX_VALUE else Long.MIN_VALUE
+        }
+        return result
+    }
+
+    private fun exceedsHorizon(deadline: Long, now: Long, horizonMillis: Long): Boolean =
+        BigInteger.valueOf(deadline)
+            .subtract(BigInteger.valueOf(now))
+            .compareTo(BigInteger.valueOf(horizonMillis)) > 0
+
+    private fun remainingMillis(deadline: Long, now: Long): Long {
+        val diff = BigInteger.valueOf(deadline).subtract(BigInteger.valueOf(now))
+        if (diff.signum() <= 0) return 0L
+        return if (diff > BIG_LONG_MAX) Long.MAX_VALUE else diff.toLong()
+    }
+
+    private fun differenceAtLeast(a: Long, b: Long, threshold: Long): Boolean =
+        BigInteger.valueOf(a)
+            .subtract(BigInteger.valueOf(b))
+            .compareTo(BigInteger.valueOf(threshold)) >= 0
+
     private fun buildCandidates(input: ProactiveInput): List<FollowupSuggestion> {
         val out = mutableListOf<FollowupSuggestion>()
         val seen = mutableSetOf<String>()
@@ -234,7 +261,7 @@ class ProactiveFollowupEngine(
         val durationMs = invitationDurationMs(signal)
         val proposedEnd = proposedStart?.let { start ->
             val explicitEnd = signal.proposedEndAt
-            if (explicitEnd != null && explicitEnd > start) explicitEnd else start + durationMs
+            if (explicitEnd != null && explicitEnd > start) explicitEnd else saturatingAdd(start, durationMs)
         }
 
         // A meeting that already started, or an RSVP deadline that has passed, is expired.
@@ -242,11 +269,11 @@ class ProactiveFollowupEngine(
         if (proposedEnd != null && proposedEnd <= now) return null
         val hardDeadline = listOfNotNull(signal.deadlineAt, proposedStart).minOrNull()
         if (hardDeadline != null && hardDeadline <= now) return null
-        val replyDeadline = hardDeadline ?: (signal.receivedAt + config.invitationReplyWindowMillis)
+        val replyDeadline = hardDeadline ?: saturatingAdd(signal.receivedAt, config.invitationReplyWindowMillis)
         if (replyDeadline <= now) return null
-        if (replyDeadline - now > config.horizonMillis) return null
+        if (exceedsHorizon(replyDeadline, now, config.horizonMillis)) return null
 
-        val match = if (proposedStart != null && proposedEnd != null) {
+        val match = if (proposedStart != null && proposedEnd != null && proposedEnd > proposedStart) {
             val covered = findCoveringGap(input.calendarGaps, now, proposedStart, proposedEnd)
             if (covered != null) {
                 GapMatch(covered, CalendarGap(proposedStart, proposedEnd))
@@ -256,7 +283,7 @@ class ProactiveFollowupEngine(
                     gaps = input.calendarGaps,
                     now = now,
                     requiredMs = durationMs,
-                    deadline = now + config.horizonMillis,
+                    deadline = saturatingAdd(now, config.horizonMillis),
                     avoidStart = proposedStart,
                     avoidEnd = proposedEnd,
                 )
@@ -266,7 +293,7 @@ class ProactiveFollowupEngine(
                 gaps = input.calendarGaps,
                 now = now,
                 requiredMs = durationMs,
-                deadline = now + config.horizonMillis,
+                deadline = saturatingAdd(now, config.horizonMillis),
             )
         }
 
@@ -306,9 +333,9 @@ class ProactiveFollowupEngine(
         val deadline = signal.deadlineAt ?: return null
         val now = input.now
         if (deadline <= now) return null
-        if (deadline - now > config.horizonMillis) return null
+        if (exceedsHorizon(deadline, now, config.horizonMillis)) return null
 
-        val requiredMs = config.deadlineWorkMinutes * MILLIS_PER_MINUTE
+        val requiredMs = config.deadlineWorkMinutes.toLong() * MILLIS_PER_MINUTE
         val match = findSlotInGaps(input.calendarGaps, now, requiredMs, deadline)
         val slot = match?.slot
         val urgency = urgencyFor(deadline, now)
@@ -342,10 +369,10 @@ class ProactiveFollowupEngine(
         if (todo.done || todo.handled) return null
         val now = input.now
         if (todo.dueAt <= now) return null
-        if (todo.dueAt - now > config.horizonMillis) return null
+        if (exceedsHorizon(todo.dueAt, now, config.horizonMillis)) return null
 
         val minutes = if (todo.estimatedMinutes > 0) todo.estimatedMinutes else config.deadlineWorkMinutes
-        val requiredMs = minutes * MILLIS_PER_MINUTE
+        val requiredMs = minutes.toLong() * MILLIS_PER_MINUTE
         val match = findSlotInGaps(input.calendarGaps, now, requiredMs, todo.dueAt)
         val slot = match?.slot
         val urgency = urgencyFor(todo.dueAt, now)
@@ -379,22 +406,29 @@ class ProactiveFollowupEngine(
     private fun invitationDurationMs(signal: EmailSummarySignal): Long {
         val start = signal.proposedStartAt
         val end = signal.proposedEndAt
-        if (start != null && end != null && end > start) return end - start
-        return config.invitationMinutes * MILLIS_PER_MINUTE
+        if (start != null && end != null && end > start) {
+            val diff = BigInteger.valueOf(end).subtract(BigInteger.valueOf(start))
+            return if (diff > BIG_LONG_MAX) Long.MAX_VALUE else diff.toLong()
+        }
+        return config.invitationMinutes.toLong() * MILLIS_PER_MINUTE
     }
 
     private fun urgencyFor(deadline: Long?, now: Long, receivedAt: Long? = null): FollowupUrgency {
         if (deadline == null) {
-            return if (receivedAt != null && now - receivedAt >= config.highWithinMillis) {
+            return if (
+                receivedAt != null &&
+                BigInteger.valueOf(now).subtract(BigInteger.valueOf(receivedAt))
+                    .compareTo(BigInteger.valueOf(config.highWithinMillis)) >= 0
+            ) {
                 FollowupUrgency.HIGH
             } else {
                 FollowupUrgency.NORMAL
             }
         }
-        val remaining = (deadline - now).coerceAtLeast(0L)
+        val remaining = BigInteger.valueOf(deadline).subtract(BigInteger.valueOf(now))
         return when {
-            remaining <= config.urgentWithinMillis -> FollowupUrgency.CRITICAL
-            remaining <= config.highWithinMillis -> FollowupUrgency.HIGH
+            remaining <= BigInteger.valueOf(config.urgentWithinMillis) -> FollowupUrgency.CRITICAL
+            remaining <= BigInteger.valueOf(config.highWithinMillis) -> FollowupUrgency.HIGH
             else -> FollowupUrgency.NORMAL
         }
     }
@@ -414,7 +448,7 @@ class ProactiveFollowupEngine(
         val gapBonus = if (hasGap) 15.0 else 0.0
         val sourceBonus = if (source == FollowupSource.EMAIL) 2.0 else 0.0
         val remainingHours = deadline
-            ?.let { ((it - now).coerceAtLeast(0L)) / MILLIS_PER_HOUR.toDouble() }
+            ?.let { remainingMillis(it, now) / MILLIS_PER_HOUR.toDouble() }
             ?: 72.0
         return base + gapBonus + sourceBonus - remainingHours.coerceAtMost(168.0) * 0.05
     }
@@ -426,7 +460,7 @@ class ProactiveFollowupEngine(
         val minLength = config.minimumGapMinutes * MILLIS_PER_MINUTE
         return gaps.asSequence()
             .map { gap -> CalendarGap(maxOf(gap.startAt, now), gap.endAt) }
-            .filter { it.endAt > it.startAt && it.endAt - it.startAt >= minLength }
+            .filter { it.endAt > it.startAt && differenceAtLeast(it.endAt, it.startAt, minLength) }
             .sortedWith(compareBy<CalendarGap> { it.startAt }.thenBy { it.endAt })
             .toList()
     }
@@ -453,14 +487,18 @@ class ProactiveFollowupEngine(
         avoidEnd: Long? = null,
     ): GapMatch? {
         if (requiredMs <= 0L) return null
+        val maxSafeStart = Long.MAX_VALUE - requiredMs
         for (gap in effectiveGaps(gaps, now)) {
             val candidates = mutableListOf(gap.startAt)
             if (avoidStart != null && avoidEnd != null && avoidEnd > avoidStart) {
-                val overlapsAvoid = gap.startAt < avoidEnd && gap.startAt + requiredMs > avoidStart
+                val gapStartEnd = if (gap.startAt > maxSafeStart) Long.MAX_VALUE else gap.startAt + requiredMs
+                val overlapsAvoid = gap.startAt < avoidEnd && gapStartEnd > avoidStart
                 if (overlapsAvoid) candidates.add(maxOf(gap.startAt, avoidEnd))
             }
             for (start in candidates) {
                 if (start < now) continue
+                // Reject slots whose end would overflow Long instead of wrapping into an inverted gap.
+                if (start > maxSafeStart) continue
                 val end = start + requiredMs
                 if (end > gap.endAt) continue
                 if (deadline != null && end > deadline) continue
@@ -482,6 +520,7 @@ class ProactiveFollowupEngine(
 
         private const val MILLIS_PER_MINUTE = 60_000L
         private const val MILLIS_PER_HOUR = 3_600_000L
+        private val BIG_LONG_MAX: BigInteger = BigInteger.valueOf(Long.MAX_VALUE)
 
         private val ALL_ACTIONS = listOf(
             FollowupAction.VIEW_ORIGINAL,
@@ -620,8 +659,13 @@ data class QuietHours(
         var end = zoned.toLocalDate()
             .atTime(endMinuteOfDay / 60, endMinuteOfDay % 60)
             .atZone(zone)
-        if (!end.isAfter(zoned)) end = end.plusDays(1)
-        return end.toInstant().toEpochMilli()
+        if (end.isBefore(zoned)) end = end.plusDays(1)
+        val millis = try {
+            end.toInstant().toEpochMilli()
+        } catch (_: ArithmeticException) {
+            Long.MAX_VALUE
+        }
+        return maxOf(millis, at)
     }
 
     companion object {

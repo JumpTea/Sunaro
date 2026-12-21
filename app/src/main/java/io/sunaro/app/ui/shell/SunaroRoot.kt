@@ -102,12 +102,15 @@ fun SunaroRoot(
     }
 
     LaunchedEffect(launchTarget) {
-        val destination = deskDestination(launchTarget) ?: return@LaunchedEffect
-        if (config.onboardingCompleted) {
-            pendingDesk = null
-            phase = destination
-        } else {
-            pendingDesk = destination
+        if (launchTarget == null) return@LaunchedEffect
+        val destination = deskDestination(launchTarget)
+        if (destination != null) {
+            if (config.onboardingCompleted) {
+                pendingDesk = null
+                phase = destination
+            } else {
+                pendingDesk = destination
+            }
         }
         onLaunchTargetConsumed()
     }

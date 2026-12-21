@@ -76,8 +76,14 @@ internal fun MobileHub.watchContext() {
         state.map { it.context.slots }.distinctUntilChanged().collectLatest { slots ->
             if (slots == null) return@collectLatest
             while (true) {
-                val next = HubContext(slots = slots).nextBoundary(now()) ?: break
-                delay((next - now()).coerceAtLeast(1))
+                val at = now()
+                val next = HubContext(slots = slots).nextBoundary(at) ?: break
+                val wait = try {
+                    Math.subtractExact(next, at)
+                } catch (_: ArithmeticException) {
+                    Long.MAX_VALUE
+                }
+                delay(wait.coerceAtLeast(1))
                 locked { if (config.allows(Scene.CALENDAR)) updateContext() }
             }
         }

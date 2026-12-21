@@ -8,11 +8,11 @@ internal class SceneSequence {
     private var start: Long? = null
 
     fun add(timeMs: Long, description: String) {
-        val text = description.trim().replace(WHITESPACE, " ").take(120)
+        val text = truncateSafely(description.replace(WHITESPACE, " ").trim(), 120)
         if (text.isEmpty() || entries.lastOrNull()?.description == text) return
         val origin = start ?: timeMs.also { start = timeMs }
         if (entries.size == LIMIT) entries.removeFirst()
-        entries.addLast(Observation((timeMs - origin).coerceAtLeast(0), text))
+        entries.addLast(Observation(elapsedSince(timeMs, origin), text))
     }
 
     fun forQuestion(question: String): String {
@@ -32,11 +32,28 @@ internal class SceneSequence {
 
     companion object {
         private const val LIMIT = 5
-        private val WHITESPACE = Regex("\\s+")
+        private val WHITESPACE = Regex("[\\s\\u2028\\u2029]+")
         private val SEQUENCE = Regex(
-            "步骤|过程|先后|顺序|刚才.{0,8}(做|干|操作|发生)|做到哪|哪一步|下一步|接下来|漏了|先做|复盘|" +
-                "(?i)\\b(steps?|sequence|what happened|what did I do|what.s next)\\b"
+            "步骤|过程|先后|顺序|刚才[\\s\\S]{0,8}(做|干|操作|发生)|做到哪|哪一步|下一步|接下来|漏了|先做|复盘|" +
+                "(?i)\\b(steps?|sequence|what happened|what did I do|what[\\s\\S]s next)\\b"
         )
-        private val DECLINE = Regex("(不用|不要|别|无需|不必).{0,5}(步骤|过程|回顾|复盘)|只看现在|只看当前")
+        private val DECLINE = Regex("(不用|不要|别|无需|不必)[\\s\\S]{0,5}(步骤|过程|回顾|复盘)|只看现在|只看当前")
+
+        private fun truncateSafely(text: String, limit: Int): String {
+            if (text.length <= limit) return text
+            var end = limit.coerceAtLeast(0)
+            if (end > 0 && end < text.length &&
+                text[end - 1].isHighSurrogate() && text[end].isLowSurrogate()
+            ) {
+                end--
+            }
+            return text.substring(0, end)
+        }
+
+        private fun elapsedSince(now: Long, origin: Long): Long {
+            if (now <= origin) return 0L
+            val delta = now - origin
+            return if (delta < 0) Long.MAX_VALUE else delta
+        }
     }
 }

@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.sync
 
+import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
@@ -37,8 +38,11 @@ private fun canonicalEmail(raw: String): String? {
     return value.takeIf { EMAIL_PATTERN.matches(it) }
 }
 
+private fun canonicalDomain(raw: String): String =
+    raw.trim().removePrefix("@").trim().lowercase(Locale.ROOT)
+
 private fun isValidDomain(raw: String): Boolean {
-    val value = raw.trim().lowercase(Locale.ROOT)
+    val value = canonicalDomain(raw)
     return value.length <= 253 && DOMAIN_PATTERN.matches(value)
 }
 
@@ -193,7 +197,7 @@ data class RoutingRule(
         if (inboundAddress != null) require(canonicalEmail(inboundAddress) != null) {
             "Invalid inboundAddress in routing rule"
         }
-        if (recipientDomain != null) require(isValidDomain(recipientDomain.removePrefix("@"))) {
+        if (recipientDomain != null) require(isValidDomain(recipientDomain)) {
             "Invalid recipientDomain in routing rule"
         }
     }
@@ -203,7 +207,7 @@ data class RoutingRule(
         if (inboundAddress != null && inbound?.deliveredTo?.address != canonicalEmail(inboundAddress)) return false
         if (formRelay != null && (inbound == null || inbound.formRelay != formRelay)) return false
         if (recipientDomain != null) {
-            val domain = recipientDomain.removePrefix("@").lowercase(Locale.ROOT)
+            val domain = canonicalDomain(recipientDomain)
             val recipients = request.normalizedTo ?: return false
             if (recipients.none { it.substringAfter('@', "") == domain }) return false
         }
@@ -660,6 +664,16 @@ class ProxyMailboxIdentity(
         }
         val inFlight = checkNotNull(reserved)
 
+        fun uncertain(detail: String): Pair<DispatchReceipt, PreviewState> {
+            val at = runCatching { clock() }.getOrDefault(inFlight.stateChangedAt)
+            return DispatchReceipt(
+                status = DispatchStatus.UNCERTAIN,
+                providerMessageId = "",
+                detail = detail,
+                recordedAt = at
+            ) to PreviewState.UNCERTAIN
+        }
+        var rethrow: Throwable? = null
         val outcome: Pair<DispatchReceipt, PreviewState> = try {
             val result = transport.send(inFlight)
             val at = clock()
@@ -670,14 +684,15 @@ class ProxyMailboxIdentity(
                 DispatchStatus.UNCERTAIN -> PreviewState.UNCERTAIN
             }
             receipt to state
+        } catch (e: java.util.concurrent.CancellationException) {
+            rethrow = e
+            uncertain("transport cancelled")
         } catch (e: Exception) {
-            val at = runCatching { clock() }.getOrDefault(inFlight.stateChangedAt)
-            DispatchReceipt(
-                status = DispatchStatus.UNCERTAIN,
-                providerMessageId = "",
-                detail = "transport exception: ${e.javaClass.simpleName}",
-                recordedAt = at
-            ) to PreviewState.UNCERTAIN
+            uncertain("transport exception: ${e.javaClass.simpleName}")
+        } catch (e: Throwable) {
+            // Fatal errors still leave the preview in a terminal state before propagating.
+            rethrow = e
+            uncertain("transport error: ${e.javaClass.simpleName}")
         }
         val receipt = outcome.first
         val finalState = outcome.second
@@ -689,6 +704,7 @@ class ProxyMailboxIdentity(
                 stateChangedAt = receipt.recordedAt
             )
         }
+        rethrow?.let { throw it }
         return when (finalState) {
             PreviewState.SENT -> DispatchResult.Sent(inFlight.id, inFlight.operationId, receipt)
             PreviewState.FAILED -> DispatchResult.Rejected(inFlight.id, inFlight.operationId, receipt)
@@ -724,7 +740,7 @@ private fun computePreviewDigest(
             return
         }
         digest.update(1)
-        val bytes = value.toByteArray(Charsets.UTF_8)
+        val bytes = encodeWtf8(value)
         digest.update((bytes.size ushr 24).toByte())
         digest.update((bytes.size ushr 16).toByte())
         digest.update((bytes.size ushr 8).toByte())
@@ -744,6 +760,42 @@ private fun computePreviewDigest(
     field(body)
     field(inReplyTo)
     return digest.digest().toHex()
+}
+
+/** WTF-8 encoding: UTF-8 bytes for valid text, lossless 3-byte sequences for lone surrogates. */
+private fun encodeWtf8(value: String): ByteArray {
+    val out = ByteArrayOutputStream(value.length * 3 + 4)
+    var i = 0
+    while (i < value.length) {
+        val ch = value[i]
+        val codePoint: Int
+        if (ch.isHighSurrogate() && i + 1 < value.length && value[i + 1].isLowSurrogate()) {
+            codePoint = 0x10000 + ((ch.code - 0xD800) shl 10) + (value[i + 1].code - 0xDC00)
+            i += 2
+        } else {
+            codePoint = ch.code
+            i += 1
+        }
+        when {
+            codePoint < 0x80 -> out.write(codePoint)
+            codePoint < 0x800 -> {
+                out.write(0xC0 or (codePoint shr 6))
+                out.write(0x80 or (codePoint and 0x3F))
+            }
+            codePoint < 0x10000 -> {
+                out.write(0xE0 or (codePoint shr 12))
+                out.write(0x80 or ((codePoint shr 6) and 0x3F))
+                out.write(0x80 or (codePoint and 0x3F))
+            }
+            else -> {
+                out.write(0xF0 or (codePoint shr 18))
+                out.write(0x80 or ((codePoint shr 12) and 0x3F))
+                out.write(0x80 or ((codePoint shr 6) and 0x3F))
+                out.write(0x80 or (codePoint and 0x3F))
+            }
+        }
+    }
+    return out.toByteArray()
 }
 
 private fun MailIdentity.identityKind(): String = when (this) {

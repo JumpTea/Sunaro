@@ -38,6 +38,7 @@ internal data class HubUsage(val day: Long = 0, val attempts: Int = 0) {
     fun valid() = day >= 0 && attempts in 0 until Int.MAX_VALUE
     fun used(now: Long) = if (date(now) > day) 0 else attempts
     fun reserve(now: Long, allowance: Allowance): HubUsage? {
+        if (!valid()) return null
         val prior = used(now)
         if (date(now) < day || prior >= (allowance.limit ?: Int.MAX_VALUE - 1)) return null
         return HubUsage(date(now), prior + 1)
@@ -54,12 +55,28 @@ internal data class HubTarget private constructor(val endpoint: String, val mode
             val raw = if (root.endsWith("/chat/completions")) root else "$root/chat/completions"
             val url = raw.toHttpUrlOrNull() ?: return null
             if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() ||
-                url.query != null || url.fragment != null || config.model.isBlank() ||
-                config.model.length > 128 || config.model.any(Char::isISOControl)) return null
+                url.query != null || url.fragment != null || !validModel(config.model)) return null
             val bytes = (url.toString() + "\n" + config.model).toByteArray()
             val id = java.util.Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))
             return HubTarget(url.toString(), config.model, id)
+        }
+
+        private fun validModel(value: String): Boolean {
+            if (value.isBlank() || value.length > 128) return false
+            var i = 0
+            while (i < value.length) {
+                val c = value[i]
+                if (c.isISOControl() || Character.getType(c) == Character.FORMAT.toInt()) return false
+                if (Character.isHighSurrogate(c)) {
+                    if (i + 1 >= value.length || !Character.isLowSurrogate(value[i + 1])) return false
+                    i += 2
+                    continue
+                }
+                if (Character.isLowSurrogate(c)) return false
+                i++
+            }
+            return true
         }
     }
 }
@@ -109,13 +126,35 @@ internal object HubProtocol {
     private data class Tag(val index: Int, val hint: Hint, val score: Int)
 
     fun decode(content: String, count: Int): List<Cue> {
-        require(count in 1..MAX_BATCH && content.length <= 4096)
+        require(count in 1..MAX_BATCH && content.length <= 4096 && boundedNesting(content))
         val tags = Json.decodeFromString<List<Tag>>(content)
         require(tags.size == count)
         return tags.sortedBy { it.index }.mapIndexed { i, tag ->
             require(tag.index == i && tag.score in 0..10 && tag.hint != Hint.CALL)
             Cue(tag.hint, tag.score)
         }
+    }
+
+    private fun boundedNesting(content: String, maxDepth: Int = 8): Boolean {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (c in content) {
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    c == '\\' -> escaped = true
+                    c == '"' -> inString = false
+                }
+                continue
+            }
+            when (c) {
+                '"' -> inString = true
+                '[', '{' -> if (++depth > maxDepth) return false
+                ']', '}' -> if (--depth < 0) return false
+            }
+        }
+        return true
     }
 }
 

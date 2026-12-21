@@ -242,6 +242,9 @@ object RemotePcCrypto {
     fun fingerprintOf(publicKey: ByteArray): String = sha256Hex(publicKey)
 
     fun hmacSha256Base64Url(secret: ByteArray, message: String): String {
+        if (secret.isEmpty()) {
+            throw RemotePcException(RemotePcError.INVALID_ARGUMENT, "HMAC secret must not be empty")
+        }
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(secret, "HmacSHA256"))
         return Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(message.toByteArray(Charsets.UTF_8)))
@@ -381,7 +384,12 @@ object RemotePcPolicy {
         if (path.isEmpty() || path.length > 1_024) invalid()
         if (path.any { it.code < 0x20 || it.code == 0x7F }) invalid()
         val segments = path.split('/', '\\')
-        if (segments.any { it == ".." }) invalid()
+        // Windows strips trailing spaces/dots from path components, so a segment made only of
+        // dots/spaces (e.g. ".. ", ".. .") can resolve to "." or "..". Reject all such segments.
+        if (segments.any { segment ->
+                segment.isNotEmpty() && segment.all { it == '.' || it == ' ' }
+            }
+        ) invalid()
     }
 
     private fun utf8LengthCapped(text: CharSequence, cap: Int): Int {
@@ -392,6 +400,7 @@ object RemotePcPolicy {
             val length = when {
                 codePoint <= 0x7F -> 1
                 codePoint <= 0x7FF -> 2
+                codePoint in 0xD800..0xDFFF -> 1
                 codePoint <= 0xFFFF -> 3
                 else -> 4
             }
@@ -476,6 +485,7 @@ object RemotePcOutputs {
     private fun utf8Length(codePoint: Int): Int = when {
         codePoint <= 0x7F -> 1
         codePoint <= 0x7FF -> 2
+        codePoint in 0xD800..0xDFFF -> 1
         codePoint <= 0xFFFF -> 3
         else -> 4
     }

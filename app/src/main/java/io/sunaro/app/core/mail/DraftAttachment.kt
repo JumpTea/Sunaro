@@ -2,6 +2,7 @@
 package io.sunaro.app.core.mail
 
 import java.io.InputStream
+import java.nio.charset.CharacterCodingException
 import java.util.Base64
 import kotlinx.serialization.Serializable
 
@@ -13,11 +14,11 @@ internal data class DraftAttachment(val name: String, val text: String) {
 
     init {
         require(name.length in 5..64 && name.first() != '.' && name.matches(fileName))
-        require(attachmentName(listOf("name", name), null) == name && MailIntake.blocked(name) == null)
+        require(attachmentName(listOf("name", name), null) == name && quickBlocked(name) == null)
         require(text.length <= LIMIT && size <= LIMIT)
         // Keep the original bytes for review, storage and delivery. Only the initial signature is exempt.
         val content = text.removePrefix("\uFEFF")
-        require(MailIntake.blocked(content) == null)
+        require(quickBlocked(content) == null)
         require('\r' !in content.replace("\r\n", "") && !hidden.containsMatchIn(content))
     }
 
@@ -49,7 +50,12 @@ internal data class DraftAttachment(val name: String, val text: String) {
                 at += n
             }
             require(at <= LIMIT)
-            return DraftAttachment(name, buffer.decodeToString(0, at, throwOnInvalidSequence = true))
+            val decoded = try {
+                buffer.decodeToString(0, at, throwOnInvalidSequence = true)
+            } catch (error: CharacterCodingException) {
+                throw IllegalArgumentException("Malformed UTF-8", error)
+            }
+            return DraftAttachment(name, decoded)
         }
     }
 }

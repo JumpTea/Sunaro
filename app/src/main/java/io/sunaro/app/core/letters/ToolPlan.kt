@@ -41,8 +41,11 @@ internal object ToolPlan {
 
     fun calendar(draft: CalendarDraft) = AppStep(NimTool.CALENDAR, "", draft.title, draft.start)
 
-    fun conflict(start: Long, slots: List<BusySlot>?): Boolean? =
-        slots?.any { it.start < start + 60 * LetterPolicy.MINUTE && it.end > start }
+    fun conflict(start: Long, slots: List<BusySlot>?): Boolean? {
+        val end = if (start > Long.MAX_VALUE - 60 * LetterPolicy.MINUTE) Long.MAX_VALUE
+            else start + 60 * LetterPolicy.MINUTE
+        return slots?.any { it.start < end && it.end > start }
+    }
 
     fun checklist(text: String): List<String> = text.lineSequence().map(String::trim)
         .filter { it.startsWith("- [ ] ") || it.startsWith("□") || it.startsWith("待办：") }

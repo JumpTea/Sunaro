@@ -203,11 +203,27 @@ private fun parseInlineMarkdown(
     accent: Color,
     codeBg: Color
 ): AnnotatedString = buildAnnotatedString {
+    // Search positions are non-decreasing per delimiter, so caching the last result keeps
+    // unclosed delimiters linear instead of rescanning the rest of the text for every token.
+    val searchFrom = HashMap<String, Int>(8)
+    val searchResult = HashMap<String, Int>(8)
+    fun nextIndex(needle: String, from: Int): Int {
+        val cachedFrom = searchFrom[needle]
+        val cached = searchResult[needle]
+        if (cachedFrom != null && cached != null && from >= cachedFrom) {
+            if (cached == -1) return -1
+            if (cached >= from) return cached
+        }
+        val found = text.indexOf(needle, from)
+        searchFrom[needle] = from
+        searchResult[needle] = found
+        return found
+    }
     var i = 0
     while (i < text.length) {
         when {
             text.startsWith("**", i) -> {
-                val end = text.indexOf("**", i + 2)
+                val end = nextIndex("**", i + 2)
                 if (end != -1) {
                     pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold))
                     append(text.substring(i + 2, end))
@@ -218,7 +234,7 @@ private fun parseInlineMarkdown(
                 }
             }
             text.startsWith("~~", i) -> {
-                val end = text.indexOf("~~", i + 2)
+                val end = nextIndex("~~", i + 2)
                 if (end != -1) {
                     pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
                     append(text.substring(i + 2, end))
@@ -229,9 +245,9 @@ private fun parseInlineMarkdown(
                 }
             }
             text[i] == '[' -> {
-                val closeBracket = text.indexOf(']', i + 1)
+                val closeBracket = nextIndex("]", i + 1)
                 val openParen = if (closeBracket != -1 && closeBracket + 1 < text.length && text[closeBracket + 1] == '(') closeBracket + 1 else -1
-                val closeParen = if (openParen != -1) text.indexOf(')', openParen + 1) else -1
+                val closeParen = if (openParen != -1) nextIndex(")", openParen + 1) else -1
                 val url = if (closeParen != -1) text.substring(openParen + 1, closeParen).trim() else ""
                 if (closeParen != -1 && (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true))) {
                     pushStyle(SpanStyle(color = accent, textDecoration = TextDecoration.Underline))
@@ -243,7 +259,7 @@ private fun parseInlineMarkdown(
                 }
             }
             text[i] == '`' -> {
-                val end = text.indexOf('`', i + 1)
+                val end = nextIndex("`", i + 1)
                 if (end != -1) {
                     pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg, color = accent))
                     append(text.substring(i + 1, end))
@@ -254,7 +270,7 @@ private fun parseInlineMarkdown(
                 }
             }
             text[i] == '*' -> {
-                val end = text.indexOf('*', i + 1)
+                val end = nextIndex("*", i + 1)
                 if (end != -1) {
                     pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
                     append(text.substring(i + 1, end))

@@ -67,10 +67,10 @@ class NoteRepository(
         if (!flushPendingSaveLocked()) return false
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
-        val doc = NoteDocument(id, title.ifBlank { DEFAULT_TITLE }.take(64), content, updatedAt = now)
+        val doc = NoteDocument(id, normalizeTitle(title), content, updatedAt = now)
         if (!store.write(shardName(id), NoteDocument.serializer(), doc)) return false
         val meta = NoteMeta(
-            id = id, title = doc.title, preview = content.replace('\n', ' ').trim().take(64),
+            id = id, title = doc.title, preview = previewOf(content),
             createdAt = now, updatedAt = now
         )
         val current = _index.value
@@ -93,7 +93,7 @@ class NoteRepository(
     internal fun replaceReviewed(before: NoteDocument, content: String): Boolean = synchronized(lock) {
         if (content.isBlank() || content == before.content || previewNote(before.id) != before) return false
         if (!flushPendingSaveLocked()) return false
-        val after = before.copy(content = content, updatedAt = maxOf(before.updatedAt + 1, System.currentTimeMillis()))
+        val after = before.copy(content = content, updatedAt = nextUpdatedAt(before.updatedAt))
         if (!saveRevisionLocked(after)) return false
         pushUndoLocked(before.id, Snapshot(before.title, before.content))
         redoStacks[before.id]?.clear()
@@ -121,7 +121,8 @@ class NoteRepository(
     fun updateNote(title: String, content: String, recordUndo: Boolean = true): Unit = synchronized(lock) {
         if (_loadIssue.value != null) return
         val cur = _activeDoc.value
-        if (cur.title == title && cur.content == content) return
+        val cleanTitle = normalizeTitle(title)
+        if (cur.title == cleanTitle && cur.content == content) return
         val now = System.currentTimeMillis()
         if (recordUndo) {
             val shouldCoalesce = persistScope != null &&
@@ -134,8 +135,7 @@ class NoteRepository(
             }
             redoStacks[cur.id]?.clear()
         }
-        val cleanTitle = title.take(64).dropLastWhile(Char::isHighSurrogate)
-        val next = cur.copy(title = cleanTitle, content = content, updatedAt = maxOf(cur.updatedAt + 1, now))
+        val next = cur.copy(title = cleanTitle, content = content, updatedAt = nextUpdatedAt(cur.updatedAt, now))
         _index.value = indexForLocked(next)
         _activeDoc.value = next
         refreshUndoFlagsLocked(cur.id)
@@ -197,7 +197,7 @@ class NoteRepository(
         val snapshot = stack.lastOrNull() ?: return false
         val restored = cur.copy(
             title = snapshot.title, content = snapshot.content,
-            updatedAt = maxOf(cur.updatedAt + 1, System.currentTimeMillis())
+            updatedAt = nextUpdatedAt(cur.updatedAt)
         )
         if (!saveRevisionLocked(restored)) return false
         stack.removeLast()
@@ -304,12 +304,12 @@ class NoteRepository(
     private fun createNoteLocked(title: String, content: String, existing: List<NoteMeta> = _index.value.notes): NoteDocument? {
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
-        val doc = NoteDocument(id = id, title = title.ifBlank { DEFAULT_TITLE }, content = content, updatedAt = now)
+        val doc = NoteDocument(id = id, title = normalizeTitle(title), content = content, updatedAt = now)
         if (!store.write(shardName(id), NoteDocument.serializer(), doc)) return null
         val meta = NoteMeta(
             id = id,
             title = doc.title,
-            preview = content.replace('\n', ' ').trim().take(64),
+            preview = previewOf(content),
             createdAt = now,
             updatedAt = now
         )
@@ -333,9 +333,53 @@ class NoteRepository(
         return written
     }
 
+    private fun normalizeTitle(raw: String): String =
+        raw.take(64).dropLastWhile(Char::isHighSurrogate).ifBlank { DEFAULT_TITLE }
+
+    private fun previewOf(content: String): String {
+        val flat = content.replace('\n', ' ').trim()
+        var needsClean = false
+        var i = 0
+        while (i < flat.length) {
+            val c = flat[i]
+            if (c.isHighSurrogate()) {
+                if (i + 1 < flat.length && flat[i + 1].isLowSurrogate()) i += 2
+                else { needsClean = true; break }
+            } else if (c.isLowSurrogate()) {
+                needsClean = true
+                break
+            } else {
+                i++
+            }
+        }
+        val clean = if (needsClean) {
+            buildString(flat.length) {
+                var j = 0
+                while (j < flat.length) {
+                    val c = flat[j]
+                    if (c.isHighSurrogate() && j + 1 < flat.length && flat[j + 1].isLowSurrogate()) {
+                        append(c).append(flat[j + 1])
+                        j += 2
+                    } else if (c.isHighSurrogate() || c.isLowSurrogate()) {
+                        j++
+                    } else {
+                        append(c)
+                        j++
+                    }
+                }
+            }
+        } else {
+            flat
+        }
+        return clean.take(64).dropLastWhile(Char::isHighSurrogate)
+    }
+
+    private fun nextUpdatedAt(previous: Long, now: Long = System.currentTimeMillis()): Long =
+        if (previous == Long.MAX_VALUE) Long.MAX_VALUE else maxOf(previous + 1, now)
+
     private fun indexForLocked(doc: NoteDocument): NoteIndex {
         val cur = _index.value
-        val preview = doc.content.trimStart().take(64).replace('\n', ' ').trimEnd().dropLastWhile(Char::isHighSurrogate)
+        val preview = previewOf(doc.content)
         val updated = cur.notes.map { meta ->
             if (meta.id == doc.id) {
                 meta.copy(

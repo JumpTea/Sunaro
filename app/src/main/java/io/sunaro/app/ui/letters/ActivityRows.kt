@@ -76,8 +76,10 @@ internal fun ActivityRows(
                     style = MaterialTheme.typography.titleSmall)
             }
             val task = if (pending && row.event != null) tasks.find { it.id == row.id } else null
-            val caption = task?.let { it.displayPhase(phases) } ?: row.event?.let { events[it.ordinal] }
-                ?: stages[requireNotNull(row.stage).ordinal]
+            val caption = task?.let { it.displayPhase(phases) }
+                ?: row.event?.let { events.getOrNull(it.ordinal) }
+                ?: row.stage?.let { stages.getOrNull(it.ordinal) }
+                ?: ""
             val hint = when {
                 task != null -> decisionHint(task)
                 pending && row.stage == ThoughtStage.INTERRUPTED -> stringResource(R.string.nim_interrupted)

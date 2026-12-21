@@ -42,7 +42,7 @@ internal object ResearchAudit {
     }
 
     private val quantities = Regex(
-        """[-+]?\d+(?:\.\d+)?\s*(?:小时|分钟|秒|毫秒|年|个月|天|美元|元|万元|千克|毫克|克|公里|米|厘米|毫升|升|度|%|hours?|minutes?|seconds?|days?|weeks?|months?|years?|hrs?|mins?|secs?|mah|kwh|wh|kw|kg|mg|km|cm|mm|ml|gb|mb|tb|ms|hz|w|h|g|m|s)(?![a-z])""",
+        """(?<![0-9])[-+]?\d++(?:\.\d++)?\s*(?:小时|分钟|秒|毫秒|年|个月|天|美元|元|万元|千克|毫克|克|公里|米|厘米|毫升|升|度|%|hours?|minutes?|seconds?|days?|weeks?|months?|years?|hrs?|mins?|secs?|mah|kwh|wh|kw|kg|mg|km|cm|mm|ml|gb|mb|tb|ms|hz|w|h|g|m|s)(?![a-z])""",
         RegexOption.IGNORE_CASE
     )
     private val qualifications = Regex("""仅限|仅在|只在|不适用|部分|少数|可能|最多|至少|截至|仅供|预计|\b(?:only|may|some|until|except|estimated)\b""",

@@ -25,7 +25,9 @@ internal class TranscriptPages(private val store: JsonStore) {
         }
         mismatched.remove(id)
         if (recentOnly) {
-            tail.lines.firstOrNull()?.let { starts[id] = Start(it.id, tail.earlierPages, tail.earlierMessages) }
+            tail.lines.firstOrNull()?.let {
+                starts[id] = Start(it.id, tail.earlierPages.coerceIn(0, MAX_PAGES), tail.earlierMessages.coerceAtLeast(0))
+            }
             return tail.lines
         }
         return buildList {
@@ -43,8 +45,8 @@ internal class TranscriptPages(private val store: JsonStore) {
     fun save(id: String, scope: SessionScope, lines: List<ChatLine>): Int? {
         if (id in mismatched) return null
         val start = starts[id]?.takeIf { it.firstId == lines.firstOrNull()?.id }
-        var pages = start?.pages ?: 0
-        var messages = start?.messages ?: 0
+        var pages = start?.pages?.coerceIn(0, MAX_PAGES) ?: 0
+        var messages = start?.messages?.coerceAtLeast(0) ?: 0
         var offset = 0
         while ((scope == SessionScope.MAIN || scope == SessionScope.WHALE) && lines.size - offset >= 2 * PAGE) {
             if (pages >= MAX_PAGES) return null
@@ -57,11 +59,16 @@ internal class TranscriptPages(private val store: JsonStore) {
             }
             offset += PAGE
             pages++
-            messages += part.messages()
+            messages = saturatingAdd(messages, part.messages())
         }
         val recent = lines.subList(offset, lines.size)
         if (!store.write(name(id), codec, SessionTranscript(id, scope, recent, pages, messages))) return null
-        return messages + recent.messages()
+        return saturatingAdd(messages, recent.messages())
+    }
+
+    private fun saturatingAdd(a: Int, b: Int): Int {
+        val sum = a.coerceAtLeast(0).toLong() + b.coerceAtLeast(0).toLong()
+        return sum.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
     private fun List<ChatLine>.messages() = count { it.kind == ChatLineKind.TEXT && it.text.isNotBlank() }

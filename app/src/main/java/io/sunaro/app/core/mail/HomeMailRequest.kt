@@ -33,7 +33,54 @@ internal class HomeMailRequest private constructor(val filter: String, val inval
         // Offline and structured field entry. Online routing does not require a match here.
         private const val NEW_MAIL = """(?:写|撰写|发(?:送)?)(?:一?[封个])?(?:新(?:的)?)?(?:电子)?(?:邮件|邮箱|信件)"""
         private val write = Regex("""^(?:请)?(?:帮我)?($NEW_MAIL|回复邮件|回邮件|给\s*[^\s，,]+?\s*$NEW_MAIL)""")
-        private val fields = Regex("""^([^\s，,]+)[\s，,]+主题[：:]\s*([^\r\n]+?)[\s，,]+正文[：:]\s*([\s\S]+)$""")
+
+        private fun regexSpace(ch: Char) = ch == ' ' || ch == '\t' || ch == '\n' ||
+            ch == '\u000B' || ch == '\u000C' || ch == '\r'
+
+        // Linear-time equivalent of the structured "address 主题：subject 正文：body" form.
+        private fun parseFields(text: String): Triple<String, String, String>? {
+            val length = text.length
+            var i = 0
+            while (i < length && !regexSpace(text[i]) && text[i] != '，' && text[i] != ',') i++
+            if (i == 0) return null
+            val address = text.substring(0, i)
+            val sepStart = i
+            while (i < length && (regexSpace(text[i]) || text[i] == '，' || text[i] == ',')) i++
+            if (i == sepStart) return null
+            if (!text.startsWith("主题", i)) return null
+            i += 2
+            if (i >= length || (text[i] != '：' && text[i] != ':')) return null
+            i++
+            while (i < length && regexSpace(text[i])) i++
+            if (i >= length || text[i] == '\r' || text[i] == '\n') return null
+            val subjectBegin = i
+            var j = subjectBegin + 1
+            while (j <= length) {
+                if (j == length) return null
+                val ch = text[j]
+                if (ch == '\r' || ch == '\n') return null
+                if (regexSpace(ch) || ch == '，' || ch == ',') {
+                    var k = j
+                    while (k < length && (regexSpace(text[k]) || text[k] == '，' || text[k] == ',')) k++
+                    if (text.startsWith("正文", k)) {
+                        val colon = k + 2
+                        if (colon < length && (text[colon] == '：' || text[colon] == ':')) {
+                            var bodyStart = colon + 1
+                            var q = bodyStart
+                            while (q < length && regexSpace(text[q])) q++
+                            if (q < length) bodyStart = q
+                            else if (bodyStart < length) bodyStart = length - 1
+                            else return null
+                            return Triple(address, text.substring(subjectBegin, j), text.substring(bodyStart))
+                        }
+                    }
+                    j = k
+                    continue
+                }
+                j++
+            }
+            return null
+        }
 
         // Keep explicit mail commands local even when an address or field is malformed.
         private fun writing(text: String): HomeMailRequest? {
@@ -41,7 +88,7 @@ internal class HomeMailRequest private constructor(val filter: String, val inval
             val command = match.groupValues[1]
             val rest = text.substring(match.value.length).trimStart(' ', '：', ':', '，', ',', '\n')
             fun invalid() = HomeMailRequest("", true, invalidDraft = true)
-            if (text.length > 2600 || MailIntake.blocked(text) != null) return invalid()
+            if (text.length > 2600 || quickBlocked(text) != null) return invalid()
             if (command.startsWith("回")) {
                 if (rest.isNotEmpty() && !MailDraft("", "", rest).validBody) return invalid()
                 return HomeMailRequest("", false, replyText = rest)
@@ -50,7 +97,7 @@ internal class HomeMailRequest private constructor(val filter: String, val inval
                 val named = address.matches(Regex("""[\p{L}·]{1,24}""")) && address != "给"
                 val recipient = if (named) "" else address
                 if (recipient.isNotEmpty() && !MailDraft.validAddress(recipient) || body.contains('@') ||
-                    Regex("""(?i)^(?:cc|bcc|to|from|抄送|密送|收件人|主题)\s*[:：]""").containsMatchIn(body)) return invalid()
+                    Regex("""(?i)^(?:cc|bcc|to|from|抄送|密送|收件人|主题)\s*[:：]""", RegexOption.MULTILINE).containsMatchIn(body)) return invalid()
                 val content = LetterWriting.content(body)
                 val person = if (named) address else ""
                 if (LetterWriting.requested(content)) return HomeMailRequest("", false,
@@ -67,13 +114,13 @@ internal class HomeMailRequest private constructor(val filter: String, val inval
             if (LetterWriting.requested(requested) && !requested.contains('@') ||
                 requested.startsWith("内容") || requested.startsWith("就说")) return letter("", requested)
             if (requested.trimEnd('。', '！', '!', '?', '？').isBlank()) return newLetter()
-            val parts = fields.matchEntire(requested)?.groupValues
+            val parts = parseFields(requested)
             if (parts == null) Regex("""^([^\s，,]+)[，,] *(.+)$""").matchEntire(requested)?.let {
                 return letter(it.groupValues[1], it.groupValues[2])
             }
             if (parts == null && requested.matches(Regex("""[\p{L}·]{1,24}"""))) return letter(requested, "")
             val draft = if (parts == null) MailDraft(requested, "", "")
-                else MailDraft(parts[1], parts[2].trim(), parts[3])
+                else MailDraft(parts.first, parts.second.trim(), parts.third)
             if (!draft.validTo || (parts != null && (!draft.validBody || !draft.validSubject))) return invalid()
             if (LetterWriting.requested(draft.body)) return HomeMailRequest("", false,
                 compose = draft.copy(body = ""), instruction = draft.body)
@@ -84,13 +131,43 @@ internal class HomeMailRequest private constructor(val filter: String, val inval
             val text = input.trim()
             if (text in exact) return HomeMailRequest("", false)
             if (listOf("查邮件", "搜索邮件", "/mail").none { text.startsWith(it) }) return null
-            if (text.any(Char::isISOControl)) return HomeMailRequest("", true)
+            if (input.any(Char::isISOControl) || text.any(Char::isISOControl)) return HomeMailRequest("", true)
             val value = search.matchEntire(text)?.groupValues?.get(1)?.trim() ?: return HomeMailRequest("", true)
-            if (value.length !in 1..100 || value.any(Char::isISOControl) || MailIntake.blocked(value) != null)
+            if (value.length !in 1..100 || value.any(Char::isISOControl) || hasInvisibleMark(value) ||
+                quickBlocked(value) != null)
                 return HomeMailRequest("", true)
             return HomeMailRequest(value, false)
         }
     }
+}
+
+internal fun invisibleMark(ch: Char): Boolean {
+    val category = ch.category
+    return category == CharCategory.FORMAT ||
+        category == CharCategory.LINE_SEPARATOR ||
+        category == CharCategory.PARAGRAPH_SEPARATOR
+}
+
+internal fun hasInvisibleMark(value: String) = value.any(::invisibleMark)
+
+// Collapse long ASCII space runs to bound sensitive-pattern backtracking without changing matches.
+internal fun quickBlocked(raw: String): MailBlock? {
+    if (raw.length > MailIntake.LIMIT || raw.length <= 256) return MailIntake.blocked(raw)
+    val normalized = buildString(raw.length) {
+        var spaces = 0
+        for (ch in raw) {
+            if (ch == ' ') {
+                if (spaces < 25) {
+                    append(ch)
+                    spaces++
+                }
+            } else {
+                spaces = 0
+                append(ch)
+            }
+        }
+    }
+    return MailIntake.blocked(normalized)
 }
 
 internal object LetterWriting {
@@ -98,14 +175,16 @@ internal object LetterWriting {
         Regex("""^(?:内容|正文|就说|告诉他|告诉她)(?:是|为)?[：:，, ]*"""), "").trim()
     fun requested(text: String) = Regex("""自由发挥|代拟|代写|帮我(?:写|拟|润色|改写)|(?:你|模型)(?:来|帮忙)?(?:写|拟|发挥|决定)|润色一下|重新写|写得|写一封|改得|扩写|重写""")
         .containsMatchIn(text)
-    fun safe(text: String) = text.length in 1..600 && MailIntake.blocked(text) == null &&
+    fun safe(text: String) = text.length in 1..600 && quickBlocked(text) == null && !hasInvisibleMark(text) &&
         !Regex("""@|授权码|密码|验证码|收件人|发件人|转发|原信|刚才的邮件|[0-9]{7,}""").containsMatchIn(text)
 
     fun generated(raw: String?, base: MailDraft): MailDraft? {
+        if (raw != null && hasInvisibleMark(raw)) return null
         val output = raw?.trim() ?: return null
-        if ('\n' !in output || '\uFFFD' in output || '@' in output || Regex("""(?im)^(?:to|cc|bcc|from|收件人|发件人|抄送|密送)[:：]|自由发挥|确认发送""").containsMatchIn(output)) return null
+        if ('\n' !in output || '\uFFFD' in output || '@' in output || hasInvisibleMark(output) ||
+            Regex("""(?im)^(?:to|cc|bcc|from|收件人|发件人|抄送|密送)[:：]|自由发挥|确认发送""").containsMatchIn(output)) return null
         val title = output.substringBefore('\n').trim().removePrefix("主题：").removePrefix("主题:").trim()
-        val body = output.substringAfter('\n').trim().removePrefix("正文：").trim()
+        val body = output.substringAfter('\n').trim().removePrefix("正文：").removePrefix("正文:").trim()
         return base.copy(subject = title, body = body).takeIf { it.validSubject && it.validBody && body.isNotBlank() }
     }
 }

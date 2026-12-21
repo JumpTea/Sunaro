@@ -101,8 +101,8 @@ class EmanatorCore(
     val settings: CoreSettingsRepository = CoreSettingsRepository(store),
     val bus: SignalBus = SignalBus()
 ) {
-    private val coreExceptionHandler = CoroutineExceptionHandler { _, _ ->
-        Log.e("EmanatorCore", "Uncaught background coroutine exception")
+    private val coreExceptionHandler = CoroutineExceptionHandler { _, failure ->
+        Log.e("EmanatorCore", "Uncaught background coroutine exception", failure)
     }
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + coreExceptionHandler)
     val secrets: SecretStore = SecretStore(appContext)
@@ -279,11 +279,14 @@ class EmanatorCore(
     val plugins: PluginRegistry = PluginRegistry(initialPlugins)
 
     private var started = false
+    private val startLock = Any()
 
     fun start() {
-        letters.start()
-        if (started) return
-        started = true
+        synchronized(startLock) {
+            if (started) return
+            letters.start()
+            started = true
+        }
         digest.observeInbox(scope)
         InboxAccess.observe(scope, appContext, settings.settings, digest)
         scope.launch {

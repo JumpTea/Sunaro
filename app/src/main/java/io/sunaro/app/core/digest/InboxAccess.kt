@@ -11,6 +11,7 @@ import io.sunaro.app.core.CoreSettings
 import io.sunaro.app.core.NotificationFilterConfig
 import io.sunaro.app.core.TranscriptConfig
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
@@ -36,7 +37,9 @@ data class InboxAccess(
     companion object {
         fun read(context: Context, settings: CoreSettings) = InboxAccess(
             notifications = notificationsAllowed(context),
-            calls = context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED,
+            calls = runCatching {
+                context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false),
             folder = approvedFolder(context, settings.transcript),
             filter = settings.notifFilter
         )
@@ -56,8 +59,40 @@ data class InboxAccess(
             }.getOrNull()
         }
 
-        internal fun folderId(tree: String) = java.util.Base64.getUrlEncoder().withoutPadding()
-            .encodeToString(MessageDigest.getInstance("SHA-256").digest(tree.toByteArray()))
+        internal fun folderId(tree: String): String {
+            val bytes = if (!hasUnpairedSurrogate(tree)) {
+                tree.toByteArray(Charsets.UTF_8)
+            } else {
+                // Prefix 0xFF never occurs in well-formed UTF-8, so malformed UTF-16 input
+                // stays collision-free against valid strings while preserving old hashes.
+                val out = ByteArray(1 + tree.length * 2)
+                out[0] = 0xFF.toByte()
+                for (i in tree.indices) {
+                    val code = tree[i].code
+                    out[1 + i * 2] = (code ushr 8).toByte()
+                    out[2 + i * 2] = code.toByte()
+                }
+                out
+            }
+            return java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))
+        }
+
+        private fun hasUnpairedSurrogate(text: String): Boolean {
+            var i = 0
+            while (i < text.length) {
+                val c = text[i]
+                when {
+                    c.isHighSurrogate() -> {
+                        if (i + 1 >= text.length || !text[i + 1].isLowSurrogate()) return true
+                        i += 2
+                    }
+                    c.isLowSurrogate() -> return true
+                    else -> i++
+                }
+            }
+            return false
+        }
 
         private const val LISTENERS = "enabled_notification_listeners"
 
@@ -67,7 +102,14 @@ data class InboxAccess(
             scope.launch(Dispatchers.IO) {
                 val changes = object : ContentObserver(null) {
                     override fun onChange(selfChange: Boolean) {
-                        scope.launch { engine.reconcile() }
+                        scope.launch {
+                            try {
+                                engine.reconcile()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                            }
+                        }
                     }
                 }
                 val resolver = context.contentResolver
@@ -76,7 +118,14 @@ data class InboxAccess(
                 }.isSuccess
                 try {
                     settings.map { Triple(it.notifFilter, it.transcript, it.access.cloudDigest) }
-                        .distinctUntilChanged().collect { engine.reconcile() }
+                        .distinctUntilChanged().collect {
+                            try {
+                                engine.reconcile()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                            }
+                        }
                 } finally {
                     if (observing) resolver.unregisterContentObserver(changes)
                 }

@@ -1,10 +1,10 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors
 
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl
@@ -380,8 +380,9 @@ sealed class McpException(message: String, cause: Throwable? = null) : Exception
 
 /** Deterministic canonical JSON used to bind an approval to the exact tool arguments. */
 object McpCanonicalJson {
-    fun canonical(element: JsonElement): String =
-        McpJson.encodeToString(JsonElement.serializer(), sorted(element))
+    private const val HEX_DIGITS = "0123456789abcdef"
+
+    fun canonical(element: JsonElement): String = buildString { appendCanonical(this, element) }
 
     fun paramsHash(arguments: JsonObject): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -389,14 +390,74 @@ object McpCanonicalJson {
         return hex(digest)
     }
 
-    private fun sorted(element: JsonElement): JsonElement = when (element) {
-        is JsonObject -> {
-            val ordered = LinkedHashMap<String, JsonElement>()
-            element.keys.sorted().forEach { key -> ordered[key] = sorted(element.getValue(key)) }
-            JsonObject(ordered)
+    private fun appendCanonical(out: StringBuilder, element: JsonElement) {
+        when (element) {
+            is JsonObject -> {
+                out.append('{')
+                var first = true
+                for (key in element.keys.sorted()) {
+                    if (!first) out.append(',')
+                    first = false
+                    appendJsonString(out, key)
+                    out.append(':')
+                    appendCanonical(out, element.getValue(key))
+                }
+                out.append('}')
+            }
+            is JsonArray -> {
+                out.append('[')
+                element.forEachIndexed { index, item ->
+                    if (index > 0) out.append(',')
+                    appendCanonical(out, item)
+                }
+                out.append(']')
+            }
+            is JsonNull -> out.append("null")
+            is JsonPrimitive -> {
+                if (element.isString) {
+                    appendJsonString(out, element.content)
+                } else {
+                    val content = element.content
+                    val numeric = content.toDoubleOrNull()
+                    if ((numeric != null && !numeric.isFinite()) ||
+                        content == "NaN" || content == "Infinity" || content == "-Infinity" ||
+                        content == "+Infinity"
+                    ) {
+                        throw IllegalArgumentException("Non-finite JSON number is not allowed")
+                    }
+                    out.append(content)
+                }
+            }
+            else -> throw IllegalArgumentException("Unsupported JSON element")
         }
-        is JsonArray -> JsonArray(element.map(::sorted))
-        else -> element
+    }
+
+    private fun appendJsonString(out: StringBuilder, value: String) {
+        out.append('"')
+        for (char in value) {
+            when (char) {
+                '"' -> out.append("\\\"")
+                '\\' -> out.append("\\\\")
+                '\b' -> out.append("\\b")
+                '\u000C' -> out.append("\\f")
+                '\n' -> out.append("\\n")
+                '\r' -> out.append("\\r")
+                '\t' -> out.append("\\t")
+                else -> {
+                    val code = char.code
+                    if (code < 0x20 || code > 0x7e) {
+                        out.append("\\u")
+                        out.append(HEX_DIGITS[(code ushr 12) and 0xF])
+                        out.append(HEX_DIGITS[(code ushr 8) and 0xF])
+                        out.append(HEX_DIGITS[(code ushr 4) and 0xF])
+                        out.append(HEX_DIGITS[code and 0xF])
+                    } else {
+                        out.append(char)
+                    }
+                }
+            }
+        }
+        out.append('"')
     }
 
     internal fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
@@ -434,6 +495,9 @@ class McpApprovalAuthority(
     private val secret = ByteArray(32).also { SecureRandom().nextBytes(it) }
     private val lock = Any()
     private val consumed = LinkedHashMap<String, Long>()
+    private val evictedTokenBits = BooleanArray(
+        maxOf(4096, minOf(maxRememberedTokens.toLong() * 16L, 262_144L).toInt())
+    )
 
     fun issue(
         serverId: String,
@@ -445,7 +509,8 @@ class McpApprovalAuthority(
         require(toolName.isNotBlank()) { "toolName must not be blank" }
         require(ttlMs > 0L) { "ttlMs must be positive" }
         val now = clock()
-        val expiresAt = now + minOf(ttlMs, maxTtlMs)
+        val effectiveTtl = minOf(ttlMs, maxTtlMs)
+        val expiresAt = if (now > Long.MAX_VALUE - effectiveTtl) Long.MAX_VALUE else now + effectiveTtl
         val tokenId = randomHex(16)
         val paramsHash = McpCanonicalJson.paramsHash(arguments)
         val signature = sign(serverId, toolName, paramsHash, expiresAt, tokenId)
@@ -482,14 +547,16 @@ class McpApprovalAuthority(
         if (!constantTimeEquals(token.paramsHash, actualHash)) return McpApprovalFailure.PARAMETERS_CHANGED
         synchronized(lock) {
             purgeLocked(nowMs)
-            if (consumed.containsKey(token.tokenId)) return McpApprovalFailure.ALREADY_USED
+            if (consumed.containsKey(token.tokenId) || wasEvictedLocked(token.tokenId)) {
+                return McpApprovalFailure.ALREADY_USED
+            }
             consumed[token.tokenId] = token.expiresAtMs
             while (consumed.size > maxRememberedTokens) {
                 val iterator = consumed.entries.iterator()
-                if (iterator.hasNext()) {
-                    iterator.next()
-                    iterator.remove()
-                }
+                if (!iterator.hasNext()) break
+                val evicted = iterator.next()
+                iterator.remove()
+                rememberEvictedLocked(evicted.key)
             }
         }
         return null
@@ -499,6 +566,29 @@ class McpApprovalAuthority(
         val iterator = consumed.entries.iterator()
         while (iterator.hasNext()) {
             if (iterator.next().value <= now) iterator.remove()
+        }
+    }
+
+    private fun rememberEvictedLocked(tokenId: String) {
+        forEachTokenBit(tokenId) { index -> evictedTokenBits[index] = true }
+    }
+
+    private fun wasEvictedLocked(tokenId: String): Boolean {
+        var present = true
+        forEachTokenBit(tokenId) { index -> if (!evictedTokenBits[index]) present = false }
+        return present
+    }
+
+    private fun forEachTokenBit(tokenId: String, action: (Int) -> Unit) {
+        val digest = MessageDigest.getInstance("SHA-256").digest(tokenId.toByteArray(Charsets.UTF_8))
+        val bitCount = evictedTokenBits.size
+        for (index in 0 until 3) {
+            val offset = index * 4
+            val value = ((digest[offset].toInt() and 0xFF) shl 24) or
+                ((digest[offset + 1].toInt() and 0xFF) shl 16) or
+                ((digest[offset + 2].toInt() and 0xFF) shl 8) or
+                (digest[offset + 3].toInt() and 0xFF)
+            action(Math.floorMod(value, bitCount))
         }
     }
 
@@ -729,16 +819,17 @@ object McpEndpointPolicy {
 
     private fun isBlockedIpv6(bytes: ByteArray): Boolean {
         if (bytes.size != 16) return true
-        val firstTenZero = (0..9).all { bytes[it].toInt() == 0 }
-        val b10 = bytes[10].toInt() and 0xFF
-        val b11 = bytes[11].toInt() and 0xFF
-        if (firstTenZero && b10 == 0xFF && b11 == 0xFF) {
+        val bytesInt = IntArray(16) { bytes[it].toInt() and 0xFF }
+        val firstTenZero = (0..9).all { bytesInt[it] == 0 }
+        if (firstTenZero && bytesInt[10] == 0xFF && bytesInt[11] == 0xFF) {
             return isBlockedIpv4(bytes.copyOfRange(12, 16))
         }
-        val b0 = bytes[0].toInt() and 0xFF
-        val b1 = bytes[1].toInt() and 0xFF
-        val b2 = bytes[2].toInt() and 0xFF
-        val b3 = bytes[3].toInt() and 0xFF
+        // Deprecated IPv4-compatible ::/96, including :: and ::1 after loopback handling.
+        if ((0..11).all { bytesInt[it] == 0 }) return true
+        val b0 = bytesInt[0]
+        val b1 = bytesInt[1]
+        val b2 = bytesInt[2]
+        val b3 = bytesInt[3]
         if (b0 == 0x00 && b1 == 0x64 && b2 == 0xFF && b3 == 0x9B) {
             return isBlockedIpv4(bytes.copyOfRange(12, 16))
         }
@@ -746,6 +837,16 @@ object McpEndpointPolicy {
         if (b0 == 0x20 && b1 == 0x02) return true
         if (b0 == 0x20 && b1 == 0x01 && b2 == 0x0D && b3 == 0xB8) return true
         if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) return true
+        // 100::/64 discard-only prefix.
+        if (b0 == 0x01 && b1 == 0x00 && (2..7).all { bytesInt[it] == 0 }) return true
+        // 2001:2::/48 benchmarking prefix.
+        if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x02 &&
+            bytesInt[4] == 0x00 && bytesInt[5] == 0x00
+        ) {
+            return true
+        }
+        // 2001:20::/28 ORCHIDv2 prefix.
+        if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && (b3 and 0xF0) == 0x20) return true
         return false
     }
 }
@@ -780,19 +881,65 @@ object McpRedaction {
             val host = uri.host ?: return "$scheme://$MASK"
             val port = if (uri.port >= 0) ":${uri.port}" else ""
             val path = uri.rawPath ?: ""
-            val query = uri.rawQuery?.let { rawQuery ->
-                rawQuery.split("&").joinToString("&") { pair ->
-                    val key = pair.substringBefore("=")
-                    val hasEquals = pair.contains("=")
-                    val sensitive = SENSITIVE_QUERY_PARTS.any { key.lowercase().contains(it) }
-                    if (sensitive && hasEquals) "$key=$MASK" else pair
-                }
-            }
+            val query = uri.rawQuery?.let(::redactQuery)
             val suffix = if (query != null) "?$query" else ""
             "$scheme://$host$port$path$suffix"
         } catch (_: Exception) {
             MASK
         }
+    }
+
+    private fun redactQuery(rawQuery: String): String {
+        val out = StringBuilder()
+        var start = 0
+        while (start <= rawQuery.length) {
+            var end = start
+            while (end < rawQuery.length && rawQuery[end] != '&' && rawQuery[end] != ';') end++
+            val pair = rawQuery.substring(start, end)
+            val separator = if (end < rawQuery.length) rawQuery[end] else null
+            val equals = pair.indexOf('=')
+            val key = if (equals >= 0) pair.substring(0, equals) else pair
+            val decodedKey = percentDecode(key).lowercase()
+            val sensitive = SENSITIVE_QUERY_PARTS.any { decodedKey.contains(it) }
+            if (sensitive && equals >= 0) {
+                out.append(key).append('=').append(MASK)
+            } else {
+                out.append(pair)
+            }
+            if (separator == null) break
+            out.append(separator)
+            start = end + 1
+        }
+        return out.toString()
+    }
+
+    private fun percentDecode(value: String): String {
+        if ('%' !in value) return value
+        val out = java.io.ByteArrayOutputStream()
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        var index = 0
+        while (index < bytes.size) {
+            val byte = bytes[index].toInt() and 0xFF
+            if (byte == '%'.code && index + 2 < bytes.size) {
+                val high = hexValue(bytes[index + 1].toInt())
+                val low = hexValue(bytes[index + 2].toInt())
+                if (high >= 0 && low >= 0) {
+                    out.write((high shl 4) or low)
+                    index += 3
+                    continue
+                }
+            }
+            out.write(byte)
+            index++
+        }
+        return out.toByteArray().toString(Charsets.UTF_8)
+    }
+
+    private fun hexValue(byte: Int): Int = when {
+        byte in '0'.code..'9'.code -> byte - '0'.code
+        byte in 'a'.code..'f'.code -> byte - 'a'.code + 10
+        byte in 'A'.code..'F'.code -> byte - 'A'.code + 10
+        else -> -1
     }
 
     fun endpoint(url: HttpUrl): String = endpoint(url.toString())
@@ -823,7 +970,7 @@ internal object McpServerConfigValidator {
             if (name.lowercase() in RESERVED_HEADERS) {
                 throw McpException.InvalidConfig("MCP 请求头由客户端托管，禁止覆盖：$name")
             }
-            if (value.length > 8192 || value.any { it == '\r' || it == '\n' || it.code < 0x20 || it.code == 0x7f }) {
+            if (value.length > 8192 || value.any { it.code < 0x20 || it.code in 0x7f..0x9f }) {
                 throw McpException.InvalidConfig("MCP 请求头值非法：$name")
             }
         }

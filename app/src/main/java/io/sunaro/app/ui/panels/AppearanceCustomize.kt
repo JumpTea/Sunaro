@@ -245,8 +245,10 @@ fun AppearanceCustomizeSection(
                 text = stringResource(R.string.label_bg_dim),
                 style = MaterialTheme.typography.bodyMedium
             )
+            val safeDim = config.background.dim.takeIf { it.isFinite() }
+                ?.coerceIn(0.05f, 0.82f) ?: 0.05f
             Slider(
-                value = config.background.dim,
+                value = safeDim,
                 onValueChange = { dimVal ->
                     vm.updateAppearance {
                         it.copy(background = it.background.copy(dim = dimVal))

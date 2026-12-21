@@ -35,6 +35,7 @@ import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.theme.LocalSunaroVisuals
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun CapabilityPanel(
@@ -87,8 +88,10 @@ fun CapabilityPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val batLine = if (bat != null) {
-                val pct = bat.values["level"]?.toInt() ?: 0
-                val temp = String.format(Locale.US, "%.1f", bat.values["tempC"] ?: 0.0)
+                val pct = bat.values["level"]?.takeIf { it.isFinite() }
+                    ?.roundToInt()?.coerceIn(0, 100) ?: 0
+                val temp = bat.values["tempC"]?.takeIf { it.isFinite() }
+                    ?.let { String.format(Locale.US, "%.1f", it) } ?: "—"
                 stringResource(R.string.widget_battery_fmt, pct, temp)
             } else {
                 stringResource(R.string.widget_battery_pending)

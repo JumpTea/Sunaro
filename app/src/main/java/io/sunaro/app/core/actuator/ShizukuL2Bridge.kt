@@ -21,7 +21,13 @@ class ShizukuL2Bridge(
     override val id: String = "l2.shizuku"
 
     override val enabled: Boolean
-        get() = isEnabledProvider()
+        get() = try {
+            isEnabledProvider()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            false
+        }
 
     private val customHandlers = ConcurrentHashMap<String, suspend (ActionCommand) -> ActuatorResult>()
 
@@ -50,6 +56,7 @@ class ShizukuL2Bridge(
     }
 
     fun registerHandler(target: String, handler: suspend (ActionCommand) -> ActuatorResult) {
+        require(target.isNotBlank()) { "L2 处理器 target 不能为空" }
         customHandlers[target] = handler
     }
 
@@ -110,11 +117,13 @@ class ShizukuL2Bridge(
         }
 
         customHandlers[command.target]?.let { handler ->
-            return runCatching { handler(command) }
-                .getOrElse {
-                    if (it is CancellationException) throw it
-                    ActuatorResult.Failed(it.message ?: "L2 扩展指令执行失败")
-                }
+            return try {
+                handler(command)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                ActuatorResult.Failed(t.message ?: "L2 扩展指令执行失败")
+            }
         }
 
         return when (command.verb.lowercase()) {

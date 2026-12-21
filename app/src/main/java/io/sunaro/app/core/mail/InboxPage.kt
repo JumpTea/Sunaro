@@ -60,7 +60,7 @@ private val attribute = Regex("""UID (\d+)|FLAGS \(([^()]*)\)""", RegexOption.IG
 // UID and FLAGS may appear on either side of the literal, in either order.
 private fun fetchAttributes(prefix: String, tail: String): Pair<Long, Boolean>? {
     if (!tail.endsWith(')')) return null
-    val raw = (prefix + " " + tail.dropLast(1)).trim()
+    val raw = (prefix.trim() + " " + tail.dropLast(1).trim()).trim()
     var uid: Long? = null
     var answered: Boolean? = null
     var offset = 0
@@ -153,7 +153,10 @@ internal fun MailExchange.examineInbox(account: MailAccount): Pair<InboxKey, Lon
     var total: Long? = null
     var validity: Long? = null
     if (!command("E1", "EXAMINE INBOX") { row ->
-            existsPattern.matchEntire(row)?.let { total = it.groupValues[1].toLongOrNull() ?: return null }
+            existsPattern.matchEntire(row)?.let {
+                if (total != null) return null
+                total = it.groupValues[1].toLongOrNull() ?: return null
+            }
             validityPattern.matchEntire(row)?.let {
                 if (validity != null) return null
                 validity = it.groupValues[1].toLongOrNull() ?: return null

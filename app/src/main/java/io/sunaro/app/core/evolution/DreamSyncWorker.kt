@@ -53,7 +53,7 @@ object DreamWorkScheduler {
     fun sync(context: Context, enabled: Boolean, intervalHours: Int) {
         val wm = runCatching { WorkManager.getInstance(context.applicationContext) }.getOrNull() ?: return
         if (!enabled) {
-            wm.cancelUniqueWork(UNIQUE_WORK_NAME)
+            runCatching { wm.cancelUniqueWork(UNIQUE_WORK_NAME) }
             return
         }
         val safeHours = intervalHours.coerceIn(6, 48).toLong()
@@ -65,10 +65,12 @@ object DreamWorkScheduler {
             .setConstraints(constraints)
             .build()
 
-        wm.enqueueUniquePeriodicWork(
-            UNIQUE_WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            request
-        )
+        runCatching {
+            wm.enqueueUniquePeriodicWork(
+                UNIQUE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request
+            )
+        }
     }
 }

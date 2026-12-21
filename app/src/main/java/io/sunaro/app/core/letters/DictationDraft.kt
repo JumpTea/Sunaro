@@ -14,7 +14,7 @@ internal class DictationDraft(private val original: String) {
 
     fun review(finalText: String?): String? {
         if (stage != Stage.LISTENING) return null
-        val text = finalText?.takeIf { it.length <= 4000 }?.trim()?.takeIf(::valid)
+        val text = finalText?.takeIf { it.length <= 4000 && acceptable(it) }?.trim()?.takeIf(::valid)
         stage = if (text == null) Stage.CLOSED else Stage.REVIEW
         return text
     }
@@ -22,7 +22,7 @@ internal class DictationDraft(private val original: String) {
     fun matches(current: String) = current == original
 
     fun proposal(current: String, edited: String): String? {
-        if (stage != Stage.REVIEW || !matches(current) || edited.length > 4000) return null
+        if (stage != Stage.REVIEW || !matches(current) || edited.length > 4000 || !acceptable(edited)) return null
         val addition = edited.trim().takeIf(::valid) ?: return null
         val separator = if (current.isEmpty() || current.endsWith('\n')) "" else "\n"
         return (current + separator + addition).takeIf { it.length <= 600 && valid(it) }
@@ -35,7 +35,12 @@ internal class DictationDraft(private val original: String) {
         stage = Stage.CLOSED
     }
 
-    private fun valid(text: String) = text.isNotBlank() &&
-        text.none { it.isISOControl() && it !in "\t\n\r" } &&
+    private fun forbidden(text: String) = text.any {
+        (it.isISOControl() && it !in "\t\n\r") || isBidiControlChar(it)
+    }
+
+    private fun acceptable(text: String) = !forbidden(text) &&
         runCatching { text.encodeToByteArray(throwOnInvalidSequence = true) }.isSuccess
+
+    private fun valid(text: String) = text.isNotBlank() && acceptable(text)
 }

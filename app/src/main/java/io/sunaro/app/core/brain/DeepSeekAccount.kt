@@ -13,8 +13,28 @@ object DeepSeekAccount {
     const val ENDPOINT = "https://api.deepseek.com"
     fun official(url: String) = url.trim().trimEnd('/') in setOf(ENDPOINT, "$ENDPOINT/v1", "$ENDPOINT/chat/completions", "$ENDPOINT/v1/chat/completions")
 
-    private val modelId = Regex("deepseek-[a-z0-9]+(?:[.-][a-z0-9]+)*")
-    internal fun supportsWhale(config: BrainConfig) = official(config.endpoint) && modelId.matches(config.model)
+    private fun isModelChar(c: Char) = c in 'a'..'z' || c in '0'..'9'
+    private fun matchesModelId(model: String): Boolean {
+        val prefix = "deepseek-"
+        if (!model.startsWith(prefix)) return false
+        var i = prefix.length
+        if (i >= model.length || !isModelChar(model[i])) return false
+        i++
+        while (i < model.length) {
+            val c = model[i]
+            when {
+                isModelChar(c) -> i++
+                c == '.' || c == '-' -> {
+                    i++
+                    if (i >= model.length || !isModelChar(model[i])) return false
+                    i++
+                }
+                else -> return false
+            }
+        }
+        return true
+    }
+    internal fun supportsWhale(config: BrainConfig) = official(config.endpoint) && matchesModelId(config.model)
 
     suspend fun balance(secrets: SecretStore, current: () -> BrainConfig): String = withContext(Dispatchers.IO) {
         val (config, key) = apiCredentials(current, null, secrets::get)

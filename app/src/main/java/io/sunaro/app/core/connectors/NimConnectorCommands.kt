@@ -41,13 +41,32 @@ object NimConnectorCommands {
         register(ConnectorCommand.ExtractTrip, "提取行程", "行程摘要", "查看行程单")
     }
 
-    private val queryPrefix = Regex("^(?:请)?(?:帮我|给我)?(?:查看|看看|看一下|查询|显示|列出)")
+    private val politePrefixes = listOf("请", "帮我", "给我")
+    private val queryPrefix = Regex("^(?:查看|看看|看一下|查询|显示|列出)")
 
     /** Only whole requests are commands; a quoted topic or mail body must stay in chat. */
     fun parse(input: String): ConnectorCommand? {
         if ('@' in input || '＠' in input) return null
-        val text = input.filterNot { it.isWhitespace() }.lowercase().trimEnd('。', '.', '?', '？', '!', '！')
-        val request = text.removePrefix("请").removePrefix("帮我")
-        return commands[request] ?: commands[text.replaceFirst(queryPrefix, "")]
+        val text = input
+            .filterNot { it.isWhitespace() || Character.isSpaceChar(it) }
+            .lowercase()
+            .trimEnd('。', '.', '?', '？', '!', '！')
+        if (text.isEmpty()) return null
+        var candidate = text
+        while (candidate.isNotEmpty()) {
+            commands[candidate]?.let { return it }
+            val next = stripLeadingPrefix(candidate)
+            if (next == null || next == candidate) return null
+            candidate = next
+        }
+        return null
+    }
+
+    private fun stripLeadingPrefix(value: String): String? {
+        for (prefix in politePrefixes) {
+            if (value.startsWith(prefix)) return value.removePrefix(prefix)
+        }
+        val match = queryPrefix.find(value) ?: return null
+        return if (match.range.first == 0) value.substring(match.range.last + 1) else null
     }
 }

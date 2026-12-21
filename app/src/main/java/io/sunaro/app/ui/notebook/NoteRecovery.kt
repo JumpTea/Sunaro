@@ -16,6 +16,7 @@ import io.sunaro.app.R
 import io.sunaro.app.core.notebook.NoteLoadIssue
 import io.sunaro.app.ui.panels.PillButton
 import io.sunaro.app.ui.theme.SunaroSpace
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,6 +48,10 @@ internal fun NoteRecovery(issue: NoteLoadIssue, back: () -> Unit, retry: () -> B
                 scope.launch {
                     try {
                         failed = !withContext(Dispatchers.IO) { retry() }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        failed = true
                     } finally { busy = false }
                 }
             }, Modifier.fillMaxWidth(), emphasized = true, enabled = !busy

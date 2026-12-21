@@ -9,8 +9,13 @@ internal enum class ProtocolSave { SAVED, INVALID, NEED_TLS, FAILED }
 
 internal fun secureHook(raw: String): HttpUrl? {
     val input = raw.trim()
-    if (input.isEmpty() || input.any { it.isWhitespace() || it == '\\' }) return null
-    val url = (if ("://" in input) input else "https://$input").toHttpUrlOrNull() ?: return null
+    if (input.isEmpty() || input.hasUnsafeTextChars() ||
+        input.any { it.isWhitespace() || it == '\\' }) return null
+    val url = try {
+        (if ("://" in input) input else "https://$input").toHttpUrlOrNull()
+    } catch (_: IllegalArgumentException) {
+        null
+    } ?: return null
     return url.takeIf {
         it.isHttps && it.username.isEmpty() && it.password.isEmpty() && it.fragment == null
     }
@@ -26,8 +31,10 @@ internal fun MqttConfig.sameServer(old: MqttConfig) =
 
 internal fun MqttConfig.checkConnection(hasPassword: Boolean): ProtocolSave {
     if (!useTls && (hasPassword || username.isNotEmpty())) return ProtocolSave.NEED_TLS
-    if (port !in 1..65535 || host.isBlank() || host.any { it.isWhitespace() || it in "/@?#\\" } ||
-        topicPrefix.trim('/').isEmpty() || topicPrefix.any { it in "#+\u0000" } ||
+    if (port !in 1..65535 || host.isBlank() ||
+        host.hasUnsafeTextChars() || host.any { it.isWhitespace() || it in "/@?#\\" } ||
+        topicPrefix.trim('/').isEmpty() || topicPrefix.hasUnsafeTextChars() || topicPrefix.any { it in "#+" } ||
+        username.hasUnsafeTextChars() ||
         (hasPassword && username.isBlank())) return ProtocolSave.INVALID
     return ProtocolSave.SAVED
 }

@@ -17,10 +17,11 @@ internal class AutoSubject {
     }
 
     fun find(frame: IntArray): FocusPoint? {
+        if (frame.size != WIDTH * HEIGHT) return null
         val before = previous
-        previous = frame
+        previous = frame.copyOf()
         var changed = 0
-        if (before != null) for (i in frame.indices step 8) {
+        if (before != null && before.size == frame.size) for (i in frame.indices step 8) {
             if (distance(frame[i], before[i]) > 90) changed++
         }
         val localMotion = changed in 1..230

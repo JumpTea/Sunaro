@@ -13,13 +13,16 @@ internal enum class GreetingLayout(val avatar: Boolean, val fullHint: Boolean) {
         fun sideBySide(width: Float, fontScale: Float): Boolean =
             width >= 100f + 160f * fontScale.coerceAtLeast(1f)
 
-        fun haloDp(height: Float, keyboard: Boolean, compact: Boolean): Float = when {
-            keyboard -> (height * .27f).coerceIn(60f, 96f)
-            compact -> (height * .28f).coerceIn(72f, 142f)
-            else -> (height * .31f).coerceIn(112f, 182f)
+        fun haloDp(height: Float, keyboard: Boolean, compact: Boolean): Float {
+            val min = if (keyboard) 60f else if (compact) 72f else 112f
+            val max = if (keyboard) 96f else if (compact) 142f else 182f
+            if (height.isNaN()) return min
+            val factor = if (keyboard) .27f else if (compact) .28f else .31f
+            return (height * factor).coerceIn(min, max)
         }
 
         fun forSpace(width: Float, height: Float, fontScale: Float): GreetingLayout {
+            if (!width.isFinite() || !height.isFinite() || !fontScale.isFinite()) return ACTIONS
             val scale = fontScale.coerceAtLeast(1f)
             return when {
                 height < 106f + 100f * scale -> ACTIONS

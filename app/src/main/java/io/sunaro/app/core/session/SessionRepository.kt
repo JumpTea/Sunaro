@@ -108,8 +108,8 @@ class SessionRepository(
 
         val rawPreview = cleanLines.lastOrNull {
             it.kind == ChatLineKind.TEXT && it.text.isNotBlank()
-        }?.text?.replace('\n', ' ')?.trim().orEmpty()
-        val previewText = MoodTagParser.stripAll(rawPreview).second.take(64)
+        }?.text.orEmpty()
+        val previewText = sanitizeSingleLine(rawPreview, 64)
         val msgCount = count
         val now = System.currentTimeMillis()
 
@@ -130,7 +130,7 @@ class SessionRepository(
     }
 
     fun renameSession(sessionId: String, newTitle: String, manual: Boolean): Boolean = synchronized(lock) {
-        val clean = newTitle.trim().take(32)
+        val clean = newTitle.trim().takeWellFormed(32).trim()
         if (clean.isEmpty()) return false
         val current = _index.value
         val target = current.sessions.firstOrNull { it.id == sessionId } ?: return false
@@ -204,10 +204,12 @@ class SessionRepository(
     }
 
     fun recentSnippetsAcrossScopes(limitSessions: Int = 8, maxTurns: Int = 6, allowed: Set<String> = SessionScope.entries.map { it.name }.toSet(), after: Long = 0L): List<CrossScopeSnippet> {
+        val safeLimit = limitSessions.coerceAtLeast(0)
+        val safeTurns = maxTurns.coerceAtLeast(0)
         val candidates = _index.value.sessions
             .filter { it.scope != SessionScope.WHALE && it.messageCount > 0 && it.scope.name in allowed }
             .sortedByDescending { it.updatedAt }
-            .take(limitSessions)
+            .take(safeLimit)
 
         // Preserve the existing per-session budget. Use message time, not session edits,
         // when resolving corrections across interleaved conversations.
@@ -217,12 +219,18 @@ class SessionRepository(
             lines.filter { !it.isRefoloVisit && "localOnly" !in it.tags && it.createdAt > after &&
                 (meta.scope != SessionScope.GALLERY || it.tags["galleryShared"] == "true") &&
                 it.kind == ChatLineKind.TEXT && it.text.isNotBlank() }
-                .takeLast(maxTurns)
+                .takeLast(safeTurns)
                 .asReversed()
                 .filter { it.role == ChatRole.USER }
                 .filterNot { meta.scope == SessionScope.MAIN &&
                     io.sunaro.app.core.digest.MessageBrief.fromHome(it.text) != null }
-                .map { CrossScopeSnippet(meta.scope, it.contextText.replace('\n', ' ').take(160), it.createdAt) }
+                .map {
+                    CrossScopeSnippet(
+                        meta.scope,
+                        it.contextText.replace('\n', ' ').replace('\r', ' ').takeWellFormed(160),
+                        it.createdAt
+                    )
+                }
         }.sortedByDescending { it.createdAt }
     }
 
@@ -239,7 +247,7 @@ class SessionRepository(
             id = id,
             scope = scope,
             title = title.ifBlank { DEFAULT_TITLE },
-            preview = greeting?.take(64).orEmpty(),
+            preview = sanitizeSingleLine(greeting.orEmpty(), 64),
             messageCount = initialLines.size,
             createdAt = now,
             updatedAt = now
@@ -255,9 +263,14 @@ class SessionRepository(
 
     private fun loadOrInitIndex(): SessionIndex {
         val loaded = store.read(INDEX_STORE, SessionIndex.serializer()) ?: SessionIndex()
-        val sanitized = loaded.sessions.map { meta ->
-            val cleanPreview = MoodTagParser.stripAll(meta.preview).second
-            if (cleanPreview != meta.preview) meta.copy(preview = cleanPreview) else meta
+        val seen = mutableSetOf<String>()
+        val sanitized = loaded.sessions.mapNotNull { meta ->
+            if (!seen.add(meta.id)) return@mapNotNull null
+            val cleanPreview = sanitizeSingleLine(meta.preview, 64)
+            val cleanCount = meta.messageCount.coerceAtLeast(0)
+            if (cleanPreview != meta.preview || cleanCount != meta.messageCount) {
+                meta.copy(preview = cleanPreview, messageCount = cleanCount)
+            } else meta
         }
         return loaded.copy(sessions = sortSessions(sanitized))
     }

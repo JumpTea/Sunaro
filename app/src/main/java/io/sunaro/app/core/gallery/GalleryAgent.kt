@@ -76,7 +76,12 @@ class GalleryAgent(
     @Synchronized
     fun saveStoryToNotebook(id: String): Boolean {
         val draft = _pendingStory.value?.takeIf { it.id == id } ?: return false
-        if (!onSaveToNotebook(draft.title, draft.content)) {
+        val saved = try {
+            onSaveToNotebook(draft.title, draft.content)
+        } catch (_: Exception) {
+            false
+        }
+        if (!saved) {
             _notice.value = GalleryNotice.SAVE_FAILED
             return false
         }

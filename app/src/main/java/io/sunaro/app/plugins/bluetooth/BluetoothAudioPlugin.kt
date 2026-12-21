@@ -77,6 +77,7 @@ class BluetoothAudioPlugin : SunaroPlugin {
     )
 
     override suspend fun start(ctx: PluginContext) {
+        if (callback != null || audioManager != null) stop()
         val mgr = ctx.app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         audioManager = mgr
         val initialBt = currentBtDevices(mgr)
@@ -118,6 +119,7 @@ class BluetoothAudioPlugin : SunaroPlugin {
         }
         callback = null
         audioManager = null
+        hadBtAudio = false
     }
 
     private fun currentBtDevices(mgr: AudioManager): List<AudioDeviceInfo> {

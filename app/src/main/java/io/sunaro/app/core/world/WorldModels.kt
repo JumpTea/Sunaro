@@ -61,6 +61,34 @@ fun PhysicalNode.isAvailableLamp() = protocol == WorldProtocol.HOME_ASSISTANT &&
 fun PhysicalNode.canControlLight() = kind == NodeKind.LIGHT &&
     state["state"] !in setOf("unavailable", "unknown")
 
+private fun isUnsafeTextCodePoint(code: Int): Boolean {
+    if (Character.isISOControl(code)) return true
+    if (code == 0x2028 || code == 0x2029) return true
+    val type = Character.getType(code)
+    return type == Character.FORMAT.toInt() || type == Character.SURROGATE.toInt()
+}
+
+internal fun CharSequence.hasUnsafeTextChars(): Boolean {
+    var offset = 0
+    while (offset < length) {
+        val code = Character.codePointAt(this, offset)
+        if (isUnsafeTextCodePoint(code)) return true
+        offset += Character.charCount(code)
+    }
+    return false
+}
+
+internal fun CharSequence.sanitizeForDisplay(): String {
+    val out = StringBuilder(length)
+    var offset = 0
+    while (offset < length) {
+        val code = Character.codePointAt(this, offset)
+        if (isUnsafeTextCodePoint(code)) out.append('?') else out.appendCodePoint(code)
+        offset += Character.charCount(code)
+    }
+    return out.toString()
+}
+
 fun PhysicalNode.reportedLightResult(verb: String, discovered: List<PhysicalNode>): String {
     val current = discovered.singleOrNull { it.adapterId == adapterId && it.id == id && it.connection == connection }
     val expected = when (verb) {
@@ -72,10 +100,11 @@ fun PhysicalNode.reportedLightResult(verb: String, discovered: List<PhysicalNode
         }
         else -> null
     }
+    val safeName = name.sanitizeForDisplay()
     return if (expected != null && current?.state?.get("state") == expected) {
-        "$name · 设备报告${if (expected == "on") "已开启" else "已关闭"}"
+        "$safeName · 设备报告${if (expected == "on") "已开启" else "已关闭"}"
     } else {
-        "$name · 请求已接收，尚未确认灯光状态。"
+        "$safeName · 请求已接收，尚未确认灯光状态。"
     }
 }
 
