@@ -4,7 +4,9 @@ package io.sunaro.app.ui.onboarding
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -27,15 +29,17 @@ import io.sunaro.app.ui.theme.SunaroSpace
 import kotlin.math.roundToInt
 
 @Composable
-internal fun InitiativeSlider(level: Int, change: (Int) -> Unit) {
+internal fun InitiativeSlider(level: Int, change: (Int) -> Unit, onTurn: ((Float?) -> Unit)? = null) {
     var selected by remember(level) { mutableIntStateOf(level.coerceIn(0, 2)) }
+    var drag by remember { mutableStateOf<InitiativePosition?>(null) }
+    val previewLevel = drag?.stop ?: selected
     val title = stringResource(R.string.nim_level)
     val labels = listOf(stringResource(R.string.nim_quiet), stringResource(R.string.nim_remind),
         stringResource(R.string.nim_level_active))
     Column(Modifier.fillMaxWidth().padding(vertical = SunaroSpace.sm)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-            StarTrack(selected)
+            StarTrack(selected, drag?.star)
             val clear = Color.Transparent
             Slider(value = selected.toFloat(), colors = SliderDefaults.colors(
                 thumbColor = clear, activeTrackColor = clear, inactiveTrackColor = clear,
@@ -44,7 +48,7 @@ internal fun InitiativeSlider(level: Int, change: (Int) -> Unit) {
                 selected = it.roundToInt()
             }, steps = 1, valueRange = 0f..2f, onValueChangeFinished = {
                 if (level != selected) change(selected)
-            }, modifier = Modifier.fillMaxWidth().initiativeHaptics().semantics {
+            }, modifier = Modifier.fillMaxWidth().initiativeDrag({ drag = it }, onTurn).semantics {
                 contentDescription = title
                 stateDescription = labels[selected]
             })
@@ -62,7 +66,7 @@ internal fun InitiativeSlider(level: Int, change: (Int) -> Unit) {
                     val caption = if (wrap && label.length == 4) label.chunked(2).joinToString("\n") else label
                     Text(caption, Modifier.weight(1f), style = style,
                         textAlign = when (index) { 0 -> TextAlign.Start; 1 -> TextAlign.Center; else -> TextAlign.End },
-                        color = if (index == selected) MaterialTheme.colorScheme.primary
+                        color = if (index == previewLevel) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -70,12 +74,12 @@ internal fun InitiativeSlider(level: Int, change: (Int) -> Unit) {
         // Preview the next level inside the committed description's bounds. Expanding the
         // longer text during a drag would move the track away from the finger on first run.
         val committed = level.coerceIn(0, 2)
-        val preview = selected != committed
+        val preview = previewLevel != committed
         val body = MaterialTheme.typography.bodyMedium
-        Box(Modifier.fillMaxWidth().padding(top = SunaroSpace.sm)) {
+        Box(Modifier.fillMaxWidth().padding(top = SunaroSpace.sm).animateContentSize(tween(190))) {
             Text(stringResource(initiativeDetail(committed)),
                 if (preview) Modifier.clearAndSetSemantics {}.alpha(0f) else Modifier, style = body)
-            if (preview) Text(stringResource(initiativeDetail(selected)), Modifier.matchParentSize(),
+            if (preview) Text(stringResource(initiativeDetail(previewLevel)), Modifier.matchParentSize(),
                 style = body, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -90,10 +94,16 @@ private fun initiativeDetail(level: Int) = when (level) {
 internal val StarTrackHeight = 36.dp
 
 @Composable
-private fun StarTrack(level: Int) {
+private fun StarTrack(level: Int, dragging: Float?) {
     val fx = LocalSunaroVisuals.current
     val motion = fx.microFx.breathingGlow && fx.microFx.intensity > 0f
-    val phase by animateFloatAsState(level / 2f, tween(if (motion) 340 else 0), label = "star")
+    // Ease the star over the edge of each detent. Haptics and logo rotation still follow
+    // the pointer immediately, independent of this visual settling.
+    val phase by animateFloatAsState(dragging ?: (level / 2f), when {
+        !motion -> tween(0)
+        dragging != null -> spring(stiffness = 2_600f, visibilityThreshold = .0006f)
+        else -> tween(340)
+    }, label = "star")
     val sky = remember(fx.edgeA, fx.edgeB) {
         Brush.horizontalGradient(listOf(lerp(Color.Black, fx.edgeA, .22f),
             lerp(Color.Black, fx.edgeB, .45f), lerp(Color.Black, fx.edgeA, .34f)))

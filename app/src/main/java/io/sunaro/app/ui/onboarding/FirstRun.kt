@@ -10,11 +10,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -26,10 +31,41 @@ import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
 import io.sunaro.app.ui.fx.pressScale
 import io.sunaro.app.ui.home.SunaroMark
+import io.sunaro.app.ui.shell.rememberReduceMotion
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.theme.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.round
 
 internal enum class WelcomeAction { START, DIGEST, REMINDER, HOME }
+
+/** Drive rotation from distance, never a timer. Settle to the closest upright turn on release. */
+private class WelcomeMarkMotion(private val scope: CoroutineScope) {
+    val degrees = mutableFloatStateOf(0f)
+    private var returnJob: Job? = null
+
+    fun turn(angle: Float?) {
+        returnJob?.cancel()
+        if (angle != null) {
+            degrees.floatValue = angle
+            return
+        }
+        val from = degrees.floatValue
+        val upright = round(from / 360f) * 360f
+        if (from == upright) {
+            degrees.floatValue = 0f
+            return
+        }
+        returnJob = scope.launch {
+            animate(from, upright, animationSpec = tween(165, easing = SunaroMotion.Standard)) { value, _ ->
+                degrees.floatValue = value
+            }
+            degrees.floatValue = 0f
+        }
+    }
+}
 
 @Composable
 internal fun FirstRun(vm: SunaroViewModel, level: Int, chooseLevel: (Int) -> Unit,
@@ -39,6 +75,9 @@ internal fun FirstRun(vm: SunaroViewModel, level: Int, chooseLevel: (Int) -> Uni
     val type = MaterialTheme.typography
     val tap = rememberActionHaptic()
     val start = remember { MutableInteractionSource() }
+    val scope = rememberCoroutineScope()
+    val reduced = rememberReduceMotion()
+    val motion = remember(scope, reduced) { if (reduced) null else WelcomeMarkMotion(scope) }
     val large = LocalDensity.current.fontScale > 1.15f
     BoxWithConstraints(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).dawnLight()
@@ -66,13 +105,13 @@ internal fun FirstRun(vm: SunaroViewModel, level: Int, chooseLevel: (Int) -> Uni
             }
             Column(Modifier.padding(vertical = SunaroSpace.md),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                SunaroMark(Modifier.size(markSize))
+                SunaroMark(Modifier.size(markSize).graphicsLayer { rotationZ = motion?.degrees?.floatValue ?: 0f })
                 Spacer(Modifier.height(SunaroSpace.sm))
                 Text(stringResource(R.string.welcome_hi), Modifier.semantics { heading() },
                     style = if (compact) type.headlineMedium else type.displaySmall,
                     textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
             }
-            InitiativeSlider(level, chooseLevel)
+            InitiativeSlider(level, chooseLevel, onTurn = motion?.let { it::turn })
             Column(Modifier.fillMaxWidth().lensSurface(SunaroRadius.Xl).padding(SunaroSpace.sm)) {
                 WelcomeChoice(SunaroIcons.Note, R.string.welcome_digest, compact) { finish(WelcomeAction.DIGEST) }
                 WelcomeChoice(SunaroIcons.Bell, R.string.welcome_remind, compact) { finish(WelcomeAction.REMINDER) }
