@@ -15,6 +15,7 @@ internal sealed interface NimPlan {
     data object Brief : NimPlan
     data object ConnectMail : NimPlan
     data object Document : NimPlan
+    data object Capture : NimPlan
     data object Meeting : NimPlan
     class External(val action: PhoneAction) : NimPlan
     data object Agenda : NimPlan
@@ -83,6 +84,7 @@ internal class NimRegistry(val tools: List<NimConnectorTool>) {
         }
 
         fun direct(input: String, zone: ZoneId = ZoneId.systemDefault()): NimPlan? = when {
+            CaptureCommand.parse(input) != null -> NimPlan.Capture
             DayBrief.requested(input) -> NimPlan.Brief
             input in setOf("连接邮箱", "添加邮箱", "管理邮箱", "绑定邮箱", "连接我的邮箱") -> NimPlan.ConnectMail
             input in setOf("选择文件", "打开文件", "读取文件", "导入文档", "选择文档", "打开文档") -> NimPlan.Document

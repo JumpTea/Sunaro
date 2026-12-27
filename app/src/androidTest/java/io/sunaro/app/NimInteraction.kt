@@ -108,7 +108,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         waitFor("input text") { find("input")?.text?.toString() == text }
         automation.waitForIdle(250, 5000)
     }
-    private fun say(text: String) {
+    private fun sendInput(text: String) {
         type(text)
         val label = activity.getString(R.string.action_send)
         // Synchronize with the final IME inset. Never retry a send gesture.
@@ -117,6 +117,9 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
             find(label)?.isEnabled == true && find("input")?.text?.toString() == text
         }
         tap(label)
+    }
+    private fun say(text: String) {
+        sendInput(text)
         waitFor("input consumed") { editorEmpty() }
         waitFor("busy") { !chat.busy }
         automation.waitForIdle(250, 4000)
@@ -150,6 +153,97 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         waitFor("unknown") { sent.size == 1 && !chat.busy && chat.reply == null }
         check(sent.single().body == body)
         shot("unknown")
+    }
+
+    private fun capture(home: Boolean) {
+        val core = (activity.application as io.sunaro.app.core.CoreHost).core
+        val notes = core.notes
+        val state = core.letters.state
+        val initial = notes.index.value
+        val open = notes.activeDoc.value
+        check(state.value.tasks.isEmpty() && !state.value.paused)
+        fun replace(value: String) {
+            val last = nodes().last { it.isEditable }.rect()
+            gesture(last.centerX(), last.centerY(), last.centerY())
+            automation.waitForIdle(300, 4000)
+            val field = nodes().last { it.isEditable }
+            check(field.performAction(Node.ACTION_SET_TEXT, Bundle().apply {
+                putCharSequence(Node.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+            }))
+            waitFor("review updated") { nodes().any { it.isEditable && it.text?.toString() == value } }
+            automation.waitForIdle(250, 4000)
+        }
+        if (home) {
+            node("添加附件")
+            sendInput("记笔记：周五要带转接头")
+            node("保存笔记")
+            check(chat.capture?.initial?.text == "周五要带转接头")
+            check("周五" !in chat.question)
+            shot("capture-home")
+        } else {
+            say("查看最近邮件")
+            check(chat.rows.size == 3)
+            sendInput("把第二封邮件存成笔记")
+            node("保存笔记")
+            check(chat.selected === chat.rows[1] && chat.capture?.initial?.title == "请确认设计稿")
+            check(chat.capture?.initial?.text == chat.body?.text)
+            shot("capture-note")
+            tap("取消")
+            waitFor("dismissed") { chat.capture == null && editorEmpty() }
+            check(notes.index.value == initial && state.value.tasks.isEmpty())
+            sendInput("把这封邮件存成笔记")
+            node("保存笔记")
+        }
+        val updated = if (home) "周五要带转接头和投影线" else "周五评审，带上更新后的方案。"
+        replace(updated)
+        node("保存笔记")
+        if (!home) shot("capture-edit")
+        check(notes.index.value == initial && notes.activeDoc.value == open)
+        tap("保存笔记")
+        if (!home) {
+            node("暂时无法读取原信，修改已保留。请稍后再试。")
+            check(notes.index.value == initial && notes.activeDoc.value == open)
+            check(nodes().any { it.isEditable && it.text?.toString() == updated })
+            shot("capture-retry")
+            tap("保存笔记")
+        }
+        waitFor("note committed once") { !chat.busy && chat.capture == null && notes.index.value.notes.size == initial.notes.size + 1 }
+        val note = notes.index.value.notes.single { meta -> initial.notes.none { it.id == meta.id } }
+        check(notes.previewNote(note.id)?.content == updated && notes.activeDoc.value == open)
+        check(state.value.tasks.isEmpty() && sent.isEmpty())
+        node("已存入本机笔记本。")
+        if (home) {
+            // Even a newer note with the same title must not hijack the shortcut.
+            check(notes.importDraft(note.title, "另一篇同名笔记"))
+            check(notes.activeDoc.value == open)
+            tap("查看笔记")
+            waitFor("right note opened") {
+                notes.activeDoc.value.id == note.id && nodes().any { it.isEditable && it.text?.toString() == updated }
+            }
+            shot("capture-open")
+            lab.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            node("发起语音通话")
+            check(sent.isEmpty())
+            return
+        }
+        sendInput("把这封邮件里的待办整理成清单")
+        node("保存清单")
+        check(chat.capture?.initial?.lines == listOf("核对文案，保留原链接", "确认排期"))
+        check(state.value.tasks.isEmpty())
+        shot("capture-list")
+        val lines = "核对文案，保留原链接\n确认周五排期"
+        replace(lines)
+        node("保存清单")
+        shot("capture-edit-list")
+        tap("保存清单")
+        waitFor("checklist committed once") { chat.capture == null && !chat.busy && state.value.tasks.size == 1 }
+        val item = state.value.tasks.single()
+        check(item.goal == lines && !item.cloud && item.checklistCheckAt == 0L)
+        check(state.value.messages.count { it.taskId == item.id } == 1 && sent.isEmpty())
+        check(notes.index.value.notes.size == initial.notes.size + 1)
+        say("还有什么要跟进的？")
+        node("10 分钟后提醒")
+        shot("capture-follow")
     }
 
     /** Intercept calendar insertion locally. A cancelled Activity result must never schedule a job. */
@@ -502,6 +596,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         try {
             when (mode) {
                 "initiative" -> initiative()
+                "homeNote", "capture" -> capture(mode == "homeNote")
                 "meeting" -> meeting()
                 "followups" -> followups()
                 "preferences" -> preferences()

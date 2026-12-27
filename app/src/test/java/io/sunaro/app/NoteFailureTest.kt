@@ -27,6 +27,23 @@ class NoteFailureTest {
         }
     }
 
+    @Test fun importReturnsTheCommittedIdWithoutReplacingTheOpenDocument() {
+        val store = JsonStore(files.root)
+        val repo = NoteRepository(store)
+        val open = repo.activeDoc.value
+        val one = requireNotNull(repo.importReviewed("同名笔记", "第一篇"))
+        val two = requireNotNull(repo.importReviewed("同名笔记", "第二篇"))
+        assertNotEquals(one, two)
+        assertEquals(open, repo.activeDoc.value)
+        val reopened = NoteRepository(store)
+        assertEquals(open, reopened.activeDoc.value)
+        assertEquals("第二篇", reopened.selectNote(two)?.content)
+        assertEquals("第一篇", reopened.selectNote(one)?.content)
+        assertTrue(reopened.deleteNote(two))
+        assertNull(reopened.selectNote(two))
+        assertEquals(one, reopened.activeDoc.value.id)
+    }
+
     @Test fun failedBodyWriteKeepsLatestDraftUntilRetry() {
         val store = JsonStore(files.root)
         val repo = NoteRepository(store)

@@ -24,15 +24,19 @@ fun SunaroSheet(
     title: String,
     onDismiss: () -> Unit,
     stableHeight: Boolean = false,
+    dismissible: Boolean = true,
+    footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val canDismiss by rememberUpdatedState(dismissible)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden || canDismiss })
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val dismiss by rememberUpdatedState(onDismiss)
     var closing by remember { mutableStateOf(false) }
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (canDismiss) onDismiss() },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -56,7 +60,7 @@ fun SunaroSheet(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                IconButton(enabled = !closing, onClick = {
+                IconButton(enabled = dismissible && !closing, onClick = {
                     closing = true
                     scope.launch {
                         try {
@@ -79,6 +83,12 @@ fun SunaroSheet(
             ) {
                 content()
                 Spacer(Modifier.height(SunaroSpace.sm))
+            }
+            if (footer != null) {
+                HairlineDivider(Modifier.alpha(if (scroll.canScrollForward) 1f else 0f))
+                Box(Modifier.fillMaxWidth().padding(horizontal = SunaroSpace.gutter, vertical = SunaroSpace.sm)) {
+                    footer()
+                }
             }
         }
     }

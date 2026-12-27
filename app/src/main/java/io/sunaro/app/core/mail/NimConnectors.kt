@@ -103,6 +103,17 @@ internal object NimConnectors {
         RegexOption.IGNORE_CASE
     )
 
+    /** An explicit number wins. Never guess the first message of a list without a selection. */
+    fun mailIndex(ordinal: String, selected: Int, count: Int): Int? {
+        val index = when {
+            ordinal.isNotEmpty() -> follow("第" + ordinal + "封")?.index
+            selected >= 0 -> selected
+            count == 1 -> 0
+            else -> null
+        }
+        return index?.takeIf { it in 0 until count }
+    }
+
     fun follow(input: String): MailFollow? {
         val (verb, ordinal, suffix) = reference.matchEntire(input.trim())?.destructured ?: return null
         val index = number(ordinal)?.takeIf { it >= 1 }?.minus(1) ?: return null

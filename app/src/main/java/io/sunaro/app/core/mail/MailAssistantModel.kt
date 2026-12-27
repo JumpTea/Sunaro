@@ -72,6 +72,8 @@ internal object MailIntake {
         }
     }
 
+    fun startsQuotedMail(line: String) = quoted.containsMatchIn(line)
+
     fun blocked(raw: String): MailBlock? = when {
         raw.length > LIMIT -> MailBlock.TOO_LONG
         raw.isBlank() -> MailBlock.EMPTY
@@ -124,7 +126,7 @@ internal object MailIntake {
         var recipientHeader = false
         for ((index, value) in text.lines().withIndex()) {
             val line = value.trim()
-            if (quoted.containsMatchIn(line) && (index > 0 || line.startsWith('>'))) break
+            if (startsQuotedMail(line) && (index > 0 || line.startsWith('>'))) break
             val parts = header.matchEntire(line)?.destructured
             if (headers && index < 14 && parts != null) {
                 val (key, detail) = parts

@@ -5,15 +5,7 @@ import io.sunaro.app.core.letters.NimErrand
 
 /** Only typed or dictated requests may choose a message and reminder. Mail content is never a command. */
 internal data class MeetingCommand(val ordinal: String, val lead: Int?, val unclear: Boolean) {
-    fun index(selected: Int, count: Int): Int? {
-        val index = when {
-            ordinal.isNotEmpty() -> NimConnectors.follow("第" + ordinal + "封")?.index
-            selected >= 0 -> selected
-            count == 1 -> 0
-            else -> null
-        }
-        return index?.takeIf { it in 0 until count }
-    }
+    fun index(selected: Int, count: Int) = NimConnectors.mailIndex(ordinal, selected, count)
 
     companion object {
         private val request = Regex(

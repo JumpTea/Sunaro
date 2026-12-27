@@ -49,7 +49,8 @@ internal data class AgentIntent(val tool: AgentTool, val argument: String = "", 
 
     companion object {
         private val localOnly = Regex("仅留在本地|不要上传|别发给模型|仅限本机")
-        fun privateTurn(text: String) = '@' in text || MailIntake.blocked(text) != null || localOnly.containsMatchIn(text)
+        fun privateTurn(text: String) = '@' in text || MailIntake.blocked(text) != null ||
+            localOnly.containsMatchIn(text) || CaptureCommand.parse(text) != null
 
         // Only permission flags and local selection numbers. No mailbox data or device inventory.
         fun prompt(context: String, home: Boolean) = buildString {

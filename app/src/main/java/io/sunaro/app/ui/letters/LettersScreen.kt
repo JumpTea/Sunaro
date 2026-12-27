@@ -16,6 +16,8 @@ import io.sunaro.app.core.mail.localResult
 import io.sunaro.app.core.connectors.NimHome
 import io.sunaro.app.core.connectors.NimConnectorCommands
 import io.sunaro.app.core.mail.HomeMailRequest
+import io.sunaro.app.core.mail.CaptureCommand
+import io.sunaro.app.core.mail.NimPlan
 import io.sunaro.app.core.brain.AgentIntent
 import io.sunaro.app.core.brain.AgentTool
 import kotlinx.coroutines.Job
@@ -137,7 +139,7 @@ internal fun MailOptions(vm: SunaroViewModel) {
 internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     initialQuery: String? = null, initialIntent: AgentIntent? = null,
     modelIntent: (suspend (String, String) -> AgentIntent?)? = null, consumed: () -> Unit = {},
-    embedded: Boolean = false,
+    embedded: Boolean = false, onOpenNotebook: () -> Unit = {},
     connector: ConnectorChat = LocalMailConversation.current ?: rememberConnectorChat(vm.core.mailAccounts),
     modelWriter: (suspend (String, io.sunaro.app.core.mail.MailDraft?) -> String?)? = null, back: () -> Unit) {
     BackHandler(onBack = back)
@@ -145,6 +147,11 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     val context = LocalContext.current
     val service = vm.core.letters
     val box by service.state.collectAsStateWithLifecycle()
+    SideEffect { connector.captureAllowed = { !service.state.value.paused } }
+    connector.capture?.let { review ->
+        if (box.paused) LaunchedEffect(review, connector.busy) { connector.cancelCapture(review) }
+        else CaptureSheet(connector, review, vm.core.notes, service.tasks, full = box.tasks.size >= 24)
+    }
     val busy by service.busy.collectAsStateWithLifecycle()
     val failed by service.problem.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -381,7 +388,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     LaunchedEffect(initialQuery) {
         if (initialQuery != null) {
             val home = NimHome.parse(initialQuery, vm.worldNodes.value)
-            if (NimConnectorCommands.isTaskQuery(initialQuery)) taskQuery(initialQuery)
+            if (CaptureCommand.parse(initialQuery) != null) connector.accept(initialQuery, null)
+            else if (NimConnectorCommands.isTaskQuery(initialQuery)) taskQuery(initialQuery)
             else if (home != null) handleHome(initialQuery, home)
             else connector.accept(initialQuery, HomeMailRequest.nim(initialQuery), initialIntent) { action ->
                 action.localResult(box) { vm.worldNodes.value.map { it.name } }
@@ -571,7 +579,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     else io.sunaro.app.core.connectors.extract.TripItineraryExtractor.extract(subject, bodyText)
                 }
                 val extractedCards = buildList {
-                    if (connector.tool == io.sunaro.app.core.mail.NimPlan.Meeting) return@buildList
+                    if (connector.tool == NimPlan.Meeting || connector.tool == NimPlan.Capture) return@buildList
                     val at = connector.at
                     mailFormPreview?.let { form ->
                         add(InlineTurn("mail-form-${connector.at}", at) {
@@ -630,7 +638,13 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 val entries = connectorItems(connector, service, calendarHandoff, config.shape, { agenda = true }, {
                     photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(
                         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }, manage = { connector.armAccountHandoff(); manageMail = true }) + extractedCards + listOfNotNull(meetingReview, followup, feedback?.let { turn ->
+                }, manage = { connector.armAccountHandoff(); manageMail = true }, openNote = { receipt ->
+                    connector.openCapturedNote(receipt, { id ->
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            vm.core.notes.selectNote(id) != null
+                        }
+                    }, onOpenNotebook)
+                }) + extractedCards + listOfNotNull(meetingReview, followup, feedback?.let { turn ->
                     InlineTurn("feedback", turn.at) {
                         NimBubble(turn.ask, true, config.shape)
                         if (turn.followup) FollowupAnswer(turn, connector, connectorHub.proactive,
@@ -716,11 +730,6 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     tap()
                     keyboard?.hide()
                     feedback = null
-                    val local = HomeMailRequest.nim(text)
-                    val safe = connector.modelInput(text, local)
-                    val context = connector.turnContext()
-                    val revision = connector.reply
-                    val stamp = connector.at
                     fun consume() {
                         focus.clearFocus()
                         draft = ""
@@ -730,6 +739,21 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         feedback = ConnectorChat.Turn(text, answer, System.currentTimeMillis())
                         consume()
                     }
+                    CaptureCommand.parse(text)?.let { command ->
+                        val problem = command.inputProblem
+                        if (connector.editing || connector.writing || connector.choices.isNotEmpty()) {
+                            connector.ordinaryTurn()
+                            vm.showBanner("请先处理当前邮件。输入已保留。")
+                        } else if (box.paused) vm.showBanner("Nim 已暂停，输入已保留。")
+                        else if (problem != null) vm.showBanner(problem)
+                        else if (connector.accept(text, null)) consume()
+                        return@LetterComposer
+                    }
+                    val local = HomeMailRequest.nim(text)
+                    val safe = connector.modelInput(text, local)
+                    val context = connector.turnContext()
+                    val revision = connector.reply
+                    val stamp = connector.at
                     val home = NimHome.parse(text, vm.worldNodes.value)
                     if (home != null && !connector.editing) {
                         if (box.paused && home != NimHome.Manage) respondHere("Nim 已暂停，恢复后再操作设备。")
@@ -887,7 +911,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             }, { words, intent ->
                 val task = intent?.errand(words)
                 val home = NimHome.parse(words, vm.worldNodes.value)
-                if (NimConnectorCommands.isTaskQuery(words)) taskQuery(words)
+                if (CaptureCommand.parse(words) != null) connector.accept(words, null)
+                else if (NimConnectorCommands.isTaskQuery(words)) taskQuery(words)
                 else if (home != null) handleHome(words, home)
                 else if (task != null) quick(task)
                 else connector.accept(words, HomeMailRequest.nim(words), intent) { action ->

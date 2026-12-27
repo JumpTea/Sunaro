@@ -343,7 +343,7 @@ internal fun HomeScreen(
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             io.sunaro.app.ui.letters.LettersScreen(vm,
                                 initialQuery = query.first, initialIntent = query.second,
-                                embedded = true, back = { inlineMail = null })
+                                embedded = true, onOpenNotebook = onNotebook, back = { inlineMail = null })
                         }
                     } else ChatStream(
                         lines = chatLines,
@@ -415,6 +415,22 @@ internal fun HomeScreen(
                         if (attachments.item != null) return@InputBar attachments.submit(vm, text)
                         if (settings.persona == io.sunaro.app.core.brain.HomePersona.CARD)
                             return@InputBar vm.sendDraft(session, text)
+                        io.sunaro.app.core.mail.CaptureCommand.parse(text)?.let { command ->
+                            if (interpreting != null || vm.activeSessionId.value != session || vm.busy.value)
+                                return@InputBar false
+                            val issue = when {
+                                !canViewAgenda || vm.core.conversation.isolated -> "请在普通主页对话中使用 Nim。"
+                                vm.core.letters.state.value.paused -> "Nim 已暂停，输入已保留。"
+                                else -> command.inputProblem
+                            }
+                            if (issue != null) {
+                                vm.showBanner(issue)
+                                return@InputBar false
+                            }
+                            focus.clearFocus()
+                            onNimQuery(text, null)
+                            return@InputBar true
+                        }
                         val localMail = io.sunaro.app.core.mail.HomeMailRequest.nim(text)
                         val connectMail = text.trim().takeIf { it in connectMailCommands }
                         val taskQuery = io.sunaro.app.core.connectors.NimConnectorCommands.isTaskQuery(text)

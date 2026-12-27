@@ -78,6 +78,31 @@ class TaskRecoveryTest {
         assertFalse(pending.containsKey(clean.id))
     }
 
+    @Test fun reviewedMailChecklistKeepsEachLineAndCreatesNoRemoteWork() = runBlocking {
+        val board = board()
+        val items = listOf("核对文案，保留链接", "确认时间、地点")
+        assertTrue(board.saveChecklistLines(items))
+        assertEquals(items, DraftProtocol.pendingItems(task.goal))
+        assertEquals(task.id, mail.messages.single().taskId)
+        assertEquals(TaskPhase.DONE, task.phase)
+        assertEquals(0L, task.checklistCheckAt)
+        assertFalse(board.saveChecklistLines(items))
+        assertFalse(board.saveChecklistLines(listOf("重复", "重复")))
+        assertFalse(board.saveChecklistLines(listOf("验证码 123456")))
+        assertTrue(board.act(task, ErrandAction.Toggle(0)))
+        assertEquals(setOf(0), task.checked)
+        assertTrue(pending.isEmpty())
+        assertEquals(0, searches + modelCalls + notifications)
+    }
+
+    @Test fun pausedMailboxRejectsBothCaptureDestinationsBeforeWriting() = runBlocking {
+        mail = mail.copy(paused = true)
+        val board = board()
+        assertNull(board.saveLocalNote { error("paused") })
+        assertFalse(board.saveChecklistLines(listOf("带资料")))
+        assertTrue(mail.tasks.isEmpty() && mail.messages.isEmpty())
+    }
+
     @Test fun reviewedScreenshotTextBecomesOneLocalChecklistAcrossRestart() = runBlocking {
         val pages = listOf("□ 核对清单\n- [x] 已完成", "待办：确认⽇期\n□ 核对清单")
         val selected = ToolPlan.checklist(pages.joinToString("\n") { VisualMaterial.readingText(it) })

@@ -54,6 +54,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
             InboxHeader(key, 3L - i, subject, sender, now.minusMinutes(i * 20L).format(DateTimeFormatter.RFC_1123_DATE_TIME))
         }
     val sent = java.util.concurrent.CopyOnWriteArrayList<MailDraft>()
+    val captureReads = java.util.concurrent.atomic.AtomicInteger()
     var saved = MailCredential(account, "fixture", watch = WatchState(notice = if (account.alerts) "notice" else ""))
     val accounts = MailAccounts(object : MailVault {
         override fun load() = VaultSnapshot(listOf(saved))
@@ -65,10 +66,16 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
     }, object : MailProvider {
         override suspend fun check(channel: MailChannel, address: String, code: String) = MailCheck.OK
         override suspend fun page(account: MailAccount, code: String, cursor: InboxCursor?) = InboxPage(MailCheck.OK, headers)
-        override suspend fun body(account: MailAccount, code: String, header: InboxHeader) =
-            MailBody(MailCheck.OK, if (meeting) "会议日期 ${now.toLocalDate().plusDays(1)} 14:30"
+        override suspend fun body(account: MailAccount, code: String, header: InboxHeader): MailBody {
+            // The first approval loses connectivity. A retry must keep the edited note intact.
+            if (interaction == "capture" && captureReads.incrementAndGet() == 2) return MailBody(MailCheck.NETWORK)
+            return MailBody(MailCheck.OK, if (interaction == "capture") {
+                if (header.uid == 2L) "周五评审，带上更新后的方案。\n\n待办事项：\n- [ ] 核对文案，保留原链接\n- [x] 预约会议室\n- [ ] 确认排期\n> □ 旧版要求"
+                else "明天下午三点开项目会。"
+            } else if (meeting) "会议日期 ${now.toLocalDate().plusDays(1)} 14:30"
                 else "明天下午三点开项目会，你方便参加吗？",
                 reply = ReplyOrigin(account.id, account.version, key.validity, header.uid, "lin@example.org", "<demo@example.org>"))
+        }
         override suspend fun send(message: MailSubmission, code: String): Delivery {
             check(interaction != null)
             sent.add(message.letter)
@@ -129,8 +136,10 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         runOnMainSync {
             val vm = SunaroViewModel(activity.application)
             activity.setContent {
-                SunaroTheme(if (interaction == "compact") OfficialPresets.midnightAmber else OfficialPresets.duskDaylight,
-                    AppearanceConfig(), {}) {
+                val appearance = AppearanceConfig()
+                val preset = if (interaction == "compact") OfficialPresets.midnightAmber
+                    else OfficialPresets.all.single { it.id == appearance.activePresetId }
+                SunaroTheme(preset, appearance, {}) {
                     if (interaction == "initiative") {
                         // Exercise the actual welcome page without applying a model or notification policy.
                         var level by remember { mutableIntStateOf(0) }
@@ -175,12 +184,14 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                                 }
                             }
                         }
-                    } else if (openingCase || interaction in listOf("navigation", "wave", "homeVoice", "homeMail", "motion", "homeCards") || media != null) {
+                    } else if (openingCase || interaction in listOf("navigation", "wave", "homeVoice", "homeMail", "homeNote", "motion", "homeCards") || media != null) {
                         var tab by remember { mutableStateOf(if (interaction in listOf("wave", "file")) MainTab.NIM else MainTab.HOME) }
                         var folded by remember { mutableStateOf(true) }
                         var nimQuery by remember { mutableStateOf<String?>(null) }
+                        var noteOpen by remember { mutableStateOf(false) }
                         val fixture = remember { LabSpeech(interaction == "homeVoice") }
-                        PageDeck(if (tab == MainTab.NIM) ShellPhase.LETTERS else ShellPhase.HOME,
+                        if (noteOpen) io.sunaro.app.ui.notebook.NotebookScreen(vm) { noteOpen = false }
+                        else PageDeck(if (tab == MainTab.NIM) ShellPhase.LETTERS else ShellPhase.HOME,
                             tab == MainTab.TOOLS, homeNotice = {
                                 if (openingCase) OpeningHint(offer, onShown = { shown++; offer = false },
                                     disable = { disabled = true })
@@ -191,7 +202,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                             LocalSpeechInput provides fixture,
                             io.sunaro.app.ui.letters.LocalMailConversation provides chat) {
                             if (active == MainTab.NIM) LettersScreen(vm, connector = chat, initialQuery = nimQuery,
-                                consumed = { nimQuery = null }) { tab = MainTab.HOME }
+                                consumed = { nimQuery = null }, onOpenNotebook = { noteOpen = true }) { tab = MainTab.HOME }
                             else HomeDrawerContainer(showToolGuide = false, onToolGuide = {}, vm = vm,
                                 onOpenSettings = {}, onOpenWorld = {}, onLetters = { tab = MainTab.NIM },
                                 onNimQuery = { text, _ -> nimQuery = text; tab = MainTab.NIM })
@@ -227,7 +238,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         }
         val letters = interaction == null || interaction in setOf(
             "compact", "brief", "agent", "natural", "quick", "dot", "chat", "stop", "tools",
-            "compose", "long", "arrival", "wave", "file", "smartHome", "meeting", "followups"
+            "compose", "long", "arrival", "wave", "file", "smartHome", "meeting", "followups", "capture"
         )
         val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
         val decor = activity.window.decorView

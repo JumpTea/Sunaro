@@ -139,6 +139,18 @@ internal class TaskBoard(
         lock.withLock { load().tasks.singleOrNull { it.id == task.id } }
     }
 
+    /** Each reviewed line is one task. Keep punctuation such as commas inside the line. */
+    suspend fun saveChecklistLines(items: List<String>): Boolean = withContext(Dispatchers.IO) {
+        val goal = items.joinToString("\n")
+        if (goal.length !in 1..600 || DraftProtocol.pendingItems(goal) != items ||
+            io.sunaro.app.core.mail.quickBlocked(goal) != null) return@withContext false
+        createTask(AgentTaskState(goal, TaskKind.CHECKLIST, clock()), null, receipt = true)
+    }
+
+    suspend fun saveLocalNote(write: () -> String?): String? = withContext(Dispatchers.IO) {
+        lock.withLock { if (load().paused) null else write() }
+    }
+
     private suspend fun createTask(task: AgentTaskState, offer: ResearchOffer?, receipt: Boolean,
         follow: Boolean = false, meeting: PendingMeeting? = null): Boolean = lock.withLock {
         restoreLocked()

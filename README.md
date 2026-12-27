@@ -68,7 +68,8 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 
 1. Create a checklist in Nim, check off one item and ask “我还有什么要跟进的？” to see what remains. Try snoozing a follow-up for ten minutes. No account is needed.
 2. Connect a test mailbox and ask for recent mail. If the first email describes one meeting with a full date and time in plain text, try “把第一封邮件里的会议加入日历，提前 15 分钟提醒我”. Review and save the draft in your calendar. Back in Nim, confirm if you want a local reminder. Opening the draft alone won’t schedule one.
-3. **Before enabling automation.** Review the rule, recipients and connected account. Disable the rule after testing.
+3. In a regular Home chat or Nim, enter “记笔记：周五带转接头” to draft a local note. Edit it, save it and tap “查看笔记” to open that note. After checking mail, try “把第二封邮件存成笔记” to save the second email or “把这封邮件里的待办整理成清单” to make a checklist. Use a complete plain-text message with explicit tasks such as `- [ ] Review the design`. Review the contents before saving. Nim reconnects to the mailbox to verify the original. The chat model receives neither the email body nor your edits.
+4. **Before enabling automation.** Review the rule, recipients and connected account. Disable the rule after testing.
 
 ---
 

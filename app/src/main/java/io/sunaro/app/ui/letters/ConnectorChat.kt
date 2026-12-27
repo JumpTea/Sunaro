@@ -216,6 +216,11 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         private set
     var meeting by mutableStateOf<PhoneAction.Draft?>(null)
         private set
+    var capture by mutableStateOf<CaptureReview?>(null)
+        private set
+    var captureAllowed: () -> Boolean = { true }
+    var captureReceipt by mutableStateOf<CaptureReceipt?>(null)
+        private set
     var manage by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var stage by mutableStateOf("")
@@ -236,6 +241,8 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         restoring = false
         tool = null
         appLaunch = null
+        capture = null
+        captureReceipt = null
         meeting = null
         meetingGuard = null
         photo = null
@@ -334,6 +341,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
                 if (isActive) {
                     when {
                         sending -> message = "发送结果未知，请先核对已发送邮件。"
+                        capture != null -> capture?.error = "暂时无法核对或保存，请稍后重试。"
                         tool == NimPlan.Brief -> summary = "邮件暂时无法读取，请稍后重试。"
                         else -> message = "暂时无法完成，请稍后重试。"
                     }
@@ -500,6 +508,9 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     }
 
     private fun turn(text: String) {
+        capture = null
+        captureReceipt = null
+        if (tool == NimPlan.Capture) tool = null
         appLaunch = null
         armedHandoff = null
         meeting = null
@@ -579,6 +590,11 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
 
     fun accept(input: String, request: HomeMailRequest?, intent: AgentIntent? = null, local: (NimPlan) -> String = { "此功能暂不可用。" }): Boolean {
         if (busy) return false
+        CaptureCommand.parse(input)?.let {
+            if (intent != null || capture != null) return false
+            beginCapture(it)
+            return true
+        }
         if (!editing && active && input.trim() in setOf("返回列表", "返回邮件列表", "回到列表") && rows.isNotEmpty()) {
             listMail()
             return true
@@ -743,7 +759,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             }
             return true
         }
-        if (plan !is NimPlan.Read || tool != null && tool != NimPlan.Brief && tool != NimPlan.Meeting) {
+        if (plan !is NimPlan.Read || tool != null && tool != NimPlan.Brief && tool != NimPlan.Meeting && tool != NimPlan.Capture) {
             val brief = briefSnapshot()
             val prior = if (active) (history + Turn(question,
                 brief?.text() ?: clipText(listOf(message, time, summary).filter { it.isNotBlank() }.joinToString("\n"), 180),
@@ -1056,6 +1072,111 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         }
     }
 
+    private fun beginCapture(command: CaptureCommand) {
+        if (editing || writing || choices.isNotEmpty()) {
+            ordinaryTurn()
+            message = "请先处理当前的邮件草稿或账号选择。"
+            return
+        }
+        // Keep typed note contents out of the conversation, its history and the model context.
+        turn(command.label)
+        pending = null
+        time = ""
+        tool = NimPlan.Capture
+        when {
+            !captureAllowed() -> message = "Nim 已暂停，恢复后再试。"
+            command.unclear -> message = "请一次选择一种操作，比如“把这封邮件存为笔记”或“提取这封邮件里的待办”。"
+            !command.fromMail -> {
+                command.inputProblem?.let {
+                    message = it
+                    return
+                }
+                capture = CaptureReview(CaptureDraft(CaptureKind.NOTE, "随手记", command.content))
+            }
+            else -> {
+                val row = command.index(rows.indexOf(selected), rows.size)?.let(rows::getOrNull)
+                if (row == null) {
+                    message = if (rows.isEmpty()) "请先查信，再告诉我要整理哪一封。"
+                        else "要整理哪封邮件？可以说“把第一封存为笔记”或“提取第二封的待办”。"
+                    return
+                }
+                fun preview() {
+                    val original = body ?: return
+                    val draft = CaptureDraft.fromMail(command.kind, row, original)
+                    when {
+                        !captureAllowed() -> message = "Nim 已暂停，未创建草稿。"
+                        draft == null -> message = "这封邮件的正文不完整、过长或包含敏感信息，无法直接整理。"
+                        else -> capture = CaptureReview(draft, row, original, clock())
+                    }
+                }
+                if (selected === row && body != null) preview() else run {
+                    open(row, null)
+                    preview()
+                }
+            }
+        }
+    }
+
+    fun cancelCapture(review: CaptureReview) {
+        if (capture !== review || review.writing) return
+        if (busy) {
+            job?.cancel()
+            job = null
+            stage = ""
+            busy = false
+        }
+        capture = null
+        message = if (captureAllowed()) "已取消，没有保存。" else "Nim 已暂停，未保存。"
+    }
+
+    fun saveCapture(review: CaptureReview, draft: CaptureDraft, write: suspend (CaptureDraft) -> CaptureReceipt?) {
+        if (busy || capture !== review || draft.kind != review.initial.kind || draft.problem() != null) return
+        review.error = ""
+        run {
+            stage = if (review.row == null) "保存笔记" else "核对原信"
+            val source = if (captureAllowed() && !review.expired(clock())) review.checkSource(accounts)
+                else CaptureSource.INVALID
+            ensureActiveJob()
+            if (capture !== review) return@run
+            if (source == CaptureSource.INVALID || !captureAllowed() || review.expired(clock()) ||
+                review.row != null && (selected !== review.row || body !== review.original)) {
+                capture = null
+                if (review.row != null) body = null
+                message = if (!captureAllowed()) "Nim 已暂停，未保存。"
+                    else "无法核对原信或邮箱状态，未保存。请重新查信。"
+                return@run
+            }
+            if (source == CaptureSource.RETRY) {
+                review.error = "暂时无法读取原信，修改已保留。请稍后再试。"
+                return@run
+            }
+            stage = if (draft.checklist) "保存清单" else "保存笔记"
+            review.writing = true
+            val written = try { write(draft) } finally { review.writing = false }
+            ensureActiveJob()
+            if (capture !== review) return@run
+            if (written == null) {
+                review.error = if (draft.checklist) "清单未保存，请检查是否重复或待办已满。"
+                    else "笔记未保存，请检查笔记本后重试。"
+                return@run
+            }
+            capture = null
+            captureReceipt = written
+            message = if (draft.checklist) "已将 ${draft.lines.size} 件事存入待办清单。" else "已存入本机笔记本。"
+        }
+    }
+
+    fun openCapturedNote(receipt: CaptureReceipt.Note, select: suspend (String) -> Boolean, open: () -> Unit) {
+        if (busy || captureReceipt !== receipt) return
+        run {
+            stage = "打开笔记"
+            val found = select(receipt.id)
+            ensureActiveJob()
+            if (captureReceipt !== receipt) return@run
+            if (found) open() else message = "笔记已保存，但暂时打不开。请在笔记本里查看。"
+        }
+    }
+
     private fun prepareMeeting(row: AccountHeader, command: MeetingCommand) {
         val original = body?.takeIf { !it.expired && it.check == MailCheck.OK && !it.firstPartOnly }?.text
         val now = clock()
@@ -1141,7 +1262,9 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
 
     fun listMail() {
         if (busy || editing) return
-        if (tool == NimPlan.Meeting) tool = null
+        if (tool == NimPlan.Meeting || tool == NimPlan.Capture) tool = null
+        capture = null
+        captureReceipt = null
         meeting = null
         meetingGuard = null
         selected = null
@@ -1281,10 +1404,11 @@ internal fun rememberConnectorChat(accounts: MailAccounts): ConnectorChat {
 
 internal class InlineTurn(val key: String, val at: Long, val content: @Composable () -> Unit)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.letters.LetterBox,
     calendar: CalendarHandoff, shape: Int, agenda: () -> Unit, pickPhoto: () -> Unit,
-    manage: () -> Unit): List<InlineTurn> {
+    manage: () -> Unit, openNote: (CaptureReceipt.Note) -> Unit): List<InlineTurn> {
     var calendarRequest by remember { mutableStateOf<CalendarWindow?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (calendarRequest != null && calendarRequest === chat.pending) chat.permission(granted)
@@ -1332,7 +1456,11 @@ internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.let
             }, label = "question") { NimBubble(it, it != "有新邮件", shape) }
             if (draft == null || chat.busy || chat.incomplete) NimStatus(chat, shape)
             chat.meeting?.let { MeetingLink(chat, it, service, calendar) }
-            if (chat.tool == NimPlan.Agenda) OutlinedButton(agenda) { Text("处理待办") }
+            val receipt = chat.captureReceipt
+            if (chat.tool == NimPlan.Agenda || receipt == CaptureReceipt.Checklist)
+                OutlinedButton(agenda) { Text("处理待办") }
+            if (receipt is CaptureReceipt.Note)
+                OutlinedButton({ openNote(receipt) }, enabled = !chat.busy) { Text("查看笔记") }
             if (chat.tool == NimPlan.Photo) Button(pickPhoto) { Text("从系统相册选择") }
             chat.photo?.let { uri ->
                 var failed by remember(uri) { mutableStateOf(false) }
@@ -1368,7 +1496,7 @@ internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.let
         }
     }
     if (draft != null && !chat.incomplete) item("draft") { DraftCard(chat, draft, shape) }
-    if (chat.tool == NimPlan.Meeting && draft == null && row != null && chat.body != null) {
+    if ((chat.tool == NimPlan.Meeting || chat.tool == NimPlan.Capture) && draft == null && row != null && chat.body != null) {
         item("meeting-original") {
             var expanded by remember(row) { mutableStateOf(false) }
             TextButton({ expanded = !expanded }, Modifier.padding(start = 44.dp)) {
@@ -1400,9 +1528,13 @@ internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.let
                     if (origin != null && !chat.busy) {
                         ReplySuggestions(chat)
                     }
-                    Row {
+                    FlowRow {
                         if (origin != null && !chat.busy) {
                             TextButton({ chat.prepare("") }) { Text("拟一封回复") }
+                        }
+                        if (!chat.busy && chat.body != null && chat.captureAllowed()) {
+                            TextButton({ chat.accept("把这封邮件存为笔记", null) }) { Text("存笔记") }
+                            TextButton({ chat.accept("提取这封邮件的待办", null) }) { Text("提取待办") }
                         }
                         TextButton(chat::listMail, enabled = !chat.busy) { Text("收起原信") }
                     }

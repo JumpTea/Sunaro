@@ -63,12 +63,15 @@ class NoteRepository(
     }
 
     /** Save a reviewed draft without displacing the document currently open in the editor. */
-    fun importDraft(title: String, content: String): Boolean = synchronized(lock) {
-        if (!flushPendingSaveLocked()) return false
+    fun importDraft(title: String, content: String): Boolean = importReviewed(title, content) != null
+
+    /** Return the committed document's identity, even when another note has the same title. */
+    internal fun importReviewed(title: String, content: String): String? = synchronized(lock) {
+        if (!flushPendingSaveLocked()) return null
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val doc = NoteDocument(id, normalizeTitle(title), content, updatedAt = now)
-        if (!store.write(shardName(id), NoteDocument.serializer(), doc)) return false
+        if (!store.write(shardName(id), NoteDocument.serializer(), doc)) return null
         val meta = NoteMeta(
             id = id, title = doc.title, preview = previewOf(content),
             createdAt = now, updatedAt = now
@@ -77,10 +80,10 @@ class NoteRepository(
         val next = current.copy(notes = sortNotes(listOf(meta) + current.notes))
         if (!store.write(INDEX_STORE, NoteIndex.serializer(), next)) {
             store.delete(shardName(id))
-            return false
+            return null
         }
         _index.value = next
-        true
+        id
     }
 
     /** Explicit selection only. A preview never changes the open editor or flushes pending edits. */

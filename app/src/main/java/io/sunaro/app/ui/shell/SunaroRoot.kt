@@ -81,7 +81,11 @@ fun SunaroRoot(
     var importText by remember { mutableStateOf<String?>(null) }
     var previous by rememberSaveable { mutableStateOf(ShellPhase.HOME) }
     fun showTool(target: ShellPhase, text: String? = null) {
-        previous = if (phase == ShellPhase.INFO_CENTER) phase else ShellPhase.HOME
+        previous = when {
+            phase == ShellPhase.INFO_CENTER -> phase
+            phase == ShellPhase.LETTERS && target == ShellPhase.NOTEBOOK -> ShellPhase.LETTERS
+            else -> ShellPhase.HOME
+        }
         importText = text
         phase = target
     }
@@ -129,6 +133,7 @@ fun SunaroRoot(
         opening = false
         val destination = deskDestination(launchTarget)
         if (destination != null) {
+            previous = ShellPhase.HOME
             if (config.onboardingCompleted) {
                 pendingDesk = null
                 phase = destination
@@ -218,6 +223,7 @@ fun SunaroRoot(
                     }
                 )
                 ShellPhase.LETTERS -> io.sunaro.app.ui.letters.LettersScreen(vm, openReminder = tryReminder,
+                    onOpenNotebook = { showTool(ShellPhase.NOTEBOOK) },
                     initialQuery = nimQuery?.first, initialIntent = nimQuery?.second, consumed = { nimQuery = null }) {
                     tryReminder = false
                     phase = ShellPhase.HOME
@@ -232,7 +238,7 @@ fun SunaroRoot(
                     vm = vm,
                     onOpenSettings = { openWorld = false; phase = ShellPhase.SETTINGS },
                     onOpenWorld = { openWorld = true; phase = ShellPhase.SETTINGS },
-                    onOpenNotebook = { phase = ShellPhase.NOTEBOOK },
+                    onOpenNotebook = { showTool(ShellPhase.NOTEBOOK) },
                     onOpenGallery = { phase = ShellPhase.GALLERY },
                     onOpenInfoCenter = { phase = ShellPhase.INFO_CENTER },
                     onBrief = { showTool(ShellPhase.BRIEF, it) },
@@ -248,7 +254,7 @@ fun SunaroRoot(
                 )
                 ShellPhase.NOTEBOOK -> NotebookScreen(
                     vm = vm,
-                    onBack = { phase = ShellPhase.HOME }
+                    onBack = ::closeTool
                 )
                 ShellPhase.GALLERY -> GalleryScreen(
                     vm = vm,
