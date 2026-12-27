@@ -20,7 +20,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import io.sunaro.app.core.connectors.ConnectorAuthState
+import io.sunaro.app.core.connectors.ConnectorScopeInfo
+import io.sunaro.app.core.connectors.ConnectorScopes
 import io.sunaro.app.core.connectors.NimConnectorHub
+import io.sunaro.app.core.world.DiscoveryState
+import io.sunaro.app.core.world.PhysicalNode
 import io.sunaro.app.core.connectors.oauth.ConnectorCatalog
 import io.sunaro.app.core.connectors.remote.RemotePcState
 import io.sunaro.app.core.mail.MailAccount
@@ -47,12 +56,19 @@ private data class MailLinkStatus(val label: String, val detail: String, val ton
 @Composable
 internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -> Unit,
     start: (String) -> Unit, edit: (String) -> Unit, more: () -> Unit, settings: () -> Unit,
-    hub: NimConnectorHub? = null, homeDevices: Int = 0) {
+    hub: NimConnectorHub? = null, homeDevices: Int = 0,
+    homeEnabled: Boolean = false, homeNodes: List<PhysicalNode> = emptyList(),
+    homeDiscovery: DiscoveryState = DiscoveryState()) {
+    val context = LocalContext.current
     var links by remember(chat) { mutableStateOf(AppsAccounts()) }
     var refresh by remember(chat) { mutableIntStateOf(0) }
     var resumed by remember(chat) { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (resumed) refresh++ else resumed = true
+    }
+    val calendarGranted = remember(context, refresh) {
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
+            PackageManager.PERMISSION_GRANTED
     }
     LaunchedEffect(chat, refresh) {
         if (refresh == 0) links = AppsAccounts(loading = true)
@@ -126,6 +142,12 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
                         }
                         Text(status.detail, style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant.readable(colors, visuals.isDark))
+                        if (!links.loading) {
+                            val mailScope = ConnectorScopes.mailScope(links.accounts, links.unavailable, links.failed)
+                            Text("${mailScope.readScope} · ${mailScope.writeScope}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant.readable(colors, visuals.isDark))
+                        }
                     }
                 }
                 if (!links.loading && links.accounts.isNotEmpty()) {
@@ -151,6 +173,13 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
                         Text(if (manage) "管理邮箱" else "连接邮箱")
                     }
                 }
+                HorizontalDivider(color = visuals.materials.hairline)
+                ScopeSummaryRow(PreferenceIcons.Clock, ConnectorScopes.calendarScope(calendarGranted))
+                HorizontalDivider(color = visuals.materials.hairline)
+                ScopeSummaryRow(
+                    SunaroIcons.Home,
+                    ConnectorScopes.smartHomeScope(homeEnabled, homeNodes, homeDiscovery)
+                )
             }
         }
         PreferenceGroup("常用") {
@@ -171,7 +200,7 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
             AppRow(SunaroIcons.Check, "待办", "还有什么没完成？", canStart) { start("还剩什么") }
         }
         if (hub != null) key(hub) {
-            ConnectorGroups(hub, homeDevices) { start("管理智能家居") }
+            ConnectorGroups(hub, homeEnabled, homeNodes, homeDiscovery) { start("管理智能家居") }
         }
         PreferenceGroup("手机上的应用") {
             AppRow(SunaroIcons.Photo, "相册", "选择照片", canStart) { start("选择照片") }
@@ -198,13 +227,27 @@ private sealed interface ConnectorPage {
 }
 
 @Composable
-private fun ConnectorGroups(hub: NimConnectorHub, homeDevices: Int, home: () -> Unit) {
+private fun ConnectorGroups(
+    hub: NimConnectorHub,
+    homeEnabled: Boolean,
+    homeNodes: List<PhysicalNode>,
+    homeDiscovery: DiscoveryState,
+    home: () -> Unit
+) {
     val overview by hub.overview.collectAsStateWithLifecycle()
     var page by remember { mutableStateOf<ConnectorPage?>(null) }
     val close = { page = null }
+    val homeScope = ConnectorScopes.smartHomeScope(homeEnabled, homeNodes, homeDiscovery)
     PreferenceGroup("应用连接器") {
-        AppRow(SunaroIcons.Home, "智能家居",
-            if (homeDevices == 0) "连接与管理设备" else "已发现 $homeDevices 台 · 管理连接", true, click = home)
+        AppRow(
+            SunaroIcons.Home,
+            "智能家居",
+            "${homeScope.readScope} · ${homeScope.writeScope}",
+            true,
+            homeScope.statusLabel,
+            homeScope.authState == ConnectorAuthState.CONNECTED,
+            click = home
+        )
         overview.oauthApps.forEach { app ->
             val icon = when (app.id) {
                 ConnectorCatalog.FEISHU, ConnectorCatalog.SLACK -> SunaroIcons.Meet
@@ -215,7 +258,20 @@ private fun ConnectorGroups(hub: NimConnectorHub, homeDevices: Int, home: () -> 
                 ConnectorCatalog.NOTION -> SunaroIcons.Note
                 else -> SunaroIcons.Link
             }
-            AppRow(icon, app.displayName, app.summary, true, app.connectionLabel(), app.connected) {
+            val scope = ConnectorScopes.oauthScope(app)
+            val detail = listOfNotNull(
+                "${scope.readScope} · ${scope.writeScope}",
+                scope.reauthHint,
+                app.summary
+            ).joinToString("\n")
+            AppRow(
+                icon,
+                app.displayName,
+                detail,
+                true,
+                scope.statusLabel,
+                scope.authState == ConnectorAuthState.CONNECTED
+            ) {
                 page = ConnectorPage.OAuth(app.id)
             }
         }
@@ -230,17 +286,20 @@ private fun ConnectorGroups(hub: NimConnectorHub, homeDevices: Int, home: () -> 
             enabled.all { it.healthy == null } -> "待检查"
             else -> "$healthy/${enabled.size} 健康"
         }
-        AppRow(SunaroIcons.Tiles, "自定义 MCP 服务", "已配置 ${servers.size} 个 · 启用 ${enabled.size} 个",
+        AppRow(SunaroIcons.Tiles, "自定义 MCP 服务",
+            "已配置 ${servers.size} 个 · 启用 ${enabled.size} 个\n能读/能写按服务端工具核验 · 写操作需审批",
             true, health, healthy > 0 && healthy == enabled.size) { page = ConnectorPage.Mcp }
-        AppRow(SunaroIcons.Keyboard, "远程电脑桥接", "审计记录 ${overview.remotePcAuditCount} 条",
+        AppRow(SunaroIcons.Keyboard, "远程电脑桥接",
+            "审计记录 ${overview.remotePcAuditCount} 条 · 仅配对后逐次审批执行",
             true, overview.remotePcState.bridgeLabel(), overview.remotePcState == RemotePcState.CONNECTED) {
             page = ConnectorPage.Remote
         }
         val mailbox = overview.proxyMailboxAddress
         AppRow(SunaroIcons.Envelope, "代理邮箱身份",
-            listOfNotNull(mailbox, "与私人发信账户严格隔离").joinToString("\n"),
+            listOfNotNull(mailbox, "独立发信身份 · 与私人邮箱严格隔离").joinToString("\n"),
             true, if (mailbox == null) "待配置" else "已配置", mailbox != null) { page = ConnectorPage.Proxy }
-        AppRow(PreferenceIcons.Cloud, "跨设备加密同步", "AES-GCM 端到端加密 · 待同步 ${overview.syncPendingCount} 条",
+        AppRow(PreferenceIcons.Cloud, "跨设备加密同步",
+            "端到端加密同步状态 · 不传邮件全文与私钥 · 待同步 ${overview.syncPendingCount} 条",
             true, if (overview.syncEnabled) "已开启" else "已关闭", overview.syncEnabled) { page = ConnectorPage.Sync }
     }
     when (val current = page) {
@@ -309,6 +368,57 @@ private fun AccountLinkRow(account: MailAccount) {
         if (account.paused) Text("暂停中不读取或发送，恢复后再核对状态。",
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant.readable(colors, visuals.isDark))
+        else Text(ConnectorScopes.mailAccountScopeLabel(account),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.onSurfaceVariant.readable(colors, visuals.isDark))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ScopeSummaryRow(icon: ImageVector, info: ConnectorScopeInfo) {
+    val colors = MaterialTheme.colorScheme
+    val visuals = LocalSunaroVisuals.current
+    val tone = when (info.authState) {
+        ConnectorAuthState.CONNECTED -> LinkTone.OK
+        ConnectorAuthState.NEEDS_REAUTH, ConnectorAuthState.OFFLINE, ConnectorAuthState.LIMITED -> LinkTone.LIMITED
+        ConnectorAuthState.PAUSED, ConnectorAuthState.DISCONNECTED -> LinkTone.NEUTRAL
+    }
+    val statusInk = tone.tint().readable(colors, visuals.isDark)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+            .semantics(mergeDescendants = true) {
+                stateDescription = "${info.title}${info.statusLabel}"
+            },
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            Modifier.size(36.dp)
+                .background(statusInk.copy(alpha = if (visuals.isDark) .16f else .10f), CircleShape)
+                .border(.5.dp, statusInk.copy(alpha = if (visuals.isDark) .28f else .18f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            SunaroIcon(icon, null, size = 18.dp, tint = statusInk)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(info.title, Modifier.align(Alignment.CenterVertically),
+                    style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+                Box(Modifier.align(Alignment.CenterVertically)) {
+                    StatusPill(info.statusLabel, tone, statusInk)
+                }
+            }
+            Text("${info.readScope} · ${info.writeScope}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant.readable(colors, visuals.isDark))
+            info.reauthHint?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant.readable(colors, visuals.isDark))
+            }
+        }
     }
 }
 

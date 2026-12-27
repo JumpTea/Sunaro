@@ -36,7 +36,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.R
+import io.sunaro.app.core.world.NodeKind
+import io.sunaro.app.core.world.hasDuplicateNameIn
+import io.sunaro.app.core.world.isOfflineOrUnavailable
+import io.sunaro.app.core.world.protocolDisplayName
 import io.sunaro.app.core.world.quickVerb
+import io.sunaro.app.core.world.sanitizeForDisplay
+import io.sunaro.app.core.world.stateDisplayLabel
 import io.sunaro.app.core.world.WorldProtocol
 import io.sunaro.app.ui.panels.HairlineDivider
 import io.sunaro.app.ui.panels.PillButton
@@ -89,6 +95,12 @@ fun WorldSettingsSection(vm: SunaroViewModel) {
     }
 
     SectionTitle(stringResource(R.string.section_world))
+    Text(
+        text = "权限范围：可读设备状态 · 灯光/开关/场景需逐次确认（不支持门锁与安防）",
+        style = MaterialTheme.typography.bodySmall,
+        color = visuals.muted,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+    )
     HomeConnection(vm)
     var advanced by rememberSaveable { mutableStateOf(false) }
     SettingsGroupCard {
@@ -209,14 +221,9 @@ fun WorldSettingsSection(vm: SunaroViewModel) {
             )
         }
 
-        nodes.take(6).forEach { node ->
-            val protocolLabel = when (node.protocol) {
-                WorldProtocol.HOME_ASSISTANT -> "Home Assistant"
-                WorldProtocol.MQTT -> "MQTT"
-                WorldProtocol.WEBHOOK -> "Webhook"
-                WorldProtocol.BLE -> "蓝牙"
-                WorldProtocol.NFC -> "NFC"
-            }
+        nodes.take(12).forEach { node ->
+            val protocolLabel = node.protocolDisplayName()
+            val duplicateSuffix = if (node.hasDuplicateNameIn(nodes)) " · 同名设备" else ""
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -226,23 +233,34 @@ fun WorldSettingsSection(vm: SunaroViewModel) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = node.name,
+                        text = node.name.sanitizeForDisplay(),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "$protocolLabel · ${node.id}",
+                        text = "$protocolLabel · ${node.id.sanitizeForDisplay()} · ${node.stateDisplayLabel()}$duplicateSuffix",
                         style = MaterialTheme.typography.labelSmall,
                         color = visuals.muted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                node.quickVerb()?.let { verb ->
+                val verb = node.quickVerb()
+                if (verb != null) {
                     PillButton(text = stringResource(R.string.action_trigger_node),
                         onClick = { vm.triggerWorldNode(node, verb) })
+                } else {
+                    Text(
+                        text = when {
+                            node.isOfflineOrUnavailable() -> "离线"
+                            node.kind == NodeKind.SENSOR -> "只读"
+                            else -> "不可控"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = visuals.muted
+                    )
                 }
             }
         }

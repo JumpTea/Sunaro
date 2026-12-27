@@ -128,6 +128,34 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                     .add(io.sunaro.app.core.brain.NativeProfile("sample-b", "笔记", config))
             })
         }
+        if (interaction == "homeConnector") {
+            val adapter = object : io.sunaro.app.core.world.WorldAdapter {
+                override val id = "ha"
+                override val protocol = io.sunaro.app.core.world.WorldProtocol.HOME_ASSISTANT
+                private val state = java.util.concurrent.ConcurrentHashMap<String, io.sunaro.app.core.world.PhysicalNode>().apply {
+                    listOf(
+                        io.sunaro.app.core.world.PhysicalNode("light.desk_left", "ha", protocol, io.sunaro.app.core.world.NodeKind.LIGHT, "台灯", mapOf("state" to "on"), 7L),
+                        io.sunaro.app.core.world.PhysicalNode("light.desk_right", "ha", protocol, io.sunaro.app.core.world.NodeKind.LIGHT, "台灯", mapOf("state" to "off"), 7L),
+                        io.sunaro.app.core.world.PhysicalNode("light.bedroom", "ha", protocol, io.sunaro.app.core.world.NodeKind.LIGHT, "卧室灯", mapOf("state" to "unavailable"), 7L),
+                        io.sunaro.app.core.world.PhysicalNode("switch.study_fan", "ha", protocol, io.sunaro.app.core.world.NodeKind.SWITCH, "书房风扇", mapOf("state" to "off"), 7L),
+                        io.sunaro.app.core.world.PhysicalNode("switch.humidifier_1", "ha", protocol, io.sunaro.app.core.world.NodeKind.SWITCH, "加湿器", mapOf("state" to "off"), 7L),
+                        io.sunaro.app.core.world.PhysicalNode("switch.humidifier_2", "ha", protocol, io.sunaro.app.core.world.NodeKind.SWITCH, "加湿器", mapOf("state" to "on"), 7L),
+                        io.sunaro.app.core.world.PhysicalNode("switch.broken_plug", "ha", protocol, io.sunaro.app.core.world.NodeKind.SWITCH, "故障插座", mapOf("state" to "off"), 7L)
+                    ).forEach { put(it.id, it) }
+                }
+                override suspend fun discover() = state.values.sortedBy { it.id }
+                override suspend fun perform(action: io.sunaro.app.core.world.WorldAction): io.sunaro.app.core.actuator.ActuatorResult {
+                    if (action.nodeId == "light.bedroom") return io.sunaro.app.core.actuator.ActuatorResult.Unavailable("设备离线")
+                    if (action.nodeId == "switch.broken_plug") return io.sunaro.app.core.actuator.ActuatorResult.Failed("设备未响应")
+                    val current = state[action.nodeId] ?: return io.sunaro.app.core.actuator.ActuatorResult.Unavailable("未找到设备")
+                    val next = if (action.verb == "on") "on" else if (action.verb == "off") "off" else current.state["state"].orEmpty()
+                    state[action.nodeId] = current.copy(state = current.state + ("state" to next))
+                    return io.sunaro.app.core.actuator.ActuatorResult.Done("已发送")
+                }
+            }
+            core.world.register(adapter)
+            runBlocking { core.world.refreshNodes() }
+        }
         if (interaction == "homeVoice" || interaction == "smartHome") {
             // The fixture exercises only the offline demo, never a configured home or model.
             check(core.world.nodes.value.isEmpty() && !core.world.homeEnabled && core.world.defaultLamp == null)
@@ -249,7 +277,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         }
         val letters = interaction == null || interaction in setOf(
             "compact", "brief", "agent", "natural", "quick", "dot", "chat", "stop", "tools",
-            "compose", "long", "arrival", "wave", "file", "smartHome", "meeting", "meetingChange", "followups", "capture", "agendaNote", "chainSlot"
+            "compose", "long", "arrival", "wave", "file", "smartHome", "homeConnector", "meeting", "meetingChange", "followups", "capture", "agendaNote", "chainSlot"
         )
         val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
         val decor = activity.window.decorView

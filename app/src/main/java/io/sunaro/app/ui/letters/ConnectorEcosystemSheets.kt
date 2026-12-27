@@ -16,6 +16,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.core.connectors.ConnectorHubOverview
+import io.sunaro.app.core.connectors.ConnectorScopes
 import io.sunaro.app.core.connectors.McpServerTile
 import io.sunaro.app.core.connectors.NimConnectorHub
 import io.sunaro.app.core.connectors.OAuthAppTile
@@ -57,9 +58,19 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
     var clientId by remember(app.id) { mutableStateOf("") }
     var error by remember(app.id) { mutableStateOf<String?>(null) }
     var saved by remember(app.id) { mutableStateOf(false) }
+    val scope = remember(app) { ConnectorScopes.oauthScope(app) }
     SunaroSheet(app.displayName, dismiss) {
         PreferenceGroup("连接状态") {
-            PreferenceDetail(SunaroIcons.Link, app.connectionLabel(), app.statusDetail)
+            PreferenceDetail(SunaroIcons.Link, scope.statusLabel, app.statusDetail)
+        }
+        PreferenceGroup("权限与授权范围") {
+            PreferenceDetail(SunaroIcons.Search, "读取范围", scope.readScope)
+            PreferenceDetail(SunaroIcons.Note, "写入范围", scope.writeScope)
+            PreferenceDetail(
+                SunaroIcons.Link,
+                "授权状态",
+                scope.reauthHint ?: "默认仅申请最小只读范围；写入操作需逐项审批。"
+            )
         }
         if (connector == null) {
             ConnectorError("暂时无法读取官方配置，请稍后重试。")

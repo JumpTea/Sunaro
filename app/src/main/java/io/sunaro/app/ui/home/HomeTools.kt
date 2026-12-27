@@ -235,12 +235,22 @@ internal fun LightChoices(
     }
     val action = stringResource(if (request.operation == LampOperation.ON) R.string.house_on else R.string.house_off)
     val current = remember(nodes) { nodes.toSet() }
+    val hasDuplicates = remember(request) {
+        request.options.groupingBy { it.name.trim().lowercase() }.eachCount().values.any { it > 1 }
+    }
     val choices = remember(request, filter) {
         val term = filter.trim()
         request.options.filter { it.name.contains(term, true) || it.id.contains(term, true) }
     }
     var limit by remember(request, filter) { mutableIntStateOf(8) }
     Text(stringResource(R.string.house_pick, action), style = MaterialTheme.typography.bodyMedium)
+    if (hasDuplicates) {
+        Text(
+            "发现同名灯具，请核对下方协议、设备 ID 与当前状态后再选择。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+    }
     val eligible = remember(request, nodes) {
         if (request.allowDefault) request.options.filter { it.eligibleForDefault(nodes) }.toSet() else emptySet()
     }
@@ -268,8 +278,8 @@ internal fun LightChoices(
             modifier = Modifier.fillMaxWidth(), shape = SunaroRadius.Md,
             contentPadding = PaddingValues(SunaroSpace.md)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
-                Text(stringResource(R.string.house_action, action, node.name), style = MaterialTheme.typography.titleSmall)
-                Text("${node.adapterId} · ${node.id}", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.house_action, action, node.name.sanitizeForDisplay()), style = MaterialTheme.typography.titleSmall)
+                Text("${node.protocolDisplayName()} · ${node.id.sanitizeForDisplay()} · 当前${node.stateDisplayLabel()}", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

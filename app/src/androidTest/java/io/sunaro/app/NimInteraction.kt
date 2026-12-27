@@ -828,6 +828,99 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     shot("open-home")
                     check(sent.isEmpty())
                 }
+                "homeConnector" -> {
+                    say("查看家居设备")
+                    waitFor("devices listed") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("非实时状态") && all.contains("light.desk_left") &&
+                            all.contains("light.desk_right") && all.contains("同名设备") &&
+                            all.contains("离线不可用")
+                    }
+                    shot("home-devices")
+
+                    type("打开台灯")
+                    tap(activity.getString(R.string.action_send))
+                    node("确认灯光操作")
+                    waitFor("duplicate light notice") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("发现同名灯具") && all.contains("light.desk_left") &&
+                            all.contains("light.desk_right") && all.contains("当前已关闭")
+                    }
+                    shot("home-duplicate-lights")
+                    var rightLamp: Node? = null
+                    waitFor("right lamp option") {
+                        rightLamp = nodes().firstOrNull { it.text?.toString()?.contains("light.desk_right") == true }
+                        rightLamp != null
+                    }
+                    val rightRect = checkNotNull(rightLamp).rect()
+                    gesture(rightRect.centerX(), rightRect.centerY(), rightRect.centerY())
+                    waitFor("right lamp confirmed") {
+                        nodes().any { it.text?.toString()?.contains("设备报告已开启") == true }
+                    }
+
+                    say("打开卧室灯")
+                    waitFor("offline light refused") {
+                        nodes().any {
+                            val t = it.text?.toString().orEmpty()
+                            t.contains("离线") && t.contains("未执行操作")
+                        }
+                    }
+
+                    say("打开加湿器")
+                    waitFor("duplicate switch refused") {
+                        nodes().any {
+                            val t = it.text?.toString().orEmpty()
+                            t.contains("发现多台同名设备") && t.contains("switch.humidifier_1") &&
+                                t.contains("switch.humidifier_2")
+                        }
+                    }
+                    shot("home-duplicate-switch")
+
+                    type("打开书房风扇")
+                    tap(activity.getString(R.string.action_send))
+                    node("确认智能家居操作")
+                    tap("确认")
+                    waitFor("fan confirmed") {
+                        nodes().any { it.text?.toString()?.contains("书房风扇") == true && it.text?.toString()?.contains("设备报告已开启") == true }
+                    }
+
+                    type("打开故障插座")
+                    tap(activity.getString(R.string.action_send))
+                    node("确认智能家居操作")
+                    tap("确认")
+                    waitFor("plug failure explicit") {
+                        nodes().any {
+                            val t = it.text?.toString().orEmpty()
+                            t.contains("失败") && t.contains("设备未响应") && t.contains("未确认变更")
+                        }
+                    }
+                    shot("home-failure")
+
+                    tap("应用")
+                    waitFor("connector scopes") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("能读：") && all.contains("能写：") &&
+                            all.contains("日历") && all.contains("智能家居") && all.contains("部分离线")
+                    }
+                    shot("connector-scopes")
+
+                    repeat(6) {
+                        if (find("飞书 / Lark") == null) bottom()
+                    }
+                    var feishu: Node? = null
+                    waitFor("feishu row") {
+                        feishu = nodes().firstOrNull { it.text?.toString()?.contains("飞书 / Lark") == true }
+                        feishu != null
+                    }
+                    val feishuRect = checkNotNull(feishu).rect()
+                    gesture(feishuRect.centerX(), feishuRect.centerY(), feishuRect.centerY())
+                    waitFor("oauth scope detail") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("权限与授权范围") && all.contains("读取范围") && all.contains("写入范围")
+                    }
+                    shot("oauth-scope-detail")
+                    check(sent.isEmpty())
+                }
                 "brief" -> {
                     node("今天有什么要处理？")
                     shot("landing")

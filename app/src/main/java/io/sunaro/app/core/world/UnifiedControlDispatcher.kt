@@ -286,9 +286,11 @@ class UnifiedControlDispatcher(
                     ActionCommand("world:$adapterId", action.verb.ifBlank { "toggle" }, target.dispatchParams())
                 )
                 habitLog.record(HabitKind.WORLD_ACTION, "world:$adapterId", "控制设备")
-                if (target.isAvailableLamp() && res is ActuatorResult.Done) {
-                    target.reportedLightResult(action.verb, worldHub.refreshNodes())
-                } else formatResult(target.name, res)
+                if (res is ActuatorResult.Done && target.protocol == WorldProtocol.HOME_ASSISTANT) {
+                    val refreshed = worldHub.refreshNodes()
+                    if (target.isAvailableLamp()) target.reportedLightResult(action.verb, refreshed)
+                    else target.reportedDeviceResult(action.verb, refreshed, res.message)
+                } else formatResult(target.name.sanitizeForDisplay(), res)
             }
             else -> null
         }
@@ -317,9 +319,9 @@ class UnifiedControlDispatcher(
     }
 
     private fun formatResult(label: String, result: ActuatorResult): String = when (result) {
-        is ActuatorResult.Done -> "$label：${result.message}"
-        is ActuatorResult.Failed -> "$label 失败：${result.error}"
-        is ActuatorResult.Unavailable -> "$label 暂不可用：${result.reason}"
+        is ActuatorResult.Done -> "$label：${result.message.sanitizeForDisplay()}"
+        is ActuatorResult.Failed -> "$label 失败：${result.error.sanitizeForDisplay()}（未确认变更）"
+        is ActuatorResult.Unavailable -> "$label 暂不可用：${result.reason.sanitizeForDisplay()}（未执行）"
         is ActuatorResult.NeedsPermission -> "$label 需要授予对应系统权限"
     }
 

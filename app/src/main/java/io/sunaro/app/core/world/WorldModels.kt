@@ -89,6 +89,32 @@ internal fun CharSequence.sanitizeForDisplay(): String {
     return out.toString()
 }
 
+fun PhysicalNode.protocolDisplayName(): String = when (protocol) {
+    WorldProtocol.HOME_ASSISTANT -> "Home Assistant"
+    WorldProtocol.MQTT -> "MQTT"
+    WorldProtocol.WEBHOOK -> "Webhook"
+    WorldProtocol.BLE -> "蓝牙"
+    WorldProtocol.NFC -> "NFC"
+}
+
+fun PhysicalNode.stateDisplayLabel(): String = when (val reported = state["state"]) {
+    "on" -> "已开启"
+    "off" -> "已关闭"
+    "unavailable" -> "离线不可用"
+    "unknown" -> "状态未知"
+    null, "" -> when (kind) {
+        NodeKind.SCENE -> "场景"
+        NodeKind.SENSOR -> "只读"
+        else -> "状态未知"
+    }
+    else -> reported.sanitizeForDisplay().take(24)
+}
+
+fun PhysicalNode.isOfflineOrUnavailable(): Boolean = state["state"] in setOf("unavailable", "unknown")
+
+fun PhysicalNode.hasDuplicateNameIn(nodes: List<PhysicalNode>): Boolean =
+    nodes.count { it.name.trim().equals(name.trim(), ignoreCase = true) } > 1
+
 fun PhysicalNode.reportedLightResult(verb: String, discovered: List<PhysicalNode>): String {
     val current = discovered.singleOrNull { it.adapterId == adapterId && it.id == id && it.connection == connection }
     val expected = when (verb) {
@@ -101,10 +127,56 @@ fun PhysicalNode.reportedLightResult(verb: String, discovered: List<PhysicalNode
         else -> null
     }
     val safeName = name.sanitizeForDisplay()
-    return if (expected != null && current?.state?.get("state") == expected) {
-        "$safeName · 设备报告${if (expected == "on") "已开启" else "已关闭"}"
-    } else {
-        "$safeName · 请求已接收，尚未确认灯光状态。"
+    return when {
+        expected != null && current?.state?.get("state") == expected ->
+            "$safeName · 设备报告${if (expected == "on") "已开启" else "已关闭"}"
+        current?.state?.get("state") == "unavailable" ->
+            "$safeName · 请求已接收，但刷新后设备显示离线不可用，尚未确认灯光状态。"
+        current == null ->
+            "$safeName · 请求已接收，但刷新后未找到设备，尚未确认灯光状态。"
+        else ->
+            "$safeName · 请求已接收，尚未确认灯光状态。"
+    }
+}
+
+fun PhysicalNode.reportedDeviceResult(
+    verb: String,
+    discovered: List<PhysicalNode>,
+    fallbackMessage: String = ""
+): String {
+    val safeName = name.sanitizeForDisplay()
+    return when {
+        protocol == WorldProtocol.HOME_ASSISTANT && kind == NodeKind.SWITCH -> {
+            val current = discovered.singleOrNull {
+                it.adapterId == adapterId && it.id == id && it.connection == connection
+            }
+            val expected = when (verb) {
+                "on", "off" -> verb
+                "toggle" -> when (state["state"]) {
+                    "on" -> "off"
+                    "off" -> "on"
+                    else -> null
+                }
+                else -> null
+            }
+            when {
+                expected != null && current?.state?.get("state") == expected ->
+                    "$safeName · 设备报告${if (expected == "on") "已开启" else "已关闭"}"
+                current?.state?.get("state") == "unavailable" ->
+                    "$safeName · 请求已接收，但刷新后设备显示离线不可用，尚未确认设备状态。"
+                current == null ->
+                    "$safeName · 请求已接收，但刷新后未找到该设备，尚未确认设备状态。"
+                else ->
+                    "$safeName · 请求已接收，尚未确认设备状态。"
+            }
+        }
+        kind == NodeKind.SCENE ->
+            "$safeName · 场景请求已发出（场景无开关状态回读，请以实际设备为准）"
+        else -> {
+            val clean = fallbackMessage.sanitizeForDisplay()
+                .ifBlank { "请求已发出，协议不支持状态回读，请以设备实际状态为准。" }
+            "$safeName · $clean"
+        }
     }
 }
 

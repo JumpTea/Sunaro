@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import io.sunaro.app.core.mail.localResult
 import io.sunaro.app.core.connectors.NimHome
+import io.sunaro.app.core.world.homeAssistantMessage
 import io.sunaro.app.core.connectors.NimConnectorCommands
 import io.sunaro.app.core.mail.HomeMailRequest
 import io.sunaro.app.core.mail.CaptureCommand
@@ -320,8 +321,14 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         }
         val answer = when (command) {
             NimHome.Manage -> { manageHome = true; return }
-            NimHome.ListDevices -> io.sunaro.app.core.mail.NimPlan.Devices.localResult(box) { devices.map { it.name } }
-            NimHome.Missing -> "没找到可用的灯。可以在「应用 → 智能家居」连接或刷新设备。"
+            NimHome.ListDevices -> {
+                val list = io.sunaro.app.core.mail.NimPlan.Devices.localResult(box) { NimHome.describeDevices(devices) }
+                val issue = discovery.homeAssistantMessage()
+                if (issue != null && devices.isNotEmpty()) "$list\n连接提示：$issue"
+                else if (issue != null) "$list\n$issue"
+                else list
+            }
+            NimHome.Missing -> NimHome.missingLightsNotice(words, devices, discovery)
             is NimHome.Lights, is NimHome.Device -> {
                 homeRequest = words to command
                 return
@@ -398,11 +405,21 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     LaunchedEffect(initialQuery) {
         if (initialQuery != null) {
             val home = NimHome.parse(initialQuery, vm.worldNodes.value)
+            val homeIssue = if (home == null && !connector.editing) {
+                NimHome.issueNotice(initialQuery, vm.worldNodes.value, discovery)
+            } else null
             if (CaptureCommand.parse(initialQuery) != null) connector.accept(initialQuery, null)
             else if (NimConnectorCommands.isTaskQuery(initialQuery)) taskQuery(initialQuery)
             else if (home != null) handleHome(initialQuery, home)
+            else if (homeIssue != null) {
+                feedback = ConnectorChat.Turn(
+                    initialQuery,
+                    if (box.paused) "Nim 已暂停，恢复后再操作设备。" else homeIssue,
+                    System.currentTimeMillis()
+                )
+            }
             else connector.accept(initialQuery, HomeMailRequest.nim(initialQuery), initialIntent) { action ->
-                action.localResult(box) { vm.worldNodes.value.map { it.name } }
+                action.localResult(box) { NimHome.describeDevices(vm.worldNodes.value) }
             }
             consumed()
         }
@@ -426,12 +443,14 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(
                 androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
         } else connector.accept(text, HomeMailRequest.nim(text)) { action ->
-            action.localResult(box) { vm.worldNodes.value.map { it.name } }
+            action.localResult(box) { NimHome.describeDevices(vm.worldNodes.value) }
         }
     }
+    val worldCfg by vm.worldConfig.collectAsStateWithLifecycle()
     if (discover) ConnectedApps(connector, canStart, { discover = false }, ::startApp,
         { draft = it; discover = false }, { discover = false; center = true },
-        { discover = false; options = true }, hub = vm.core.connectorHub, homeDevices = devices.size)
+        { discover = false; options = true }, hub = vm.core.connectorHub, homeDevices = devices.size,
+        homeEnabled = worldCfg.homeAssistant.enabled, homeNodes = devices, homeDiscovery = discovery)
     var conversation by remember { mutableStateOf(false) }
     var collapsed by remember { mutableStateOf(false) }
     if (voiceMenu) VoiceMessageSheet({ voiceMenu = false }, {
@@ -779,6 +798,15 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         }
                         return@LetterComposer
                     }
+                    val homeIssue = if (!connector.editing) NimHome.issueNotice(text, vm.worldNodes.value, discovery) else null
+                    if (homeIssue != null) {
+                        if (box.paused) respondHere("Nim 已暂停，恢复后再操作设备。")
+                        else {
+                            consume()
+                            feedback = ConnectorChat.Turn(text, homeIssue, System.currentTimeMillis())
+                        }
+                        return@LetterComposer
+                    }
                     val connectorCmd = io.sunaro.app.core.connectors.NimConnectorCommands.parse(text)
                     if (connectorCmd != null && !connector.editing) {
                         val ov = connectorHub.overview.value
@@ -927,15 +955,25 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             }, { words, intent ->
                 val task = intent?.errand(words)
                 val home = NimHome.parse(words, vm.worldNodes.value)
+                val homeIssue = if (home == null && !connector.editing) {
+                    NimHome.issueNotice(words, vm.worldNodes.value, discovery)
+                } else null
                 if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
                     io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(words) != null
                 ) connector.accept(words, null)
                 else if (CaptureCommand.parse(words) != null) connector.accept(words, null)
                 else if (NimConnectorCommands.isTaskQuery(words)) taskQuery(words)
                 else if (home != null) handleHome(words, home)
+                else if (homeIssue != null) {
+                    feedback = ConnectorChat.Turn(
+                        words,
+                        if (box.paused) "Nim 已暂停，恢复后再操作设备。" else homeIssue,
+                        System.currentTimeMillis()
+                    )
+                }
                 else if (task != null) quick(task)
                 else connector.accept(words, HomeMailRequest.nim(words), intent) { action ->
-                    action.localResult(box) { vm.worldNodes.value.map { it.name } }
+                    action.localResult(box) { NimHome.describeDevices(vm.worldNodes.value) }
                 }
             }, onEditInText = { text ->
                 draft = text

@@ -38,7 +38,8 @@ data class OAuthAppTile(
     val approvalCount: Int,
     val consoleUrl: String,
     val documentationUrl: String,
-    val setupNotes: List<String>
+    val setupNotes: List<String>,
+    val needsReauth: Boolean = false
 )
 
 data class McpServerTile(
@@ -291,7 +292,8 @@ class NimConnectorHub(
         return OAuthAppTile(
             app.id, app.displayName, app.provider, app.summary, setup.state, session.connected, label,
             if (session.status == OAuthSessionStatus.DISCONNECTED) setup.message else "${app.displayName}：$label",
-            app.readOnlyActions.size, app.approvalActions.size, app.consoleUrl, app.documentationUrl, app.setupNotes
+            app.readOnlyActions.size, app.approvalActions.size, app.consoleUrl, app.documentationUrl, app.setupNotes,
+            needsReauth = session.status == OAuthSessionStatus.EXPIRED
         )
     }
 

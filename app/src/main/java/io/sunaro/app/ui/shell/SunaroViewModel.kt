@@ -42,7 +42,9 @@ import io.sunaro.app.core.world.NfcTagBinding
 import io.sunaro.app.core.world.PhysicalNode
 import io.sunaro.app.core.world.isAvailableLamp
 import io.sunaro.app.core.world.dispatchParams
+import io.sunaro.app.core.world.reportedDeviceResult
 import io.sunaro.app.core.world.reportedLightResult
+import io.sunaro.app.core.world.sanitizeForDisplay
 import io.sunaro.app.core.world.WorldConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -378,17 +380,16 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
                     args = node.dispatchParams()
                 )
             )
-            if (res is ActuatorResult.Done && node.isAvailableLamp()) {
-                _statusBanner.value = node.reportedLightResult(verb, core.world.refreshNodes())
+            if (res is ActuatorResult.Done && node.protocol == io.sunaro.app.core.world.WorldProtocol.HOME_ASSISTANT) {
+                val refreshed = core.world.refreshNodes()
+                _statusBanner.value = if (node.isAvailableLamp()) node.reportedLightResult(verb, refreshed)
+                    else node.reportedDeviceResult(verb, refreshed, res.message)
                 return@launch
             }
-            if (res is ActuatorResult.Done && node.protocol == io.sunaro.app.core.world.WorldProtocol.HOME_ASSISTANT) {
-                refreshWorldNodes()
-            }
             _statusBanner.value = when (res) {
-                is ActuatorResult.Done -> res.message
-                is ActuatorResult.Failed -> res.error
-                is ActuatorResult.Unavailable -> res.reason
+                is ActuatorResult.Done -> res.message.sanitizeForDisplay()
+                is ActuatorResult.Failed -> "${node.name.sanitizeForDisplay()} 失败：${res.error.sanitizeForDisplay()}（未确认变更）"
+                is ActuatorResult.Unavailable -> "${node.name.sanitizeForDisplay()} 暂不可用：${res.reason.sanitizeForDisplay()}（未执行）"
                 is ActuatorResult.NeedsPermission -> "需要开启对应系统权限"
             }
         }
