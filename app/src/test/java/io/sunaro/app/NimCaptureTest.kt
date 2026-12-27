@@ -461,4 +461,31 @@ class NimCaptureTest {
         assertNull(c.capture)
         assertTrue(c.history.isEmpty())
     }
+
+    @Test fun privateCaptureAndMailCommandsNeverCrossIntoModelOrPersonaPrompts() = runBlocking {
+        val sensitive = listOf(
+            "记笔记：周五和团队确认预算",
+            "把第二封邮件存成笔记",
+            "把没完成的事存成笔记",
+            "把第二封里的待办列出来，再给第一项找明天下午半小时",
+            "不要上传这段内容",
+            "验证码 123456"
+        )
+        for (input in sensitive) {
+            assertTrue(input, AgentIntent.privateTurn(input))
+            assertNull(input, AgentIntent.modelText(input, HomeMailRequest.nim(input)))
+            assertFalse(input, AgentIntent.shareable(input))
+        }
+        val c = chat()
+        c.say("查信")
+        assertTrue(c.privateFollowUp("把第二封邮件存成笔记"))
+        assertTrue(c.privateFollowUp("把没完成的事存成笔记"))
+        c.say("把第一封邮件存为笔记")
+        assertNotNull(c.capture)
+        c.stopForBackground()
+        assertNull(c.capture)
+        assertTrue(c.rows.isEmpty())
+        assertNull(c.body)
+        assertFalse(c.active)
+    }
 }

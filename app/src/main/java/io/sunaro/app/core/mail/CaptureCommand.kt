@@ -54,7 +54,7 @@ internal class CaptureCommand private constructor(
         private val toList = Regex("""(?:$TASKS)?(?:$SAVE|列成|生成)(?:一?[个份张])?$TASKS""")
         private val tasks = Regex(TASKS)
         private val extract = Regex("""(?:(?:提取|整理|列出|找出)(?:一下)?$TASKS|$TASKS(?:列出来|整理一下|提取出来))""")
-        private val destination = Regex("""^(?:内容|正文|原文)?(?:$SAVE|整理|提取|$TASKS).*?(?:笔记|待办|清单|行动项)""")
+        private val destination = Regex("""^(?:内容|正文|原文)?(?:$SAVE|整理|提取|$TASKS).*?(?:笔记|待办|清单|行动项|空档|空闲|安排|小时|分钟|时间)""")
         private val noteKeyword = Regex("""笔记""")
 
         fun parse(input: String): CaptureCommand? {

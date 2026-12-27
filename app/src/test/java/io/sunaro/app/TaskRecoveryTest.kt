@@ -131,6 +131,27 @@ class TaskRecoveryTest {
         assertEquals(TaskBoard.AgendaNoteSave.Stale, board.saveAgendaNote(emptyList()) { error("empty") })
     }
 
+    @Test fun handledAndOfflineTasksNeverScheduleBackgroundWorkAndExpiredMeetingsDropOnRestore() = runBlocking {
+        val handledReminder = AgentTaskState("已处理", TaskKind.REMINDER, time + 60_000L, handled = true)
+        val offlineReminder = AgentTaskState("离线", TaskKind.REMINDER, time + 60_000L, offline = true)
+        val handledChecklist = AgentTaskState("已完成清单", TaskKind.CHECKLIST, time - 60_000L,
+            phase = TaskPhase.DONE, latestReportAt = time - 30_000L, handled = true, checklistCheckAt = time + 60_000L)
+        val offlineChecklist = handledChecklist.copy(handled = false, offline = true)
+        assertEquals(0L, handledReminder.scheduledWork)
+        assertEquals(0L, offlineReminder.scheduledWork)
+        assertEquals(0L, handledChecklist.scheduledWork)
+        assertEquals(0L, offlineChecklist.scheduledWork)
+
+        val validMeeting = PendingMeeting("项目例会", time + 2 * 3_600_000L, 15, time)
+        assertTrue(validMeeting.valid(time))
+        assertFalse(validMeeting.valid(validMeeting.expires))
+        assertFalse(validMeeting.valid(time - 1L))
+        mail = mail.copy(tasks = listOf(handledReminder, offlineReminder), meeting = validMeeting)
+        val board = board()
+        board.restore()
+        assertTrue(pending.isEmpty())
+    }
+
     @Test fun reviewedScreenshotTextBecomesOneLocalChecklistAcrossRestart() = runBlocking {
         val pages = listOf("□ 核对清单\n- [x] 已完成", "待办：确认⽇期\n□ 核对清单")
         val selected = ToolPlan.checklist(pages.joinToString("\n") { VisualMaterial.readingText(it) })

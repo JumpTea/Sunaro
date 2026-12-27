@@ -124,7 +124,7 @@ internal fun HomeScreen(
     // Capture this composition's ID. An old IME event must never read the next session's ID.
     val session = vm.activeSessionId.collectAsStateWithLifecycle().value
     val temporary = session.isTemporaryChat
-    var inlineMail by remember(session, settings.persona) { mutableStateOf<Pair<String, AgentIntent?>?>(null) }
+    var inlineMail by remember(session, settings.persona, settings.brain) { mutableStateOf<Pair<String, AgentIntent?>?>(null) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         inlineMail = null
     }
@@ -413,8 +413,6 @@ internal fun HomeScreen(
                     onSend = { text ->
                         if (attachments.loading) return@InputBar false
                         if (attachments.item != null) return@InputBar attachments.submit(vm, text)
-                        if (settings.persona == io.sunaro.app.core.brain.HomePersona.CARD)
-                            return@InputBar vm.sendDraft(session, text)
                         io.sunaro.app.core.mail.CaptureCommand.parse(text)?.let { command ->
                             if (interpreting != null || vm.activeSessionId.value != session || vm.busy.value)
                                 return@InputBar false
@@ -434,6 +432,19 @@ internal fun HomeScreen(
                         val localMail = io.sunaro.app.core.mail.HomeMailRequest.nim(text)
                         val connectMail = text.trim().takeIf { it in connectMailCommands }
                         val taskQuery = io.sunaro.app.core.connectors.NimConnectorCommands.isTaskQuery(text)
+                        if (settings.persona == io.sunaro.app.core.brain.HomePersona.CARD) {
+                            if (localMail != null || connectMail != null || taskQuery) {
+                                vm.showBanner(context.getString(R.string.home_mail_personal))
+                                return@InputBar false
+                            }
+                            if ((vm.core.brain.usesAccountForChat() || vm.brainMode.value == BrainMode.CLOUD) &&
+                                AgentIntent.privateTurn(text)
+                            ) {
+                                vm.showBanner("这段内容留在本机，输入已保留。")
+                                return@InputBar false
+                            }
+                            return@InputBar vm.sendDraft(session, text)
+                        }
                         val excerpt = MessageBrief.fromHome(text)
                         val personal = excerpt == null && canViewAgenda && !vm.core.conversation.isolated
                         val online = vm.core.brain.usesAccountForChat() || vm.brainMode.value == BrainMode.CLOUD
@@ -540,7 +551,7 @@ internal fun HomeScreen(
                                     errand = vm.homeDrafts[session] to request
                                     false
                                 }
-                                online && !temporary && AgentIntent.privateTurn(text) -> {
+                                online && AgentIntent.privateTurn(text) -> {
                                     vm.showBanner("这段内容留在本机，输入已保留。")
                                     false
                                 }

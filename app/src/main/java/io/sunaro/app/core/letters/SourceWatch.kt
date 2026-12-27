@@ -62,10 +62,11 @@ internal fun AgentTaskState.stopWatch(time: Long, event: TaskEvent): AgentTaskSt
 
 internal val AgentTaskState.scheduledWork: Long
     get() = when {
+        offline || handled -> 0L
         runnable -> due
         phase == TaskPhase.DONE && kind == TaskKind.CHECKLIST && checklistCheckAt > 0 -> checklistCheckAt
         phase == TaskPhase.DONE && watch?.waiting == true -> watch.due
-        else -> 0
+        else -> 0L
     }
 
 /** A limited public version check never calls a model or changes the original report. */
