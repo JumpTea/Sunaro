@@ -110,6 +110,14 @@ class NimRoutineTrustTest {
         val t1 = NimRoutines.dryRun(r, Mailbox(), now, tier = 1)
         assertEquals(1, t1.autoPreviewLines.size)
         assertEquals(3, t1.confirmStepLabels.size)
+
+        // effectiveAutoRunFor rejects paused box, paused routine, and invalid tier > 2 even for read-only steps.
+        val readStep = RoutineStep(RoutineStepKind.READ_CALENDAR)
+        assertTrue(r.effectiveAutoRunFor(readStep, now, tier = 1, boxPaused = false))
+        assertFalse(r.effectiveAutoRunFor(readStep, now, tier = 1, boxPaused = true))
+        assertFalse(r.copy(paused = true).effectiveAutoRunFor(readStep, now, tier = 1, boxPaused = false))
+        assertFalse(r.effectiveAutoRunFor(readStep, now, tier = 99, boxPaused = false))
+        assertFalse(r.effectiveAutoRunFor(readStep, now, tier = 0, boxPaused = false))
     }
 
     @Test
@@ -312,8 +320,19 @@ class NimRoutineTrustTest {
         )
         env.access = env.access.offline() // initiativeLevel stays 2, destination cleared!
         assertFalse(env.tools.canAutoExecuteStepInBackground(id, RoutineStepKind.CREATE_NOTE_DRAFT))
+        assertFalse(
+            env.tools.grantRoutineTrust(
+                routineId = id,
+                selectedStepKinds = setOf(RoutineStepKind.CONTROL_HOME_DEVICE),
+                firstConfirmedAt = env.now - 1_000L,
+                disclaimerAccepted = true
+            )
+        )
         assertEquals(1, env.tools.enforceTrustPolicy())
         assertEquals(RoutineTrustStatus.REVOKED, env.box.routines.single().trustStatus(env.now, 2, false, cloudRevoked = true))
+        val (snapPaused, snapRoutine) = env.tools.readRoutineSnapshot(id)
+        assertFalse(snapPaused)
+        assertEquals(id, snapRoutine?.id)
 
         // Access throw fails closed to Tier 0.
         val throwingTools = NimTools(
@@ -365,8 +384,16 @@ class NimRoutineTrustTest {
         assertEquals(NimRoutines.RECEIPTS_LIMIT, storedReceipts.size)
 
         val firstReceiptId = storedReceipts.first().id
+        assertTrue(env.tools.beginReceiptUndo(id, env.now, firstReceiptId))
+        // Second CAS claim must fail while UNDOING.
+        assertFalse(env.tools.beginReceiptUndo(id, env.now, firstReceiptId))
+        assertEquals(
+            RoutineRollbackState.UNDOING,
+            env.box.routines.single().history.single().receipts.first().rollbackState
+        )
         assertTrue(env.tools.markReceiptUndoResult(id, env.now, firstReceiptId, RoutineRollbackState.UNDONE, env.now + 100L))
-        // Repeated attempt must not overwrite terminal UNDONE state.
+        // Repeated attempt must not overwrite terminal UNDONE state or re-claim.
+        assertFalse(env.tools.beginReceiptUndo(id, env.now, firstReceiptId))
         assertFalse(env.tools.markReceiptUndoResult(id, env.now, firstReceiptId, RoutineRollbackState.FAILED))
         assertEquals(
             RoutineRollbackState.UNDONE,

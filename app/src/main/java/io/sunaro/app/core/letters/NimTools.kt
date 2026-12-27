@@ -261,7 +261,7 @@ internal class NimTools(
     ): Boolean = withContext(Dispatchers.IO) {
         lock.withLock {
             val box = load()
-            if (box.paused || currentRoutineTier() != 2 || !disclaimerAccepted || grantEpoch < 0L) {
+            if (box.paused || currentRoutineTier() != 2 || isCloudRevoked() || !disclaimerAccepted || grantEpoch < 0L) {
                 return@withLock false
             }
             val now = clock()
@@ -383,6 +383,44 @@ internal class NimTools(
                     )
                 } else r
             }
+            save(box.copy(routines = updated))
+        }
+    }
+
+    /** Loads persisted box state under lock so cold-start workers never read an empty default mailbox. */
+    suspend fun readRoutineSnapshot(routineId: String): Pair<Boolean, NimRoutine?> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            box.paused to box.routines.firstOrNull { it.id == routineId }?.normalized()
+        }
+    }
+
+    /** Atomically claims a PENDING receipt for undo (CAS: PENDING -> UNDOING) to prevent double-tap races. */
+    suspend fun beginReceiptUndo(
+        routineId: String,
+        runAt: Long,
+        receiptId: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            var claimed = false
+            val updated = box.routines.map { routine ->
+                if (routine.id != routineId) return@map routine
+                routine.copy(
+                    history = routine.history.map { record ->
+                        if (record.at != runAt) return@map record
+                        record.copy(
+                            receipts = record.receipts.map { receipt ->
+                                if (receipt.id != receiptId) return@map receipt
+                                if (receipt.rollbackState != RoutineRollbackState.PENDING) return@map receipt
+                                claimed = true
+                                receipt.copy(rollbackState = RoutineRollbackState.UNDOING)
+                            }
+                        )
+                    }
+                )
+            }
+            if (!claimed) return@withLock false
             save(box.copy(routines = updated))
         }
     }

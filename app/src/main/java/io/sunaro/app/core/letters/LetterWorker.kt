@@ -36,14 +36,13 @@ class LetterWorker(context: Context, params: WorkerParameters) : CoroutineWorker
      * - Never launches Activity-intent steps (OPEN_CALENDAR_DRAFT) from the background.
      */
     private suspend fun runRoutineBackground(letters: LetterBox, routineId: String) {
-        letters.tools.enforceTrustPolicy()
-        val box = letters.state.value
-        if (box.paused) return
-        val routine = box.routines.firstOrNull { it.id == routineId }?.normalized() ?: return
-        if (routine.paused) return
         val now = System.currentTimeMillis()
+        if (LetterPolicy.daytime(now) != now) return
+        letters.tools.enforceTrustPolicy()
+        val (boxPaused, routine) = letters.tools.readRoutineSnapshot(routineId)
+        if (boxPaused || routine == null || routine.paused) return
         val tier = letters.tools.currentRoutineTier()
-        if (tier <= 0) return
+        if (tier !in 1..2) return
         val receipts = mutableListOf<RoutineActionReceipt>()
         var autoCount = 0
         var trustedCount = 0

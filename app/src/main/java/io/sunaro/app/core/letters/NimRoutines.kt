@@ -304,7 +304,7 @@ internal data class NimRoutine(
         boxPaused: Boolean,
         cloudRevoked: Boolean = false
     ): Boolean {
-        if (tier <= 0) return false
+        if (boxPaused || paused || tier !in 1..2) return false
         val normalizedStep = step.normalized()
         if (normalizedStep.effectiveAutoRun) return true
         if (tier < 2 || cloudRevoked) return false

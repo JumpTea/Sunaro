@@ -233,8 +233,8 @@ internal fun RoutinePanel(vm: SunaroViewModel, close: () -> Unit) {
                                 at = runNow,
                                 mode = RoutineRunMode.DRY_RUN,
                                 summary = report.summaryLine,
-                                autoSteps = routine.autoSteps.size,
-                                confirmationSteps = routine.confirmSteps.size,
+                                autoSteps = (report.autoPreviewLines.size - report.trustedAutoCount).coerceAtLeast(0),
+                                confirmationSteps = report.confirmStepLabels.size,
                                 pausedBlocked = routine.paused,
                                 tierAtRun = tier,
                                 trustedAutoSteps = report.trustedAutoCount
@@ -243,7 +243,7 @@ internal fun RoutinePanel(vm: SunaroViewModel, close: () -> Unit) {
                         }) {
                             Text("试跑")
                         }
-                        if (hasWriteSteps && tier == 2 && !box.paused && !routine.paused) {
+                        if (hasWriteSteps && tier == 2 && !cloudRevoked && !box.paused && !routine.paused) {
                             TextButton(onClick = {
                                 tap()
                                 if (trustFlowRoutineId == routine.id) {
@@ -380,6 +380,7 @@ internal fun RoutinePanel(vm: SunaroViewModel, close: () -> Unit) {
                                             enabled = selectedTrustKinds.isNotEmpty() &&
                                                 disclaimerAccepted &&
                                                 tier == 2 &&
+                                                !cloudRevoked &&
                                                 !box.paused
                                         ) {
                                             Text("下一步：高风险二次确认")
@@ -529,6 +530,12 @@ internal fun RoutinePanel(vm: SunaroViewModel, close: () -> Unit) {
                                                     TextButton(onClick = {
                                                         tap()
                                                         scope.launch {
+                                                            val claimed = service.tools.beginReceiptUndo(
+                                                                routineId = routine.id,
+                                                                runAt = record.at,
+                                                                receiptId = receipt.id
+                                                            )
+                                                            if (!claimed) return@launch
                                                             val deleted = vm.core.notes.deleteIfUnmodified(
                                                                 receipt.targetId,
                                                                 receipt.expectedContentHash
@@ -553,6 +560,13 @@ internal fun RoutinePanel(vm: SunaroViewModel, close: () -> Unit) {
                                                     }) {
                                                         Text("撤销创建")
                                                     }
+                                                }
+                                                receipt.rollbackState == RoutineRollbackState.UNDOING -> {
+                                                    Text(
+                                                        "撤销中…",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = colors.onSurfaceVariant
+                                                    )
                                                 }
                                                 receipt.rollbackState == RoutineRollbackState.UNDONE -> {
                                                     Text(
