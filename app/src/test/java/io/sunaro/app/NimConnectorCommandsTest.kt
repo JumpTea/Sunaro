@@ -43,10 +43,13 @@ class NimConnectorCommandsTest {
 
     @Test fun onlyDirectReadOnlyTaskQueriesAreRoutedFromHomeAndVoice() {
         fun route(input: String) = io.sunaro.app.core.connectors.NimConnectorCommands.isTaskQuery(input)
-        for (query in listOf("我还有什么要跟进的？", "请查看日历空档建议。", "看看工作流状态"))
+        for (query in listOf("我还有什么要跟进的？", "请查看日历空档建议。", "看看工作流状态", "我有什么要跟进的",
+            "还有什么要跟进的", "有哪些事要跟进", "哪些任务需要跟进", "请帮我看看还有哪些待办需要跟进？",
+            "有没有需要我跟进的事情呢", "给待办找个空档", "还有什么事情要我跟进吗"))
             assertEquals(query, true, route(query))
         for (query in listOf("写邮件 标题：工作流状态", "帮我回复有什么要跟进的", "别主动跟进",
-            "查看家居设备", "空档建议和发邮件", "请".repeat(90) + "工作流状态"))
+            "查看家居设备", "空档建议和发邮件", "请".repeat(90) + "工作流状态", "明天提醒我有哪些事要跟进",
+            "我不想知道有什么要跟进的", "你能解释一下什么叫做空档建议吗", "给待办找个空档并写入日历"))
             assertEquals(query, false, route(query))
     }
 

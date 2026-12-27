@@ -3,6 +3,7 @@ package io.sunaro.app.core.letters
 
 import io.sunaro.app.core.connectors.proactive.CalendarGap
 import io.sunaro.app.core.connectors.proactive.FollowupTodo
+import io.sunaro.app.core.connectors.proactive.ProactiveConfig
 import io.sunaro.app.core.connectors.proactive.ProactiveFollowupEngine
 import io.sunaro.app.core.connectors.proactive.ProactiveInput
 import io.sunaro.app.core.connectors.proactive.QuietHours
@@ -21,6 +22,11 @@ internal data class FollowupItem(val task: AgentTaskState, val slot: CalendarGap
         (if (task.awaitsUser) task.latestReportAt <= now else task.due > now) &&
         (slot == null || slot.startAt > now && slot.endAt <= task.due)
 
+    fun stillFree(box: Mailbox, now: Long, busy: List<BusySlot>?): Boolean =
+        slot != null && current(box, now) && calendar() != null && busy != null &&
+            busy.size < CalendarRead.MAX_SLOTS && busy.none { it.end <= it.start } &&
+            !CalendarRead.busy(busy, slot.startAt, slot.endAt)
+
     fun calendar(): AppStep? {
         val start = slot?.startAt ?: return null
         if (slot.endAt - start != 60 * LetterPolicy.MINUTE || task.awaitsUser || task.due < slot.endAt) return null
@@ -33,6 +39,7 @@ internal data class FollowupItem(val task: AgentTaskState, val slot: CalendarGap
 /** Foreground suggestions use local tasks only. An automatic hint neither reads a calendar nor creates work. */
 internal object NimFollowups {
     private const val MINUTE = LetterPolicy.MINUTE
+    private val horizon = ProactiveConfig().horizonMillis
     private val quiet = QuietHours(22 * 60, 8 * 60)
     private val format = DateTimeFormatter.ofPattern("M月d日 HH:mm")
     fun time(at: Long, zone: ZoneId = ZoneId.systemDefault()) = Instant.ofEpochMilli(at).atZone(zone).format(format)
@@ -47,6 +54,16 @@ internal object NimFollowups {
 
     fun dayEnd(now: Long, zone: ZoneId) = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         .plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+
+    /** Skip provider access if even an empty calendar could not yield a usable draft. */
+    fun canSuggestSlot(box: Mailbox, now: Long, zone: ZoneId): Boolean {
+        if (box.paused) return false
+        val earliest = gaps(now, zone, emptyList()).firstOrNull()?.startAt ?: return false
+        val slot = CalendarGap(earliest, earliest + 60 * MINUTE)
+        return NimAgenda.pending(box.tasks).any {
+            it.runnable && it.due >= slot.endAt && it.due - now <= horizon && FollowupItem(it, slot).calendar() != null
+        }
+    }
 
     /** Round up, leave time for review and combine overlaps. Missing data can never imply free time. */
     fun gaps(now: Long, zone: ZoneId, busy: List<BusySlot>?): List<CalendarGap> {

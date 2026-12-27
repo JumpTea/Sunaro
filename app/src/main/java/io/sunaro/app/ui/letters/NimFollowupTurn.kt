@@ -36,11 +36,12 @@ internal fun automaticFollowup(service: LetterBox, box: Mailbox, config: LetterA
     }
     val hint = NimFollowups.automatic(box, config.initiativeLevel, now) ?: return null
     val scope = rememberCoroutineScope()
+    val notify = nimNotificationsActive(config.notify)
     val at = remember(hint.task) { now }
     return InlineTurn("followup-" + hint.task.id, at) {
         val title = LetterPolicy.excerpt(hint.title)
-        NimBubble(if (hint.task.kind == TaskKind.CHECKLIST) "清单上还剩$title。"
-            else "「$title」还没标记完成。", false, config.shape)
+        val detail = if (hint.task.kind == TaskKind.CHECKLIST) "清单上还剩$title。" else "「$title」还没标记完成。"
+        NimBubble(if (notify) detail else "$detail\n通知未开启，提醒仅在 Nim 中显示。", false, config.shape)
         FlowRow(Modifier.padding(start = 44.dp), horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
             TextButton(onClick = {
                 scope.launch {
@@ -69,19 +70,19 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by lifecycle.currentStateAsState()
     val zone = ZoneId.systemDefault()
-    var items by remember(turn, box.tasks) { mutableStateOf<List<FollowupItem>?>(null) }
+    var refresh by remember(turn) { mutableIntStateOf(0) }
+    var items by remember(turn, box.tasks, zone, refresh) { mutableStateOf<List<FollowupItem>?>(null) }
     var note by remember(turn, box.tasks) { mutableStateOf("") }
-    LaunchedEffect(turn, box.tasks, state, zone) {
+    LaunchedEffect(turn, box.tasks, state, zone, refresh) {
         if (state != Lifecycle.State.RESUMED) return@LaunchedEffect
         val now = System.currentTimeMillis()
-        val read = calendar && box.tasks.any { it.kind == TaskKind.REMINDER && it.runnable && !it.handled &&
-            !it.offline && it.due > now }
+        val read = calendar && NimFollowups.canSuggestSlot(box, now, zone)
         val slots = if (read) chat.followupCalendar(now, NimFollowups.dayEnd(now, zone)) else null
         if (service.state.value.paused || service.state.value.tasks != box.tasks) return@LaunchedEffect
         val plan = NimFollowups.requested(engine, box, now, zone, slots, read)
         note = when {
             !calendar -> ""
-            !read -> "没有即将到期的提醒，未读取日历。"
+            !read -> "今天没有适合预留一小时的待办，未读取日历。"
             slots == null -> "没有可核对的日历忙闲，暂时无法判断空档。"
             plan.none { it.slot != null } -> "今天暂时没有合适的一小时安排建议。"
             else -> ""
@@ -95,6 +96,8 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
     }
     val first = suggestions.firstOrNull()
     val notify = nimNotificationsActive(config.notify)
+    var status by remember(turn, first, refresh) { mutableStateOf("") }
+    var retry by remember(turn, first, refresh) { mutableStateOf(false) }
     NimBubble(buildString {
         if (first == null) append("目前没有未处理的提醒、清单或七天内到期的提醒。")
         for (item in suggestions) {
@@ -106,18 +109,18 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
                 else -> NimFollowups.time(task.due, zone)
             }
             append(label + " · " + LetterPolicy.sanitize(item.title, 90))
-            item.slot?.let {
+            item.slot?.takeUnless { retry }?.let {
                 val end = NimFollowups.time(it.endAt, zone).substringAfterLast(' ')
                 append("\n可以先留出 ${NimFollowups.time(it.startAt, zone)}–$end。")
             }
             if (task.checklistCheckAt > 0) append("\n已设好剩余项提醒，${NimFollowups.time(task.checklistCheckAt, zone)} 再看。")
         }
         if (note.isNotEmpty()) append("\n$note")
+        if (status.isNotEmpty()) append("\n$status")
         if (first?.task?.awaitsUser == true && !notify) append("\n通知未开启，提醒仅在 Nim 中显示。")
     }, false, config.shape)
     if (first == null) return
     val scope = rememberCoroutineScope()
-    var status by remember(turn, first) { mutableStateOf("") }
     var working by remember(turn, first) { mutableStateOf(false) }
     val context = LocalContext.current
     val task = first.task
@@ -130,7 +133,9 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
     }
     FlowRow(Modifier.fillMaxWidth().padding(start = 44.dp),
         horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
-        if (step != null && status.isEmpty()) {
+        if (retry) {
+            OutlinedButton(onClick = { refresh++ }, enabled = !working) { Text("重新找空档") }
+        } else if (step != null && status.isEmpty()) {
             OutlinedButton(onClick = {
                 if (working) return@OutlinedButton
                 working = true
@@ -139,10 +144,13 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
                         val slot = requireNotNull(first.slot)
                         val busy = chat.followupCalendar(slot.startAt, slot.endAt)
                         status = when {
-                            !first.current(service.state.value, System.currentTimeMillis()) ||
-                                lifecycle.currentState != Lifecycle.State.RESUMED || ZoneId.systemDefault() != zone ||
-                                busy == null || CalendarRead.busy(busy, slot.startAt, slot.endAt) ->
-                                "该空档已变化或无法核实，未打开日历。"
+                            !first.stillFree(service.state.value, System.currentTimeMillis(), busy) ||
+                                lifecycle.currentState != Lifecycle.State.RESUMED || ZoneId.systemDefault() != zone -> {
+                                retry = true
+                                if (busy != null && CalendarRead.busy(busy, slot.startAt, slot.endAt))
+                                    "这段时间已有安排，未打开日历。"
+                                else "现在无法核实这个空档，未打开日历。"
+                            }
                             else -> {
                                 val draft = PhoneAction.Draft(step, "日历", step.text)
                                 chat.armExternalHandoff(draft)
@@ -175,5 +183,4 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
         }
         TextButton(onClick = open) { Text("查看待办") }
     }
-    if (status.isNotEmpty()) Text(status, Modifier.padding(start = 44.dp), style = MaterialTheme.typography.bodySmall)
 }

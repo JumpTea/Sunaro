@@ -36,14 +36,18 @@ object NimConnectorCommands {
         register(ConnectorCommand.ProxyMailStatus, "代理邮箱", "中转邮箱")
         register(ConnectorCommand.DeviceSyncStatus, "跨设备同步", "同步状态")
         register(ConnectorCommand.WorkflowStatus, "工作流状态", "进行中的任务", "并发任务")
-        register(ConnectorCommand.ProactiveCheck, "主动跟进", "空档建议", "日历空档建议", "有什么要跟进", "有什么要跟进的",
-            "我有什么要跟进的", "我还有什么要跟进的", "还有什么要跟进的", "有哪些事要跟进", "哪些任务需要跟进")
+        register(ConnectorCommand.ProactiveCheck, "主动跟进", "空档建议", "日历空档建议", "给待办找个空档",
+            "给待办找个空档吧", "待办空档建议", "今天的空档建议")
         register(ConnectorCommand.ExtractForm, "预览表单", "提取表单", "分析报名表")
         register(ConnectorCommand.ExtractTrip, "提取行程", "行程摘要", "查看行程单")
     }
 
     private val politePrefixes = listOf("请", "帮我", "给我")
     private val queryPrefix = Regex("^(?:查看|看看|看一下|查询|显示|列出)")
+    private val followupQuestion = Regex(
+        "^(?:我)?(?:还)?(?:有(?:什么|哪些|没有)|哪些)(?:事|事情|任务|待办)?(?:我)?(?:要|需要|得)(?:我)?" +
+            "跟进(?:的(?:事|事情|任务|待办)?)?(?:吗|呢)?$"
+    )
 
     /** The same direct, read-only requests can be handed to Nim from home, chat or a call. */
     fun isTaskQuery(input: String) = input.length <= 80 && when (parse(input)) {
@@ -53,7 +57,7 @@ object NimConnectorCommands {
 
     /** Only whole requests are commands; a quoted topic or mail body must stay in chat. */
     fun parse(input: String): ConnectorCommand? {
-        if ('@' in input || '＠' in input) return null
+        if (input.length > 256 || '@' in input || '＠' in input) return null
         val text = input
             .filterNot { it.isWhitespace() || Character.isSpaceChar(it) }
             .lowercase()
@@ -62,6 +66,7 @@ object NimConnectorCommands {
         var candidate = text
         while (candidate.isNotEmpty()) {
             commands[candidate]?.let { return it }
+            if (followupQuestion.matches(candidate)) return ConnectorCommand.ProactiveCheck
             val next = stripLeadingPrefix(candidate)
             if (next == null || next == candidate) return null
             candidate = next

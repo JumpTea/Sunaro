@@ -45,6 +45,30 @@ class NimFollowupsTest {
         assertTrue(NimFollowups.requested(engine, box.copy(paused = true), now, zone).isEmpty())
     }
 
+    @Test fun skipCalendarReadWhenEvenAnEmptyDayCouldNotYieldASafeDraft() {
+        assertTrue(NimFollowups.canSuggestSlot(box, now, zone))
+        assertFalse(NimFollowups.canSuggestSlot(box.copy(paused = true), now, zone))
+        assertFalse(NimFollowups.canSuggestSlot(box, at(21), zone))
+        for (task in listOf(past, later.copy(handled = true), later.copy(offline = true),
+            later.copy(due = at(11)), later.copy(due = now + 8L * 86_400_000),
+            later.copy(goal = "会面\n确认其他信息"), later.copy(goal = "长".repeat(91)))) {
+            assertFalse(NimFollowups.canSuggestSlot(Mailbox(tasks = listOf(task)), now, zone))
+        }
+    }
+
+    @Test fun recheckRejectsNewConflictMissingDataAndInvalidatedTask() {
+        val item = NimFollowups.requested(engine, box, now, zone, emptyList(), true).first()
+        val slot = requireNotNull(item.slot)
+        assertTrue(item.stillFree(box, now, listOf(BusySlot(now, slot.startAt), BusySlot(slot.endAt, later.due))))
+        assertFalse(item.stillFree(box, now, null))
+        assertFalse(item.stillFree(box, now, listOf(BusySlot(slot.endAt - 1, later.due))))
+        assertFalse(item.stillFree(box, now, listOf(BusySlot(at(8), at(7)))))
+        assertFalse(item.stillFree(box, now, List(CalendarRead.MAX_SLOTS) { BusySlot(at(7), at(8)) }))
+        assertFalse(item.stillFree(box.copy(paused = true), now, emptyList()))
+        assertFalse(item.stillFree(box.copy(tasks = listOf(past)), now, emptyList()))
+        assertFalse(item.stillFree(box, slot.startAt, emptyList()))
+    }
+
     @Test fun suggestionsAreRankedLimitedAndNeverInferFreeTimeFromIncompleteData() {
         val extra = listOf(13, 12, 15, 14).map { AgentTaskState("待办 $it", TaskKind.REMINDER, at(it)) }
         val many = box.copy(tasks = box.tasks + extra + later.copy(id = "late", due = now + 8L * 86_400_000))

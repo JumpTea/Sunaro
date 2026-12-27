@@ -258,30 +258,52 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         val board = core.letters.tasks
         check(!core.deepSeekChat.isReady() && core.brain.mode.value == io.sunaro.app.core.brain.BrainMode.MIMIC)
         check(state.value.tasks.isEmpty() && !state.value.paused)
-        var reads = 0
-        chat.readSlots = { _, _ -> reads++; emptyList() }
-        say("有什么要跟进的")
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val occupied = java.util.concurrent.atomic.AtomicReference<io.sunaro.app.core.hub.BusySlot>()
+        chat.readSlots = { from, to ->
+            if (reads.incrementAndGet() == 2) occupied.set(io.sunaro.app.core.hub.BusySlot(from, to))
+            listOfNotNull(occupied.get())
+        }
+        say("还有哪些事需要我跟进？")
         node("目前没有未处理的提醒、清单或七天内到期的提醒。")
         val task = kotlinx.coroutines.runBlocking {
             checkNotNull(board.saveChecklist(io.sunaro.app.core.letters.NimErrand(
                 io.sunaro.app.core.letters.TaskKind.CHECKLIST, "检查投影、带上转接头"), false))
         }
         waitFor("show local checklist") { find("10 分钟后提醒") != null }
-        check(reads == 0)
+        check(reads.get() == 0)
         shot("follow-up")
         tap("10 分钟后提醒")
         waitFor("schedule remaining items") { state.value.tasks.singleOrNull()?.checklistCheckAt?.let { it > 0 } == true }
+        waitFor("receipt for snooze") { nodes().any { it.text?.contains("已设好剩余项提醒") == true } }
         check(state.value.tasks.single().id == task.id)
         check(kotlinx.coroutines.runBlocking { board.remove(state.value.tasks.single()) })
         check(kotlinx.coroutines.runBlocking {
             board.createErrand(io.sunaro.app.core.letters.NimErrand(io.sunaro.app.core.letters.TaskKind.REMINDER,
                 "准备项目评审材料", System.currentTimeMillis() + 24 * 60 * 60_000L))
         })
-        say("空档建议")
+        val eligible = io.sunaro.app.core.letters.NimFollowups.canSuggestSlot(state.value, System.currentTimeMillis(),
+            java.time.ZoneId.systemDefault())
+        say("给待办找个空档")
         node("查看待办")
-        waitFor("single requested calendar read") { reads == 1 }
+        check(reads.get() == if (eligible) 1 else 0)
         shot("follow-gap")
-        if (java.time.LocalTime.now().hour < 20) node("核对日历草稿")
+        if (eligible) {
+            tap("核对日历草稿")
+            node("重新找空档")
+            check(nodes().any { it.text?.contains("这段时间已有安排，未打开日历") == true &&
+                it.text?.contains("可以先留出") == false })
+            check(reads.get() == 2 && state.value.tasks.size == 1 && chat.handoffReceipt == null)
+            shot("follow-conflict")
+            tap("重新找空档")
+            node("查看待办")
+            check(reads.get() == 3 && find("重新找空档") == null)
+            val slot = checkNotNull(occupied.get())
+            val previous = io.sunaro.app.core.letters.NimFollowups.time(slot.start)
+            check(nodes().none { it.text?.contains("可以先留出 $previous") == true })
+            if (java.time.LocalTime.now().hour < 19) node("核对日历草稿")
+            shot("follow-rescheduled")
+        } else check(find("核对日历草稿") == null)
         check(kotlinx.coroutines.runBlocking { board.remove(state.value.tasks.single()) })
         check(sent.isEmpty())
     }
