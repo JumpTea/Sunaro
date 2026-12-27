@@ -222,6 +222,8 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     var pendingTasks: () -> List<io.sunaro.app.core.letters.AgentTaskState> = { emptyList() }
     var captureReceipt by mutableStateOf<CaptureReceipt?>(null)
         private set
+    var pendingSlot by mutableStateOf<PendingSlotPlan?>(null)
+        private set
     var manage by mutableStateOf(false)
     var busy by mutableStateOf(false)
     var stage by mutableStateOf("")
@@ -244,6 +246,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         appLaunch = null
         capture = null
         captureReceipt = null
+        pendingSlot = null
         meeting = null
         meetingGuard = null
         photo = null
@@ -511,6 +514,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     private fun turn(text: String) {
         capture = null
         captureReceipt = null
+        pendingSlot = null
         if (tool == NimPlan.Capture) tool = null
         appLaunch = null
         armedHandoff = null
@@ -542,6 +546,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         val text = input.trim()
         if (Regex("""@|原信|收件人|发件人|回邮件|写信给|草稿|转发邮件|这封|那封""").containsMatchIn(text)) return true
         if (!active) return false
+        if (pendingSlot != null && io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(text) != null) return true
         if (NimRegistry.default.resolve(NimInput(text, null, rows.indexOf(selected), rows.size, editing)) != null)
             return true
         if (Regex("""@|邮件|邮箱|原信|回信|来信|草稿|正文|发件|收件|主题|回复|这封|那封|第.{1,5}封|确认发送|发出去|改成|改为|润色|日历|空档|待办|刚才|上面|这段|这些|本地|私密|别发|不要发|总结一下|翻译一下""").containsMatchIn(text))
@@ -584,6 +589,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     fun modelInput(input: String, request: HomeMailRequest?): String? {
         val text = input.trim()
         if (NimRegistry.direct(text) != null) return null
+        if (pendingSlot != null && io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(text) != null) return null
         if (text in setOf("确认发送", "确认发送这封邮件", "取消写信", "取消邮件", "不发了", "关闭草稿") ||
             choices.isNotEmpty() || copiedPrivate(text) || editing && '@' in text) return null
         return AgentIntent.modelText(text, request)
@@ -591,6 +597,23 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
 
     fun accept(input: String, request: HomeMailRequest?, intent: AgentIntent? = null, local: (NimPlan) -> String = { "此功能暂不可用。" }): Boolean {
         if (busy) return false
+        if (pendingSlot != null && !editing && capture == null && intent == null) {
+            when (val switch = io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(input)) {
+                io.sunaro.app.core.letters.SlotSwitch.Cancel -> {
+                    cancelSlotPlan()
+                    return true
+                }
+                io.sunaro.app.core.letters.SlotSwitch.NextInWindow -> {
+                    nextSlotForPlan()
+                    return true
+                }
+                is io.sunaro.app.core.letters.SlotSwitch.ChangeWindow -> {
+                    changeSlotWindow(switch.spec)
+                    return true
+                }
+                null -> Unit
+            }
+        }
         CaptureCommand.parse(input)?.let {
             if (intent != null || capture != null) return false
             beginCapture(it)
@@ -1066,6 +1089,18 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     fun permission(granted: Boolean) {
         val window = pending ?: return
         pending = null
+        val slotPlan = pendingSlot?.takeIf { it.needsPermission }
+        if (slotPlan != null) {
+            if (granted) {
+                run { resolveSlotPlan(slotPlan.itemTitle, slotPlan.itemIndex, slotPlan.spec, slotPlan.excludedStarts) }
+            } else {
+                pendingSlot = slotPlan.copy(
+                    needsPermission = false,
+                    status = "未授予日历权限，已保存清单，未查找空档。"
+                )
+            }
+            return
+        }
         if (granted) {
             run { if (tool == NimPlan.Brief) readDay(window) else checkTime(window) }
         } else {
@@ -1123,7 +1158,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
                     when {
                         !captureAllowed() -> message = "Nim 已暂停，未创建草稿。"
                         draft == null -> message = "这封邮件的正文不完整、过长或包含敏感信息，无法直接整理。"
-                        else -> capture = CaptureReview(draft, row, original, clock())
+                        else -> capture = CaptureReview(draft, row, original, clock(), followUpSlot = command.followUpSlot)
                     }
                 }
                 if (selected === row && body != null) preview() else run {
@@ -1167,7 +1202,12 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         }
     }
 
-    fun saveCapture(review: CaptureReview, draft: CaptureDraft, write: suspend (CaptureDraft) -> CaptureCommit) {
+    fun saveCapture(
+        review: CaptureReview,
+        draft: CaptureDraft,
+        followUp: FollowUpSlotPlan? = null,
+        write: suspend (CaptureDraft) -> CaptureCommit
+    ) {
         if (busy || capture !== review || draft.kind != review.initial.kind || draft.problem() != null) return
         review.error = ""
         run {
@@ -1220,7 +1260,125 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
                     capture = null
                     captureReceipt = result.receipt
                     message = if (draft.checklist) "已将 ${draft.lines.size} 件事存入待办清单。" else "已存入本机笔记本。"
+                    if (result.receipt == CaptureReceipt.Checklist && followUp != null) {
+                        val idx = followUp.itemIndex ?: if (draft.lines.size == 1) 0 else -1
+                        val title = draft.lines.getOrNull(idx)
+                        if (title != null) {
+                            resolveSlotPlan(title, idx, followUp.spec, emptySet())
+                        }
+                    }
                 }
+            }
+        }
+    }
+
+    private suspend fun resolveSlotPlan(
+        itemTitle: String,
+        itemIndex: Int,
+        spec: io.sunaro.app.core.letters.SlotSpec,
+        excluded: Set<Long>
+    ) {
+        stage = "查找日历空档"
+        val now = clock()
+        val zone = localZone()
+        val query = spec.resolve(now, zone)
+        if (query == null) {
+            pendingSlot = PendingSlotPlan(
+                itemTitle, itemIndex, spec, null, excludedStarts = excluded,
+                status = "这个目标时段已过期或不够明确，可换一个时间，或取消后续。",
+                zone = zone
+            )
+            return
+        }
+        if (!permitted()) {
+            pendingSlot = PendingSlotPlan(
+                itemTitle, itemIndex, spec, query, excludedStarts = excluded,
+                needsPermission = true,
+                status = "需要读取日历忙闲权限，才能查找 ${query.label} 的空档。",
+                zone = zone
+            )
+            pending = CalendarWindow(query.label, query.start, query.end, query.durationMinutes, zone)
+            return
+        }
+        val busySlots = followupCalendar(query.start, query.end)
+        ensureActiveJob()
+        if (!captureAllowed()) {
+            pendingSlot = null
+            message = "Nim 已暂停，已取消后续空档查找。"
+            return
+        }
+        if (busySlots == null) {
+            pendingSlot = PendingSlotPlan(
+                itemTitle, itemIndex, spec, query, excludedStarts = excluded,
+                status = "暂时无法读取日历忙闲，可重试或取消后续。",
+                zone = zone
+            )
+            return
+        }
+        val chosen = io.sunaro.app.core.letters.NimFollowups.firstSlot(
+            now, query, busySlots, excludeStarts = excluded
+        )
+        pendingSlot = PendingSlotPlan(
+            itemTitle, itemIndex, spec, query,
+            slot = chosen,
+            excludedStarts = excluded,
+            status = if (chosen == null) "${query.label}内没有连续 ${query.durationLabel()} 的空档，可以换时间或取消后续。" else "",
+            zone = zone
+        )
+    }
+
+    fun nextSlotForPlan() {
+        val plan = pendingSlot ?: return
+        if (busy) return
+        val nextExcluded = plan.slot?.startAt?.let { plan.excludedStarts + it } ?: plan.excludedStarts
+        run { resolveSlotPlan(plan.itemTitle, plan.itemIndex, plan.spec, nextExcluded) }
+    }
+
+    fun changeSlotWindow(spec: io.sunaro.app.core.letters.SlotSpec) {
+        val plan = pendingSlot ?: return
+        if (busy) return
+        run { resolveSlotPlan(plan.itemTitle, plan.itemIndex, spec, emptySet()) }
+    }
+
+    fun cancelSlotPlan() {
+        if (busy || pendingSlot == null) return
+        pendingSlot = null
+        message = "已取消后续空档安排，待办清单已保留。"
+    }
+
+    fun openSlotCalendarDraft(launch: (PhoneAction.Draft) -> Boolean) {
+        val plan = pendingSlot ?: return
+        val slot = plan.slot ?: return
+        val step = plan.calendarStep() ?: return
+        if (busy || !captureAllowed()) return
+        run {
+            stage = "核对日历冲突"
+            val busyNow = followupCalendar(slot.startAt, slot.endAt)
+            ensureActiveJob()
+            if (pendingSlot !== plan) return@run
+            if (!captureAllowed()) {
+                pendingSlot = null
+                message = "Nim 已暂停，未打开日历。"
+                return@run
+            }
+            if (localZone() != plan.zone ||
+                !io.sunaro.app.core.letters.NimFollowups.slotStillFree(clock(), slot, busyNow)
+            ) {
+                val reason = if (busyNow != null && io.sunaro.app.core.hub.CalendarRead.busy(busyNow, slot.startAt, slot.endAt)) {
+                    "这段时间已有安排，未打开日历。"
+                } else {
+                    "现在无法核实这个空档，未打开日历。"
+                }
+                pendingSlot = plan.copy(conflict = true, status = reason)
+                return@run
+            }
+            val draft = PhoneAction.Draft(step, "日历", step.text)
+            armExternalHandoff(draft)
+            if (launch(draft)) {
+                pendingSlot = plan.copy(handedOff = true, status = draft.result)
+            } else {
+                disarmHandoff()
+                pendingSlot = plan.copy(status = "未能打开日历，请确认已安装日历应用。")
             }
         }
     }
@@ -1324,6 +1482,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         if (tool == NimPlan.Meeting || tool == NimPlan.Capture) tool = null
         capture = null
         captureReceipt = null
+        pendingSlot = null
         meeting = null
         meetingGuard = null
         selected = null
@@ -1520,6 +1679,9 @@ internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.let
                 OutlinedButton(agenda) { Text("处理待办") }
             if (receipt is CaptureReceipt.Note)
                 OutlinedButton({ openNote(receipt) }, enabled = !chat.busy) { Text("查看笔记") }
+            chat.pendingSlot?.let { plan ->
+                SlotPlanCard(chat, plan, shape)
+            }
             if (chat.tool == NimPlan.Photo) Button(pickPhoto) { Text("从系统相册选择") }
             chat.photo?.let { uri ->
                 var failed by remember(uri) { mutableStateOf(false) }
@@ -1613,6 +1775,46 @@ private fun manageLabel(chat: ConnectorChat): String =
     if (chat.summary.startsWith("还没有") || chat.message.startsWith("还没有") ||
         chat.message.contains("未绑定") || chat.handoffReceipt?.status?.contains("未绑定") == true) "连接邮箱"
     else "邮箱与草稿"
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SlotPlanCard(chat: ConnectorChat, plan: PendingSlotPlan, shape: Int) {
+    val context = LocalContext.current
+    val body = buildString {
+        append("后续空档 · 第 ${plan.itemIndex + 1} 项「${plan.itemTitle}」")
+        plan.query?.let { append("\n目标时段：${it.label} · ${it.durationLabel()}") }
+        val slot = plan.slot
+        if (slot != null && !plan.conflict && plan.query != null) {
+            val endText = io.sunaro.app.core.letters.NimFollowups.time(slot.endAt, plan.zone).substringAfterLast(' ')
+            append("\n建议时间：${io.sunaro.app.core.letters.NimFollowups.time(slot.startAt, plan.zone)}–$endText")
+        }
+        if (plan.status.isNotEmpty()) append("\n${plan.status}")
+    }
+    NimBubble(body, false, shape)
+    FlowRow(
+        Modifier.fillMaxWidth().padding(start = 44.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (plan.conflict) {
+            OutlinedButton({ chat.nextSlotForPlan() }, enabled = !chat.busy) { Text("重新找空档") }
+        } else if (plan.slot != null && !plan.handedOff && plan.calendarStep() != null) {
+            OutlinedButton({
+                chat.openSlotCalendarDraft { draft ->
+                    try {
+                        context.startActivity(draft.intent())
+                        true
+                    } catch (_: RuntimeException) {
+                        false
+                    }
+                }
+            }, enabled = !chat.busy) { Text("核对日历草稿") }
+            TextButton({ chat.nextSlotForPlan() }, enabled = !chat.busy) { Text("换时间") }
+        }
+        if (!plan.handedOff) {
+            TextButton({ chat.cancelSlotPlan() }, enabled = !chat.busy) { Text("取消后续") }
+        }
+    }
+}
 
 @Composable
 private fun BriefHistoryCard(brief: BriefSnapshot, shape: Int) {

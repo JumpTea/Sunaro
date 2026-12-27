@@ -4,12 +4,22 @@ package io.sunaro.app.ui.letters
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.sunaro.app.core.connectors.proactive.CalendarGap
 import io.sunaro.app.core.letters.AgendaSnapshot
+import io.sunaro.app.core.letters.AppStep
+import io.sunaro.app.core.letters.LetterPolicy
+import io.sunaro.app.core.letters.NimTool
+import io.sunaro.app.core.letters.SlotQuery
+import io.sunaro.app.core.letters.SlotSpec
+import io.sunaro.app.core.letters.calendarTitle
+import io.sunaro.app.core.letters.hasForbiddenText
 import io.sunaro.app.core.mail.AccountHeader
 import io.sunaro.app.core.mail.CaptureDraft
+import io.sunaro.app.core.mail.FollowUpSlotPlan
 import io.sunaro.app.core.mail.MailAccounts
 import io.sunaro.app.core.mail.MailBody
 import io.sunaro.app.core.mail.MailCheck
+import java.time.ZoneId
 
 internal enum class CaptureSource { CURRENT, RETRY, INVALID }
 
@@ -25,6 +35,30 @@ internal sealed interface CaptureCommit {
     data object Failed : CaptureCommit
 }
 
+/** Step 2 state for a chained mail-todo -> calendar slot flow. Never auto-writes calendar. */
+internal data class PendingSlotPlan(
+    val itemTitle: String,
+    val itemIndex: Int,
+    val spec: SlotSpec,
+    val query: SlotQuery?,
+    val slot: CalendarGap? = null,
+    val excludedStarts: Set<Long> = emptySet(),
+    val conflict: Boolean = false,
+    val needsPermission: Boolean = false,
+    val handedOff: Boolean = false,
+    val status: String = "",
+    val zone: ZoneId
+) {
+    fun calendarStep(): AppStep? {
+        val chosen = slot ?: return null
+        if (conflict || handedOff || query == null) return null
+        val text = calendarTitle(itemTitle)
+        if (text != itemTitle.trim() || text.length > 90 || LetterPolicy.sensitive(text)) return null
+        return AppStep(NimTool.CALENDAR, "", text, chosen.startAt, durationMinutes = query.durationMinutes)
+            .takeIf { it.valid() && !hasForbiddenText(text) }
+    }
+}
+
 /** Held only while the editor is on screen. The source stays separate from the editable copy. */
 internal class CaptureReview(
     val initial: CaptureDraft,
@@ -32,6 +66,7 @@ internal class CaptureReview(
     val original: MailBody? = null,
     val openedAt: Long = 0L,
     val agenda: AgendaSnapshot? = null,
+    val followUpSlot: FollowUpSlotPlan? = null,
     initialError: String = ""
 ) {
     var error by mutableStateOf(initialError)

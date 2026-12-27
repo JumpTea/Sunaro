@@ -48,7 +48,7 @@ internal fun ToolWorkflow.calendarArguments(): Array<String>? {
     val start = step.start ?: return null
     if (!pending || !step.valid() || step.tool != NimTool.CALENDAR) return null
     return arrayOf(calendarTitle(step.text), start.toString(),
-        (start + 60 * LetterPolicy.MINUTE).toString())
+        (start + step.durationMinutes * LetterPolicy.MINUTE).toString())
 }
 
 internal suspend fun checkCalendar(context: Context, flow: ToolWorkflow): CalendarMatch {

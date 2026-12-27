@@ -155,6 +155,62 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         shot("unknown")
     }
 
+    private fun chainSlot() {
+        val core = (activity.application as io.sunaro.app.core.CoreHost).core
+        val state = core.letters.state
+        val zone = java.time.ZoneId.systemDefault()
+        val tomorrow = java.time.LocalDate.now(zone).plusDays(1)
+        fun at(hour: Int, minute: Int = 0) = tomorrow.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli()
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        chat.readSlots = { _, _ ->
+            when (reads.incrementAndGet()) {
+                1, 2 -> listOf(io.sunaro.app.core.hub.BusySlot(at(12, 0), at(13, 0)))
+                else -> listOf(
+                    io.sunaro.app.core.hub.BusySlot(at(12, 0), at(13, 0)),
+                    io.sunaro.app.core.hub.BusySlot(at(13, 30), at(14, 0))
+                )
+            }
+        }
+        check(state.value.tasks.isEmpty() && !state.value.paused)
+        say("查看最近邮件")
+
+        sendInput("把第二封里的待办列出来，再给第一项找明天下午半小时")
+        node("保存清单")
+        node("只保存清单（不找空档）")
+        shot("chain-preview")
+        tap("保存清单")
+        waitFor("checklist saved and slot proposed") {
+            chat.capture == null && !chat.busy && state.value.tasks.size == 1 && chat.pendingSlot?.slot != null
+        }
+        check(chat.pendingSlot?.slot?.startAt == at(13, 0))
+        check(chat.pendingSlot?.slot?.endAt == at(13, 30))
+        node("核对日历草稿")
+        shot("chain-slot")
+
+        tap("换时间")
+        waitFor("next slot proposed") { !chat.busy && chat.pendingSlot?.slot?.startAt == at(13, 30) }
+        shot("chain-next")
+
+        tap("核对日历草稿")
+        waitFor("conflict blocked") { !chat.busy && chat.pendingSlot?.conflict == true }
+        waitFor("conflict message") { nodes().any { it.text?.contains("这段时间已有安排，未打开日历") == true } }
+        node("重新找空档")
+        shot("chain-conflict")
+
+        tap("重新找空档")
+        waitFor("rescheduled slot proposed") {
+            !chat.busy && chat.pendingSlot?.conflict == false && chat.pendingSlot?.slot?.startAt == at(14, 0)
+        }
+        shot("chain-rescheduled")
+
+        tap("取消后续")
+        waitFor("follow-up cancelled") { chat.pendingSlot == null }
+        node("已取消后续空档安排，待办清单已保留。")
+        check(state.value.tasks.size == 1)
+        shot("chain-cancelled")
+        check(sent.isEmpty())
+    }
+
     private fun agendaNote() {
         val core = (activity.application as io.sunaro.app.core.CoreHost).core
         val notes = core.notes
@@ -661,6 +717,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         try {
             when (mode) {
                 "initiative" -> initiative()
+                "chainSlot" -> chainSlot()
                 "agendaNote" -> agendaNote()
                 "homeNote", "capture" -> capture(mode == "homeNote")
                 "meeting" -> meeting()

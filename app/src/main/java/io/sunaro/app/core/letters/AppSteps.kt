@@ -10,14 +10,16 @@ import io.sunaro.app.core.mail.MailDraft
 internal data class AppStep(val tool: NimTool, val target: String, val text: String,
     val start: Long? = null,
     val requires: Set<Int> = emptySet(),
-    val mailVersion: String? = null
+    val mailVersion: String? = null,
+    val durationMinutes: Int = 60
 ) {
     fun valid() = (mailVersion == null || start != null && mailVersion.length == 44) &&
+        durationMinutes in 15..240 &&
         text.length <= 2000 &&
         text.none { (it.isISOControl() && it !in "\t\n\r") || isBidiControlChar(it) } &&
         runCatching { text.encodeToByteArray(throwOnInvalidSequence = true) }.isSuccess &&
         (start == null ||
-        tool == NimTool.CALENDAR && start in 1..Long.MAX_VALUE - 60 * LetterPolicy.MINUTE) && when (tool) {
+        tool == NimTool.CALENDAR && start in 1..Long.MAX_VALUE - durationMinutes * LetterPolicy.MINUTE) && when (tool) {
         NimTool.EMAIL -> MailDraft.validAddress(target) && text.isNotBlank() && MailDraft(target, "", text).validBody
         NimTool.PHONE, NimTool.SMS -> target.matches(Regex("""\+?[0-9]{3,15}""")) &&
             (if (tool == NimTool.PHONE) text.isEmpty() else text.isNotBlank())
@@ -40,7 +42,7 @@ internal data class AppStep(val tool: NimTool, val target: String, val text: Str
                 .putExtra(CalendarContract.Events.DESCRIPTION, text).apply {
                     start?.let {
                         putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, it)
-                        putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it + 60 * LetterPolicy.MINUTE)
+                        putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it + durationMinutes * LetterPolicy.MINUTE)
                     }
                 }
             else -> error("Unsupported tool")

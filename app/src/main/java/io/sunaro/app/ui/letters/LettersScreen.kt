@@ -742,6 +742,12 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         feedback = ConnectorChat.Turn(text, answer, System.currentTimeMillis())
                         consume()
                     }
+                    if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
+                        io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(text) != null
+                    ) {
+                        if (connector.accept(text, null)) consume()
+                        return@LetterComposer
+                    }
                     CaptureCommand.parse(text)?.let { command ->
                         val problem = command.inputProblem
                         if (connector.editing || connector.writing || connector.choices.isNotEmpty()) {

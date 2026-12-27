@@ -24,12 +24,24 @@ internal fun CaptureSheet(chat: ConnectorChat, review: CaptureReview, notes: Not
     // A draft must disappear with the foreground session, including after process recreation.
     var draft by remember(review) { mutableStateOf(review.initial) }
     var expanded by remember(review) { mutableStateOf(false) }
+    var includeFollowUp by remember(review) { mutableStateOf(review.followUpSlot != null) }
     val keyboard = LocalSoftwareKeyboardController.current
     val tap = rememberActionHaptic()
     val list = draft.checklist
     val busy = chat.busy
-    val problem = remember(draft, full) {
-        if (list && full) "待办已满，请先清理已完成的任务。" else draft.problem()
+    val followUp = review.followUpSlot
+    val followUpIndex = if (followUp != null) {
+        followUp.itemIndex ?: if (draft.lines.size == 1) 0 else -1
+    } else -1
+    val followUpTarget = if (followUp != null && includeFollowUp) draft.lines.getOrNull(followUpIndex) else null
+    val problem = remember(draft, full, followUp, includeFollowUp, followUpTarget) {
+        when {
+            list && full -> "待办已满，请先清理已完成的任务。"
+            draft.problem() != null -> draft.problem()
+            followUp != null && includeFollowUp && followUpTarget == null ->
+                "第 ${followUp.itemIndex?.plus(1) ?: 1} 项当前不存在，请调整清单条目或改为只保存清单。"
+            else -> null
+        }
     }
     val colors = MaterialTheme.colorScheme
     val materials = LocalSunaroVisuals.current.materials
@@ -57,7 +69,7 @@ internal fun CaptureSheet(chat: ConnectorChat, review: CaptureReview, notes: Not
             Button({
                 tap()
                 keyboard?.hide()
-                chat.saveCapture(review, draft) { approved ->
+                chat.saveCapture(review, draft, followUp = followUp.takeIf { includeFollowUp }) { approved ->
                     when {
                         approved.checklist ->
                             if (board.saveChecklistLines(approved.lines)) CaptureCommit.Saved(CaptureReceipt.Checklist)
@@ -110,6 +122,46 @@ internal fun CaptureSheet(chat: ConnectorChat, review: CaptureReview, notes: Not
             review.error = ""
         }, Modifier.fillMaxWidth(), singleLine = true, enabled = !busy, label = { Text("标题") },
             shape = SunaroRadius.Md, colors = fieldColors)
+        if (followUp != null) {
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = SunaroRadius.Md,
+                color = background
+            ) {
+                Column(
+                    Modifier.padding(SunaroSpace.md),
+                    verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
+                ) {
+                    if (includeFollowUp) {
+                        Text(
+                            if (followUpTarget != null) {
+                                "第 1 步保存清单；第 2 步为第 ${followUpIndex + 1} 项「${followUpTarget.take(32)}」查找 ${followUp.spec.summary()} 空档。"
+                            } else {
+                                "第 ${followUp.itemIndex?.plus(1) ?: 1} 项当前不存在，可调整清单条目或改为只保存清单。"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurface
+                        )
+                        TextButton(
+                            onClick = { includeFollowUp = false },
+                            enabled = !busy,
+                            colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface)
+                        ) { Text("只保存清单（不找空档）") }
+                    } else {
+                        Text(
+                            "已切换为只保存清单，不安排后续空档。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurface
+                        )
+                        TextButton(
+                            onClick = { includeFollowUp = true },
+                            enabled = !busy,
+                            colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface)
+                        ) { Text("恢复查找空档") }
+                    }
+                }
+            }
+        }
         val label = if (list) "待办事项" else "笔记内容"
         TextField(draft.text, {
             draft = draft.copy(text = it)

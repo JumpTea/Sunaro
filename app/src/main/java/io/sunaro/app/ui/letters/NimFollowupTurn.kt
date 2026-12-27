@@ -76,15 +76,29 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
     LaunchedEffect(turn, box.tasks, state, zone, refresh) {
         if (state != Lifecycle.State.RESUMED) return@LaunchedEffect
         val now = System.currentTimeMillis()
-        val read = calendar && NimFollowups.canSuggestSlot(box, now, zone)
-        val slots = if (read) chat.followupCalendar(now, NimFollowups.dayEnd(now, zone)) else null
+        val spec = if (calendar) SlotParser.parseOrDefault(turn.ask) else null
+        val query = spec?.resolve(now, zone)
+        if (calendar && (spec == null || query == null)) {
+            if (service.state.value.paused || service.state.value.tasks != box.tasks) return@LaunchedEffect
+            note = "未能确定日期或时长，请说明如“明天下午半小时”。"
+            items = NimFollowups.requested(engine, box, now, zone, null, false)
+            return@LaunchedEffect
+        }
+        val useCustom = spec?.explicitDateOrDuration == true && query != null
+        val read = calendar && NimFollowups.canSuggestSlot(box, now, zone, if (useCustom) query else null)
+        val slots = if (read) chat.followupCalendar(
+            if (useCustom) query.start else now,
+            if (useCustom) query.end else NimFollowups.dayEnd(now, zone)
+        ) else null
         if (service.state.value.paused || service.state.value.tasks != box.tasks) return@LaunchedEffect
-        val plan = NimFollowups.requested(engine, box, now, zone, slots, read)
+        val plan = NimFollowups.requested(engine, box, now, zone, slots, read, if (useCustom) query else null)
         note = when {
             !calendar -> ""
-            !read -> "今天没有适合预留一小时的待办，未读取日历。"
+            !read -> if (useCustom) "${query.label}没有适合预留${query.durationLabel()}的待办，未读取日历。"
+                else "今天没有适合预留一小时的待办，未读取日历。"
             slots == null -> "没有可核对的日历忙闲，暂时无法判断空档。"
-            plan.none { it.slot != null } -> "今天暂时没有合适的一小时安排建议。"
+            plan.none { it.slot != null } -> if (useCustom) "${query.label}暂时没有合适的${query.durationLabel()}安排建议。"
+                else "今天暂时没有合适的一小时安排建议。"
             else -> ""
         }
         items = plan

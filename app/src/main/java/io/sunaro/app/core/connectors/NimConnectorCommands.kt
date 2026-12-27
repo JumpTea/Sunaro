@@ -48,6 +48,9 @@ object NimConnectorCommands {
         "^(?:我)?(?:还)?(?:有(?:什么|哪些|没有)|哪些)(?:事|事情|任务|待办)?(?:我)?(?:要|需要|得)(?:我)?" +
             "跟进(?:的(?:事|事情|任务|待办)?)?(?:吗|呢)?$"
     )
+    private val todoSlotRequest = Regex(
+        "^(?:给|帮)待办找(?:一个|个)?[^@]{0,24}(?:空档|空闲)(?:吧)?$"
+    )
 
     /** The same direct, read-only requests can be handed to Nim from home, chat or a call. */
     fun isTaskQuery(input: String) = input.length <= 80 && when (parse(input)) {
@@ -66,7 +69,9 @@ object NimConnectorCommands {
         var candidate = text
         while (candidate.isNotEmpty()) {
             commands[candidate]?.let { return it }
-            if (followupQuestion.matches(candidate)) return ConnectorCommand.ProactiveCheck
+            if (followupQuestion.matches(candidate) || (candidate.length <= 40 && todoSlotRequest.matches(candidate))) {
+                return ConnectorCommand.ProactiveCheck
+            }
             val next = stripLeadingPrefix(candidate)
             if (next == null || next == candidate) return null
             candidate = next

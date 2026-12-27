@@ -29,10 +29,14 @@ internal data class FollowupItem(val task: AgentTaskState, val slot: CalendarGap
 
     fun calendar(): AppStep? {
         val start = slot?.startAt ?: return null
-        if (slot.endAt - start != 60 * LetterPolicy.MINUTE || task.awaitsUser || task.due < slot.endAt) return null
+        val duration = ((slot.endAt - start) / LetterPolicy.MINUTE).toInt()
+        if (duration !in 15..240 || slot.endAt - start != duration * LetterPolicy.MINUTE ||
+            task.awaitsUser || task.due < slot.endAt
+        ) return null
         val text = calendarTitle(title)
         if (text != title.trim() || text.length > 90 || LetterPolicy.sensitive(text)) return null
-        return AppStep(NimTool.CALENDAR, "", text, start).takeIf { it.valid() && !hasForbiddenText(text) }
+        return AppStep(NimTool.CALENDAR, "", text, start, durationMinutes = duration)
+            .takeIf { it.valid() && !hasForbiddenText(text) }
     }
 }
 
@@ -56,45 +60,94 @@ internal object NimFollowups {
         .plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
 
     /** Skip provider access if even an empty calendar could not yield a usable draft. */
-    fun canSuggestSlot(box: Mailbox, now: Long, zone: ZoneId): Boolean {
+    fun canSuggestSlot(box: Mailbox, now: Long, zone: ZoneId, query: SlotQuery? = null): Boolean {
         if (box.paused) return false
-        val earliest = gaps(now, zone, emptyList()).firstOrNull()?.startAt ?: return false
-        val slot = CalendarGap(earliest, earliest + 60 * MINUTE)
+        val start = query?.start ?: now
+        val end = query?.end ?: dayEnd(now, zone)
+        val duration = query?.durationMinutes ?: 60
+        val earliest = gapsInWindow(now, start, end, duration, emptyList()).firstOrNull()?.startAt ?: return false
+        val slot = CalendarGap(earliest, earliest + duration * MINUTE)
         return NimAgenda.pending(box.tasks).any {
             it.runnable && it.due >= slot.endAt && it.due - now <= horizon && FollowupItem(it, slot).calendar() != null
         }
     }
 
     /** Round up, leave time for review and combine overlaps. Missing data can never imply free time. */
-    fun gaps(now: Long, zone: ZoneId, busy: List<BusySlot>?): List<CalendarGap> {
+    fun gapsInWindow(
+        now: Long,
+        windowStart: Long,
+        windowEnd: Long,
+        durationMinutes: Int,
+        busy: List<BusySlot>?
+    ): List<CalendarGap> {
         if (busy == null || busy.size >= CalendarRead.MAX_SLOTS || busy.any { it.end <= it.start }) return emptyList()
-        val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        val end = day.atTime(22, 0).atZone(zone).toInstant().toEpochMilli()
+        if (durationMinutes !in 15..240 || windowEnd <= windowStart) return emptyList()
+        val required = durationMinutes * MINUTE
         fun rounded(at: Long) = Math.floorDiv(at + 5 * MINUTE - 1, 5 * MINUTE) * 5 * MINUTE
-        var cursor = rounded(maxOf(now + 5 * MINUTE, day.atTime(8, 0).atZone(zone).toInstant().toEpochMilli()))
+        var cursor = rounded(maxOf(now + 5 * MINUTE, windowStart))
         val result = mutableListOf<CalendarGap>()
         for (slot in busy.sortedBy { it.start }) {
-            if (cursor >= end || slot.start >= end) break
+            if (cursor >= windowEnd || slot.start >= windowEnd) break
             if (slot.end <= cursor) continue
-            if (slot.start - cursor >= 60 * MINUTE) result += CalendarGap(cursor, slot.start)
-            cursor = rounded(minOf(end, slot.end))
+            if (slot.start - cursor >= required) result += CalendarGap(cursor, slot.start)
+            cursor = rounded(minOf(windowEnd, slot.end))
         }
-        if (end - cursor >= 60 * MINUTE) result += CalendarGap(cursor, end)
+        if (windowEnd - cursor >= required) result += CalendarGap(cursor, windowEnd)
         return result
     }
 
+    fun gaps(now: Long, zone: ZoneId, busy: List<BusySlot>?): List<CalendarGap> {
+        val day = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val start = day.atTime(8, 0).atZone(zone).toInstant().toEpochMilli()
+        val end = day.atTime(22, 0).atZone(zone).toInstant().toEpochMilli()
+        return gapsInWindow(now, start, end, 60, busy)
+    }
+
+    fun firstSlot(
+        now: Long,
+        query: SlotQuery,
+        busy: List<BusySlot>?,
+        deadline: Long? = null,
+        excludeStarts: Set<Long> = emptySet()
+    ): CalendarGap? {
+        val durMs = query.durationMinutes * MINUTE
+        val stepMs = minOf(30, query.durationMinutes) * MINUTE
+        for (gap in gapsInWindow(now, query.start, query.end, query.durationMinutes, busy)) {
+            var candidate = gap.startAt
+            while (candidate <= Long.MAX_VALUE - durMs &&
+                candidate + durMs <= gap.endAt &&
+                (deadline == null || candidate + durMs <= deadline)
+            ) {
+                if (candidate !in excludeStarts) return CalendarGap(candidate, candidate + durMs)
+                candidate += stepMs
+            }
+        }
+        return null
+    }
+
+    fun slotStillFree(now: Long, slot: CalendarGap, busy: List<BusySlot>?): Boolean =
+        slot.startAt > now && slot.endAt > slot.startAt && busy != null &&
+            busy.size < CalendarRead.MAX_SLOTS && busy.none { it.end <= it.start } &&
+            !CalendarRead.busy(busy, slot.startAt, slot.endAt)
+
     /** A direct question can be answered during quiet hours. Never enqueue a future nudge here. */
     fun requested(engine: ProactiveFollowupEngine, box: Mailbox, now: Long, zone: ZoneId,
-        busy: List<BusySlot>? = null, calendar: Boolean = false): List<FollowupItem> {
+        busy: List<BusySlot>? = null, calendar: Boolean = false, query: SlotQuery? = null): List<FollowupItem> {
         if (box.paused) return emptyList()
         val tasks = NimAgenda.pending(box.tasks)
         val waiting = tasks.filter { it.awaitsUser && it.latestReportAt <= now }
             .sortedByDescending { it.latestReportAt }.map { FollowupItem(it) }
         val upcoming = tasks.filter { it.runnable && it.due > now }.associateBy { it.id }
+        val durationMinutes = query?.durationMinutes ?: 60
+        val availableGaps = when {
+            !calendar -> emptyList()
+            query != null -> gapsInWindow(now, query.start, query.end, query.durationMinutes, busy)
+            else -> gaps(now, zone, busy)
+        }
         // Keep titles out of the shared engine. It orders opaque task ids by urgency.
         val ranked = engine.evaluate(ProactiveInput(now, zone = zone, quietHours = QuietHours.DISABLED,
-            todos = upcoming.values.map { FollowupTodo(it.id, "", it.due, estimatedMinutes = 60) },
-            calendarGaps = if (calendar) gaps(now, zone, busy) else emptyList())).suggestions
+            todos = upcoming.values.map { FollowupTodo(it.id, "", it.due, estimatedMinutes = durationMinutes) },
+            calendarGaps = availableGaps)).suggestions
         val due = ranked.mapNotNull { suggestion ->
             val task = upcoming[suggestion.sourceId] ?: return@mapNotNull null
             FollowupItem(task, suggestion.suggestedSlot.takeIf { calendar })
