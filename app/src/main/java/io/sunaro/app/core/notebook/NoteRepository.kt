@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.security.MessageDigest
 import java.util.UUID
 import kotlin.math.abs
 
@@ -221,6 +223,35 @@ class NoteRepository(
         commitIndexLocked(cur.copy(notes = sortNotes(updated)))
     }
 
+    /** Returns a length-prefixed SHA-256 hex digest binding a note's title and body. */
+    fun contentHash(title: String, body: String): String = computeContentHash(title, body)
+
+    /**
+     * Atomically deletes a note only if its current normalized title and content still match
+     * [expectedHash]. Refuses deletion when the note was edited after creation or is missing.
+     */
+    suspend fun deleteIfUnmodified(id: String, expectedHash: String): Boolean = withContext(Dispatchers.IO) {
+        val normalizedExpected = expectedHash.trim().lowercase()
+        if (id.isBlank() || normalizedExpected.length != 64 ||
+            normalizedExpected.any { it !in '0'..'9' && it !in 'a'..'f' }
+        ) {
+            return@withContext false
+        }
+        synchronized(lock) {
+            if (!flushPendingSaveLocked()) return@synchronized false
+            if (_index.value.notes.none { it.id == id }) return@synchronized false
+            val doc = _activeDoc.value.takeIf { it.id == id } ?: store.readNote(id)
+                ?: return@synchronized false
+            val actualHash = computeContentHash(doc.title, doc.content)
+            val matches = MessageDigest.isEqual(
+                actualHash.toByteArray(Charsets.UTF_8),
+                normalizedExpected.toByteArray(Charsets.UTF_8)
+            )
+            if (!matches) return@synchronized false
+            deleteNote(id)
+        }
+    }
+
     fun deleteNote(noteId: String): Boolean = synchronized(lock) {
         if (!flushPendingSaveLocked()) return false
         val cur = _index.value
@@ -426,6 +457,27 @@ class NoteRepository(
         private const val MAX_UNDO = 30
         private const val SAVE_DEBOUNCE_MS = 450L
         private const val UNDO_COALESCE_MS = 1200L
+
+        internal fun computeContentHash(title: String, body: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            fun feed(value: String) {
+                val bytes = value.toByteArray(Charsets.UTF_8)
+                val len = bytes.size
+                digest.update(
+                    byteArrayOf(
+                        ((len ushr 24) and 0xFF).toByte(),
+                        ((len ushr 16) and 0xFF).toByte(),
+                        ((len ushr 8) and 0xFF).toByte(),
+                        (len and 0xFF).toByte()
+                    )
+                )
+                digest.update(bytes)
+            }
+            feed("sunaro.note.content.v1")
+            feed(title)
+            feed(body)
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
         private const val WELCOME_CONTENT = """# 欢迎来到 Sunaro 笔记本
 
 这里是一个安静的多篇写作空间。你可以自由记录灵感、待办或草稿。

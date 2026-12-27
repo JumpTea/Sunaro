@@ -2,7 +2,9 @@
 package io.sunaro.app.core.letters
 
 import kotlinx.serialization.Serializable
+import java.security.MessageDigest
 import java.text.DateFormat
+import java.text.Normalizer
 import java.util.Date
 import java.util.UUID
 
@@ -15,6 +17,9 @@ internal enum class RoutineSchedule(val label: String) {
 }
 
 @Serializable
+internal enum class RoutineStepRisk { READ_ONLY, LOCAL_WRITE, EXTERNAL_EFFECT }
+
+@Serializable
 internal enum class RoutineStepKind(val label: String, val autoRunnable: Boolean) {
     READ_CALENDAR("读取当日会议与忙闲", true),
     READ_PENDING_TASKS("汇总未完成待办与提醒", true),
@@ -23,7 +28,181 @@ internal enum class RoutineStepKind(val label: String, val autoRunnable: Boolean
     CREATE_NOTE_DRAFT("整理为本地笔记草稿", false),
     OPEN_CALENDAR_DRAFT("安排空档并打开日历草稿", false),
     SEND_MAIL_DRAFT("生成邮件回复草稿", false),
-    CONTROL_HOME_DEVICE("控制智能家居设备", false)
+    CONTROL_HOME_DEVICE("控制智能家居设备", false);
+
+    val risk: RoutineStepRisk
+        get() = when (this) {
+            READ_CALENDAR, READ_PENDING_TASKS, READ_MAIL_SUMMARY, READ_MONITORS -> RoutineStepRisk.READ_ONLY
+            CREATE_NOTE_DRAFT -> RoutineStepRisk.LOCAL_WRITE
+            OPEN_CALENDAR_DRAFT, SEND_MAIL_DRAFT, CONTROL_HOME_DEVICE -> RoutineStepRisk.EXTERNAL_EFFECT
+        }
+
+    val rollbackLabel: String
+        get() = when (this) {
+            READ_CALENDAR, READ_PENDING_TASKS, READ_MAIL_SUMMARY, READ_MONITORS -> "只读操作，无写入"
+            CREATE_NOTE_DRAFT -> "可一键撤销删除（若未修改）"
+            CONTROL_HOME_DEVICE -> "部分支持反向恢复"
+            OPEN_CALENDAR_DRAFT, SEND_MAIL_DRAFT -> "跨应用/外部操作，可能无法自动撤回"
+        }
+
+    /** Android 10+ BAL: Activity-intent steps must never launch from a background worker. */
+    val isBackgroundSafe: Boolean
+        get() = when (this) {
+            OPEN_CALENDAR_DRAFT -> false
+            READ_CALENDAR, READ_PENDING_TASKS, READ_MAIL_SUMMARY, READ_MONITORS,
+            CREATE_NOTE_DRAFT, SEND_MAIL_DRAFT, CONTROL_HOME_DEVICE -> true
+        }
+}
+
+/**
+ * Maps persisted [LetterAccess.initiativeLevel] to effective routine tier.
+ * Legacy `null` maps to Tier 1 (read-only auto); any unexpected integer fails closed to Tier 0.
+ */
+internal fun effectiveRoutineTier(access: LetterAccess?): Int = when (access?.initiativeLevel) {
+    null -> 1
+    0 -> 0
+    1 -> 1
+    2 -> 2
+    else -> 0
+}
+
+internal fun routineTierLabel(tier: Int): String = when (tier) {
+    0 -> "0 档纯手动"
+    1 -> "1 档只读自动"
+    2 -> "2 档可配置信任列表"
+    else -> "0 档纯手动"
+}
+
+/**
+ * Opt-in Tier-2 trust grant bound to an exact routine definition via SHA-256 [confirmedRiskHash].
+ * Never throws in `init` so corrupt or forged JSON fails closed without bricking `letters.json`.
+ */
+@Serializable
+internal data class RoutineTrustGrant(
+    val version: Int = CURRENT_VERSION,
+    val trustedStepKinds: Set<RoutineStepKind> = emptySet(),
+    val grantedAt: Long = 0L,
+    val expiresAt: Long = 0L,
+    val revokedAt: Long? = null,
+    val firstConfirmedAt: Long = 0L,
+    val externalDisclaimerAccepted: Boolean = false,
+    val tierAtGrant: Int = -1,
+    val grantEpoch: Long = 0L,
+    val reviewCount: Int = 0,
+    val confirmedRiskHash: String = ""
+) {
+    companion object {
+        const val CURRENT_VERSION = 1
+        const val DEFAULT_TTL_MS = 7L * 24 * 60 * 60 * 1000L // 604_800_000L
+        const val MAX_TTL_MS = DEFAULT_TTL_MS
+        const val MAX_CONFIRM_WINDOW_MS = 5L * 60 * 1000L    // 300_000L
+
+        fun safeNextReviewCount(previous: Int): Int =
+            if (previous < 0) 1 else if (previous >= Int.MAX_VALUE) Int.MAX_VALUE else previous + 1
+    }
+}
+
+internal enum class RoutineTrustStatus {
+    NONE,
+    INVALID_FORGED,
+    REVOKED,
+    TIER_SUSPENDED,
+    PAUSED_SUSPENDED,
+    EXPIRED_REVIEW_DUE,
+    ACTIVE
+}
+
+@Serializable
+internal enum class RoutineRollbackKind {
+    NONE, LOCAL_NOTE_DELETE, LOCAL_REMINDER_CANCEL, DEVICE_INVERSE, EXTERNAL_MANUAL
+}
+
+@Serializable
+internal enum class RoutineRollbackState {
+    PENDING, UNDOING, UNDONE, FAILED, SKIPPED_MODIFIED, MANUAL_ONLY
+}
+
+@Serializable
+internal data class RoutineActionReceipt(
+    val id: String = UUID.randomUUID().toString(),
+    val runId: String = "",
+    val stepKind: RoutineStepKind,
+    val autoExecuted: Boolean,
+    val summary: String,
+    val rollbackKind: RoutineRollbackKind = RoutineRollbackKind.NONE,
+    val rollbackState: RoutineRollbackState =
+        if (rollbackKind == RoutineRollbackKind.NONE || rollbackKind == RoutineRollbackKind.EXTERNAL_MANUAL) {
+            RoutineRollbackState.MANUAL_ONLY
+        } else {
+            RoutineRollbackState.PENDING
+        },
+    val targetId: String = "",
+    val expectedContentHash: String = "",
+    val previousState: String = "",
+    val undoneAt: Long? = null
+) {
+    fun normalized(): RoutineActionReceipt {
+        val clean = sanitizeReceiptSummary(summary)
+        val finalSummary = clean.ifEmpty { "已完成：${stepKind.label}（摘要已脱敏）" }
+        val safeTarget = LetterPolicy.sanitize(targetId, 128)
+        val safeHash = LetterPolicy.sanitize(expectedContentHash, 64)
+        val safePrev = LetterPolicy.sanitize(previousState, 64)
+        val finalState = when {
+            rollbackKind == RoutineRollbackKind.NONE || rollbackKind == RoutineRollbackKind.EXTERNAL_MANUAL ->
+                RoutineRollbackState.MANUAL_ONLY
+            else -> rollbackState
+        }
+        return copy(
+            summary = finalSummary,
+            targetId = safeTarget,
+            expectedContentHash = safeHash,
+            previousState = safePrev,
+            rollbackState = finalState
+        )
+    }
+
+    companion object {
+        private val emailRegex = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
+
+        fun sanitizeReceiptSummary(raw: String): String {
+            val nfkc = Normalizer.normalize(raw, Normalizer.Form.NFKC)
+            if (LetterPolicy.sensitive(raw) || LetterPolicy.sensitive(nfkc)) return ""
+            if (emailRegex.containsMatchIn(raw) || emailRegex.containsMatchIn(nfkc)) return ""
+            val sanitized = LetterPolicy.sanitize(nfkc, 160).trim()
+            if (LetterPolicy.sensitive(sanitized) || emailRegex.containsMatchIn(sanitized)) return ""
+            return sanitized
+        }
+
+        fun safeCreate(
+            stepKind: RoutineStepKind,
+            autoExecuted: Boolean,
+            summary: String,
+            rollbackKind: RoutineRollbackKind = RoutineRollbackKind.NONE,
+            targetId: String = "",
+            expectedContentHash: String = "",
+            previousState: String = "",
+            runId: String = ""
+        ): RoutineActionReceipt {
+            val clean = sanitizeReceiptSummary(summary).ifEmpty { "已完成：${stepKind.label}（摘要已脱敏）" }
+            val state = when (rollbackKind) {
+                RoutineRollbackKind.NONE, RoutineRollbackKind.EXTERNAL_MANUAL -> RoutineRollbackState.MANUAL_ONLY
+                RoutineRollbackKind.LOCAL_NOTE_DELETE,
+                RoutineRollbackKind.LOCAL_REMINDER_CANCEL,
+                RoutineRollbackKind.DEVICE_INVERSE -> RoutineRollbackState.PENDING
+            }
+            return RoutineActionReceipt(
+                runId = LetterPolicy.sanitize(runId, 64),
+                stepKind = stepKind,
+                autoExecuted = autoExecuted,
+                summary = clean,
+                rollbackKind = rollbackKind,
+                rollbackState = state,
+                targetId = LetterPolicy.sanitize(targetId, 128),
+                expectedContentHash = LetterPolicy.sanitize(expectedContentHash, 64),
+                previousState = LetterPolicy.sanitize(previousState, 64)
+            )
+        }
+    }
 }
 
 @Serializable
@@ -52,7 +231,10 @@ internal data class RoutineRunRecord(
     val summary: String,
     val autoSteps: Int,
     val confirmationSteps: Int,
-    val pausedBlocked: Boolean = false
+    val pausedBlocked: Boolean = false,
+    val tierAtRun: Int = 1,
+    val trustedAutoSteps: Int = 0,
+    val receipts: List<RoutineActionReceipt> = emptyList()
 )
 
 @Serializable
@@ -64,10 +246,12 @@ internal data class NimRoutine(
     val paused: Boolean = false,
     val createdAt: Long = 0L,
     val lastRunAt: Long = 0L,
-    val history: List<RoutineRunRecord> = emptyList()
+    val history: List<RoutineRunRecord> = emptyList(),
+    val trustGrant: RoutineTrustGrant? = null
 ) {
     val autoSteps: List<RoutineStep> get() = steps.filter { it.effectiveAutoRun }
     val confirmSteps: List<RoutineStep> get() = steps.filterNot { it.effectiveAutoRun }
+    val writeOrExternalSteps: List<RoutineStep> get() = steps.filterNot { it.kind.autoRunnable }
 
     fun valid(): Boolean {
         val clean = title.trim()
@@ -80,10 +264,54 @@ internal data class NimRoutine(
             steps.distinctBy { it.kind }.size == steps.size
     }
 
-    fun normalized(): NimRoutine = copy(
-        title = title.trim(),
-        steps = steps.map(RoutineStep::normalized)
-    )
+    /**
+     * Normalizes title and baseline step flags, and strips structurally invalid or forged grants
+     * while preserving valid expired/revoked grants so the UI can show review/revoked badges.
+     */
+    fun normalized(): NimRoutine {
+        val base = copy(
+            title = title.trim(),
+            steps = steps.map(RoutineStep::normalized)
+        )
+        val grant = base.trustGrant
+        return if (grant != null && !NimRoutines.isGrantStructurallyValid(base, grant)) {
+            base.copy(trustGrant = null)
+        } else {
+            base
+        }
+    }
+
+    fun trustStatus(
+        now: Long,
+        tier: Int,
+        boxPaused: Boolean,
+        cloudRevoked: Boolean = false
+    ): RoutineTrustStatus {
+        val grant = trustGrant ?: return RoutineTrustStatus.NONE
+        val base = copy(title = title.trim(), steps = steps.map(RoutineStep::normalized))
+        if (!NimRoutines.isGrantStructurallyValid(base, grant)) return RoutineTrustStatus.INVALID_FORGED
+        if (grant.revokedAt != null) return RoutineTrustStatus.REVOKED
+        if (tier < 2 || cloudRevoked) return RoutineTrustStatus.TIER_SUSPENDED
+        if (boxPaused || paused) return RoutineTrustStatus.PAUSED_SUSPENDED
+        if (now < grant.grantedAt || now >= grant.expiresAt) return RoutineTrustStatus.EXPIRED_REVIEW_DUE
+        return RoutineTrustStatus.ACTIVE
+    }
+
+    fun effectiveAutoRunFor(
+        step: RoutineStep,
+        now: Long,
+        tier: Int,
+        boxPaused: Boolean,
+        cloudRevoked: Boolean = false
+    ): Boolean {
+        if (tier <= 0) return false
+        val normalizedStep = step.normalized()
+        if (normalizedStep.effectiveAutoRun) return true
+        if (tier < 2 || cloudRevoked) return false
+        val grant = trustGrant ?: return false
+        return trustStatus(now, tier, boxPaused, cloudRevoked) == RoutineTrustStatus.ACTIVE &&
+            normalizedStep.kind in grant.trustedStepKinds
+    }
 }
 
 internal data class RoutineDryRunReport(
@@ -93,7 +321,8 @@ internal data class RoutineDryRunReport(
     val paused: Boolean,
     val autoPreviewLines: List<String>,
     val confirmStepLabels: List<String>,
-    val summaryLine: String
+    val summaryLine: String,
+    val trustedAutoCount: Int = 0
 ) {
     fun formatText(): String = buildString {
         append("试跑结果 · $title（$scheduleLabel")
@@ -126,6 +355,125 @@ internal sealed interface RoutineCommand {
 internal object NimRoutines {
     const val LIMIT = 8
     const val HISTORY_LIMIT = 12
+    const val RECEIPTS_LIMIT = 6
+    private const val TRUST_HASH_DOMAIN = "sunaro.nim.routine-trust.v1"
+
+    /**
+     * Length-prefixed SHA-256 over the routine's exact ordered plan, identity, schedule,
+     * selected trusted kinds, grantEpoch, timestamps, disclaimer, tier, and reviewCount.
+     * `revokedAt` is intentionally excluded so one-tap revoke preserves auditability while
+     * immediately invalidating execution.
+     */
+    fun computeRiskHash(routine: NimRoutine, grant: RoutineTrustGrant): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun feed(value: String) {
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            val len = bytes.size
+            digest.update(
+                byteArrayOf(
+                    ((len ushr 24) and 0xFF).toByte(),
+                    ((len ushr 16) and 0xFF).toByte(),
+                    ((len ushr 8) and 0xFF).toByte(),
+                    (len and 0xFF).toByte()
+                )
+            )
+            digest.update(bytes)
+        }
+        val normalizedSteps = routine.steps.map(RoutineStep::normalized)
+        feed(TRUST_HASH_DOMAIN)
+        feed(grant.version.toString())
+        feed(routine.id)
+        feed(routine.title.trim())
+        feed(routine.schedule.name)
+        feed(normalizedSteps.size.toString())
+        normalizedSteps.forEach { step ->
+            feed("${step.kind.name}:${step.allowAutoRun}")
+        }
+        val sortedTrusted = grant.trustedStepKinds.map { it.name }.sorted()
+        feed(sortedTrusted.size.toString())
+        sortedTrusted.forEach(::feed)
+        feed(grant.grantEpoch.toString())
+        feed(grant.grantedAt.toString())
+        feed(grant.expiresAt.toString())
+        feed(grant.firstConfirmedAt.toString())
+        feed(grant.externalDisclaimerAccepted.toString())
+        feed(grant.tierAtGrant.toString())
+        feed(grant.reviewCount.toString())
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun isGrantStructurallyValid(routine: NimRoutine, grant: RoutineTrustGrant): Boolean {
+        if (grant.version != RoutineTrustGrant.CURRENT_VERSION) return false
+        if (grant.tierAtGrant != 2) return false
+        if (!grant.externalDisclaimerAccepted) return false
+        if (grant.reviewCount < 0) return false
+        if (grant.grantEpoch < 0L) return false
+        if (grant.trustedStepKinds.isEmpty()) return false
+        val routineKinds = routine.steps.mapTo(mutableSetOf()) { it.kind }
+        if (grant.trustedStepKinds.any { it.autoRunnable || it !in routineKinds }) return false
+        if (grant.grantedAt !in 1L..(Long.MAX_VALUE - RoutineTrustGrant.MAX_TTL_MS)) return false
+        val ttl = grant.expiresAt - grant.grantedAt
+        if (ttl !in 1L..RoutineTrustGrant.MAX_TTL_MS) return false
+        if (grant.firstConfirmedAt !in 1L..grant.grantedAt) return false
+        if ((grant.grantedAt - grant.firstConfirmedAt) > RoutineTrustGrant.MAX_CONFIRM_WINDOW_MS) return false
+        if (grant.revokedAt != null && grant.revokedAt <= 0L) return false
+        val rawHash = grant.confirmedRiskHash.lowercase()
+        if (rawHash.length != 64 || rawHash.any { it !in '0'..'9' && it !in 'a'..'f' }) return false
+        val expected = computeRiskHash(routine, grant)
+        return MessageDigest.isEqual(
+            expected.toByteArray(Charsets.UTF_8),
+            rawHash.toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    fun createTrustGrant(
+        routine: NimRoutine,
+        selectedStepKinds: Set<RoutineStepKind>,
+        grantedAt: Long,
+        firstConfirmedAt: Long,
+        disclaimerAccepted: Boolean,
+        grantEpoch: Long,
+        previousReviewCount: Int,
+        expiresAtOverride: Long? = null
+    ): RoutineTrustGrant? {
+        if (!disclaimerAccepted || grantEpoch < 0L) return null
+        if (grantedAt !in 1L..(Long.MAX_VALUE - RoutineTrustGrant.MAX_TTL_MS)) return null
+        if (firstConfirmedAt !in 1L..grantedAt) return null
+        if ((grantedAt - firstConfirmedAt) > RoutineTrustGrant.MAX_CONFIRM_WINDOW_MS) return null
+        val routineKinds = routine.steps.mapTo(mutableSetOf()) { it.kind }
+        if (selectedStepKinds.isEmpty() || selectedStepKinds.any { it.autoRunnable || it !in routineKinds }) {
+            return null
+        }
+        val expiresAt = expiresAtOverride ?: (grantedAt + RoutineTrustGrant.DEFAULT_TTL_MS)
+        if ((expiresAt - grantedAt) !in 1L..RoutineTrustGrant.MAX_TTL_MS) return null
+        val reviewCount = if (expiresAtOverride != null) {
+            previousReviewCount.coerceAtLeast(0)
+        } else {
+            RoutineTrustGrant.safeNextReviewCount(previousReviewCount)
+        }
+        val unsigned = RoutineTrustGrant(
+            version = RoutineTrustGrant.CURRENT_VERSION,
+            trustedStepKinds = selectedStepKinds,
+            grantedAt = grantedAt,
+            expiresAt = expiresAt,
+            revokedAt = null,
+            firstConfirmedAt = firstConfirmedAt,
+            externalDisclaimerAccepted = true,
+            tierAtGrant = 2,
+            grantEpoch = grantEpoch,
+            reviewCount = reviewCount,
+            confirmedRiskHash = ""
+        )
+        val hash = computeRiskHash(routine, unsigned)
+        return unsigned.copy(confirmedRiskHash = hash)
+    }
+
+    fun remainingDays(grant: RoutineTrustGrant, now: Long): Int {
+        if (now >= grant.expiresAt) return 0
+        val remainingMs = grant.expiresAt - maxOf(now, grant.grantedAt)
+        val dayMs = 24L * 60L * 60L * 1000L
+        return ((remainingMs + dayMs - 1L) / dayMs).toInt().coerceIn(0, 7)
+    }
 
     private val panelTriggers = setOf(
         "例行任务", "管理例行任务", "查看例行任务", "我的例行任务", "管理规则", "我的规则", "查看规则", "查看我的规则"
@@ -178,28 +526,49 @@ internal object NimRoutines {
         box: Mailbox,
         now: Long,
         calendarNote: String = "需读取已授权系统日历忙闲",
-        mailNote: String = "需读取已验证邮箱摘要"
+        mailNote: String = "需读取已验证邮箱摘要",
+        tier: Int = 1,
+        boxPaused: Boolean = false,
+        cloudRevoked: Boolean = false
     ): RoutineDryRunReport {
         val normalized = routine.normalized()
+        val trustActive = normalized.trustStatus(now, tier, boxPaused, cloudRevoked) == RoutineTrustStatus.ACTIVE
+        val trustedKinds = if (trustActive) normalized.trustGrant?.trustedStepKinds.orEmpty() else emptySet()
         val autoLines = mutableListOf<String>()
         val confirmLines = mutableListOf<String>()
+        var trustedAutoCount = 0
         for (step in normalized.steps) {
-            if (step.effectiveAutoRun) {
-                val preview = when (step.kind) {
-                    RoutineStepKind.READ_PENDING_TASKS ->
-                        DayBriefRanker.formatTasksSummary(box, now).lines().take(2).joinToString(" / ")
-                    RoutineStepKind.READ_MONITORS ->
-                        "已跟踪页面 ${box.monitors.size} 项（有变化 ${box.monitors.count { it.change.isNotEmpty() }} 项）"
-                    RoutineStepKind.READ_CALENDAR -> calendarNote
-                    RoutineStepKind.READ_MAIL_SUMMARY -> mailNote
-                    else -> step.kind.label
+            val preview = when (step.kind) {
+                RoutineStepKind.READ_PENDING_TASKS ->
+                    DayBriefRanker.formatTasksSummary(box, now).lines().take(2).joinToString(" / ")
+                RoutineStepKind.READ_MONITORS ->
+                    "已跟踪页面 ${box.monitors.size} 项（有变化 ${box.monitors.count { it.change.isNotEmpty() }} 项）"
+                RoutineStepKind.READ_CALENDAR -> calendarNote
+                RoutineStepKind.READ_MAIL_SUMMARY -> mailNote
+                RoutineStepKind.CREATE_NOTE_DRAFT -> "生成本地笔记草稿（${step.kind.rollbackLabel}）"
+                RoutineStepKind.OPEN_CALENDAR_DRAFT -> "打开系统日历草稿（需前台交互）"
+                RoutineStepKind.SEND_MAIL_DRAFT -> "生成邮件回复草稿（${step.kind.rollbackLabel}）"
+                RoutineStepKind.CONTROL_HOME_DEVICE -> "控制智能家居设备（${step.kind.rollbackLabel}）"
+            }
+            when {
+                tier <= 0 -> {
+                    confirmLines += "${step.kind.label}（0 档纯手动，需逐次确认）"
                 }
-                autoLines += "${step.kind.label}：$preview"
-            } else {
-                confirmLines += "${step.kind.label}（实际运行时需逐次确认）"
+                step.effectiveAutoRun -> {
+                    autoLines += "${step.kind.label}：$preview"
+                }
+                tier == 2 && !step.kind.autoRunnable && step.kind in trustedKinds -> {
+                    trustedAutoCount++
+                    autoLines += "${step.kind.label}（已信任·7天授权）：$preview"
+                }
+                else -> {
+                    confirmLines += "${step.kind.label}（实际运行时需逐次确认）"
+                }
             }
         }
-        val summary = "自动只读 ${autoLines.size} 步 · 需逐次确认 ${confirmLines.size} 步" +
+        val summary = "自动只读 ${autoLines.size - trustedAutoCount} 步" +
+            (if (trustedAutoCount > 0) " · 信任自动 $trustedAutoCount 步" else "") +
+            " · 需逐次确认 ${confirmLines.size} 步" +
             if (normalized.paused) "（规则已暂停）" else ""
         return RoutineDryRunReport(
             routineId = normalized.id,
@@ -208,7 +577,8 @@ internal object NimRoutines {
             paused = normalized.paused,
             autoPreviewLines = autoLines,
             confirmStepLabels = confirmLines,
-            summaryLine = summary
+            summaryLine = summary,
+            trustedAutoCount = trustedAutoCount
         )
     }
 

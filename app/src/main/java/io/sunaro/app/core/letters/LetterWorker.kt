@@ -16,15 +16,83 @@ class LetterWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     override suspend fun doWork(): Result {
         val letters = (applicationContext as? CoreHost)?.core?.letters ?: return Result.failure()
         val id = inputData.getString("project")
+        val routineId = inputData.getString("routine")
         when {
             inputData.getBoolean("page-monitor", false) -> letters.tools.check()
             inputData.getBoolean("mail-part", false) -> {
                 if (!letters.deliverNext() && runAttemptCount == 0) return Result.retry()
             }
+            routineId != null && routineId.isNotBlank() -> runRoutineBackground(letters, routineId)
             id != null && id.isNotBlank() -> letters.tasks.run(id)
             runAttemptCount == 0 -> letters.deliver()
         }
         return Result.success()
+    }
+
+    /**
+     * Background routine execution gate:
+     * - Enforces live tier & cloud-revocation policy before doing anything.
+     * - Re-checks live tier, pause state, and valid unexpired grant before every step.
+     * - Never launches Activity-intent steps (OPEN_CALENDAR_DRAFT) from the background.
+     */
+    private suspend fun runRoutineBackground(letters: LetterBox, routineId: String) {
+        letters.tools.enforceTrustPolicy()
+        val box = letters.state.value
+        if (box.paused) return
+        val routine = box.routines.firstOrNull { it.id == routineId }?.normalized() ?: return
+        if (routine.paused) return
+        val now = System.currentTimeMillis()
+        val tier = letters.tools.currentRoutineTier()
+        if (tier <= 0) return
+        val receipts = mutableListOf<RoutineActionReceipt>()
+        var autoCount = 0
+        var trustedCount = 0
+        var confirmCount = 0
+        for (step in routine.steps) {
+            if (!step.kind.isBackgroundSafe) {
+                confirmCount++
+                receipts += RoutineActionReceipt.safeCreate(
+                    stepKind = step.kind,
+                    autoExecuted = false,
+                    summary = "${step.kind.label}需前台操作，后台已跳过",
+                    rollbackKind = RoutineRollbackKind.EXTERNAL_MANUAL
+                )
+                continue
+            }
+            val allowed = letters.tools.canAutoExecuteStepInBackground(routineId, step.kind)
+            if (!allowed) {
+                confirmCount++
+                continue
+            }
+            if (step.effectiveAutoRun) {
+                autoCount++
+            } else {
+                trustedCount++
+                receipts += RoutineActionReceipt.safeCreate(
+                    stepKind = step.kind,
+                    autoExecuted = false,
+                    summary = "${step.kind.label}已通过后台校验，等待前台执行回执",
+                    rollbackKind = RoutineRollbackKind.EXTERNAL_MANUAL
+                )
+            }
+        }
+        val summary = "后台校验：自动只读 $autoCount 步" +
+            (if (trustedCount > 0) " · 信任校验 $trustedCount 步" else "") +
+            " · 需确认/前台 $confirmCount 步"
+        letters.tools.recordRoutineRun(
+            routineId,
+            RoutineRunRecord(
+                at = now,
+                mode = RoutineRunMode.EXECUTE,
+                summary = summary,
+                autoSteps = autoCount,
+                confirmationSteps = confirmCount,
+                pausedBlocked = false,
+                tierAtRun = tier,
+                trustedAutoSteps = trustedCount,
+                receipts = receipts
+            )
+        )
     }
 }
 

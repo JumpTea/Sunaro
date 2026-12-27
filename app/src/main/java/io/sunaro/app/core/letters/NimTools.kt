@@ -71,8 +71,17 @@ internal data class PageMonitor(
 internal class NimTools(
     private val lock: Mutex, private val load: () -> Mailbox, private val save: (Mailbox) -> Boolean,
     private val delivery: MailDelivery, private val notify: () -> Boolean,
-    private val clock: () -> Long
+    private val clock: () -> Long,
+    private val access: () -> LetterAccess = { LetterAccess(initiativeLevel = 1) }
 ) {
+    /** Reads the live routine tier; fails closed to Tier 0 if reading settings throws. */
+    fun currentRoutineTier(): Int = runCatching { effectiveRoutineTier(access()) }.getOrDefault(0)
+
+    /** Returns true when cloud model destination or cloudSince authorization has been revoked. */
+    fun isCloudRevoked(): Boolean = runCatching {
+        val current = access()
+        current.destination.isBlank() || current.cloudSince <= 0L
+    }.getOrDefault(true)
     suspend fun grant(tool: NimTool, enable: Boolean, days: Int = 30) = withContext(Dispatchers.IO) {
         lock.withLock {
             val box = load()
@@ -221,10 +230,130 @@ internal class NimTools(
     suspend fun saveRoutine(routine: NimRoutine): Boolean = withContext(Dispatchers.IO) {
         lock.withLock {
             val box = load()
-            val normalized = routine.normalized()
-            if (box.paused || !normalized.valid() || box.routines.size >= NimRoutines.LIMIT) return@withLock false
-            if (box.routines.any { it.title.equals(normalized.title, ignoreCase = true) }) return@withLock false
-            save(box.copy(routines = listOf(normalized) + box.routines))
+            val normalized = routine.normalized().copy(
+                trustGrant = null,
+                history = emptyList(),
+                lastRunAt = 0L
+            )
+            val existingIds = box.routines.mapTo(mutableSetOf()) { it.id }
+            val safeId = if (normalized.id.isBlank() || normalized.id in existingIds) {
+                java.util.UUID.randomUUID().toString()
+            } else {
+                normalized.id
+            }
+            val clean = normalized.copy(id = safeId)
+            if (box.paused || !clean.valid() || box.routines.size >= NimRoutines.LIMIT) return@withLock false
+            if (box.routines.any { it.title.equals(clean.title, ignoreCase = true) }) return@withLock false
+            save(box.copy(routines = listOf(clean) + box.routines))
+        }
+    }
+
+    /**
+     * Grants opt-in Tier-2 trust for a subset of a routine's write/external steps.
+     * Interactive UI only; never callable from chat/voice/LLM parsers.
+     */
+    suspend fun grantRoutineTrust(
+        routineId: String,
+        selectedStepKinds: Set<RoutineStepKind>,
+        firstConfirmedAt: Long,
+        disclaimerAccepted: Boolean,
+        grantEpoch: Long = 0L
+    ): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            if (box.paused || currentRoutineTier() != 2 || !disclaimerAccepted || grantEpoch < 0L) {
+                return@withLock false
+            }
+            val now = clock()
+            val target = box.routines.firstOrNull { it.id == routineId }?.normalized() ?: return@withLock false
+            if (target.paused) return@withLock false
+            val existing = target.trustGrant
+            val isActiveNarrow = existing != null &&
+                NimRoutines.isGrantStructurallyValid(target, existing) &&
+                existing.revokedAt == null &&
+                now in existing.grantedAt until existing.expiresAt &&
+                selectedStepKinds.isNotEmpty() &&
+                selectedStepKinds.all { it in existing.trustedStepKinds } &&
+                selectedStepKinds.size <= existing.trustedStepKinds.size
+            val grant = NimRoutines.createTrustGrant(
+                routine = target,
+                selectedStepKinds = selectedStepKinds,
+                grantedAt = now,
+                firstConfirmedAt = firstConfirmedAt,
+                disclaimerAccepted = true,
+                grantEpoch = grantEpoch,
+                previousReviewCount = existing?.reviewCount ?: 0,
+                expiresAtOverride = if (isActiveNarrow) existing!!.expiresAt else null
+            ) ?: return@withLock false
+            val updated = box.routines.map { if (it.id == routineId) target.copy(trustGrant = grant) else it }
+            save(box.copy(routines = updated))
+        }
+    }
+
+    /** One-tap revoke. Always succeeds even when paused or when tier has dropped below 2. */
+    suspend fun revokeRoutineTrust(routineId: String): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            val target = box.routines.firstOrNull { it.id == routineId } ?: return@withLock false
+            val grant = target.trustGrant ?: return@withLock false
+            if (grant.revokedAt != null) return@withLock true
+            val revokedAt = maxOf(clock(), 1L)
+            val updated = box.routines.map {
+                if (it.id == routineId) it.copy(trustGrant = grant.copy(revokedAt = revokedAt)) else it
+            }
+            save(box.copy(routines = updated))
+        }
+    }
+
+    /** Revokes all active routine trust grants (e.g. on tier downgrade or cloud/destination revoke). */
+    suspend fun revokeAllRoutineTrusts(reason: String = ""): Int = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            val revokedAt = maxOf(clock(), 1L)
+            var count = 0
+            val updated = box.routines.map { routine ->
+                val grant = routine.trustGrant
+                if (grant != null && grant.revokedAt == null) {
+                    count++
+                    routine.copy(trustGrant = grant.copy(revokedAt = revokedAt))
+                } else {
+                    routine
+                }
+            }
+            if (count == 0) return@withLock 0
+            if (save(box.copy(routines = updated))) count else 0
+        }
+    }
+
+    /** Enforces live tier & cloud-authorization policy, auto-revoking grants when ineligible. */
+    suspend fun enforceTrustPolicy(): Int {
+        val tier = currentRoutineTier()
+        val cloudRevoked = isCloudRevoked()
+        return if (tier < 2 || cloudRevoked) {
+            revokeAllRoutineTrusts(if (tier < 2) "tier_downgraded" else "cloud_revoked")
+        } else {
+            0
+        }
+    }
+
+    /**
+     * Re-checks live tier, pause state, cloud revocation, Android BAL background safety,
+     * and valid unexpired trust grant immediately before executing a background routine step.
+     */
+    suspend fun canAutoExecuteStepInBackground(
+        routineId: String,
+        stepKind: RoutineStepKind
+    ): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            if (!stepKind.isBackgroundSafe) return@withLock false
+            val box = load()
+            if (box.paused) return@withLock false
+            val routine = box.routines.firstOrNull { it.id == routineId }?.normalized() ?: return@withLock false
+            if (routine.paused) return@withLock false
+            val step = routine.steps.firstOrNull { it.kind == stepKind } ?: return@withLock false
+            val tier = currentRoutineTier()
+            val cloudRevoked = isCloudRevoked()
+            routine.effectiveAutoRunFor(step, clock(), tier, box.paused, cloudRevoked)
         }
     }
 
@@ -243,14 +372,56 @@ internal class NimTools(
         lock.withLock {
             val box = load()
             if (box.routines.none { it.id == id }) return@withLock false
+            val cleanRecord = record.copy(
+                receipts = record.receipts.take(NimRoutines.RECEIPTS_LIMIT).map(RoutineActionReceipt::normalized)
+            )
             val updated = box.routines.map { r ->
                 if (r.id == id) {
                     r.copy(
-                        lastRunAt = record.at,
-                        history = (listOf(record) + r.history).take(NimRoutines.HISTORY_LIMIT)
+                        lastRunAt = cleanRecord.at,
+                        history = (listOf(cleanRecord) + r.history).take(NimRoutines.HISTORY_LIMIT)
                     )
                 } else r
             }
+            save(box.copy(routines = updated))
+        }
+    }
+
+    /** Atomically records the outcome of a receipt undo attempt; `UNDONE` is terminal/idempotent. */
+    suspend fun markReceiptUndoResult(
+        routineId: String,
+        runAt: Long,
+        receiptId: String,
+        state: RoutineRollbackState,
+        undoneAt: Long? = null
+    ): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            var changed = false
+            val updated = box.routines.map { routine ->
+                if (routine.id != routineId) return@map routine
+                routine.copy(
+                    history = routine.history.map { record ->
+                        if (record.at != runAt) return@map record
+                        record.copy(
+                            receipts = record.receipts.map { receipt ->
+                                if (receipt.id != receiptId) return@map receipt
+                                if (receipt.rollbackState == RoutineRollbackState.UNDONE) return@map receipt
+                                changed = true
+                                receipt.copy(
+                                    rollbackState = state,
+                                    undoneAt = if (state == RoutineRollbackState.UNDONE) {
+                                        undoneAt ?: maxOf(clock(), 1L)
+                                    } else {
+                                        receipt.undoneAt
+                                    }
+                                )
+                            }
+                        )
+                    }
+                )
+            }
+            if (!changed) return@withLock false
             save(box.copy(routines = updated))
         }
     }
