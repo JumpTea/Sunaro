@@ -172,6 +172,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     val target = remember(settings.brain, account, mode) { service.target() }
     var options by remember { mutableStateOf(false) }
     var memories by remember { mutableStateOf(false) }
+    var showRoutines by remember { mutableStateOf(false) }
+    if (showRoutines) RoutinePanel(vm) { showRoutines = false }
     if (memories) {
         val profile by vm.core.memory.profile.collectAsStateWithLifecycle()
         MemoryPanel(service, box.memory, config, target,
@@ -431,6 +433,83 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             }
         }
     }
+    fun handleRoutineCommand(words: String, cmd: RoutineCommand) {
+        when (cmd) {
+            RoutineCommand.OpenPanel -> showRoutines = true
+            is RoutineCommand.SaveRule -> {
+                if (box.paused) {
+                    feedback = ConnectorChat.Turn(words, "Nim 已暂停，恢复后再保存例行任务。", System.currentTimeMillis())
+                } else {
+                    val now = System.currentTimeMillis()
+                    val routine = NimRoutine(
+                        title = cmd.title,
+                        schedule = cmd.schedule,
+                        steps = cmd.steps,
+                        createdAt = now
+                    )
+                    turnScope.launch {
+                        val ok = service.tools.saveRoutine(routine)
+                        feedback = ConnectorChat.Turn(
+                            words,
+                            if (ok) NimRoutines.formatSavedReply(routine.normalized())
+                            else "未能保存例行任务：可能已存在同名规则、已达上限或 Nim 已暂停。",
+                            System.currentTimeMillis()
+                        )
+                    }
+                }
+            }
+            is RoutineCommand.DryRun -> {
+                val target = NimRoutines.matchRoutine(box.routines, cmd.query)
+                if (target == null) {
+                    feedback = ConnectorChat.Turn(
+                        words,
+                        "未找到唯一匹配的例行任务，请先说「管理例行任务」查看或选择。",
+                        System.currentTimeMillis()
+                    )
+                } else {
+                    val now = System.currentTimeMillis()
+                    val report = NimRoutines.dryRun(target, box, now)
+                    val record = RoutineRunRecord(
+                        at = now,
+                        mode = RoutineRunMode.DRY_RUN,
+                        summary = report.summaryLine,
+                        autoSteps = target.autoSteps.size,
+                        confirmationSteps = target.confirmSteps.size,
+                        pausedBlocked = target.paused
+                    )
+                    turnScope.launch { service.tools.recordRoutineRun(target.id, record) }
+                    feedback = ConnectorChat.Turn(words, report.formatText(), now)
+                }
+            }
+            is RoutineCommand.TogglePause -> {
+                val target = NimRoutines.matchRoutine(box.routines, cmd.query)
+                if (target == null) {
+                    feedback = ConnectorChat.Turn(
+                        words,
+                        "未找到唯一匹配的例行任务，请先说「管理例行任务」查看或选择。",
+                        System.currentTimeMillis()
+                    )
+                } else {
+                    turnScope.launch {
+                        val ok = service.tools.setRoutinePaused(target.id, cmd.pause)
+                        val msg = when {
+                            !ok -> "未能更新状态，请确认 Nim 未处于暂停状态。"
+                            cmd.pause -> "已暂停例行任务「${target.title}」。"
+                            else -> "已恢复例行任务「${target.title}」。"
+                        }
+                        feedback = ConnectorChat.Turn(words, msg, System.currentTimeMillis())
+                    }
+                }
+            }
+            RoutineCommand.History -> {
+                feedback = ConnectorChat.Turn(
+                    words,
+                    NimRoutines.formatHistoryReply(box.routines),
+                    System.currentTimeMillis()
+                )
+            }
+        }
+    }
     LaunchedEffect(initialQuery) {
         if (initialQuery != null) {
             val home = NimHome.parse(initialQuery, vm.worldNodes.value)
@@ -438,7 +517,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 NimHome.issueNotice(initialQuery, vm.worldNodes.value, discovery)
             } else null
             val memCmd = if (!connector.editing) NimMemoryCommand.parse(initialQuery) else null
+            val routineCmd = if (!connector.editing) NimRoutines.parse(initialQuery) else null
             if (memCmd != null) handleMemoryCommand(initialQuery, memCmd)
+            else if (routineCmd != null) handleRoutineCommand(initialQuery, routineCmd)
             else if (CaptureCommand.parse(initialQuery) != null) connector.accept(initialQuery, null)
             else if (NimConnectorCommands.isTaskQuery(initialQuery)) taskQuery(initialQuery)
             else if (home != null) handleHome(initialQuery, home)
@@ -459,6 +540,11 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     val canStart = draft.isBlank() && !connector.busy && !connector.editing && !busy &&
         !box.paused && interpreting == null && !listening && homeWorking == null && homeRequest == null
     fun startApp(text: String) {
+        if (text == "管理例行任务") {
+            discover = false
+            showRoutines = true
+            return
+        }
         if (text == "管理智能家居") {
             discover = false
             manageHome = true
@@ -826,6 +912,12 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         handleMemoryCommand(text, memCmd)
                         return@LetterComposer
                     }
+                    val routineCmd = if (!connector.editing) NimRoutines.parse(text) else null
+                    if (routineCmd != null) {
+                        consume()
+                        handleRoutineCommand(text, routineCmd)
+                        return@LetterComposer
+                    }
                     val home = NimHome.parse(text, vm.worldNodes.value)
                     if (home != null && !connector.editing) {
                         if (box.paused && home != NimHome.Manage) respondHere("Nim 已暂停，恢复后再操作设备。")
@@ -996,7 +1088,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     NimHome.issueNotice(words, vm.worldNodes.value, discovery)
                 } else null
                 val memCmd = if (!connector.editing) NimMemoryCommand.parse(words) else null
+                val routineCmd = if (!connector.editing) NimRoutines.parse(words) else null
                 if (memCmd != null) handleMemoryCommand(words, memCmd)
+                else if (routineCmd != null) handleRoutineCommand(words, routineCmd)
                 else if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
                     io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(words) != null
                 ) connector.accept(words, null)

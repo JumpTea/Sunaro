@@ -114,7 +114,9 @@ internal data class Mailbox(
     // Local call records render in the timeline but never re-enter the model transcript.
     val calls: List<NimCallRecord> = emptyList(),
     // A local calendar handoff is not a chat turn and is never sent to a model.
-    val meeting: PendingMeeting? = null
+    val meeting: PendingMeeting? = null,
+    // Saved reusable routines; write/external steps always require per-run confirmation.
+    val routines: List<NimRoutine> = emptyList()
 ) {
     fun permits(tool: NimTool, now: Long = System.currentTimeMillis()) =
         tool.name in grants && now < (grantEnds[tool.name] ?: Long.MAX_VALUE)

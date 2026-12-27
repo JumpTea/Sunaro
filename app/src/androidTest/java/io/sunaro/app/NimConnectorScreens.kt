@@ -156,6 +156,19 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
             core.world.register(adapter)
             runBlocking { core.world.refreshNodes() }
         }
+        if (interaction == "routines") {
+            runBlocking {
+                check(
+                    core.letters.tasks.saveChecklist(
+                        io.sunaro.app.core.letters.NimErrand(
+                            io.sunaro.app.core.letters.TaskKind.CHECKLIST,
+                            "准备周会纪要\n核对设计稿"
+                        ),
+                        false
+                    ) != null
+                )
+            }
+        }
         if (interaction == "memoryAudit") {
             val now = System.currentTimeMillis()
             val cfg = io.sunaro.app.core.brain.BrainConfig("https://fixture.invalid/v1", "demo")
@@ -299,7 +312,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         }
         val letters = interaction == null || interaction in setOf(
             "compact", "brief", "agent", "natural", "quick", "dot", "chat", "stop", "tools",
-            "compose", "long", "arrival", "wave", "file", "smartHome", "homeConnector", "memoryAudit", "meeting", "meetingChange", "followups", "capture", "agendaNote", "chainSlot"
+            "compose", "long", "arrival", "wave", "file", "smartHome", "homeConnector", "memoryAudit", "routines", "meeting", "meetingChange", "followups", "capture", "agendaNote", "chainSlot"
         )
         val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
         val decor = activity.window.decorView

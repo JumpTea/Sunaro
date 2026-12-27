@@ -217,4 +217,50 @@ internal class NimTools(
             if (!load().monitoring(clock())) delivery.monitor(false)
         }
     }
+
+    suspend fun saveRoutine(routine: NimRoutine): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            val normalized = routine.normalized()
+            if (box.paused || !normalized.valid() || box.routines.size >= NimRoutines.LIMIT) return@withLock false
+            if (box.routines.any { it.title.equals(normalized.title, ignoreCase = true) }) return@withLock false
+            save(box.copy(routines = listOf(normalized) + box.routines))
+        }
+    }
+
+    suspend fun setRoutinePaused(id: String, paused: Boolean): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            if (!paused && box.paused) return@withLock false
+            val target = box.routines.firstOrNull { it.id == id } ?: return@withLock false
+            if (target.paused == paused) return@withLock true
+            val updated = box.routines.map { if (it.id == id) it.copy(paused = paused) else it }
+            save(box.copy(routines = updated))
+        }
+    }
+
+    suspend fun recordRoutineRun(id: String, record: RoutineRunRecord): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            if (box.routines.none { it.id == id }) return@withLock false
+            val updated = box.routines.map { r ->
+                if (r.id == id) {
+                    r.copy(
+                        lastRunAt = record.at,
+                        history = (listOf(record) + r.history).take(NimRoutines.HISTORY_LIMIT)
+                    )
+                } else r
+            }
+            save(box.copy(routines = updated))
+        }
+    }
+
+    suspend fun removeRoutine(id: String): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            val next = box.routines.filterNot { it.id == id }
+            if (next.size == box.routines.size) return@withLock false
+            save(box.copy(routines = next))
+        }
+    }
 }

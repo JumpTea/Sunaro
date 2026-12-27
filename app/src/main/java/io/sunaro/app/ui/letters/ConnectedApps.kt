@@ -198,6 +198,7 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
                     if (links.failed || links.unavailable > 0) "检查邮箱授权" else "需要发信授权", canStart) { start("连接邮箱") }
             AppRow(PreferenceIcons.Clock, "日历", "明天下午有哪些空档？", canStart) { start("明天下午有哪些空档？") }
             AppRow(SunaroIcons.Check, "待办", "还有什么没完成？", canStart) { start("还剩什么") }
+            AppRow(SunaroIcons.History, "例行任务", "保存、试跑与管理重复流程", canStart) { start("管理例行任务") }
         }
         if (hub != null) key(hub) {
             ConnectorGroups(hub, homeEnabled, homeNodes, homeDiscovery) { start("管理智能家居") }

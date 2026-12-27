@@ -30,6 +30,7 @@ internal fun ToolCenter(vm: SunaroViewModel, draft: String, close: () -> Unit) {
     var permissions by remember { mutableStateOf(false) }
     var days by remember { mutableStateOf("30") }
     when (mode) {
+        5 -> RoutinePanel(vm) { mode = 0 }
         4 -> ChannelReplies(vm) { mode = 0 }
         1 -> AppSequence(vm, draft) { mode = 0 }
         2 -> SiteSession(vm, draft) { mode = 0 }
@@ -43,6 +44,7 @@ internal fun ToolCenter(vm: SunaroViewModel, draft: String, close: () -> Unit) {
                 TextButton({ mode = 2 }) { Text(stringResource(R.string.nt_browser)) }
                 TextButton({ mode = 4 }) { Text(stringResource(R.string.nt_direct)) }
                 TextButton({ mode = 3 }) { Text(stringResource(R.string.nt_mail)) }
+                TextButton({ mode = 5 }) { Text("例行任务") }
             } else Text(stringResource(R.string.task_pause_hint))
             TextButton({ permissions = !permissions }) { Text(stringResource(R.string.nt_permissions)) }
             if (!permissions) {

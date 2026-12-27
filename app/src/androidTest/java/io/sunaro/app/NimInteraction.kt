@@ -1007,6 +1007,66 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     shot("memory-after-revoke")
                     check(sent.isEmpty())
                 }
+                "routines" -> {
+                    fun scrollSheetDown() {
+                        val scrollable = nodes().firstOrNull { it.isScrollable }
+                        if (scrollable != null) {
+                            scrollable.performAction(Node.ACTION_SCROLL_FORWARD)
+                            Thread.sleep(300)
+                        }
+                    }
+
+                    say("保存例行任务：工作日早晨汇总会议和待办，并存笔记")
+                    waitFor("routine saved reply") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("已保存例行任务") && all.contains("工作日早晨 08:30") &&
+                            all.contains("允许自动执行（只读）") && all.contains("需逐次确认")
+                    }
+                    shot("routine-saved")
+
+                    say("试跑工作日早晨汇总会议和待办")
+                    waitFor("routine dry run chat") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("试跑结果") && all.contains("允许自动执行（只读）") &&
+                            all.contains("仍需逐次确认的步骤") && all.contains("未执行任何写入")
+                    }
+                    shot("routine-dryrun-chat")
+
+                    type("管理例行任务")
+                    tap(activity.getString(R.string.action_send))
+                    waitFor("routine panel") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("工作日早晨汇总会议和待办") && all.contains("运行中") &&
+                            all.contains("允许自动执行（只读）") && all.contains("需逐次确认（写入/外部操作）")
+                    }
+                    repeat(4) {
+                        if (find("记录 (1)") == null) scrollSheetDown()
+                    }
+                    node("记录 (1)")
+                    shot("routine-panel")
+
+                    tap("试跑")
+                    waitFor("routine dry run in panel") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("记录 (2)") && all.contains("试跑结果")
+                    }
+                    tap("记录 (2)")
+                    waitFor("routine history shown") {
+                        nodes().any { it.text?.toString()?.contains("试跑 · 自动只读") == true }
+                    }
+                    shot("routine-history")
+
+                    tap("暂停")
+                    waitFor("routine paused") {
+                        find("已暂停") != null && find("恢复") != null
+                    }
+                    tap("恢复")
+                    waitFor("routine resumed") {
+                        find("运行中") != null && find("暂停") != null
+                    }
+                    shot("routine-resumed")
+                    check(sent.isEmpty())
+                }
                 "brief" -> {
                     node("今天有什么要处理？")
                     shot("landing")
