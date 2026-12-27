@@ -1109,13 +1109,32 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     fun tapActionBelow(rowText: String, actionLabel: String) {
                         scrollSheetTo(rowText)
                         repeat(4) {
-                            val rowNode = nodesIn(memoryWindow).firstOrNull { it.text?.toString()?.contains(rowText) == true }
+                            val rowNode = nodesIn(memoryWindow).firstOrNull {
+                                it.text?.toString() == rowText
+                            }
                             if (rowNode != null) {
-                                val rowBottom = rowNode.rect().top
-                                val btn = nodesIn(memoryWindow)
-                                    .filter { it.text?.toString() == actionLabel || it.contentDescription?.toString() == actionLabel }
-                                    .filter { it.rect().top >= rowBottom }
-                                    .minByOrNull { it.rect().top }
+                                val container = rowNode.parent
+                                val scopedMatch = if (container != null) {
+                                    container.all()
+                                        .filter { it.isVisibleToUser && it.windowId == memoryWindow }
+                                        .firstOrNull {
+                                            it.text?.toString() == actionLabel ||
+                                                it.contentDescription?.toString() == actionLabel
+                                        }
+                                } else {
+                                    null
+                                }
+                                val btn = scopedMatch ?: run {
+                                    val rowTop = rowNode.rect().top
+                                    val rowBottom = rowNode.rect().bottom
+                                    nodesIn(memoryWindow)
+                                        .filter {
+                                            it.text?.toString() == actionLabel ||
+                                                it.contentDescription?.toString() == actionLabel
+                                        }
+                                        .filter { it.rect().top >= rowTop && it.rect().top <= rowBottom + 420 }
+                                        .minByOrNull { it.rect().top }
+                                }
                                 if (btn != null) {
                                     val r = btn.rect()
                                     log("tap $actionLabel for $rowText $r")
@@ -1125,7 +1144,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                             }
                             if (!scrollView(forward = true, windowId = memoryWindow)) return@repeat
                         }
-                        tapIn(actionLabel, memoryWindow)
+                        error("missing $actionLabel for row $rowText")
                     }
 
                     repeat(10) {
@@ -1221,9 +1240,9 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     shot("routine-panel")
 
                     tapIn("试跑", routineWindow)
-                    // Await async run persistence ("记录 (2)") before scrolling for dry-run preview.
-                    waitForWithScroll("routine history count 2", maxScrolls = 6, forward = true, windowId = routineWindow) { all ->
-                        all.contains("记录 (2)")
+                    // Poll without scrolling while async persistence updates the visible button count.
+                    waitFor("routine history count 2") {
+                        visibleText(routineWindow).contains("记录 (2)")
                     }
                     waitForWithScroll("routine dry run in panel", maxScrolls = 6, forward = true, collect = true, windowId = routineWindow) { all ->
                         all.contains("试跑结果")
