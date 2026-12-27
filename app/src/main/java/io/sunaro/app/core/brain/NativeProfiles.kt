@@ -264,6 +264,7 @@ internal class NativeProfiles(private val store: JsonStore, private val secrets:
     suspend fun reply(before: NativeBook, text: String): Boolean = withContext(Dispatchers.IO) {
         val p = before.selected ?: return@withContext false
         if (state.value !== before || text.isBlank() || text.length > 8000 || p.target == null) return@withContext false
+        if (isolationBlock(text) != null) return@withContext false
         val provider = secrets.provider(p) ?: return@withContext false
         // A named profile must never appear to answer with the offline fallback.
         if (!provider.isReady()) return@withContext false
@@ -291,4 +292,22 @@ internal class NativeProfiles(private val store: JsonStore, private val secrets:
         }
         done && !failed && answer.isNotBlank() && update(before) { it.append(p.id, text, answer.toString()) }
     }
+
+    companion object {
+        private val directMailEntries = setOf("整理邮件", "打开邮箱")
+
+        internal fun isolationBlock(text: String): NativeBlockReason? {
+            val trimmed = text.trim()
+            if (trimmed.isEmpty()) return null
+            if (io.sunaro.app.core.mail.CaptureCommand.parse(trimmed) != null ||
+                io.sunaro.app.core.mail.HomeMailRequest.nim(trimmed) != null ||
+                io.sunaro.app.core.connectors.NimConnectorCommands.isTaskQuery(trimmed) ||
+                trimmed in directMailEntries
+            ) return NativeBlockReason.PERSONAL_NIM
+            if (AgentIntent.privateTurn(trimmed)) return NativeBlockReason.LOCAL_PRIVATE
+            return null
+        }
+    }
 }
+
+internal enum class NativeBlockReason { PERSONAL_NIM, LOCAL_PRIVATE }

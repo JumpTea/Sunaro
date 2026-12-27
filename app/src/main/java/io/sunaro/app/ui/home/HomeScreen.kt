@@ -387,7 +387,7 @@ internal fun HomeScreen(
             if (inlineMail == null) key(session) {
                 var modelPrompt by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 if (modelPrompt) io.sunaro.app.ui.onboarding.ModelPrompt(vm) { modelPrompt = false }
-                var errand by remember { mutableStateOf<Pair<String, NimErrand>?>(null) }
+                var errand by remember(session, settings.persona, settings.brain) { mutableStateOf<Pair<String, NimErrand>?>(null) }
                 errand?.let { (original, request) ->
                     val box by vm.core.letters.state.collectAsStateWithLifecycle()
                     ErrandSheet(vm.core.letters.tasks, request, settings.letters.notify,
@@ -537,8 +537,13 @@ internal fun HomeScreen(
                                     true
                                 }
                                 text in setOf("整理邮件", "打开邮箱") -> {
-                                    onMail()
-                                    true
+                                    if (!personal) {
+                                        vm.showBanner(context.getString(R.string.home_mail_personal))
+                                        false
+                                    } else {
+                                        onMail()
+                                        true
+                                    }
                                 }
                                 personal && NimAgenda.requested(text) -> {
                                     focus.clearFocus()

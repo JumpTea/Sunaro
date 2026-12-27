@@ -25,6 +25,7 @@ internal fun ColumnScope.NativeChat(
     empty: @Composable () -> Unit
 ) {
     val profile = book.selected ?: return
+    val context = androidx.compose.ui.platform.LocalContext.current
     val editor = remember(profile.id) { vm.profileDrafts.Editor(profile.id) }
     DisposableEffect(editor) { onDispose { editor.close() } }
     var running by remember { mutableStateOf<Job?>(null) }
@@ -64,6 +65,17 @@ internal fun ColumnScope.NativeChat(
             FilledIconButton({
                 val input = editor.text
                 if (input.isBlank() || running != null) return@FilledIconButton
+                when (NativeProfiles.isolationBlock(input.trim())) {
+                    NativeBlockReason.PERSONAL_NIM -> {
+                        vm.showBanner(context.getString(R.string.home_mail_personal))
+                        return@FilledIconButton
+                    }
+                    NativeBlockReason.LOCAL_PRIVATE -> {
+                        vm.showBanner("这段内容留在本机，输入已保留。")
+                        return@FilledIconButton
+                    }
+                    null -> Unit
+                }
                 failed = false
                 running = scope.launch {
                     try {

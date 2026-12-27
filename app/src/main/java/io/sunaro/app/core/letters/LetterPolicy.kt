@@ -259,9 +259,11 @@ internal object LetterPolicy {
         else -> time + delta
     }
 
-    fun day(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
-    fun daytime(time: Long): Long {
-        val date = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault())
+    fun day(time: Long): Long = day(time, ZoneId.systemDefault())
+    fun day(time: Long, zone: ZoneId): Long = Instant.ofEpochMilli(time).atZone(zone).toLocalDate().toEpochDay()
+    fun daytime(time: Long): Long = daytime(time, ZoneId.systemDefault())
+    fun daytime(time: Long, zone: ZoneId): Long {
+        val date = Instant.ofEpochMilli(time).atZone(zone)
         if (date.hour in 8..21) return time
         val next = date.plusDays(if (date.hour >= 22) 1 else 0)
             .withHour(8).withMinute(15).withSecond(0).withNano(0)

@@ -99,7 +99,14 @@ internal object TaskContinuityReconciler {
                 val matchIdx = working.indexOfFirst { it.id == record.recordId }
                 if (matchIdx >= 0 && !working[matchIdx].handled) {
                     val cur = working[matchIdx]
-                    working[matchIdx] = cur.copy(handled = true, phase = TaskPhase.DONE, version = cur.version + 1)
+                    working[matchIdx] = cur.copy(
+                        handled = true,
+                        phase = TaskPhase.DONE,
+                        checklistCheckAt = 0L,
+                        due = 0L,
+                        scheduled = 0L,
+                        version = cur.version + 1
+                    )
                     mergedProgress++
                     details += "已同步远端删除：${cur.goal.take(30)}"
                 } else {
@@ -201,8 +208,9 @@ internal object TaskContinuityReconciler {
         val nextHandled = cur.handled || remoteHandled
         val nextPhase = if (nextHandled || remotePhase == TaskPhase.DONE) TaskPhase.DONE else cur.phase
         val nextSteps = maxOf(cur.steps, remoteSteps).coerceAtMost(cur.maxSteps)
+        val nextChecklistCheckAt = if (nextHandled) 0L else cur.checklistCheckAt
         return if (nextChecked == cur.checked && nextHandled == cur.handled &&
-            nextPhase == cur.phase && nextSteps == cur.steps
+            nextPhase == cur.phase && nextSteps == cur.steps && nextChecklistCheckAt == cur.checklistCheckAt
         ) {
             cur
         } else {
@@ -211,6 +219,7 @@ internal object TaskContinuityReconciler {
                 handled = nextHandled,
                 phase = nextPhase,
                 steps = nextSteps,
+                checklistCheckAt = nextChecklistCheckAt,
                 version = cur.version + 1
             )
         }

@@ -72,21 +72,26 @@ internal class TaskBoard(
     private fun restoreLocked() {
         if (recovered && unfinished.isEmpty()) return
         val box = load()
+        val now = clock()
         val restored = box.tasks.map { task ->
             when {
                 recovered && unfinished[task.id] != task.version -> task
                 !approved(task) -> task.revoked()
-                task.watch?.checking == true || task.phase == TaskPhase.RUNNING -> task.interrupted(clock())
+                task.watch?.checking == true || task.phase == TaskPhase.RUNNING -> task.interrupted(now)
                 !task.runnable -> task.copy(lookup = null, secondLookup = null)
                 else -> task
             }
         }
         // Settings may have changed since the mailbox was loaded. Publish revoked projects and
         // their expired offers together, including when a worker restores before the UI starts.
-        val next = box.copy(tasks = restored).reconcileProjects(permissions(), clock())
+        val next = box.copy(
+            tasks = restored,
+            ticket = box.ticket?.takeIf { !box.paused && it.valid(now) },
+            meeting = box.meeting?.takeIf { !box.paused && it.valid(now) }
+        ).reconcileProjects(permissions(), now)
         if (next != box && !save(next)) return
         unfinished.clear()
-        if (!recovered && !next.paused) next.tasks.filter { it.scheduledWork > 0 }.forEach { schedule(it, replace = false) }
+        if (!recovered) syncLocked(next)
         recovered = true
     }
 
@@ -108,10 +113,22 @@ internal class TaskBoard(
         localDeviceId: String
     ): ReconnectReconcileReport = withContext(Dispatchers.IO) {
         lock.withLock {
+            restoreLocked()
             val box = load()
+            if (box.paused) {
+                return@withLock ReconnectReconcileReport(0, 0, 0, 0, 0, listOf("Nim 已暂停，未变更本机任务。"))
+            }
             val result = TaskContinuityReconciler.reconcile(box.tasks, remoteRecords, localDeviceId, clock())
             if (result.tasks != box.tasks) {
-                save(box.copy(tasks = result.tasks))
+                val next = box.copy(tasks = result.tasks)
+                if (!save(next)) {
+                    return@withLock ReconnectReconcileReport(
+                        result.report.checkedRemoteCount,
+                        0, 0, 0, 0,
+                        listOf("本机保存失败，已保留原任务状态，请稍后重试。")
+                    )
+                }
+                syncLocked(next)
             }
             result.report
         }
@@ -283,7 +300,7 @@ internal class TaskBoard(
             val changed = task.edited(action, time) ?: return@withLock false
             val next = box.replace(changed)
             if (!save(if (changed.runnable) next.withReceipt(changed, time) else next)) return@withLock false
-            if (changed.runnable || changed.checklistCheckAt != task.checklistCheckAt) schedule(changed)
+            if (changed.runnable || changed.scheduledWork != task.scheduledWork) schedule(changed)
             true
         }
     }
