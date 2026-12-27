@@ -69,7 +69,8 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 1. Create a checklist in Nim, check off one item and ask “我还有什么要跟进的？” to see what remains. Try snoozing a follow-up for ten minutes. No account is needed.
 2. Connect a test mailbox and ask for recent mail. If the first email describes one meeting with a full date and time in plain text, try “把第一封邮件里的会议加入日历，提前 15 分钟提醒我”. Review and save the draft in your calendar. Back in Nim, confirm if you want a local reminder. Opening the draft alone won’t schedule one. For explicit reschedule or cancel emails, try “把第一封邮件里的会议改期” or “按第二封邮件取消会议提醒” to review the old-vs-new diff and update or cancel the existing reminder in place (choosing manually when multiple reminders match).
 3. In a regular Home chat or Nim, enter “记笔记：周五带转接头” to draft a local note. Edit it, save it and tap “查看笔记” to open that note. After checking mail, try “把第二封邮件存成笔记” to save the second email, “把这封邮件里的待办整理成清单” to make a checklist, or chain two steps with “把第二封里的待办列出来，再给第一项找明天下午半小时” (you can switch times, keep only the checklist, or cancel the follow-up slot). Once you check off an item, try “把没完成的事存成笔记” to save only remaining pending items into a reviewed note. Use a complete plain-text message with explicit tasks such as `- [ ] Review the design`. Review the contents before saving. Nim reconnects to the mailbox to verify the original. The chat model receives neither the email body nor your edits.
-4. **Before enabling automation.** Review the rule, recipients and connected account. Disable the rule after testing.
+4. Ask “你记住了什么？” or “管理记忆” to inspect Nim’s memory sources, task scopes, and one-tap sharing revocation; say “保存例行任务：工作日早晨汇总会议和待办，并存笔记” then “试跑…” to test a reusable read-only/confirmed routine; or ask “项目有什么变化？” and “核对跨设备进度” to review meaningful project updates and reconcile cross-device tasks.
+5. **Before enabling automation.** Review the rule, recipients and connected account. Disable the rule after testing.
 
 ---
 
@@ -78,11 +79,12 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 **Pre-Alpha limitations.** These are development features. Live mail delivery, background automation, remote devices and voice quality still need testing across providers and phones. Use test data and review actions before enabling them.
 
 ### 1. Proactive Personal Agent · Nim
-- **Project Boards & Continuous Follow-Ups**: Organize clues, checklists, notes, and source materials per project to track progress and pending decisions.
+- **Project Boards & Continuous Follow-Ups**: Organize clues, checklists, notes, and source materials per project to track progress and pending decisions, surfacing only meaningful project updates while suppressing unchanged items and preserving sources and last progress.
 - **Adjustable Initiative & Local Advance Reminders**: Tune proactivity levels; parse natural-language schedules and compute exact advance trigger times on-device.
 - **Multi-Round Research & Report Diffing**: Gather public sources with verifiable citations, inspect revision diffs, and export Markdown reports.
-- **Daily Briefs**: Consolidate pending items and follow-up proposals for quick one-tap approval or dismissal.
-- At the highest initiative level, Nim can suggest one unfinished item when the chat is idle during the day. Ask “空档建议” to look for an hour in today's calendar if read access is already granted. With notifications disabled, reminders appear only in Nim.
+- **Daily Briefs**: Prioritize meaningful changes, items awaiting confirmation, due-soon items, and remaining checklists; deduplicate across mail, calendar, and todos; and offer direct Done, Snooze 10m, and Don’t remind again actions.
+- **Reusable Routines**: Save, dry-run, pause/resume, delete, and inspect history for recurring workflows; read-only steps may be marked auto-allowed, while write or external steps always require per-run confirmation.
+- At the highest initiative level, Nim can suggest one unfinished item when the chat is idle during the day. Ask “空档建议” or specify a date and duration (e.g., tomorrow afternoon for 30 minutes) to look for an open slot in your calendar if read access is already granted. With notifications disabled, reminders appear only in Nim.
 
 ### 2. Mobile Information Hub · Cross-App Digest
 - **Share-to-Digest**: Share any chat snippet to extract schedule changes, tasks, and pending replies — local-first.
@@ -91,25 +93,26 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 - **Home-screen widget**. Read recent digests and open the information center or Nim from the Glance widget.
 
 ### 3. Open Connector Ecosystem · Mail, MCP & Cross-Device
-- **App connectors** — Work with email, calendars, notes and more. The connector catalog includes WeCom, Feishu and Slack. You can check connection status in chat. Available actions depend on the service and granted permissions.
+- **App connectors** — Work with email, calendars, notes and more. The connector catalog includes WeCom, Feishu and Slack. You can check connection status in chat. Each connected service explicitly lists its read, confirmation-gated write, and re-authorization scope; available actions depend on the service and granted permissions.
 - **Unified Inbox & Calendar**: Direct QQ / 163 / IMAP & SMTP mail, thread previews, trip itinerary extraction, calendar availability checks, and confirmation-gated draft replies.
 - **MCP & OAuth Connectors**: Built-in MCP client & registry, OAuth PKCE session management, and collaborative workflows.
-- **Cross-Device Bridges**: Remote PC bridge, ProxyMail identity support, end-to-end device sync, and opt-in drawer handoff to [DSH-GO](https://github.com/ccch1mneyyy/dsh-Go).
+- **Cross-Device Bridges**: Remote PC bridge, ProxyMail identity support, end-to-end device sync with reconnect task-fingerprint reconciliation (merging progress, preventing duplicate creation, and filtering sensitive payloads via `SyncPrivacyFilter`), and opt-in drawer handoff to [DSH-GO](https://github.com/ccch1mneyyy/dsh-Go).
 
 ### 4. Full-Duplex Voice & Live Vision · Sunaro Live
 - **Full-Duplex Barge-In**: You can interrupt spoken replies on supported devices. Echo cancellation and latency vary by device and provider.
-- **Flexible Voice Routing & Offline Fallback**: Combine DeepSeek, OpenAI-compatible (including Realtime TTS), or native Android / verified offline Mandarin speech models with seamless fallback.
+- **Flexible Voice Routing & Offline Fallback**: Combine DeepSeek, OpenAI-compatible (including Realtime TTS), or native Android / verified offline Mandarin speech models with seamless fallback, mid-utterance self-correction, fail-closed guards for unclear speech, and one-tap call-to-text confirmation handoff.
 - **Live Camera Vision**: Open the camera on demand during voice sessions to inspect subjects and ask follow-up questions.
 - **Smart Gallery & Local AI Notebook**: On-device photo/video search (Android 14+ partial access), critique and memory stories, plus a local Markdown notebook with offline and AI writing proposals.
 
 ### 5. Local Memory & 3-Layer Self-Evolution (Dreaming)
 - **Cross-Session Memory Consolidation**: Distills long-term impressions, preferences, and routines while idle/charging, with full inspection and one-tap clear.
+- **Explainable Controllable Memory**: Inspect what Nim remembers, its source and task scope, edit, forget/undo, or revoke all shared Home memories in one tap while keeping Nim isolated from independent AI profiles and character cards.
 - **Rule review and rollback**. Inspect proposed automations, review their source, and restore earlier versions.
 
 ### 6. Phone Controls & Physical World
 - **System Controls & Cross-App Eye-Comfort**: Multi-channel volume, DND modes, global media controls, haptics, and a touch-transparent warm eye-comfort overlay.
 - **Optional L2 Extension**: Hidden by default; optional Shizuku bridge for power users.
-- **Smart home**. Open Nim → Apps → Smart Home to manage Home Assistant, MQTT, webhooks, BLE and NFC. Ask Nim to list devices or turn on a light, then check the target and confirm the action.
+- **Smart home**. Open Nim → Apps → Smart Home to manage Home Assistant, MQTT, webhooks, BLE and NFC. Ask Nim to list devices (with status, protocol, ID, and duplicate notices) or turn on a light, disambiguate duplicate lights, refuse offline/read-only targets, confirm the action, and verify reported state read-back.
 
 ---
 
