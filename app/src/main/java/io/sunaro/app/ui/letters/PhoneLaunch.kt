@@ -2,7 +2,7 @@
 package io.sunaro.app.ui.letters
 
 import android.app.Activity
-import android.content.Context
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import io.sunaro.app.core.letters.LetterBox
 import io.sunaro.app.core.letters.PendingMeeting
@@ -26,8 +27,8 @@ import kotlinx.coroutines.withContext
 
 private data class LaunchOutcome(val started: Boolean, val message: String)
 
-private fun PhoneAction.open(context: Context): LaunchOutcome = try {
-    context.startActivity(intent())
+private fun PhoneAction.open(launch: (Intent) -> Unit): LaunchOutcome = try {
+    launch(intent())
     LaunchOutcome(true, result + "。")
 } catch (_: RuntimeException) {
     LaunchOutcome(false, "没有可用的" + label + "应用，未完成操作。")
@@ -52,7 +53,7 @@ internal fun PhoneLaunch(chat: ConnectorChat, manage: () -> Unit) {
             is NimPlan.External -> {
                 val action = plan.action
                 chat.armExternalHandoff(action)
-                val launched = action.open(context)
+                val launched = action.open(context::startActivity)
                 if (!launched.started) chat.disarmHandoff()
                 chat.message = launched.message
             }
@@ -75,14 +76,31 @@ internal fun PhoneLaunch(chat: ConnectorChat, manage: () -> Unit) {
     }
 }
 
+internal class CalendarHandoff(launching: MutableState<String?>, val open: (Intent) -> Unit) {
+    var inFlight by launching
+}
+
+/** Keep the launcher outside the lazy list. The result only signals a return, never a save. */
 @Composable
-internal fun MeetingLink(chat: ConnectorChat, action: PhoneAction.Draft, service: LetterBox) {
+internal fun rememberCalendarHandoff(): CalendarHandoff {
+    val launching = remember { mutableStateOf<String?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        launching.value = null
+    }
+    return remember(launcher) { CalendarHandoff(launching) { launcher.launch(it) } }
+}
+
+@Composable
+internal fun MeetingLink(chat: ConnectorChat, action: PhoneAction.Draft, service: LetterBox,
+    calendar: CalendarHandoff) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var checking by remember(action) { mutableStateOf(false) }
+    val box by service.state.collectAsStateWithLifecycle()
+    val blocked = chat.meetingLead != null && box.meeting != null && !checking
     OutlinedButton(onClick = {
-        if (chat.meeting === action && !chat.busy && !checking) {
+        if (chat.meeting === action && !chat.busy && !checking && calendar.inFlight == null && !blocked) {
             checking = true
             scope.launch {
                 var ticket: PendingMeeting? = null
@@ -98,6 +116,7 @@ internal fun MeetingLink(chat: ConnectorChat, action: PhoneAction.Draft, service
                         val pending = PendingMeeting(calendarTitle(action.step.text),
                             requireNotNull(action.step.start), lead, chat.clock())
                         ticket = pending
+                        calendar.inFlight = pending.id
                         if (!service.tasks.holdMeeting(pending)) {
                             if (chat.meeting === action) chat.message = "未打开日历。请先检查待确认的日程、已有提醒或任务数量。"
                             return@launch
@@ -106,21 +125,25 @@ internal fun MeetingLink(chat: ConnectorChat, action: PhoneAction.Draft, service
                     }
                     if (lifecycle.currentState != Lifecycle.State.RESUMED || service.state.value.paused) return@launch
                     if (lead == null) chat.armExternalHandoff(action)
-                    val launched = action.open(context)
+                    val launched = if (lead == null) action.open(context::startActivity) else action.open(calendar.open)
                     opened = launched.started
                     if (opened) chat.consumeMeeting(action) else chat.disarmHandoff()
                     chat.message = if (opened && lead != null) "已打开日历草稿。" else launched.message
                 } finally {
-                    if (!opened) ticket?.let { withContext(NonCancellable) { service.tasks.dropMeeting(it) } }
+                    if (!opened) ticket?.let {
+                        withContext(NonCancellable) { service.tasks.dropMeeting(it) }
+                        if (calendar.inFlight == it.id) calendar.inFlight = null
+                    }
                     checking = false
                 }
             }
         }
     }, modifier = Modifier.padding(start = 44.dp).heightIn(min = 48.dp),
-        enabled = chat.meeting === action && !chat.busy && !checking) {
+        enabled = chat.meeting === action && !chat.busy && !checking && !blocked && calendar.inFlight == null) {
         Text("在日历中核对")
     }
-    Text(if (chat.meetingLead == null) "仅交接草稿，需在日历中保存"
+    Text(if (blocked) "请先确认或取消上一场会议的提醒。"
+        else if (chat.meetingLead == null) "仅交接草稿，需在日历中保存"
         else "本机会加密暂存会议标题和时间，最长 15 分钟。如已授权，返回时会核对日历。",
         Modifier.padding(start = 44.dp, end = 8.dp),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -21,11 +21,7 @@ import kotlinx.coroutines.launch
 internal fun ReviewOnReturn(ticket: PendingMeeting, workflow: MeetingWorkflow) {
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     LaunchedEffect(ticket, state) {
-        if (state == Lifecycle.State.RESUMED) {
-            // A calendar app can take the foreground just after startActivity returns.
-            withFrameNanos { }
-            workflow.review(ticket)
-        }
+        if (state == Lifecycle.State.RESUMED) workflow.review(ticket)
     }
 }
 

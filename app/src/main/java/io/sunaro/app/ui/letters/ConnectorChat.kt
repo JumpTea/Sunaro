@@ -1283,7 +1283,7 @@ internal class InlineTurn(val key: String, val at: Long, val content: @Composabl
 
 @Composable
 internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.letters.LetterBox,
-    shape: Int, agenda: () -> Unit, pickPhoto: () -> Unit,
+    calendar: CalendarHandoff, shape: Int, agenda: () -> Unit, pickPhoto: () -> Unit,
     manage: () -> Unit): List<InlineTurn> {
     var calendarRequest by remember { mutableStateOf<CalendarWindow?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -1331,7 +1331,7 @@ internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.let
                     (slideOutVertically(spring(stiffness = 600f)) { -it / 2 } + fadeOut())
             }, label = "question") { NimBubble(it, it != "有新邮件", shape) }
             if (draft == null || chat.busy || chat.incomplete) NimStatus(chat, shape)
-            chat.meeting?.let { MeetingLink(chat, it, service) }
+            chat.meeting?.let { MeetingLink(chat, it, service, calendar) }
             if (chat.tool == NimPlan.Agenda) OutlinedButton(agenda) { Text("处理待办") }
             if (chat.tool == NimPlan.Photo) Button(pickPhoto) { Text("从系统相册选择") }
             chat.photo?.let { uri ->

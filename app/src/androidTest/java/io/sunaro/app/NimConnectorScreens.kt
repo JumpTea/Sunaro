@@ -48,6 +48,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
     val key = InboxKey(account.id, account.version, 10)
     val now = ZonedDateTime.now().withHour(10).withMinute(30)
     val meeting = interaction == "meeting"
+    val calendar = if (meeting) MeetingCalendarLab() else null
     val headers = listOf((if (meeting) "项目评审会" else "明天的项目会议") to "林夏", "请确认设计稿" to "设计组", "新书已发货" to "书店")
         .mapIndexed { i, (subject, sender) ->
             InboxHeader(key, 3L - i, subject, sender, now.minusMinutes(i * 20L).format(DateTimeFormatter.RFC_1123_DATE_TIME))
@@ -188,6 +189,10 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                                 onNimQuery = { text, _ -> nimQuery = text; tab = MainTab.NIM })
                         }
                         }
+                    } else if (calendar != null) {
+                        CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides calendar) {
+                            LettersScreen(vm, connector = chat) {}
+                        }
                     } else LettersScreen(vm, connector = chat, modelIntent = if (interaction != "agent") null else { input, state ->
                         val choice = when (input) {
                             "让纸飞机飞出去吧" -> "WRITE\n这封信要寄到哪个邮箱呢？"
@@ -260,7 +265,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         }
         if (interaction != null) {
             try {
-                NimInteraction(this, activity, chat, sent).verify(interaction)
+                NimInteraction(this, activity, chat, sent, calendar).verify(interaction)
                 if (openingCase) runOnMainSync {
                     check(shown == 1 && disabled == (interaction == "openingDisable"))
                 }

@@ -448,6 +448,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         connector.resumeMailbox()
     }
     PhoneLaunch(connector) { manageMail = true }
+    val calendarHandoff = rememberCalendarHandoff()
     if (manageMail) androidx.compose.ui.window.Dialog({ closeManageMail() },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         io.sunaro.app.ui.mail.MailAssistant(vm, accountsOnly = true) { closeManageMail() }
@@ -620,7 +621,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         })
                     }
                 }
-                val meeting = box.meeting?.takeIf { !box.paused && connector.meeting == null && (!embedded ||
+                val meeting = box.meeting?.takeIf { !box.paused && calendarHandoff.inFlight != it.id && (!embedded ||
                     connector.tool == io.sunaro.app.core.mail.NimPlan.Meeting) }
                 val meetingReview = meeting?.let { ticket ->
                     val shown = activeWorkflows[ticket.workflowId]
@@ -633,7 +634,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     !connector.active && feedback == null && !conversation && !options && !agenda && !discover &&
                     !manageMail && project == null && activity == null && !voiceMenu && !dictate && pending == null,
                     open = { agenda = true })
-                val entries = connectorItems(connector, service, config.shape, { agenda = true }, {
+                val entries = connectorItems(connector, service, calendarHandoff, config.shape, { agenda = true }, {
                     photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(
                         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }, manage = { connector.armAccountHandoff(); manageMail = true }) + extractedCards + listOfNotNull(meetingReview, followup, feedback?.let { turn ->

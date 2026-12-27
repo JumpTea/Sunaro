@@ -16,7 +16,7 @@ import java.io.File
 
 /** Pixel gestures and accessibility text insertion, restricted to the preview emulator lab. */
 internal class NimInteraction(private val lab: Instrumentation, private val activity: MainActivity,
-    private val chat: ConnectorChat, private val sent: List<MailDraft>) {
+    private val chat: ConnectorChat, private val sent: List<MailDraft>, private val calendar: MeetingCalendarLab?) {
     private val automation = lab.uiAutomation
     private val output = File(activity.cacheDir, "interaction").apply { mkdirs() }
     private val trace = File(output, "steps.txt")
@@ -163,36 +163,40 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         node("在日历中核对")
         check(chat.meetingLead == 15 && chat.message.contains("14:15") && sent.isEmpty())
         shot("meeting-preview")
-        val filter = android.content.IntentFilter(android.content.Intent.ACTION_INSERT).apply {
-            addDataScheme("content")
-            addDataAuthority("com.android.calendar", null)
-            addDataPath("/events", android.os.PatternMatcher.PATTERN_LITERAL)
-            addDataType("*/*")
+        val system = checkNotNull(calendar)
+        tap("在日历中核对")
+        waitFor("missing app cleaned up") {
+            system.attempts == 1 && "没有可用的日历应用" in chat.message && state.value.meeting == null
         }
-        val monitor = lab.addMonitor(filter, Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null), true)
-        try {
-            tap("在日历中核对")
-            waitFor("intercept calendar") { monitor.hits == 1 && chat.meeting == null }
-            node("不提醒")
-            check(state.value.tasks.isEmpty())
-            shot("meeting-review")
-            tap("不提醒")
-            waitFor("dismiss without creating") { state.value.meeting == null && state.value.tasks.isEmpty() }
-            say(command)
-            tap("在日历中核对")
-            waitFor("second review") { monitor.hits == 2 && chat.meeting == null }
-            val confirm = "已按原时间保存，添加提醒"
-            node(confirm)
-            val ticket = checkNotNull(state.value.meeting)
-            tap(confirm)
-            waitFor("one reminder") { state.value.tasks.size == 1 && state.value.meeting == null }
-            val task = state.value.tasks.single()
-            check(task.scheduled == ticket.due && task.goal == "项目评审会" && !task.cloud && sent.isEmpty())
-            shot("meeting-created")
-            check(kotlinx.coroutines.runBlocking { core.letters.tasks.remove(task) })
-        } finally {
-            lab.removeMonitor(monitor)
-        }
+        check(state.value.tasks.isEmpty() && chat.meeting != null && find("不提醒") == null)
+        shot("meeting-unavailable")
+        tap("在日历中核对")
+        waitFor("calendar holds focus") { system.pending != null && chat.meeting == null }
+        val firstTicket = checkNotNull(state.value.meeting)
+        check(core.connectorHub.workflows.snapshot(firstTicket.workflowId) == null && find("不提醒") == null)
+        lab.runOnMainSync { system.returnToApp(false) }
+        node("不提醒")
+        check(state.value.tasks.isEmpty())
+        shot("meeting-review")
+        // A new preview must not hide or overwrite the outstanding question.
+        say(command)
+        node("请先确认或取消上一场会议的提醒。")
+        check(state.value.meeting == firstTicket && system.attempts == 2)
+        tap("不提醒")
+        waitFor("dismiss without creating") { state.value.meeting == null && state.value.tasks.isEmpty() }
+        tap("在日历中核对")
+        waitFor("second review") { system.attempts == 3 && system.pending != null && chat.meeting == null }
+        lab.runOnMainSync { system.returnToApp(true) }
+        val confirm = "已按原时间保存，添加提醒"
+        node(confirm)
+        val ticket = checkNotNull(state.value.meeting)
+        check(ticket.id != firstTicket.id && state.value.tasks.isEmpty())
+        tap(confirm)
+        waitFor("one reminder") { state.value.tasks.size == 1 && state.value.meeting == null }
+        val task = state.value.tasks.single()
+        check(task.scheduled == ticket.due && task.goal == "项目评审会" && !task.cloud && sent.isEmpty())
+        shot("meeting-created")
+        check(kotlinx.coroutines.runBlocking { core.letters.tasks.remove(task) })
     }
 
     private fun preferences() {
