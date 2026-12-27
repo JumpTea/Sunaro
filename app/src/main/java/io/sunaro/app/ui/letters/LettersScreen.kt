@@ -150,6 +150,13 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     SideEffect {
         connector.captureAllowed = { !service.state.value.paused }
         connector.pendingTasks = { service.state.value.tasks }
+        connector.briefSummary = { subjects ->
+            DayBriefRanker.formatTasksSummary(
+                service.state.value,
+                System.currentTimeMillis(),
+                mailSubjects = subjects
+            )
+        }
     }
     connector.capture?.let { review ->
         if (box.paused) LaunchedEffect(review, connector.busy) { connector.cancelCapture(review) }
@@ -920,13 +927,19 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             }, { words, intent ->
                 val task = intent?.errand(words)
                 val home = NimHome.parse(words, vm.worldNodes.value)
-                if (CaptureCommand.parse(words) != null) connector.accept(words, null)
+                if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
+                    io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(words) != null
+                ) connector.accept(words, null)
+                else if (CaptureCommand.parse(words) != null) connector.accept(words, null)
                 else if (NimConnectorCommands.isTaskQuery(words)) taskQuery(words)
                 else if (home != null) handleHome(words, home)
                 else if (task != null) quick(task)
                 else connector.accept(words, HomeMailRequest.nim(words), intent) { action ->
                     action.localResult(box) { vm.worldNodes.value.map { it.name } }
                 }
+            }, onEditInText = { text ->
+                draft = text
+                protectedInput = true
             // Preserve the pill during exit. Both launch paths expand the next call.
             }) { conversation = false }
         }

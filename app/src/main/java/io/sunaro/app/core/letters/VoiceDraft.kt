@@ -43,15 +43,19 @@ internal class VoiceDraft {
     fun review(send: Boolean = false): Result? {
         if (closed || open) return null
         closed = true
-        // Voice transcription must never serve as authorization to send an email.
-        return segments.takeIf { it.isNotBlank() }?.let { Result(it, send && !isMailConfirmation()) }
+        if (segments.isBlank()) return null
+        val outcome = VoiceContinuity.assess(segments)
+        // Unclear speech never auto-sends; mail confirmations never auto-send either.
+        if (outcome.quality == TranscriptQuality.UNCLEAR) return Result(segments, send = false)
+        val text = if (outcome.corrected) outcome.text else segments
+        return Result(text, send && !isMailConfirmation(text))
     }
 
-    private fun isMailConfirmation(): Boolean {
+    private fun isMailConfirmation(value: String): Boolean {
         val confirms = setOf("确认发送", "确认发送这封邮件")
-        fun normalized(value: String) = value.filter { it.isLetterOrDigit() }
-        return normalized(segments) in confirms ||
-            segments.lineSequence().any { normalized(it) in confirms }
+        fun normalized(text: String) = text.filter { it.isLetterOrDigit() }
+        return normalized(value) in confirms ||
+            value.lineSequence().any { normalized(it) in confirms }
     }
 
     fun cancel() {

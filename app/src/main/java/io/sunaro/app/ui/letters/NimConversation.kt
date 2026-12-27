@@ -82,7 +82,8 @@ import kotlin.math.sin
 @Composable
 internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
     collapsed: Boolean, collapse: (Boolean) -> Unit, record: (String) -> Unit,
-    onTool: (String, io.sunaro.app.core.brain.AgentIntent?) -> Unit, close: () -> Unit) {
+    onTool: (String, io.sunaro.app.core.brain.AgentIntent?) -> Unit,
+    onEditInText: (String) -> Unit = {}, close: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val voice = vm.core.voiceLive
     val plan = remember { voice.nimSpeechPlan() }
@@ -229,33 +230,43 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
                 transcript = words
                 reply = ""
                 status = R.string.nim_dictation_processing
-                val local = io.sunaro.app.core.mail.HomeMailRequest.nim(words)
-                val direct = io.sunaro.app.core.mail.NimRegistry.direct(words.trim())
-                if ((direct != null || io.sunaro.app.core.connectors.NimConnectorCommands.isTaskQuery(words) ||
-                    io.sunaro.app.core.connectors.NimHome.parse(words, vm.worldNodes.value) != null) &&
-                    !connector.editing) {
-                    finishCall("已转到聊天中处理")
-                    onTool(words, null)
+                val assessed = VoiceContinuity.assess(words)
+                if (assessed.quality == TranscriptQuality.UNCLEAR) {
+                    finishCall("转写不够清晰，已转入文字框供核对")
+                    onEditInText(words.trim())
                     break
                 }
-                val safe = connector.modelInput(words, local)
+                val resolved = assessed.text
+                transcript = resolved
+                val local = io.sunaro.app.core.mail.HomeMailRequest.nim(resolved)
+                val direct = io.sunaro.app.core.mail.NimRegistry.direct(resolved.trim())
+                val slotSwitch = connector.pendingSlot != null && !connector.editing && connector.capture == null &&
+                    SlotParser.parseSwitchCommand(resolved) != null
+                if ((slotSwitch || direct != null || io.sunaro.app.core.connectors.NimConnectorCommands.isTaskQuery(resolved) ||
+                    io.sunaro.app.core.connectors.NimHome.parse(resolved, vm.worldNodes.value) != null) &&
+                    !connector.editing) {
+                    finishCall(if (assessed.corrected) "已按纠正后的指令转入文字核对" else "已转到聊天中处理")
+                    onTool(resolved, null)
+                    break
+                }
+                val safe = connector.modelInput(resolved, local)
                 val intent = safe?.let {
                     service.interpret(it, requireNotNull(recipient), connector.capabilities() + connector.turnContext())
                 }
                 if (!allowed()) break
                 if (intent?.plan(connector.rows.size, connector.rows.indexOf(connector.selected)) != null ||
-                    intent?.errand(words) != null || intent?.tool in setOf(io.sunaro.app.core.brain.AgentTool.AUTHOR,
+                    intent?.errand(resolved) != null || intent?.tool in setOf(io.sunaro.app.core.brain.AgentTool.AUTHOR,
                         io.sunaro.app.core.brain.AgentTool.CONTENT, io.sunaro.app.core.brain.AgentTool.SUBJECT)) {
                     finishCall("已转到聊天中处理")
-                    onTool(words, requireNotNull(intent))
+                    onTool(resolved, requireNotNull(intent))
                     break
                 }
-                if (safe != words.trim() || intent == null) {
+                if (safe != resolved.trim() || intent == null) {
                     status = R.string.nt_call_failure
                     break
                 }
                 val answer = withTimeout(90000) {
-                    service.voiceAnswer(words, grant) { partial ->
+                    service.voiceAnswer(resolved, grant) { partial ->
                         withContext(Dispatchers.Main.immediate) {
                             if (allowed()) reply = partial
                         }
@@ -450,6 +461,11 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
             try { permission.launch(Manifest.permission.RECORD_AUDIO) }
             catch (_: RuntimeException) { status = R.string.nim_dictation_denied }
         },
+        onEditText = {
+            val text = transcript
+            finishCall("已转入文字核对")
+            if (text.isNotBlank()) onEditInText(text)
+        },
         onClose = { finishCall() }
     )
 }
@@ -572,7 +588,7 @@ private fun DotCallScreen(
     routeNote: String?, canSwitchRoute: Boolean, onSwitchRoute: () -> Unit, onCollapse: () -> Unit,
     onHangUp: () -> Unit, onToggleMute: () -> Unit, canToggle: Boolean, reduceMotion: Boolean,
     fontScale: Float, captionsNotice: String?, transcript: String, reply: String, setup: CallSetup?,
-    onRestoreModel: () -> Unit, onRequestMic: () -> Unit, onClose: () -> Unit
+    onRestoreModel: () -> Unit, onRequestMic: () -> Unit, onEditText: () -> Unit, onClose: () -> Unit
 ) {
     val dark = LocalSunaroVisuals.current.isDark
     val ambient = LocalSunaroVisuals.current.microFx.breathingGlow && !reduceMotion
@@ -644,7 +660,8 @@ private fun DotCallScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
                         ) {
                             CallDetails(palette, started, muted, statusText, routeNote, captionsNotice,
-                                transcript, reply, setup, tight, onRestoreModel, onRequestMic, onClose)
+                                transcript, reply, setup, tight, onRestoreModel, onRequestMic,
+                                onEditText = onEditText, onClose = onClose)
                         }
                         if (started) DotCallControls(
                             palette, routeLabel, canSwitchRoute, onSwitchRoute, onHangUp, muted, canToggle,
@@ -666,7 +683,8 @@ private fun DotCallScreen(
                     CallIdentity(palette, shape, active, started && !connected, avatarSize, started,
                         connected, elapsed, engineLabel, ambient)
                     CallDetails(palette, started, muted, statusText, routeNote, captionsNotice,
-                        transcript, reply, setup, tight, onRestoreModel, onRequestMic, onClose)
+                        transcript, reply, setup, tight, onRestoreModel, onRequestMic,
+                        onEditText = onEditText, onClose = onClose)
                 }
                 if (started) DotCallControls(
                     palette, routeLabel, canSwitchRoute, onSwitchRoute, onHangUp, muted, canToggle,
@@ -770,7 +788,8 @@ private fun DotCallAvatar(shape: Int, active: Boolean, connecting: Boolean, diam
 @Composable
 private fun CallDetails(palette: CallPalette, started: Boolean, muted: Boolean, statusText: String?,
     routeNote: String?, captionsNotice: String?, transcript: String, reply: String, setup: CallSetup?,
-    compact: Boolean, onRestoreModel: () -> Unit, onRequestMic: () -> Unit, onClose: () -> Unit) {
+    compact: Boolean, onRestoreModel: () -> Unit, onRequestMic: () -> Unit,
+    onEditText: () -> Unit, onClose: () -> Unit) {
     Column(
         Modifier.widthIn(max = 520.dp).fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -784,7 +803,16 @@ private fun CallDetails(palette: CallPalette, started: Boolean, muted: Boolean, 
             captionsNotice, style = MaterialTheme.typography.bodySmall, color = palette.ink.copy(alpha = 0.9f),
             textAlign = TextAlign.Center
         )
-        if (transcript.isNotBlank()) CallCaptionCard("你", transcript, palette, compact)
+        if (transcript.isNotBlank()) {
+            CallCaptionCard("你", transcript, palette, compact)
+            if (started) {
+                TextButton(
+                    onClick = onEditText,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = palette.ink)
+                ) { Text("转文字核对") }
+            }
+        }
         if (reply.isNotBlank()) CallCaptionCard("Nim", reply, palette, compact)
         if (started) {
             when {
