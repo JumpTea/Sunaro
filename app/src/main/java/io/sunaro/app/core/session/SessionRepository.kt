@@ -28,44 +28,58 @@ class SessionRepository(
     private val _index = MutableStateFlow(loadOrInitIndex())
     val index: StateFlow<SessionIndex> = _index.asStateFlow()
 
-    fun sessionsFor(scope: SessionScope): List<SessionMeta> {
-        return sortSessions(_index.value.sessions.filter { it.scope == scope })
-    }
+    private fun SessionIndex.active(scope: SessionScope, cardId: String) =
+        if (scope == SessionScope.CARD) activeByCard[cardId] else activeByScope[scope]
 
-    fun activeSessionId(scope: SessionScope): String? = _index.value.activeByScope[scope]
+    private fun SessionIndex.select(meta: SessionMeta): SessionIndex =
+        if (meta.scope == SessionScope.CARD) copy(activeByCard = activeByCard + (meta.cardId to meta.id))
+        else copy(activeByScope = activeByScope + (meta.scope to meta.id))
+
+    fun sessionsFor(scope: SessionScope, cardId: String = ""): List<SessionMeta> =
+        sortSessions(_index.value.sessions.filter { it.scope == scope && it.cardId == cardId })
+
+    fun activeSessionId(scope: SessionScope, cardId: String = ""): String? = _index.value.active(scope, cardId)
 
     fun getMeta(sessionId: String): SessionMeta? = _index.value.sessions.firstOrNull { it.id == sessionId }
 
-    fun ensureActiveSession(scope: SessionScope, defaultGreeting: String? = null): SessionMeta {
+    fun ensureActiveSession(scope: SessionScope, defaultGreeting: String? = null, cardId: String = ""): SessionMeta =
         synchronized(lock) {
             val current = _index.value
-            val existingActiveId = current.activeByScope[scope]
-            val existingMeta = existingActiveId?.let { id -> current.sessions.firstOrNull { it.id == id && it.scope == scope } }
-            if (existingMeta != null) return existingMeta
-
-            val fallback = sortSessions(current.sessions.filter { it.scope == scope }).firstOrNull()
-            if (fallback != null) {
-                val next = current.copy(activeByScope = current.activeByScope + (scope to fallback.id))
-                commitIndexLocked(next)
-                return fallback
+            val active = current.active(scope, cardId)
+            val owned = sessionsFor(scope, cardId)
+            owned.firstOrNull { it.id == active }?.let { return it }
+            owned.firstOrNull()?.let {
+                commitIndexLocked(current.select(it))
+                return it
             }
-            return createSessionLocked(scope, DEFAULT_TITLE, defaultGreeting)
+            createSessionLocked(scope, DEFAULT_TITLE, defaultGreeting, cardId)
         }
-    }
 
     fun createSession(
         scope: SessionScope,
         title: String = DEFAULT_TITLE,
-        greeting: String? = null
+        greeting: String? = null,
+        cardId: String = ""
     ): SessionMeta = synchronized(lock) {
-        createSessionLocked(scope, title, greeting)
+        createSessionLocked(scope, title, greeting, cardId)
     }
 
-    fun selectSession(scope: SessionScope, sessionId: String): SessionMeta? = synchronized(lock) {
+    fun selectSession(scope: SessionScope, sessionId: String, cardId: String = ""): SessionMeta? = synchronized(lock) {
         val current = _index.value
-        val target = current.sessions.firstOrNull { it.id == sessionId && it.scope == scope } ?: return null
-        commitIndexLocked(current.copy(activeByScope = current.activeByScope + (scope to target.id)))
-        target
+        val target = current.sessions.firstOrNull {
+            it.id == sessionId && it.scope == scope && it.cardId == cardId
+        } ?: return null
+        target.takeIf { commitIndexLocked(current.select(it)) }
+    }
+
+    /** Retryable erasure, including archived pages. Never create a replacement conversation here. */
+    internal fun eraseCard(cardId: String): Boolean = synchronized(lock) {
+        require(cardId.isNotBlank())
+        val current = _index.value
+        val owned = current.sessions.filter { it.scope == SessionScope.CARD && it.cardId == cardId }
+        if (owned.any { !history.delete(it.id) }) return false
+        commitIndexLocked(current.copy(sessions = current.sessions - owned.toSet(),
+            activeByCard = current.activeByCard - cardId))
     }
 
     fun loadLines(sessionId: String, recentOnly: Boolean = false): List<ChatLine> = synchronized(lock) {
@@ -76,7 +90,11 @@ class SessionRepository(
                 val cleaned = MoodTagParser.stripAll(base.text).second
                 // Old mixed conversations remain readable. Their whale prompts cannot be
                 // offered for retry through the current general-purpose service.
-                val mismatched = (base.tags["persona"] == HomePersona.WHALE.name) != (scope == SessionScope.WHALE)
+                val mismatched = when (base.tags["persona"]) {
+                    HomePersona.WHALE.name -> scope != SessionScope.WHALE
+                    HomePersona.CARD.name -> scope != SessionScope.CARD || base.tags["cardId"] != getMeta(sessionId)?.cardId
+                    else -> scope.isolated
+                }
                 when {
                     mismatched && "retryPrompt" in base.tags -> base.copy(text = cleaned, tags = base.tags - "retryPrompt")
                     cleaned != base.text -> base.copy(text = cleaned)
@@ -155,37 +173,27 @@ class SessionRepository(
         if (target.scope == SessionScope.MAIN && !clearMedia(sessionId)) return null
         if (!history.delete(sessionId)) return null
         val remaining = current.sessions.filterNot { it.id == sessionId }
-        val wasActive = current.activeByScope[target.scope] == sessionId
-
-        if (!wasActive) {
-            commitIndexLocked(current.copy(sessions = remaining))
-            return current.activeByScope[target.scope]?.let { id ->
-                remaining.firstOrNull { it.id == id && it.scope == target.scope }
-            }
+        val active = current.active(target.scope, target.cardId)
+        val owned = remaining.filter { it.scope == target.scope && it.cardId == target.cardId }
+        val updated = current.copy(sessions = remaining)
+        if (active != sessionId) {
+            commitIndexLocked(updated)
+            return owned.firstOrNull { it.id == active }
         }
-
-        val nextInScope = sortSessions(remaining.filter { it.scope == target.scope }).firstOrNull()
-        if (nextInScope != null) {
-            commitIndexLocked(
-                current.copy(
-                    sessions = remaining,
-                    activeByScope = current.activeByScope + (target.scope to nextInScope.id)
-                )
-            )
-            return nextInScope
+        sortSessions(owned).firstOrNull()?.let {
+            commitIndexLocked(updated.select(it))
+            return it
         }
-
-        val interim = current.copy(
-            sessions = remaining,
-            activeByScope = current.activeByScope - target.scope
-        )
+        val interim = if (target.scope == SessionScope.CARD)
+            updated.copy(activeByCard = current.activeByCard - target.cardId)
+        else updated.copy(activeByScope = current.activeByScope - target.scope)
         _index.value = interim
-        return createSessionLocked(target.scope, DEFAULT_TITLE, fallbackGreeting)
+        return createSessionLocked(target.scope, DEFAULT_TITLE, fallbackGreeting, target.cardId)
     }
 
-    fun search(scope: SessionScope, query: String): List<SessionMeta> {
+    fun search(scope: SessionScope, query: String, cardId: String = ""): List<SessionMeta> {
         val q = query.trim()
-        val scoped = sessionsFor(scope)
+        val scoped = sessionsFor(scope, cardId)
         if (q.isEmpty()) return scoped
         val directMatches = scoped.filter {
             it.title.contains(q, ignoreCase = true) || it.preview.contains(q, ignoreCase = true)
@@ -207,7 +215,7 @@ class SessionRepository(
         val safeLimit = limitSessions.coerceAtLeast(0)
         val safeTurns = maxTurns.coerceAtLeast(0)
         val candidates = _index.value.sessions
-            .filter { it.scope != SessionScope.WHALE && it.messageCount > 0 && it.scope.name in allowed }
+            .filter { !it.scope.isolated && it.messageCount > 0 && it.scope.name in allowed }
             .sortedByDescending { it.updatedAt }
             .take(safeLimit)
 
@@ -234,7 +242,8 @@ class SessionRepository(
         }.sortedByDescending { it.createdAt }
     }
 
-    private fun createSessionLocked(scope: SessionScope, title: String, greeting: String?): SessionMeta {
+    private fun createSessionLocked(scope: SessionScope, title: String, greeting: String?, cardId: String): SessionMeta {
+        require(if (scope == SessionScope.CARD) cardId.isNotBlank() else cardId.isEmpty())
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         val initialLines = if (!greeting.isNullOrBlank()) {
@@ -246,6 +255,7 @@ class SessionRepository(
         val meta = SessionMeta(
             id = id,
             scope = scope,
+            cardId = cardId,
             title = title.ifBlank { DEFAULT_TITLE },
             preview = sanitizeSingleLine(greeting.orEmpty(), 64),
             messageCount = initialLines.size,
@@ -253,8 +263,7 @@ class SessionRepository(
             updatedAt = now
         )
         val current = _index.value
-        val next = current.copy(
-            activeByScope = current.activeByScope + (scope to id),
+        val next = current.select(meta).copy(
             sessions = sortSessions(listOf(meta) + current.sessions)
         )
         commitIndexLocked(next)

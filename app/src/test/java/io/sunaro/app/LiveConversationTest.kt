@@ -38,10 +38,10 @@ class LiveConversationTest : BrainProvider {
         val release = CompletableDeferred<Unit>()
         val result = CompletableDeferred<String>()
         val before = memory.recentWorkingTurns()
-        assertFalse(chat.sendAttachment("other", HomePersona.SOLANO, "错位", {}) { error("unexpected") })
+        assertFalse(chat.sendAttachment("other", HomePersona.DEFAULT, "错位", {}) { error("unexpected") })
         assertFalse(chat.sendAttachment(id, HomePersona.WHALE, "错位", {}) { error("unexpected") })
-        assertTrue(chat.sendAttachment(id, HomePersona.SOLANO, "附件问题", { release.complete(Unit) }) { result.await() })
-        assertFalse(chat.sendAttachment(id, HomePersona.SOLANO, "重复", {}) { error("unexpected") })
+        assertTrue(chat.sendAttachment(id, HomePersona.DEFAULT, "附件问题", { release.complete(Unit) }) { result.await() })
+        assertFalse(chat.sendAttachment(id, HomePersona.DEFAULT, "重复", {}) { error("unexpected") })
         result.complete("分析结果")
         withTimeout(5000) { release.await() }
         assertEquals("分析结果", chat.lines.value.last().text)
@@ -55,7 +55,7 @@ class LiveConversationTest : BrainProvider {
     @Test fun attachmentStopReleasesCaptureAndRejectsLateAnswer() = runBlocking {
         val id = chat.activeSessionId.value
         val release = CompletableDeferred<Unit>()
-        assertTrue(chat.sendAttachment(id, HomePersona.SOLANO, "停止", { release.complete(Unit) }) {
+        assertTrue(chat.sendAttachment(id, HomePersona.DEFAULT, "停止", { release.complete(Unit) }) {
             awaitCancellation()
         })
         chat.stop()
@@ -68,7 +68,7 @@ class LiveConversationTest : BrainProvider {
         chat.toggleTemporary()
         val id = chat.activeSessionId.value
         val release = CompletableDeferred<Unit>()
-        assertTrue(chat.sendAttachment(id, HomePersona.SOLANO, "临时附件", { release.complete(Unit) }) { "临时分析" })
+        assertTrue(chat.sendAttachment(id, HomePersona.DEFAULT, "临时附件", { release.complete(Unit) }) { "临时分析" })
         withTimeout(5000) { release.await() }
         chat.toggleTemporary()
         assertNull(repo.getMeta(id))

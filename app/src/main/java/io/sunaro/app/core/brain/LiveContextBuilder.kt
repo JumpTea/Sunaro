@@ -1,8 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.brain
 
-import io.sunaro.app.core.bus.SignalBus
-import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.core.digest.InfoBuffer
 import io.sunaro.app.core.digest.InfoItem
 import io.sunaro.app.core.digest.InfoSourceKind
@@ -10,13 +8,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * Builds a compact, real-time situational context snapshot for [ConversationEngine]
- * from [InfoBuffer] (notifications & call logs) and [SignalBus] (battery, audio, sensors).
- */
+/** Builds a short context only for an explicit request about authorized notifications. */
 class LiveContextBuilder(
     private val infoBuffer: InfoBuffer,
-    private val bus: SignalBus,
     private val isNotificationAccessEnabled: () -> Boolean = { false },
     private val include: (InfoItem) -> Boolean = { true },
     private val nowProvider: () -> Long = { System.currentTimeMillis() }

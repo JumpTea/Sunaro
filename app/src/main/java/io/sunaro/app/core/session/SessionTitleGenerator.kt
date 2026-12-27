@@ -30,7 +30,7 @@ class SessionTitleGenerator(
         val cleanUser = firstUserText.trim()
         if (cleanUser.isEmpty()) return
 
-        val candidate = if (!localOnly && meta.scope != SessionScope.WHALE && router.mode.value == BrainMode.CLOUD) {
+        val candidate = if (!localOnly && !meta.scope.isolated && router.mode.value == BrainMode.CLOUD) {
             val prompt = "用户：$cleanUser\n助手：${firstAssistantText.trim().take(120)}"
             val request = BrainRequest(
                 turns = listOf(

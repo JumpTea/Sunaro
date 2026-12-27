@@ -314,7 +314,7 @@ class Fuzz_T47_UiSettingsPanels_Test {
         val targetedTerms = listOf(
             "mqtt", "webhook", "homeassistant", "hass", "ha", "一键开灯", "选择默认灯",
             "免钥登录", "免钥登陆", "deepseek", "flash", "sse", "api key", "多模态",
-            "护眼阈值", "自动记忆整理", "tts", "asr", "全双工", "震动", "跨应用"
+            "规则提案", "自动记忆整理", "tts", "asr", "全双工", "震动", "跨应用"
         )
         fun anyTargetLabel(terms: List<String>): Int? =
             SettingsDestination.entries.firstNotNullOfOrNull { it.targetLabel(terms) }

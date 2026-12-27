@@ -601,7 +601,7 @@ class Fuzz_T30_CoreEvolution_1_Test {
 
             val topics = listOf(
                 Topics.REFLEX_FIRED, Topics.EVO_OVERRIDE, Topics.WORLD_NFC_TAG,
-                Topics.HW_AUDIO_ROUTE, Topics.HW_SENSOR, Topics.HW_BATTERY,
+                "hw.audio_route", "hw.sensor", "hw.battery",
                 "unknown.topic", "", "hw.sensor\u0000"
             )
             val tagKeys = listOf(
@@ -658,48 +658,9 @@ class Fuzz_T30_CoreEvolution_1_Test {
             } else if (routineRes.getOrDefault(emptyList()).size > 4) {
                 failures += "detectLocalRoutines after signal fuzz exceeded 4"
             }
-
-            // Throttle overflow: Long arithmetic wraps to 1_800_001 ms for a backwards timestamp.
-            val darkBackwardsAt = Long.MIN_VALUE + 1_800_000L
-            val busDark = SignalBus()
-            val habitsDark = HabitLogStore(JsonStore(File(dir, "throttle_dark").apply { mkdirs() }), busDark)
-            val darkScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
-            habitsDark.start(darkScope)
-            busDark.emit(Signal(Topics.HW_SENSOR, values = mapOf("lux" to 1.0), at = Long.MAX_VALUE))
-            testScheduler.advanceUntilIdle()
-            val dark1 = habitsDark.state.value.entries.count { it.summary == "处于暗光环境" }
-            busDark.emit(Signal(Topics.HW_SENSOR, values = mapOf("lux" to 1.0), at = darkBackwardsAt))
-            testScheduler.advanceUntilIdle()
-            val dark2 = habitsDark.state.value.entries.count { it.summary == "处于暗光环境" }
-            habitsDark.stop()
-            darkScope.cancel()
-            if (dark1 != 1 || dark2 > 1) {
-                failures += "dark throttle overflow: signal at Long.MAX_VALUE then backwards " +
-                    "Long.MIN_VALUE+1_800_000 was accepted (counts $dark1 -> $dark2)"
-            }
-
-            val busBattery = SignalBus()
-            val habitsBattery = HabitLogStore(JsonStore(File(dir, "throttle_battery").apply { mkdirs() }), busBattery)
-            val batteryScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler) + SupervisorJob())
-            habitsBattery.start(batteryScope)
-            val lowBattery = Signal(
-                Topics.HW_BATTERY,
-                values = mapOf("level" to 10.0, "tempC" to 30.0),
-                tags = mapOf("charging" to "0"),
-                at = Long.MAX_VALUE
-            )
-            busBattery.emit(lowBattery)
-            testScheduler.advanceUntilIdle()
-            val battery1 = habitsBattery.state.value.entries.count { it.summary == "未充电低电量" }
-            busBattery.emit(lowBattery.copy(at = darkBackwardsAt))
-            testScheduler.advanceUntilIdle()
-            val battery2 = habitsBattery.state.value.entries.count { it.summary == "未充电低电量" }
-            habitsBattery.stop()
-            batteryScope.cancel()
-            if (battery1 != 1 || battery2 > 1) {
-                failures += "battery throttle overflow: signal at Long.MAX_VALUE then backwards " +
-                    "Long.MIN_VALUE+1_800_000 was accepted (counts $battery1 -> $battery2)"
-            }
+                if (entries.any { it.kind.retired || it.topic.startsWith("hw.") }) {
+                    failures += "retired hardware signals entered the activity log"
+                }
 
             assertNoFailures("HabitLogStore signal pipeline fuzz", failures)
         } finally {
@@ -1010,14 +971,14 @@ class Fuzz_T30_CoreEvolution_1_Test {
         val rnd = Random(30107)
         val failures = mutableListOf<String>()
         val scopes = listOf(
-            "USER", "CROSS_SCOPE", "MAIN", "WORLD", "NOTEBOOK", "GALLERY", "WHALE",
+            "USER", "CROSS_SCOPE", "MAIN", "WORLD", "NOTEBOOK", "GALLERY", "WHALE", "CARD",
             "MAIN ", "main", "", "../MAIN", "UNKNOWN", "USER\u0000", "cross_scope"
         )
         val pagePool = listOf(
-            "MAIN", "WORLD", "NOTEBOOK", "GALLERY", "WHALE", "", "main", "UNKNOWN", "MAIN\u0000"
+            "MAIN", "WORLD", "NOTEBOOK", "GALLERY", "WHALE", "CARD", "", "main", "UNKNOWN", "MAIN\u0000"
         )
         val allScopeNames = SessionScope.entries.map { it.name }
-        val nonWhaleScopes = SessionScope.entries.filter { it != SessionScope.WHALE }.map { it.name }.toSet()
+        val sharedScopes = SessionScope.entries.filter { it != SessionScope.WHALE && it != SessionScope.CARD }.map { it.name }.toSet()
 
         repeat(400) { round ->
             val pages = (0..rnd.nextInt(0, 6)).map { pagePool[rnd.nextInt(pagePool.size)] }.toSet()
@@ -1028,7 +989,7 @@ class Fuzz_T30_CoreEvolution_1_Test {
                 cloudDream = rnd.nextBoolean()
             )
             val allShared = policy.sharesAllPages()
-            val expectedAllShared = useMemory && pages.containsAll(nonWhaleScopes)
+            val expectedAllShared = useMemory && pages.containsAll(sharedScopes)
             if (allShared != expectedAllShared) {
                 failures += "sharesAllPages mismatch: useMemory=$useMemory pages=$pages got=$allShared expected=$expectedAllShared"
             }
@@ -1037,7 +998,7 @@ class Fuzz_T30_CoreEvolution_1_Test {
             }
             pagePool.plus(allScopeNames).forEach { page ->
                 val got = policy.shares(page)
-                val expected = useMemory && page != "WHALE" && page in pages
+                val expected = useMemory && page !in setOf("WHALE", "CARD") && page in pages
                 if (got != expected) {
                     failures += "shares('${describe(page)}') mismatch: useMemory=$useMemory pages=$pages got=$got"
                 }

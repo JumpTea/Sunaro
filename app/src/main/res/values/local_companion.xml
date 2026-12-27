@@ -1,8 +1,8 @@
 <!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
 <resources>
-    <string name="local_hello">你好，我是%1$s。可以把消息发来让我找重点，也可以直接说「半小时后提醒我休息」。</string>
+    <string name="local_hello">你好，想聊点什么？</string>
     <string name="local_requires_model">这一步需要先连接模型。原来的内容没有改动。</string>
-    <string name="local_intro">我是%1$s，现在是「%2$s」形态。</string>
+    <string name="local_intro">我是 Sunaro 的 AI 助手。</string>
     <string name="local_handoff">可以用 DSH-GO 处理这件事。先看看要交给它的内容。</string>
     <string name="local_offline">我现在只能做本机能处理的事。试试「整理消息」，或在设置里连接 AI。</string>
     <string name="local_controls">要调整手机，可以直接说「开启护眼」或「关闭勿扰」。</string>

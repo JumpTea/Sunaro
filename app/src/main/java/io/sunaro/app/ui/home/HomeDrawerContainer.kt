@@ -70,8 +70,9 @@ internal fun HomeDrawerContainer(
     var showDshGoDetail by remember { mutableStateOf(false) }
     var voice by remember(activeSessionId) { mutableStateOf(false) }
 
+    val independent = settings.persona == io.sunaro.app.core.brain.HomePersona.NATIVE
     val historyScope = settings.persona.historyScope
-    var searchQuery by remember(historyScope) { mutableStateOf("") }
+    var searchQuery by remember(settings.persona, settings.cardId) { mutableStateOf("") }
     var panel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<HomePanel?>(null) }
     androidx.compose.runtime.LaunchedEffect(tryLight) {
         if (tryLight) {
@@ -79,7 +80,11 @@ internal fun HomeDrawerContainer(
             lightOpened()
         }
     }
-    val filteredSessions by androidx.compose.runtime.produceState(allSessions, allSessions, searchQuery) {
+    val filteredSessions by androidx.compose.runtime.produceState(allSessions, allSessions, searchQuery, independent, settings.cardId) {
+        if (independent) {
+            value = emptyList()
+            return@produceState
+        }
         val query = searchQuery.trim()
         if (query.isEmpty()) {
             value = allSessions
@@ -95,9 +100,9 @@ internal fun HomeDrawerContainer(
         }
     }
 
-    var renamingMeta by remember(historyScope) { mutableStateOf<SessionMeta?>(null) }
-    var deletingMeta by remember(historyScope) { mutableStateOf<SessionMeta?>(null) }
-    var sharingMeta by remember(historyScope) { mutableStateOf<SessionMeta?>(null) }
+    var renamingMeta by remember(settings.persona, settings.cardId) { mutableStateOf<SessionMeta?>(null) }
+    var deletingMeta by remember(settings.persona, settings.cardId) { mutableStateOf<SessionMeta?>(null) }
+    var sharingMeta by remember(settings.persona, settings.cardId) { mutableStateOf<SessionMeta?>(null) }
 
     val scope = rememberCoroutineScope()
     val progress = remember { DragProgress(scope) }
@@ -234,8 +239,9 @@ internal fun HomeDrawerContainer(
             // Keep the panel opaque; only the moving edge casts a shadow.
             if (showDrawer) {
                 FullScreenHubDrawer(
-                    brandLabel = config.intro.labels.brand,
-                    sessions = filteredSessions.filter { it.scope == historyScope },
+                    brandLabel = "Sunaro",
+                    profileOnly = independent,
+                    sessions = if (independent) emptyList() else filteredSessions.filter { it.scope == historyScope && it.cardId == settings.cardId },
                     activeSessionId = activeSessionId,
                     searchQuery = searchQuery,
                     onSearchQueryChange = { searchQuery = it },

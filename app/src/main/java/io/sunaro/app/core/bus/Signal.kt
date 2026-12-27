@@ -83,9 +83,6 @@ data class Signal(
 )
 
 object Topics {
-    const val HW_BATTERY = "hw.battery"
-    const val HW_SENSOR = "hw.sensor"
-    const val HW_AUDIO_ROUTE = "hw.audio_route"
     const val INFO_NOTIFICATION = "info.notification"
     const val INFO_TRANSCRIPT = "info.transcript"
     const val WORLD_NFC_TAG = "world.nfc"

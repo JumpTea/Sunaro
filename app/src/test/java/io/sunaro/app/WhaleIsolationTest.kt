@@ -55,7 +55,7 @@ class WhaleIsolationTest {
         }
     }
 
-    private fun engine(persona: HomePersona = HomePersona.SOLANO) = ConversationEngine(
+    private fun engine(persona: HomePersona = HomePersona.DEFAULT) = ConversationEngine(
         router, SignalBus(), common, repo, SessionTitleGenerator(router, repo), scope,
         initialPersona = persona, whaleMemory = whale
     ).apply {
@@ -100,6 +100,8 @@ class WhaleIsolationTest {
         assertNotNull(repo.getMeta(original))
         assertTrue(reloaded.selectPersona(HomePersona.NATIVE) { true })
         assertEquals(original, reloaded.activeSessionId.value)
+        assertFalse(reloaded.sendDraft(original, "late-independent-turn"))
+        assertTrue(reloaded.selectPersona(HomePersona.DEFAULT) { true })
         assertTrue(reloaded.sendDraft(original, "normal-again"))
         assertFalse(provider.chats.last().turns.any { it.content.contains("whale-") })
     }
@@ -202,7 +204,7 @@ class WhaleIsolationTest {
         provider.blocked = hold
         assertTrue(chat.sendDraft(whaleSession, "pending-whale"))
         assertTrue(chat.busy.value)
-        assertTrue(chat.selectPersona(HomePersona.SOLANO) { true })
+        assertTrue(chat.selectPersona(HomePersona.DEFAULT) { true })
         hold.complete(Unit)
         assertFalse(chat.busy.value)
         assertFalse(chat.lines.value.any { it.text == "pending-whale" || it.text == "fixture" })

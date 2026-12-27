@@ -1,24 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.appearance
 
-import io.sunaro.app.core.brain.WindSpirit
-import io.sunaro.app.core.brain.Ring
 import kotlinx.serialization.Serializable
-
-@Serializable
-enum class SplashStyle {
-    MEET,
-    CORONA,
-    ORBS,
-    SILHOUETTE_NEON,
-    MINIMAL_FADE
-}
-
-@Serializable
-enum class SilhouetteRim {
-    PURE_BLACK,
-    BLUE_VIOLET_RIM
-}
 
 @Serializable
 enum class GlowPosition {
@@ -32,58 +15,6 @@ enum class GlowPosition {
         BOTTOM -> true
     }
 }
-
-@Serializable
-data class SplashConfig(
-    val enabled: Boolean = true,
-    val style: SplashStyle = SplashStyle.MEET,
-    val lines: List<String> = OfficialSplashCaptions.CLASSIC_EN,
-    val silhouetteHex: String = "#000000",
-    val rim: SilhouetteRim = SilhouetteRim.PURE_BLACK,
-    val customAssetUri: String? = null,
-    val soundEnabled: Boolean = true,
-    val soundVolume: Float = 0.36f,
-    val customAudioUri: String? = null,
-    val durationMs: Long = 5200L,
-    val tapToSkip: Boolean = true
-) {
-    // The short animation keeps the saved soundtrack and captions for the long styles.
-    val showCorona: Boolean get() = style == SplashStyle.CORONA && customAssetUri.isNullOrEmpty()
-    val showOrbs: Boolean get() = style == SplashStyle.ORBS && customAssetUri.isNullOrEmpty()
-    val showMeet: Boolean get() = style == SplashStyle.MEET && customAssetUri.isNullOrEmpty()
-}
-
-object OfficialSplashCaptions {
-    val CLASSIC_EN: List<String> = listOf("You look lonely.", "I can fix that.")
-    val COMPANION_ZH: List<String> = listOf("夜还很长。", "我在这里，陪你。")
-}
-
-@Serializable
-enum class IntroPanelStyle {
-    HOLO_CALIBRATION
-}
-
-@Serializable
-data class IntroLabels(
-    val brand: String = "Sunaro",
-    val status: String = "EMANATOR DETECTED",
-    val action: String = "[CONNECT]",
-    val sequence: List<String> = listOf(
-        "SYNC",
-        "RESONANCE",
-        "WARMTH",
-        "LATENCY",
-        "EMPATHY"
-    )
-)
-
-@Serializable
-data class IntroPanelConfig(
-    val enabled: Boolean = true,
-    val style: IntroPanelStyle = IntroPanelStyle.HOLO_CALIBRATION,
-    val holdMs: Long = 1600L,
-    val labels: IntroLabels = IntroLabels()
-)
 
 @Serializable
 enum class BackgroundKind {
@@ -121,35 +52,22 @@ data class PaletteOverride(
 )
 
 @Serializable
-enum class SpiritLook { INK, COLOR, HALO }
-
-@Serializable
-enum class SpiritMotion { HOVER, EDGE, ROAM }
-
-@Serializable
-data class SpiritStyle(
-    val look: SpiritLook = SpiritLook.INK,
-    val motion: SpiritMotion = SpiritMotion.HOVER
-)
-
-@Serializable
 data class AppearanceConfig(
     val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
     val onboardingCompleted: Boolean = false,
-    val activePresetId: String = OfficialPresets.ID_DUSK_DAYLIGHT,
+    val activePresetId: String = OfficialPresets.ID_INK,
     val customPresets: List<ThemePreset> = emptyList(),
     val paletteOverride: PaletteOverride = PaletteOverride(),
-    val splash: SplashConfig = SplashConfig(),
-    val intro: IntroPanelConfig = IntroPanelConfig(),
     val background: BackgroundConfig = BackgroundConfig(),
     val microFx: MicroFxConfig = MicroFxConfig(),
     val avatarPickerDiscovered: Boolean = false,
-    val ring: Ring? = Ring.CORONA,
-    val spirit: WindSpirit = WindSpirit.SOLANO,
-    val spiritStyles: Map<WindSpirit, SpiritStyle> = emptyMap()
+    val playMeetOnLaunch: Boolean = true,
+    val meetHintShown: Boolean = false,
+    // Saturates at two. The second launcher visit is the only one eligible for the home tip.
+    val meetLaunchCount: Int = 0
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION: Int = 7
+        const val CURRENT_SCHEMA_VERSION: Int = 8
     }
 }
 

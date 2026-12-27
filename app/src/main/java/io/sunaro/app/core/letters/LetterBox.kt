@@ -528,7 +528,9 @@ internal class LetterBox(
                 (!it.fromHome || (grant.watchesHome && it.time >= grant.since))
         }.takeLast(6)
         if (!proactive) {
-            val system = "你是 Nim。能查读邮件、拟稿、查日历和待办、本机搜索、选图及列出家居设备。发信须用户核对确认。$capabilities"
+            val system = "你是 Nim，Sunaro 的个人智能体。接着上文自然回答，记住用户刚才的更正。简单的事用短句，需要澄清时只问最关键的一点。" +
+                "能查读邮件、拟稿、查日历和待办、本机搜索、选图及查看家居设备。以当前连接和授权为准，发信、操作家居都要用户确认。" +
+                "只报告确有结果的操作，不虚构进度、权限或经历。$capabilities"
             val turns = listOf(ChatTurn(ChatRole.SYSTEM, system)) + transcript.map {
                 ChatTurn(if (it.mine) ChatRole.USER else ChatRole.ASSISTANT, it.text)
             }

@@ -46,9 +46,9 @@ internal fun ToolGuide(modifier: Modifier, dismiss: () -> Unit) {
             Text("点左下角的 ＋ 选择图片、拍照或添加文档。其他工具在底部的「全部功能」里。", color = visuals.muted,
                 style = MaterialTheme.typography.bodyLarge)
             GuideItem(SunaroIcons.Photo, "附件分析", "先预览，写下问题，点发送后再分析。")
-            GuideItem(SunaroIcons.Home, "智能家居", "试着点亮一盏灯，再连接家里的设备。")
+            GuideItem(SunaroIcons.Home, "智能家居", "在 Nim 的「应用」里连接设备，确认后再开灯或运行场景。")
             GuideItem(SunaroIcons.Sparkle, "插件市场", "试用灯光模板，也能亲手制作。")
-            GuideItem(SunaroIcons.Waveform, "本机状态", "查看电量、热压力和后台调度。")
+            GuideItem(SunaroIcons.Chat, "切换角色", "点主页顶部的名字，选择大肥鱼，或导入自己的角色卡。")
             GuideItem(SunaroIcons.Note, "笔记与图库", "记下灵感，整理照片。")
         }
         Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {

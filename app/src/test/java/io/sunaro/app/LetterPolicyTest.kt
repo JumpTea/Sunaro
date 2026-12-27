@@ -104,12 +104,12 @@ class LetterPolicyTest {
     }
 
     @Test fun nativeAndWhaleDoNotInheritCompanionInstructions() {
-        val native = HomePersona.NATIVE.prompt(Ring.CORONA, "fixture")
+        val native = HomePersona.NATIVE.prompt()
         assertTrue("world_action" in native)
-        for (text in listOf("fixture", "Solano", "mood:", "日冕", "大肥鱼")) assertFalse(text in native)
-        val whale = HomePersona.WHALE.prompt(Ring.CORONA, "fixture")
+        for (text in listOf("fixture", "Solano", "【伙伴名】", "日冕", "大肥鱼")) assertFalse(text in native)
+        val whale = HomePersona.WHALE.prompt()
         assertTrue("本鲸" in whale)
         assertFalse("Solano" in whale)
-        assertTrue("Solano" in HomePersona.SOLANO.prompt(Ring.CORONA, "fixture"))
+        assertFalse("Solano" in HomePersona.DEFAULT.prompt())
     }
 }

@@ -136,7 +136,7 @@ internal fun String.safeSingleLine(maxCodeUnits: Int): String {
 }
 
 internal fun io.sunaro.app.core.AccessOptions.sharesAllPages() =
-    io.sunaro.app.core.session.SessionScope.entries.all { it == io.sunaro.app.core.session.SessionScope.WHALE || shares(it.name) }
+    io.sunaro.app.core.session.SessionScope.entries.all { it.isolated || shares(it.name) }
 
 /** A revoked source cannot be reintroduced through a different recipient or consolidation.
  * Legacy mixed summaries have no per-page provenance, so require every original page. */

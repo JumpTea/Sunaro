@@ -3,14 +3,12 @@ package io.sunaro.app.fuzz
 
 import io.sunaro.app.R
 import io.sunaro.app.core.agent.AgentTaskKind
-import io.sunaro.app.core.brain.Avatar
 import io.sunaro.app.core.brain.BrainChunk
 import io.sunaro.app.core.brain.BrainConfig
 import io.sunaro.app.core.brain.BrainPurpose
 import io.sunaro.app.core.brain.BrainRequest
 import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.ChatTurn
-import io.sunaro.app.core.brain.CompanionName
 import io.sunaro.app.core.brain.DeepSeekAccount
 import io.sunaro.app.core.brain.HomePersona
 import io.sunaro.app.core.brain.LiveContextBuilder
@@ -25,9 +23,6 @@ import io.sunaro.app.core.brain.OpenAiSseProvider
 import io.sunaro.app.core.brain.Persona
 import io.sunaro.app.core.brain.Portrait
 import io.sunaro.app.core.brain.Portraits
-import io.sunaro.app.core.brain.Ring
-import io.sunaro.app.core.brain.WindSpirit
-import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.digest.InfoBuffer
 import io.sunaro.app.core.digest.InfoItem
 import io.sunaro.app.core.digest.InfoSourceKind
@@ -142,7 +137,7 @@ class Fuzz_T08_CoreBrain_3_Test {
         val unsafeClass = Class.forName("sun.misc.Unsafe")
         val field = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }
         val unsafe = field.get(null)
-        return unsafeClass.getMethod("allocateInstance", Class::class.java).invoke(unsafe, cls)
+        return checkNotNull(unsafeClass.getMethod("allocateInstance", Class::class.java).invoke(unsafe, cls))
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -226,7 +221,7 @@ class Fuzz_T08_CoreBrain_3_Test {
                     timestamp = baseNow - 60_000L, handled = false
                 )
             )
-            val callCtx = LiveContextBuilder(callBuffer, SignalBus(), { true }, { true }, { baseNow })
+            val callCtx = LiveContextBuilder(callBuffer, { true }, { true }, { baseNow })
                 .buildContext("查看未接来电消息")
             if (!callCtx.contains("张三") || !callCtx.contains("未接来电")) {
                 violations.add(
@@ -243,7 +238,7 @@ class Fuzz_T08_CoreBrain_3_Test {
                     body = "b".repeat(99) + "😀", timestamp = baseNow - 10_000L
                 )
             )
-            val surCtx = LiveContextBuilder(surrogateBuffer, SignalBus(), { true }, { true }, { baseNow })
+            val surCtx = LiveContextBuilder(surrogateBuffer, { true }, { true }, { baseNow })
                 .buildContext("查看通知")
             val surLone = findLoneSurrogate(surCtx)
             if (surLone >= 0) {
@@ -260,7 +255,7 @@ class Fuzz_T08_CoreBrain_3_Test {
                     body = "正文\r\n第二行\u0000", timestamp = baseNow - 20_000L
                 )
             )
-            val multiCtx = LiveContextBuilder(multilineBuffer, SignalBus(), { true }, { true }, { baseNow })
+            val multiCtx = LiveContextBuilder(multilineBuffer, { true }, { true }, { baseNow })
                 .buildContext("查看通知")
             val afterHeader = multiCtx.split('\n')
                 .dropWhile { !it.startsWith("通知读取权限：") }.drop(1).filter { it.isNotBlank() }
@@ -285,7 +280,7 @@ class Fuzz_T08_CoreBrain_3_Test {
             )
             var calls = 0
             val raceCtx = LiveContextBuilder(
-                raceBuffer, SignalBus(), { calls++ == 0 }, { true }, { baseNow }
+                raceBuffer, { calls++ == 0 }, { true }, { baseNow }
             ).buildContext("查看通知")
             if (raceCtx.isNotEmpty() && raceCtx.contains("通知读取权限：未开启")) {
                 violations.add(
@@ -300,7 +295,7 @@ class Fuzz_T08_CoreBrain_3_Test {
                     sourceLabel = "QQ", title = "群聊", body = "你好", timestamp = baseNow - 5_000L
                 )
             )
-            val specificCtx = LiveContextBuilder(specificBuffer, SignalBus(), { true }, { true }, { baseNow })
+            val specificCtx = LiveContextBuilder(specificBuffer, { true }, { true }, { baseNow })
                 .buildContext("微信有什么消息")
             if (specificCtx.isNotEmpty() && !specificCtx.contains("- [") && !specificCtx.contains("暂无")) {
                 violations.add(
@@ -316,7 +311,7 @@ class Fuzz_T08_CoreBrain_3_Test {
                 )
             )
             val minCtx = runCatching {
-                LiveContextBuilder(minClockBuffer, SignalBus(), { true }, { true }, { Long.MIN_VALUE })
+                LiveContextBuilder(minClockBuffer, { true }, { true }, { Long.MIN_VALUE })
                     .buildContext("查看通知")
             }
             if (minCtx.isFailure) {
@@ -374,7 +369,6 @@ class Fuzz_T08_CoreBrain_3_Test {
                 val excludedPkg = if (rand.nextBoolean()) "com.example.app" else ""
                 val builder = LiveContextBuilder(
                     infoBuffer = fuzzBuffer,
-                    bus = SignalBus(),
                     isNotificationAccessEnabled = { enabled },
                     include = { it.sourcePkg != excludedPkg },
                     nowProvider = { now }
@@ -441,8 +435,8 @@ class Fuzz_T08_CoreBrain_3_Test {
             R.string.local_world to "你想控制什么设备？",
             R.string.local_gallery to "我可以帮你看相册",
             R.string.local_proposal to "可以，等你确认",
-            R.string.local_hello to "你好，我是%1\$s，现在用的是「%2\$s」形态。",
-            R.string.local_intro to "我是%1\$s，现在是「%2\$s」形态。",
+            R.string.local_hello to "你好，想聊点什么？",
+            R.string.local_intro to "我是 Sunaro 的 AI 助手。",
             R.string.local_capabilities to "我可以陪你聊聊",
             R.string.local_welcome to "不客气",
             R.string.local_bed to "晚安",
@@ -457,7 +451,6 @@ class Fuzz_T08_CoreBrain_3_Test {
             R.string.local_handoff to "交给外部代理"
         )
         val mimic = MimicBrain { labels[it] ?: "本地回复" }
-        val avatars: List<Avatar> = listOf(Ring.CORONA, Ring.TIDE, WindSpirit.REFOLO, WindSpirit.SOLANO)
 
         fun moodOf(chunks: List<BrainChunk>): Mood? =
             chunks.filterIsInstance<BrainChunk.MoodShift>().singleOrNull()?.mood
@@ -491,7 +484,7 @@ class Fuzz_T08_CoreBrain_3_Test {
             BrainRequest(listOf(ChatTurn(ChatRole.USER, "你好")), purpose = BrainPurpose.CHAT)
         ).toList()
         val greetingReply = greetingChunks.filterIsInstance<BrainChunk.Token>().joinToString("") { it.text }
-        if (!greetingReply.contains(CompanionName.TOKEN) || !greetingReply.contains(Ring.CORONA.displayName)) {
+        if (greetingReply.isBlank() || "【伙伴名】" in greetingReply || "形态" in greetingReply) {
             violations.add("MimicBrain greeting substitution failed: '$greetingReply'")
         }
 
@@ -587,7 +580,6 @@ class Fuzz_T08_CoreBrain_3_Test {
             val request = BrainRequest(
                 turns = turns,
                 purpose = purpose,
-                avatar = avatars[rand.nextInt(avatars.size)]
             )
             val result = runCatching { mimic.stream(request).toList() }
             if (result.isFailure) {
@@ -907,9 +899,9 @@ class Fuzz_T08_CoreBrain_3_Test {
         val req = appBook.items.single().request("新问题")
         if (req.turns.size != 14) violations.add("NativeProfile.request expected 14 turns, got ${req.turns.size}")
         if (req.turns.firstOrNull()?.role != ChatRole.SYSTEM ||
-            !req.turns.first().content.contains("历史") || !req.turns.first().content.contains("长期记忆")
+            req.turns.first().content.contains("历史") || !req.turns.first().content.contains("长期记忆")
         ) {
-            violations.add("NativeProfile.request system prompt missing name/memory")
+            violations.add("NativeProfile.request exposed the local name or omitted the memory")
         }
         if (req.turns.lastOrNull() != ChatTurn(ChatRole.USER, "新问题")) {
             violations.add("NativeProfile.request last turn wrong")
@@ -1145,8 +1137,13 @@ class Fuzz_T08_CoreBrain_3_Test {
         val rand = Random(BASE_SEED + 5)
         val violations = mutableListOf<String>()
         val root = Files.createTempDirectory("fuzz_t08_native").toFile()
-        // Android Keystore is unavailable on JVM; allocate a never-touched holder for rejected paths only.
-        val fakeSecrets = allocateInstance(SecretStore::class.java)
+        val fakeSecrets = object : io.sunaro.app.core.brain.ProfileAccess {
+            override fun slots() = emptyList<String>()
+            override fun replaceSlot(slot: String, value: String?): Boolean =
+                error("Invalid or stale updates must not modify credentials")
+            override fun provider(profile: io.sunaro.app.core.brain.NativeProfile): Nothing =
+                error("Invalid or stale requests must not access a model")
+        }
         try {
             val validBook = NativeBook().add(profileOf("p1", "助手一", VALID_CONFIG, memory = "长期记忆"))
             val validJson = CoreJson.encodeToString(NativeBook.serializer(), validBook)
@@ -1764,7 +1761,7 @@ class Fuzz_T08_CoreBrain_3_Test {
             if (keys.toSet().size != HomePersona.entries.size) violations.add("Portrait keys not unique: $keys")
             for (who in HomePersona.entries) {
                 val k = Portraits.key(who)
-                val expected = "avatar_" + who.name.lowercase(Locale.ROOT)
+                val expected = if (who == HomePersona.DEFAULT) "avatar_solano" else "avatar_" + who.name.lowercase(Locale.ROOT)
                 if (k != expected) violations.add("Portrait key mismatch for $who: '$k' != '$expected'")
                 if (k.any { it.isISOControl() || it.isUpperCase() } || k.contains('/') || k.contains('\\') || k.contains("..")) {
                     violations.add("Portrait key unsafe for slot: '$k'")
@@ -1772,7 +1769,7 @@ class Fuzz_T08_CoreBrain_3_Test {
             }
             Locale.setDefault(Locale.forLanguageTag("tr-TR"))
             for (who in HomePersona.entries) {
-                val expected = "avatar_" + who.name.lowercase(Locale.ROOT)
+                val expected = if (who == HomePersona.DEFAULT) "avatar_solano" else "avatar_" + who.name.lowercase(Locale.ROOT)
                 val actual = Portraits.key(who)
                 if (actual != expected) {
                     violations.add(

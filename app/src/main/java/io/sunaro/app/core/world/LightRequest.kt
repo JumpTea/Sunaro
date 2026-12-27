@@ -7,7 +7,18 @@ class LightConfirmation(
     val operation: LampOperation,
     val allowDefault: Boolean = false,
     val demo: Boolean = false
-)
+) {
+    internal val window = ConfirmationWindow()
+}
+
+/** One explicit tap per preview. Elapsed time cannot be extended by changing the wall clock. */
+internal class ConfirmationWindow(private val now: () -> Long = System::nanoTime) {
+    private val created = now()
+    private val consumed = java.util.concurrent.atomic.AtomicBoolean()
+    fun claim() = consumed.compareAndSet(false, true) && now() - created in 0L until LIFETIME_MS * 1_000_000L
+
+    companion object { const val LIFETIME_MS = 60_000L }
+}
 
 internal data class LightPlan(
     val options: List<PhysicalNode>,

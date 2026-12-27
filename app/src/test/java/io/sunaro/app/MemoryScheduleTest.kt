@@ -2,128 +2,64 @@
 package io.sunaro.app
 
 import io.sunaro.app.core.CoreSettings
-import io.sunaro.app.core.DeferralPermission
 import io.sunaro.app.core.device.*
 import io.sunaro.app.core.evolution.DreamRecord
-import io.sunaro.app.core.store.JsonStore
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 
 class MemoryScheduleTest {
-    @get:Rule val folder = TemporaryFolder()
-    private var config = CoreSettings(dreamingEnabled = true, memoryDeferral = DeferralPermission.ALLOWED)
-    private var state = DeviceState(percent = 15)
-    private var reads = 0
-    private var runs = 0
-    private var fail = false
+    private var config = CoreSettings(dreamingEnabled = true)
+    private fun completed() = Result.success(DreamRecord(mode = "LOCAL", summary = "summary"))
 
-    private fun scheduler() = MemorySchedule(JsonStore(folder.root), { config }, { reads++; state }) {
-        runs++
-        if (fail) error("private failure")
-        Result.success(DreamRecord(mode = "LOCAL", summary = "private summary"))
+    @Test fun preservesPeriodicAndThresholdTriggersAndChecksConsentEveryTime() = runBlocking {
+        val seen = mutableListOf<String>()
+        val scheduler = MemorySchedule({ config }) { seen += it; completed() }
+        assertEquals(ScheduleResult.COMPLETED, scheduler.run(periodic = true))
+        assertEquals(ScheduleResult.COMPLETED, scheduler.run(periodic = false))
+        val enabled = config
+        for (off in listOf(
+            enabled.copy(dreamingEnabled = false),
+            enabled.copy(access = enabled.access.copy(useMemory = false)),
+            enabled.copy(access = enabled.access.copy(sharedPages = emptySet()))
+        )) {
+            config = off
+            assertEquals(ScheduleResult.DISABLED, scheduler.run(periodic = true))
+        }
+        assertEquals(listOf("periodic", "turn_threshold"), seen)
     }
 
-    @Test fun defersAndRecoversWithoutStoringContent() = runBlocking {
-        val scheduler = scheduler()
-        assertEquals(ScheduleResult.DEFERRED, scheduler.run(true))
-        assertEquals(0, runs)
-        state = DeviceState(plugged = true, percent = 15)
-        assertEquals(ScheduleResult.COMPLETED, scheduler.run(true, 1))
-        assertEquals(1, runs)
-        fail = true
+    @Test fun failuresDoNotPermanentlyBlockDreams() = runBlocking {
+        var attempts = 0
+        val scheduler = MemorySchedule({ config }) {
+            when (++attempts) {
+                1 -> error("failed")
+                2 -> Result.failure(IllegalStateException())
+                else -> completed()
+            }
+        }
         assertEquals(ScheduleResult.FAILED, scheduler.run(false))
-        val entries = scheduler().entries.value
-        assertEquals(3, entries.size)
-        assertTrue(entries.last().reason.contains("电量"))
-        assertTrue(entries[1].trigger.contains("重试"))
-        assertFalse(folder.root.listFiles()!!.single().readText().contains("private"))
-    }
-
-    @Test fun disabledOrDeclinedSkipsSamplingAndLogging() = runBlocking {
-        val scheduler = scheduler()
-        config = config.copy(dreamingEnabled = false)
-        assertEquals(ScheduleResult.DISABLED, scheduler.run(true))
-        config = config.copy(dreamingEnabled = true, memoryDeferral = DeferralPermission.DECLINED)
+        assertEquals(ScheduleResult.FAILED, scheduler.run(true))
         assertEquals(ScheduleResult.COMPLETED, scheduler.run(false))
-        assertEquals(1, runs)
-        assertEquals(0, reads)
-        assertTrue(scheduler.entries.value.isEmpty())
     }
 
-    @Test fun auditFailureIsVisibleWithoutRetryingCompletedWork() = runBlocking {
-        val scheduler = scheduler()
-        state = DeviceState(plugged = true)
-        val blocker = folder.newFolder("memory_schedule.json.tmp")
-        blocker.resolve("occupied").writeText("test")
+    @Test fun simultaneousTriggersAndCancellationReleaseTheGuard() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val scheduler = MemorySchedule({ config }) {
+            started.complete(Unit)
+            gate.await()
+            completed()
+        }
+        val task = async { scheduler.run(true) }
+        withTimeout(2_000) { started.await() }
+        assertEquals(ScheduleResult.BUSY, scheduler.run(false))
+        task.cancelAndJoin()
+        gate.complete(Unit)
         assertEquals(ScheduleResult.COMPLETED, scheduler.run(true))
-        assertTrue(scheduler.writeFailed.value)
-        assertEquals(1, runs)
-        assertEquals(1, scheduler.entries.value.size)
-        assertTrue(scheduler().entries.value.isEmpty())
-        assertTrue(blocker.deleteRecursively())
-        state = DeviceState(percent = 10)
-        assertEquals(ScheduleResult.DEFERRED, scheduler.run(true))
-        assertFalse(scheduler.writeFailed.value)
-        assertEquals(1, runs)
-        assertEquals(2, scheduler().entries.value.size)
-    }
-
-    @Test fun simultaneousTriggersAndClearDoNotReplayOrRestoreHistory() = runBlocking {
-        withTimeout(3000L) {
-            val start = CompletableDeferred<Unit>()
-            val finish = CompletableDeferred<Unit>()
-            val scheduler = MemorySchedule(JsonStore(folder.root), { config }, { DeviceState(plugged = true) }) {
-                runs++
-                start.complete(Unit)
-                finish.await()
-                Result.success(DreamRecord(mode = "LOCAL", summary = "done"))
-            }
-            val active = async { scheduler.run(false) }
-            start.await()
-            assertEquals(ScheduleResult.BUSY, scheduler.run(true))
-            assertTrue(scheduler.clear())
-            finish.complete(Unit)
-            assertEquals(ScheduleResult.COMPLETED, active.await())
-            assertEquals(1, runs)
-            assertTrue(scheduler.entries.value.isEmpty())
-            assertTrue(scheduler().entries.value.isEmpty())
-        }
-    }
-
-    @Test fun cancellationReleasesGuardAndRevocationPreventsLateLogging() = runBlocking {
-        withTimeout(3000L) {
-            val start = CompletableDeferred<Unit>()
-            val scheduler = MemorySchedule(JsonStore(folder.root), { config }, { DeviceState(plugged = true) }) {
-                runs++
-                if (runs == 1) {
-                    start.complete(Unit)
-                    kotlinx.coroutines.awaitCancellation()
-                }
-                config = config.copy(memoryDeferral = DeferralPermission.DECLINED)
-                Result.success(DreamRecord(mode = "LOCAL", summary = "done"))
-            }
-            val active = async { scheduler.run(true) }
-            start.await()
-            active.cancelAndJoin()
-            assertTrue(active.isCancelled)
-            assertEquals(ScheduleResult.COMPLETED, scheduler.run(false))
-            assertEquals(2, runs)
-            assertTrue(scheduler.entries.value.isEmpty())
-        }
-    }
-
-    @Test fun capsHistoryAndClearsAcrossRestarts() = runBlocking {
-        val scheduler = scheduler()
-        repeat(14) { scheduler.run(false) }
-        assertEquals(12, scheduler().entries.value.size)
-        assertTrue(scheduler.clear())
-        assertTrue(scheduler().entries.value.isEmpty())
     }
 }

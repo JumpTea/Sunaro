@@ -286,6 +286,11 @@ class LiveVisionLab : Instrumentation() {
             finish(Activity.RESULT_OK, result)
         } catch (error: Exception) {
             result.putString("errorType", error.javaClass.simpleName)
+            if (arguments.getString("nimInteraction") != null) {
+                val frame = error.stackTrace.firstOrNull { it.fileName == "NimInteraction.kt" || it.fileName == "NimConnectorScreens.kt" }
+                result.putString("stepFile", frame?.fileName ?: "unknown")
+                result.putInt("stepLine", frame?.lineNumber ?: -1)
+            }
             if (arguments.getString("calendarRecovery") == "true") {
                 result.putInt("checkLine", error.stackTrace.firstOrNull { it.fileName == "LiveVisionLab.kt" }?.lineNumber ?: -1)
             }

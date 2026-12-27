@@ -22,7 +22,7 @@ class ThemeGalleryTest {
             assertEquals(index, initialThemeIndex(items, preset.id))
         }
         val fallback = initialThemeIndex(items, "missing")
-        assertSame(pair, items[fallback])
+        assertSame(OfficialPresets.ink, items[fallback])
         assertEquals(0, initialThemeIndex(listOf(custom), "missing"))
     }
 
@@ -56,7 +56,7 @@ class ThemeGalleryTest {
     @Test
     fun previewOverrideDoesNotLeakIntoAnotherPreset() {
         val items = OfficialPresets.all + pair.copy(id = "local.pair")
-        for (preset in items.filterNot { it.id == pair.id }) {
+        for (preset in items.filterNot { it.id == pair.id || it.id == OfficialPresets.ID_INK }) {
             for (dark in listOf(false, true)) {
                 val choice = ThemeChoice(preset, systemDark = dark, previewDark = !dark)
                 assertFalse(choice.paired)

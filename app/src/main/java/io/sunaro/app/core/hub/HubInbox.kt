@@ -10,7 +10,7 @@ import java.util.Locale
 
 internal enum class Hint { MESSAGE, TASK, APPOINTMENT, CHANGE, CANCELLED, CALL }
 internal enum class Basis { ROUTINE, PINNED, MUTED, CALL, CATEGORY, LOCAL, MODEL, FOLLOW, CLOSED }
-internal enum class Quiet { NONE, FACE_DOWN, LOW_BATTERY, HOT, BUSY }
+internal enum class Quiet { NONE, BUSY }
 
 internal data class Cue(
     val hint: Hint,

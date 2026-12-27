@@ -33,9 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.BuildConfig
 import io.sunaro.app.R
 import io.sunaro.app.appearance.OfficialPresets
-import io.sunaro.app.appearance.SplashStyle
 import io.sunaro.app.ui.fx.pressScale
-import io.sunaro.app.ui.home.CompanionAvatar
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.theme.*
 
@@ -54,16 +52,6 @@ internal fun SettingsIndex(
     val focus = LocalFocusManager.current
     val preset by vm.activePreset.collectAsStateWithLifecycle()
     val config by vm.appearance.collectAsStateWithLifecycle()
-    val splash = config.splash
-    val style = stringResource(when {
-        !splash.enabled -> R.string.splash_off
-        !splash.customAssetUri.isNullOrBlank() -> R.string.splash_custom
-        splash.showCorona -> R.string.splash_corona
-        splash.showMeet -> R.string.splash_meet
-        splash.showOrbs -> R.string.splash_orbs
-        splash.style == SplashStyle.MINIMAL_FADE -> R.string.splash_minimal
-        else -> R.string.splash_classic
-    })
     val mode = if (preset.id == OfficialPresets.ID_DUSK_DAYLIGHT) {
         stringResource(if (visuals.isDark) R.string.apply_system_dusk else R.string.apply_system_day)
     } else presetModeLabel(preset)
@@ -72,8 +60,7 @@ internal fun SettingsIndex(
     val rows = SettingsDestination.entries.filter { item ->
         val context = when (item) {
             SettingsDestination.THEME -> preset.name + " " + mode
-            SettingsDestination.SPLASH -> style
-            SettingsDestination.AVATAR -> listOf(visuals.companionName, visuals.formName, stringResource(R.string.persona_title),
+            SettingsDestination.AVATAR -> listOf(visuals.chatLabel, stringResource(R.string.persona_title),
                 stringResource(R.string.persona_native), stringResource(R.string.persona_whale)).joinToString(" ")
             SettingsDestination.MEMORY -> stringResource(R.string.history_open)
             SettingsDestination.MODEL -> stringResource(R.string.section_vision_brain)
@@ -84,7 +71,7 @@ internal fun SettingsIndex(
     }
     val searching = terms.isNotEmpty()
     val narrow = gutter < SunaroSpace.gutter
-    val form = if (visuals.nativeMode) stringResource(R.string.persona_native) else visuals.formName
+    val form = visuals.chatLabel
     val cancel = {
         focus.clearFocus()
         onQuery("")
@@ -119,8 +106,6 @@ internal fun SettingsIndex(
                 io.sunaro.app.ui.onboarding.ModelOption(vm, access)
                 if (access.initiativeLevel == null || access.notify != (access.initiativeLevel > 0))
                     Text(stringResource(R.string.nim_custom_level), style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(SunaroSpace.md))
-                SettingsCompanionHeader(form) { onSelect(SettingsDestination.AVATAR) }
             } else if (rows.isNotEmpty()) {
                 SettingsMatchCount(rows.size)
             }
@@ -148,9 +133,8 @@ internal fun SettingsIndex(
                         }
                         val detail = when (item) {
                             SettingsDestination.AVATAR -> stringResource(R.string.settings_pair,
-                                stringResource(R.string.persona_title), visuals.companionName)
+                                stringResource(R.string.persona_title), visuals.chatLabel)
                             SettingsDestination.THEME -> stringResource(R.string.settings_pair, preset.name, mode)
-                            SettingsDestination.SPLASH -> stringResource(R.string.splash_current, style)
                             else -> stringResource(item.summary)
                         }
                         val target = item.targetLabel(terms)
@@ -174,34 +158,6 @@ internal fun SettingsIndex(
             }
             Spacer(Modifier.height(SunaroSpace.lg))
         }
-    }
-}
-
-@Composable
-private fun SettingsCompanionHeader(form: String, open: () -> Unit) {
-    val visuals = LocalSunaroVisuals.current
-    val colors = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val wash = colors.primary.copy(alpha = if (visuals.isDark) .18f else .21f)
-    Row(
-        Modifier.fillMaxWidth().pressScale(interaction, .98f).clip(SunaroRadius.Lg)
-            .background(visuals.materials.card)
-            .background(Brush.linearGradient(0f to wash, .74f to wash.copy(alpha = 0f)))
-            .clickable(interaction, indication = null, role = Role.Button, onClick = open)
-            .padding(start = SunaroSpace.md, end = SunaroSpace.lg, top = SunaroSpace.lg, bottom = SunaroSpace.lg),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(SunaroSpace.md)
-    ) {
-        val avatar = Modifier.size(60.dp)
-        CompanionAvatar(avatar, miniature = true)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
-            Text(visuals.companionName, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-            Text(
-                stringResource(R.string.settings_pair, form, stringResource(R.string.spirit_title)),
-                style = MaterialTheme.typography.bodyMedium, color = lensSecondary()
-            )
-        }
-        SunaroIcon(SunaroIcons.ChevronRight, null, tint = colors.onSurface, size = SunaroSpace.lg)
     }
 }
 
@@ -252,7 +208,6 @@ private fun SettingsDestination.icon(): ImageVector = when (this) {
     SettingsDestination.AVATAR -> SunaroIcons.Sparkle
     SettingsDestination.THEME -> SunaroIcons.Palette
     SettingsDestination.EFFECTS -> SunaroIcons.Sun
-    SettingsDestination.SPLASH -> SunaroIcons.Meet
     SettingsDestination.WALLPAPER -> SunaroIcons.Photo
     SettingsDestination.MODEL -> SunaroIcons.Chat
     SettingsDestination.VOICE -> SunaroIcons.Waveform
@@ -262,6 +217,5 @@ private fun SettingsDestination.icon(): ImageVector = when (this) {
     SettingsDestination.COMFORT -> SunaroIcons.Sun
     SettingsDestination.SYSTEM -> SunaroIcons.Settings
     SettingsDestination.WORLD -> SunaroIcons.Home
-    SettingsDestination.STATUS -> SunaroIcons.Device
     SettingsDestination.ADVANCED -> SunaroIcons.Link
 }

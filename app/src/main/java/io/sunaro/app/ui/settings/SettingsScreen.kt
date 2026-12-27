@@ -153,10 +153,6 @@ fun SettingsScreen(vm: SunaroViewModel, onBack: () -> Unit, onOpenThemeGallery: 
                             SettingsDestination.THEME -> ThemeSettings(vm, onOpenThemeGallery)
                             SettingsDestination.EFFECTS -> EffectSettings(vm)
                             SettingsDestination.WALLPAPER -> WallpaperSettings(vm)
-                            SettingsDestination.SPLASH -> {
-                                val config by vm.appearance.collectAsStateWithLifecycle()
-                                SplashCeremonySection(config, vm)
-                            }
                             SettingsDestination.MODEL -> ModelSettings(vm)
                             SettingsDestination.VOICE -> SettingsGroupCard { VoiceSettingsSection(vm) }
                             SettingsDestination.MEMORY -> MemorySettings(vm)
@@ -167,7 +163,6 @@ fun SettingsScreen(vm: SunaroViewModel, onBack: () -> Unit, onOpenThemeGallery: 
                             SettingsDestination.COMFORT -> ComfortSettings(vm)
                             SettingsDestination.SYSTEM -> SettingsGroupCard { SystemControlSection(vm) }
                             SettingsDestination.WORLD -> WorldSettingsSection(vm)
-                            SettingsDestination.STATUS -> DeviceStatusSettings(vm)
                             SettingsDestination.ADVANCED -> PartnerAndAdvancedSection(vm)
                         }
                     }

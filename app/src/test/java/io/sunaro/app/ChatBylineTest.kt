@@ -28,9 +28,9 @@ class ChatBylineTest {
 
     @Test
     fun solanoFormAndRefoloVisitRemainDistinct() {
-        assertEquals(HomePersona.SOLANO, reply("spirit" to "SOLANO").portraitOwner)
-        assertEquals(HomePersona.SOLANO, reply("spirit" to "REFOLO", "companion" to "小满").portraitOwner)
-        assertEquals(HomePersona.SOLANO, reply("ring" to "CORONA", "companion" to "AI").portraitOwner)
+        assertEquals(HomePersona.DEFAULT, reply("spirit" to "SOLANO").portraitOwner)
+        assertEquals(HomePersona.DEFAULT, reply("spirit" to "REFOLO", "companion" to "小满").portraitOwner)
+        assertEquals(HomePersona.DEFAULT, reply("ring" to "CORONA", "companion" to "AI").portraitOwner)
         assertNull(reply("spirit" to "REFOLO").portraitOwner)
         val guest = reply("visit" to "refolo", "persona" to "SOLANO", "offlineReply" to "true")
         assertNull(guest.portraitOwner)

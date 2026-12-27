@@ -189,7 +189,20 @@ class UnifiedControlDispatcher(
         return bodies to cleaned.toString().trim()
     }
 
+    /** A tap on the specific requested lamp, with the exact connection that was previewed. */
+    internal suspend fun confirmLamp(request: LightConfirmation, node: PhysicalNode): String {
+        if (!request.window.claim()) return "确认已过期，请重新发起。"
+        val nodes = worldHub.nodes.value
+        if (worldHub.discovery.value.loading || request.demo || node !in request.options ||
+            !node.canControlLight() || nodes.singleOrNull { it.id == node.id && it.adapterId == node.adapterId } != node)
+            return "设备已变化，请刷新后重试。"
+        val draft = SunaroActionDraft(kind = "node", nodeId = node.id, adapterId = node.adapterId,
+            verb = request.operation.verb)
+        return executeAction(draft, nodes) ?: "无法控制这盏灯，请检查连接。"
+    }
+
     internal suspend fun confirm(request: ActionSuggestion): String {
+        if (request.action.kind == "node" && !request.window.claim()) return "确认已过期，请重新发起。"
         val nodes = worldHub.nodes.value
         if (request.action.kind == "node") {
             val target = nodes.singleOrNull {

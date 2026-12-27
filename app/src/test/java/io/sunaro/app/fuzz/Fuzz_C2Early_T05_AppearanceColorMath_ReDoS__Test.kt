@@ -8,16 +8,11 @@ import io.sunaro.app.appearance.AppearanceSaveState
 import io.sunaro.app.appearance.BackgroundConfig
 import io.sunaro.app.appearance.BackgroundKind
 import io.sunaro.app.appearance.ColorMath
-import io.sunaro.app.appearance.IntroLabels
-import io.sunaro.app.appearance.IntroPanelConfig
 import io.sunaro.app.appearance.MicroFxConfig
 import io.sunaro.app.appearance.OfficialPresets
-import io.sunaro.app.appearance.OfficialSplashCaptions
 import io.sunaro.app.appearance.PaletteOverride
-import io.sunaro.app.appearance.SplashConfig
 import io.sunaro.app.appearance.forSharing
 import io.sunaro.app.appearance.validated
-import io.sunaro.app.appearance.withLocalAssets
 import io.sunaro.app.core.store.CoreJson
 import io.sunaro.app.core.store.JsonStore
 import org.junit.Assert.assertTrue
@@ -516,96 +511,6 @@ class Fuzz_C2Early_T05_AppearanceColorMath_ReDoS__Test {
                 if (s.length > maxLen) s.substring(0, maxLen) else s
             }
 
-            val localLines = when (rnd.nextInt(4)) {
-                0 -> OfficialSplashCaptions.CLASSIC_EN
-                1 -> OfficialSplashCaptions.COMPANION_ZH
-                2 -> emptyList()
-                else -> List(rnd.nextInt(1, 4)) { tokenString() }
-            }
-            val importedLines = when (rnd.nextInt(4)) {
-                0 -> OfficialSplashCaptions.CLASSIC_EN
-                1 -> OfficialSplashCaptions.COMPANION_ZH
-                2 -> emptyList()
-                else -> List(rnd.nextInt(1, 4)) { tokenString() }
-            }
-            val localOfficial = localLines == OfficialSplashCaptions.CLASSIC_EN ||
-                localLines == OfficialSplashCaptions.COMPANION_ZH
-            val importedOfficial = importedLines == OfficialSplashCaptions.CLASSIC_EN ||
-                importedLines == OfficialSplashCaptions.COMPANION_ZH
-            val localHasAudio = rnd.nextBoolean()
-            val local = SplashConfig(
-                enabled = rnd.nextBoolean(),
-                lines = localLines,
-                silhouetteHex = if (rnd.nextBoolean()) "#" + rnd.nextHexDigits(6) else tokenString(),
-                customAssetUri = if (rnd.nextBoolean()) tokenString() else null,
-                soundEnabled = rnd.nextBoolean(),
-                soundVolume = rnd.nextFloat(),
-                customAudioUri = if (localHasAudio) tokenString().ifBlank { "content://local/audio" } else null,
-                durationMs = rnd.nextLong(),
-                tapToSkip = rnd.nextBoolean()
-            )
-            val imported = SplashConfig(
-                enabled = rnd.nextBoolean(),
-                lines = importedLines,
-                silhouetteHex = if (rnd.nextBoolean()) "#" + rnd.nextHexDigits(8) else tokenString(),
-                customAssetUri = "file:///secret/" + tokenString(),
-                soundEnabled = rnd.nextBoolean(),
-                soundVolume = rnd.adversarialFloat(),
-                customAudioUri = "content://imported/" + tokenString(),
-                durationMs = rnd.nextLong(),
-                tapToSkip = rnd.nextBoolean()
-            )
-
-            try {
-                val out = imported.withLocalAssets(local)
-                if (out.customAssetUri != local.customAssetUri) {
-                    recordFailure(failures, "iter=$iter withLocalAssets leaked imported asset URI")
-                }
-                if (out.customAudioUri != local.customAudioUri) {
-                    recordFailure(failures, "iter=$iter withLocalAssets leaked imported audio URI")
-                }
-                val expectedSil = if (ColorMath.isValidHex(imported.silhouetteHex)) {
-                    imported.silhouetteHex
-                } else {
-                    local.silhouetteHex
-                }
-                if (out.silhouetteHex != expectedSil) {
-                    recordFailure(
-                        failures,
-                        "iter=$iter silhouette mismatch expected='${preview(expectedSil)}' got='${preview(out.silhouetteHex)}'"
-                    )
-                }
-                if (out.durationMs !in 1_800L..9_000L) {
-                    recordFailure(failures, "iter=$iter withLocalAssets duration not clamped: ${out.durationMs}")
-                }
-                if (local.customAudioUri == null) {
-                    if (!out.soundVolume.isFinite() || out.soundVolume !in 0f..1f) {
-                        recordFailure(failures, "iter=$iter withLocalAssets volume not sanitized: ${out.soundVolume}")
-                    }
-                } else if (out.soundVolume != local.soundVolume) {
-                    recordFailure(failures, "iter=$iter withLocalAssets overwrote local volume")
-                }
-                val expectedLines = if (localOfficial && importedOfficial) importedLines else localLines
-                if (out.lines != expectedLines) {
-                    recordFailure(failures, "iter=$iter withLocalAssets lines rule broken")
-                }
-                val expectedSoundEnabled = if (local.customAudioUri == null) imported.soundEnabled else local.soundEnabled
-                if (out.soundEnabled != expectedSoundEnabled) {
-                    recordFailure(failures, "iter=$iter withLocalAssets soundEnabled rule broken")
-                }
-            } catch (t: Throwable) {
-                recordFailure(
-                    failures,
-                    "iter=$iter withLocalAssets threw ${t::class.qualifiedName}: ${t.message}"
-                )
-            }
-
-            val introLabels = IntroLabels(
-                brand = tokenString(),
-                status = tokenString(),
-                action = tokenString(),
-                sequence = List(rnd.nextInt(0, 4)) { tokenString() }
-            )
             val original = AppearanceConfig(
                 onboardingCompleted = true,
                 activePresetId = "custom." + tokenString(),
@@ -614,16 +519,7 @@ class Fuzz_C2Early_T05_AppearanceColorMath_ReDoS__Test {
                     accent = if (rnd.nextBoolean()) "#" + rnd.nextHexDigits(8) else tokenString(),
                     background = tokenString()
                 ),
-                splash = imported.copy(
-                    customAssetUri = "content://local/secret",
-                    customAudioUri = "file:///secret/audio",
-                    lines = importedLines
-                ),
-                intro = IntroPanelConfig(
-                    enabled = rnd.nextBoolean(),
-                    holdMs = rnd.nextLong(),
-                    labels = introLabels
-                ),
+                playMeetOnLaunch = true,
                 background = BackgroundConfig(
                     kind = BackgroundKind.entries[rnd.nextInt(BackgroundKind.entries.size)],
                     imageUri = "content://local/image/" + tokenString(),
@@ -645,31 +541,14 @@ class Fuzz_C2Early_T05_AppearanceColorMath_ReDoS__Test {
                 val shared = original.forSharing()
                 if (shared.onboardingCompleted) recordFailure(failures, "iter=$iter forSharing leaked onboarding")
                 if (shared.avatarPickerDiscovered) recordFailure(failures, "iter=$iter forSharing leaked picker flag")
-                if (shared.splash.customAssetUri != null || shared.splash.customAudioUri != null) {
-                    recordFailure(failures, "iter=$iter forSharing leaked local media URI")
-                }
-                if (shared.splash.lines != OfficialSplashCaptions.CLASSIC_EN &&
-                    shared.splash.lines != OfficialSplashCaptions.COMPANION_ZH
-                ) {
-                    recordFailure(failures, "iter=$iter forSharing leaked edited captions")
-                }
-                if (shared.intro.labels != IntroLabels()) {
-                    recordFailure(failures, "iter=$iter forSharing leaked intro labels")
+                if (shared.playMeetOnLaunch) {
+                    recordFailure(failures, "iter=$iter forSharing enabled launch animation")
                 }
                 if (shared.background.kind != BackgroundKind.AMBIENT || shared.background.imageUri != null) {
                     recordFailure(failures, "iter=$iter forSharing leaked background source")
                 }
                 if (!shared.background.dim.isFinite()) {
                     recordFailure(failures, "iter=$iter forSharing left non-finite dim")
-                }
-                if (!shared.splash.soundVolume.isFinite() || shared.splash.soundVolume !in 0f..1f) {
-                    recordFailure(failures, "iter=$iter forSharing volume out of range: ${shared.splash.soundVolume}")
-                }
-                if (shared.splash.durationMs !in 1_800L..9_000L) {
-                    recordFailure(failures, "iter=$iter forSharing duration out of range: ${shared.splash.durationMs}")
-                }
-                if (shared.intro.holdMs !in 0L..60_000L) {
-                    recordFailure(failures, "iter=$iter forSharing holdMs out of range: ${shared.intro.holdMs}")
                 }
                 if (!shared.microFx.intensity.isFinite() || shared.microFx.intensity !in 0.2f..1.5f ||
                     !shared.microFx.glowIntensity.isFinite() || shared.microFx.glowIntensity !in 0.25f..1.6f ||
@@ -682,9 +561,7 @@ class Fuzz_C2Early_T05_AppearanceColorMath_ReDoS__Test {
                 ) {
                     recordFailure(failures, "iter=$iter forSharing lost theme selection/override")
                 }
-                if (original.splash.customAssetUri != "content://local/secret" ||
-                    original.intro.labels != introLabels
-                ) {
+                if (original.background.imageUri == null || !original.playMeetOnLaunch) {
                     recordFailure(failures, "iter=$iter forSharing mutated the original config")
                 }
             } catch (t: Throwable) {
@@ -897,14 +774,8 @@ class Fuzz_C2Early_T05_AppearanceColorMath_ReDoS__Test {
                     if (!c.background.dim.isFinite() || c.background.dim !in 0f..0.85f) {
                         recordFailure(failures, "iter=$iter background.dim unsanitized: ${c.background.dim}")
                     }
-                    if (!c.splash.soundVolume.isFinite() || c.splash.soundVolume !in 0f..1f ||
-                        c.splash.durationMs !in 1_800L..9_000L ||
-                        !ColorMath.isValidHex(c.splash.silhouetteHex)
-                    ) {
-                        recordFailure(failures, "iter=$iter splash fields unsanitized: ${c.splash}")
-                    }
-                    if (c.intro.holdMs !in 0L..60_000L) {
-                        recordFailure(failures, "iter=$iter intro.holdMs unsanitized: ${c.intro.holdMs}")
+                    if (c.playMeetOnLaunch != before.playMeetOnLaunch || c.meetHintShown != before.meetHintShown) {
+                        recordFailure(failures, "iter=$iter import changed local opening preferences")
                     }
                     if (!c.microFx.intensity.isFinite() || c.microFx.intensity !in 0.2f..1.5f ||
                         !c.microFx.glowIntensity.isFinite() || c.microFx.glowIntensity !in 0.25f..1.6f ||
@@ -1053,7 +924,7 @@ class Fuzz_C2Early_T05_AppearanceColorMath_ReDoS__Test {
                         AppearanceConfig.serializer(),
                         AppearanceConfig(
                             schemaVersion = 7,
-                            intro = IntroPanelConfig(labels = IntroLabels(brand = brand))
+                            activePresetId = brand
                         )
                     )
                     if (!wrote) {
@@ -1061,7 +932,7 @@ class Fuzz_C2Early_T05_AppearanceColorMath_ReDoS__Test {
                             brandFailures += "iter=$iter fixture write returned false"
                         }
                     } else {
-                        val loaded = AppearanceRepository(store).config.value.intro.labels.brand
+                        val loaded = AppearanceRepository(store).config.value.activePresetId
                         if (loaded != brand && brandFailures.size < 6) {
                             brandFailures += "iter=$iter brand='${preview(brand)}' overwritten to '${preview(loaded)}'"
                         }

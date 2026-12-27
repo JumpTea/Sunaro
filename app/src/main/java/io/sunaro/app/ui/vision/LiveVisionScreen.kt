@@ -67,7 +67,7 @@ private class LensState(
     var picking by mutableStateOf(false)
     var reference by mutableStateOf<LiveMediaRef?>(null)
     private val session = vm.activeSessionId.value
-    val temporary = session.isTemporaryChat || vm.core.conversation.whale
+    val temporary = session.isTemporaryChat || vm.core.conversation.isolated
     private var originalJob: Job? = null
     private var camera: LiveCamera? = null
     private val audio get() = vm.core.voiceLive

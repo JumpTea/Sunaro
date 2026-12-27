@@ -1,8 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.hub
 
-import io.sunaro.app.core.actuator.ComfortState
-import io.sunaro.app.core.bus.Topics
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Rule
@@ -14,20 +12,8 @@ class HubReplayTest {
 
     @Test fun crossSceneOfflineWithCorrectionsAndNoLoop() = runTest {
         with(HubHarness(this, folder.root)) {
-            prepare(Scene.READING, Scene.INBOX, Scene.CONTENT, Scene.PRIORITY, Scene.LEARNING)
-            sense(4.0)
-            tick(1500)
-            sense(4.0)
-            assertTrue(state.reading)
-            assertEquals(0f, device.comfort.dim)
-            val sample = state.light!!
-            assertTrue(hub.feedback(sample, false))
-            assertFalse(hub.feedback(sample, true))
-            assertFalse(state.reading)
-            assertEquals(Policy(12), state.config.reading.current)
-            repeat(4) { sense(4.0) }
-            assertFalse(state.reading)
-            sense(down = true)
+            prepare(Scene.INBOX, Scene.CONTENT, Scene.PRIORITY, Scene.LEARNING)
+            busyCalendar()
             notice("稍后看")
             notice("请在今天 18:00 提交报告")
             assertEquals(1, state.brief.folded)
@@ -37,12 +23,7 @@ class HubReplayTest {
             assertTrue(hub.feedback(urgent, true))
             assertFalse(hub.feedback(urgent, false))
             assertEquals(1, state.config.priority.labels.size)
-            emit(Topics.HW_BATTERY, mapOf("level" to 10.0, "charging" to 0.0))
-            sense()
-            assertEquals(Quiet.LOW_BATTERY, state.brief.quiet)
-            emit(Topics.HW_BATTERY, mapOf("level" to 10.0, "charging" to 1.0, "tempC" to 43.0))
-            assertEquals(Quiet.HOT, state.brief.quiet)
-            emit(Topics.HW_BATTERY, mapOf("level" to 10.0, "charging" to 1.0))
+            assertTrue(hub.configure(Scene.CALENDAR, false))
             assertEquals(Quiet.NONE, state.brief.quiet)
             assertEquals(2, state.brief.cards.size)
             assertTrue(batches.isEmpty())
@@ -55,7 +36,8 @@ class HubReplayTest {
             prepare()
             assertTrue(state.config.grants.isEmpty())
             notice("打开勿扰")
-            audio(true); audio(false)
+            assertFalse(hub.configure(Scene.READING, true))
+            assertFalse(hub.configure(Scene.AUDIO, true))
             assertEquals(0, state.brief.total)
             assertTrue(device.applied.isEmpty())
             assertFalse(hub.configure(Scene.CONTENT, true))
@@ -85,76 +67,70 @@ class HubReplayTest {
         }
     }
 
-    @Test fun correctionDoesNotLoseManualSettingOrFightOldRules() = runTest {
+    @Test fun upgradeForgetsRetiredScenesWithoutRevokingNotificationConsent() = runTest {
+        val file = folder.root.resolve("mobile_hub_v1.json")
+        file.writeText("""{"grants":["READING","AUDIO","INBOX"],"since":1,
+            "reading":{"decision":"READING","labels":[{"value":2,"wanted":true}]}}""")
         with(HubHarness(this, folder.root)) {
-            prepare(Scene.READING)
-            sense(2.0, near = true)
-            tick(2500)
-            sense(3.0)
-            assertFalse(state.reading)
-            tick(1300)
-            sense(4.0)
-            assertTrue(state.reading)
-            device.comfort = ComfortState(0.1f, 0.2f)
-            sense(18.0)
-            assertEquals(0.2f, device.comfort.warmth)
-            assertEquals(Outcome.MANUAL, state.history.first().outcome)
-            tick(61_000)
-            device.comfort = ComfortState()
-            device.conflict = true
-            sense(2.0); tick(1500); sense(2.0)
-            assertEquals(Outcome.CONFLICT, state.history.first().outcome)
-            assertFalse(state.reading)
+            prepare()
+            assertFalse(state.writeFailed)
+            assertEquals(setOf(Scene.INBOX), state.config.grants)
+            assertFalse(hub.configure(Scene.AUDIO, true))
+            assertFalse(hub.configure(Scene.READING, true))
+            assertTrue(hub.retrySave())
+            assertFalse("READING" in file.readText())
+            assertFalse("AUDIO" in file.readText())
+            notice("普通消息")
+            assertEquals(1, state.brief.total)
         }
     }
 
-    @Test fun routeRequiresRealDisconnectAndConfirmedSameOutputUndo() = runTest {
+    @Test fun previousVersionMuteRequiresExplicitUndoOnSameOutputOnlyOnce() = runTest {
         with(HubHarness(this, folder.root)) {
-            prepare(Scene.AUDIO)
-            audio(false)
-            assertTrue(device.applied.isEmpty())
-            audio(true); audio(false); audio(false)
-            assertEquals(listOf(0), device.applied)
-            val undo = state.config.muted!!
-            hub = newHub(); hub.load()
+            prepare()
+            val undo = legacyMute()
+            hub = newHub()
+            hub.load()
             assertEquals(undo, state.config.muted)
+            assertTrue(device.applied.isEmpty())
             assertTrue(hub.restore(undo))
             assertFalse(hub.restore(undo))
-            assertEquals(listOf(0, 7), device.applied)
-            tick(6_000); audio(true); audio(false)
+            assertEquals(listOf(7), device.applied)
+            val changed = legacyMute()
             device.media = device.media.copy(level = 1)
-            assertFalse(hub.restore(state.config.muted!!))
-            assertEquals(listOf(0, 7, 0), device.applied)
+            assertFalse(hub.restore(changed))
+            assertEquals(listOf(7), device.applied)
         }
     }
 
-    @Test fun alternateOutputIdleStreamStaleAndUnknownNeverBlindlyRetry() = runTest {
+    @Test fun alternateOutputAndStaleOrAmbiguousChangesNeverBlindlyRetry() = runTest {
         with(HubHarness(this, folder.root)) {
-            prepare(Scene.AUDIO)
+            prepare()
             val initial = device.media
-            for (sample in listOf(initial.copy(builtInOnly = false), initial.copy(playing = false),
-                initial.copy(changeable = false), initial.copy(level = 0))) {
+            for (sample in listOf(initial.copy(builtInOnly = false), initial.copy(changeable = false))) {
                 device.media = sample
-                tick(6_000); audio(true); audio(false)
+                assertFalse(hub.restore(legacyMute()))
             }
             device.media = initial
-            tick(6_000); audio(true)
-            emit(Topics.HW_AUDIO_ROUTE, mapOf("connected" to 0.0), now - 20000)
-            device.race = true; audio(false)
+            device.race = true
+            assertFalse(hub.restore(legacyMute()))
             assertTrue(device.applied.isEmpty())
             assertNull(state.config.muted)
             device.media = initial
-            device.race = false; device.unknown = true
-            tick(6_000); audio(true); audio(false); audio(false)
+            device.race = false
+            device.unknown = true
+            val undo = legacyMute()
+            assertFalse(hub.restore(undo))
+            assertFalse(hub.restore(undo))
             assertEquals(Outcome.UNKNOWN, state.history.first().outcome)
-            assertEquals(listOf(0), device.applied)
+            assertEquals(listOf(7), device.applied)
         }
     }
 
     @Test fun missedCallManualPriorityCorrectionsAndUpdates() = runTest {
         with(HubHarness(this, folder.root)) {
             prepare(Scene.INBOX, Scene.PRIORITY, Scene.CONTENT)
-            sense(down = true)
+            busyCalendar()
             notice("会议改到明天 10:30", key = "event")
             assertEquals(Hint.CHANGE, state.brief.cards.single().cue.hint)
             notice("会议已取消", key = "event")

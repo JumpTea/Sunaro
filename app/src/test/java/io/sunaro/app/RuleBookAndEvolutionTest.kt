@@ -25,7 +25,7 @@ class RuleBookAndEvolutionTest {
     private fun sampleRule(id: String = "r1"): ReflexRule = ReflexRule(
         id = id,
         title = "Low Battery",
-        topic = "hw.battery",
+        topic = "fixture.level",
         condition = RuleCondition(key = "level", op = CompareOp.LT, threshold = 20.0),
         actions = listOf(ActionCommand(target = "l1.notice", verb = "say", args = mapOf("say" to "Low battery")))
     )

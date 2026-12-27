@@ -1,9 +1,14 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.hub
 
-import io.sunaro.app.core.actuator.ComfortState
 import kotlinx.serialization.Serializable
 import kotlinx.coroutines.CancellationException
+
+internal enum class Outcome {
+    RESTORED, AUDIO_CHANGED, FAILED, UNKNOWN, MEDIA_SENT, MEDIA_UNAVAILABLE, FREE_AGAIN
+}
+
+internal data class Trace(val at: Long, val outcome: Outcome)
 
 internal data class Speaker(
     val level: Int,
@@ -11,9 +16,7 @@ internal data class Speaker(
     val builtInOnly: Boolean,
     val playing: Boolean,
     val changeable: Boolean
-) {
-    val canMute get() = builtInOnly && playing && changeable && level in 1..max && max in 1..1024
-}
+)
 
 @Serializable
 internal data class AudioUndo(val level: Int, val max: Int, val at: Long) {
@@ -27,9 +30,6 @@ internal data class AudioUndo(val level: Int, val max: Int, val at: Long) {
 }
 
 internal interface DevicePort {
-    val comfort: ComfortState
-    fun swap(before: ComfortState, after: ComfortState): Boolean
-    fun bluetoothPresent(): Boolean
     fun speaker(): Speaker?
     fun change(expected: Speaker, level: Int): Boolean
     fun manual(target: String): Boolean
@@ -37,51 +37,8 @@ internal interface DevicePort {
     suspend fun playback(action: Playback): Boolean = false
 }
 
-/** Only reversible warmth and the media stream. Restoring volume requires a separate user intent. */
+/** A user can still undo a recent mute made before upgrading. */
 internal class HubActions(private val port: DevicePort) {
-    private var tint: Pair<ComfortState, ComfortState>? = null
-    val readingActive get() = tint?.second == port.comfort
-
-    fun startReading(): Outcome {
-        if (port.conflict(COMFORT)) return Outcome.CONFLICT
-        val before = port.comfort
-        if (port.manual(COMFORT) || before != ComfortState()) return Outcome.MANUAL
-        val after = before.copy(warmth = 0.24f)
-        if (!port.swap(before, after)) return Outcome.MANUAL
-        tint = before to after
-        return Outcome.READING_ON
-    }
-
-    fun endReading(): Outcome? {
-        val (before, after) = tint ?: return null
-        if (port.manual(COMFORT)) {
-            tint = null
-            return Outcome.MANUAL
-        }
-        if (!port.swap(after, before)) {
-            if (port.comfort != after) tint = null
-            return Outcome.MANUAL
-        }
-        tint = null
-        return Outcome.READING_OFF
-    }
-
-    fun mute(at: Long, record: (AudioUndo?) -> Boolean): Outcome {
-        if (port.conflict(VOLUME)) return Outcome.CONFLICT
-        if (port.manual(VOLUME)) return Outcome.MANUAL
-        val before = port.speaker() ?: return Outcome.FAILED
-        if (!before.canMute) return Outcome.SKIPPED
-        val undo = AudioUndo(before.level, before.max, at)
-        if (!undo.valid()) return Outcome.SAVE_FAILED
-        if (!record(undo)) return Outcome.SAVE_FAILED
-        if (port.manual(VOLUME) || port.conflict(VOLUME) || !port.change(before, 0)) {
-            return if (record(null)) Outcome.AUDIO_CHANGED else Outcome.SAVE_FAILED
-        }
-        val current = port.speaker()
-        return if (current != null && current.level == 0 && current.max == before.max &&
-            current.builtInOnly) Outcome.MUTED else Outcome.UNKNOWN
-    }
-
     fun restore(undo: AudioUndo, now: Long): Outcome {
         val current = port.speaker() ?: return Outcome.FAILED
         if (!undo.fits(current, now) || port.manual(VOLUME) || port.conflict(VOLUME) ||
@@ -95,25 +52,7 @@ internal class HubActions(private val port: DevicePort) {
     }
 
     private companion object {
-        const val COMFORT = "l1.comfort"
         const val VOLUME = "l1.volume"
-    }
-}
-
-internal fun MobileHub.apply(request: Demand?) {
-    try {
-        log(when (request) {
-            Demand.START_READING -> if (config.allows(Scene.READING)) actions.startReading() else null
-            Demand.STOP_READING -> actions.endReading()
-            Demand.PROTECT_AUDIO -> if (config.allows(Scene.AUDIO)) {
-                actions.mute(now()) { save(config.copy(muted = it)) }
-            } else null
-            null -> null
-        })
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        log(Outcome.UNKNOWN)
     }
 }
 
@@ -126,5 +65,3 @@ internal suspend fun MobileHub.restore(expected: AudioUndo) = locked {
     log(result)
     result == Outcome.RESTORED
 }
-
-internal suspend fun MobileHub.stopReading() = locked { log(actions.endReading()) }

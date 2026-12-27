@@ -20,7 +20,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.sunaro.app.R
 import io.sunaro.app.appearance.AppearanceSaveState
-import io.sunaro.app.appearance.SplashStyle
 import io.sunaro.app.appearance.ThemePreset
 import io.sunaro.app.ui.digest.InfoCenterScreen
 import io.sunaro.app.ui.gallery.GalleryScreen
@@ -29,7 +28,6 @@ import io.sunaro.app.ui.notebook.NotebookScreen
 import io.sunaro.app.ui.onboarding.ThemeOnboardingScreen
 import io.sunaro.app.ui.onboarding.WelcomeAction
 import io.sunaro.app.ui.settings.SettingsScreen
-import io.sunaro.app.ui.splash.SplashScene
 import io.sunaro.app.ui.theme.SunaroTheme
 import io.sunaro.app.ui.theme.hexColor
 import kotlinx.coroutines.launch
@@ -38,20 +36,45 @@ import kotlinx.coroutines.launch
 fun SunaroRoot(
     onSystemBars: (isDark: Boolean) -> Unit,
     launchTarget: String? = null,
+    launcherStart: Boolean = false,
+    openingHintPending: Boolean = false,
+    onOpeningHintShown: () -> Unit = {},
     onLaunchTargetConsumed: () -> Unit = {},
     vm: SunaroViewModel = viewModel()
 ) {
     val photos by vm.portraits.selected.collectAsStateWithLifecycle()
-    val growth by vm.spiritGrowth.collectAsStateWithLifecycle()
+    val cards by vm.core.cards.entries.collectAsStateWithLifecycle()
     val coreSettings by vm.settings.collectAsStateWithLifecycle()
-    val companionName by vm.companionName.collectAsStateWithLifecycle()
+    val activeCard = cards.find { it.id == coreSettings.cardId }
+    val mainName by vm.core.aiName.name.collectAsStateWithLifecycle()
+    val account by vm.core.deepSeekChat.signedIn.collectAsStateWithLifecycle()
+    val book by vm.core.nativeProfiles.book.collectAsStateWithLifecycle()
+    val mainAi = remember(coreSettings.brain, mainName, account) {
+        io.sunaro.app.core.brain.ModelIdentity(
+            io.sunaro.app.core.brain.ModelBrand.resolve(coreSettings.brain, account), mainName
+        )
+    }
+    val thumbnail by androidx.compose.runtime.key(coreSettings.cardId) {
+        androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, activeCard?.thumbnail) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                io.sunaro.app.core.brain.Portraits.cardBitmap(activeCard?.thumbnail.orEmpty())
+            }
+        }
+    }
     val config by vm.appearance.collectAsStateWithLifecycle()
     val savedPreset by vm.activePreset.collectAsStateWithLifecycle()
     var showToolGuide by rememberSaveable { mutableStateOf(false) }
     var welcomeLevel by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(1) }
     val chooseInitiative = io.sunaro.app.ui.letters.rememberInitiativeChoice(vm.core.letters)
     var phase by rememberSaveable {
-        mutableStateOf(initialPhase(launchTarget, config.onboardingCompleted, config.splash.enabled))
+        mutableStateOf(initialPhase(launchTarget, config.onboardingCompleted))
+    }
+    var opening by remember {
+        mutableStateOf(shouldPlayOpening(launcherStart, launchTarget, config))
+    }
+    fun saveOpeningPreference(disable: Boolean) {
+        vm.updateAppearance { it.copy(playMeetOnLaunch = it.playMeetOnLaunch && !disable, meetHintShown = true) }
+        vm.viewModelScope.launch { vm.flushAppearance() }
     }
     var toolsPage by rememberSaveable { mutableStateOf(false) }
     var folded by rememberSaveable { mutableStateOf(true) }
@@ -103,6 +126,7 @@ fun SunaroRoot(
 
     LaunchedEffect(launchTarget) {
         if (launchTarget == null) return@LaunchedEffect
+        opening = false
         val destination = deskDestination(launchTarget)
         if (destination != null) {
             if (config.onboardingCompleted) {
@@ -122,9 +146,6 @@ fun SunaroRoot(
     }
 
     val systemDark = isSystemInDarkTheme()
-    val splashUsesDarkScrim = phase == ShellPhase.SPLASH &&
-        (config.splash.showMeet || !config.splash.customAssetUri.isNullOrBlank() ||
-            config.splash.style == SplashStyle.SILHOUETTE_NEON)
     val onboardingBgHex = if (effectivePreset.mode == io.sunaro.app.appearance.ThemeMode.SYSTEM && !systemDark && effectivePreset.light != null) {
         effectivePreset.light.palette.background
     } else {
@@ -134,17 +155,36 @@ fun SunaroRoot(
         hexColor(onboardingBgHex).luminance() < 0.45f
 
     SunaroTheme(
-        portraits = photos,
+        portraits = thumbnail?.let { photos + (io.sunaro.app.core.brain.HomePersona.CARD to it) } ?: photos,
         preset = effectivePreset,
         config = config,
-        growth = growth,
-        companionName = coreSettings.persona.signature(companionName),
+        defaultAi = mainAi,
+        chatLabel = when (coreSettings.persona) {
+            io.sunaro.app.core.brain.HomePersona.DEFAULT -> mainAi.label
+            io.sunaro.app.core.brain.HomePersona.NATIVE -> book?.selected?.name ?: mainAi.label
+            else -> coreSettings.persona.signature(activeCard?.name.orEmpty())
+        },
         persona = coreSettings.persona,
         hapticsEnabled = coreSettings.hapticsEnabled,
         onSystemBars = onSystemBars,
-        forceDarkSystemBars = splashUsesDarkScrim || onboardingDarkCanvas
+        forceDarkSystemBars = opening || onboardingDarkCanvas
     ) {
-        PageDeck(phase, toolsPage) { target, showingTools ->
+        if (opening) {
+            io.sunaro.app.ui.splash.MeetSplash { opening = false }
+            return@SunaroTheme
+        }
+        PageDeck(phase, toolsPage, homeNotice = {
+            if (config.onboardingCompleted && launchTarget == null && !tryLight && appearanceWarning == null) {
+                io.sunaro.app.ui.splash.OpeningHint(
+                    pending = openingHintPending && config.playMeetOnLaunch && !config.meetHintShown,
+                    onShown = {
+                        onOpeningHintShown()
+                        saveOpeningPreference(disable = false)
+                    },
+                    disable = { saveOpeningPreference(disable = true) }
+                )
+            }
+        }) { target, showingTools ->
             val tab = when {
                 target == ShellPhase.LETTERS -> MainTab.NIM
                 showingTools -> MainTab.TOOLS
@@ -161,15 +201,6 @@ fun SunaroRoot(
             }, { folded = it })
             androidx.compose.runtime.CompositionLocalProvider(LocalNavigation provides navigation) {
             when (target) {
-                ShellPhase.SPLASH -> SplashScene(
-                    splash = config.splash,
-                    brandLabel = config.intro.labels.brand,
-                    onFinished = {
-                        if (phase == ShellPhase.SPLASH) {
-                            phase = if (config.onboardingCompleted) ShellPhase.HOME else ShellPhase.ONBOARDING
-                        }
-                    }
-                )
                 ShellPhase.ONBOARDING -> io.sunaro.app.ui.onboarding.FirstRun(
                     vm,
                     level = welcomeLevel, chooseLevel = { welcomeLevel = it },
@@ -255,7 +286,7 @@ fun SunaroRoot(
             }
             }
         }
-        if (config.onboardingCompleted && phase != ShellPhase.SPLASH && phase != ShellPhase.ONBOARDING) {
+        if (config.onboardingCompleted && phase != ShellPhase.ONBOARDING) {
             io.sunaro.app.ui.letters.IncomingShareSheet(
                 vm,
                 onBrief = { showTool(ShellPhase.BRIEF, it) },

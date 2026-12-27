@@ -5,8 +5,6 @@ import android.content.Context
 import android.content.Intent
 import io.sunaro.app.core.brain.BrainMode
 import io.sunaro.app.core.brain.Mood
-import io.sunaro.app.core.bus.Signal
-import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.core.digest.Digest
 import io.sunaro.app.core.store.JsonStore
 import kotlinx.coroutines.CancellationException
@@ -26,9 +24,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class DeskSnapshot(
-    val batteryPct: Int = -1,
-    val tempC: Double = 0.0,
-    val charging: Boolean = false,
     val mood: String = Mood.CALM.key,
     val brainMode: String = BrainMode.MIMIC.name,
     val digestHeadline: String = "",
@@ -38,7 +33,6 @@ data class DeskSnapshot(
 )
 
 object DeskLaunchContract {
-    // Pending intents must survive a change of launcher alias.
     fun mainIntent(context: Context) = Intent(Intent.ACTION_MAIN)
         .setClassName(context, "io.sunaro.app.ui.MainActivity")
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -53,39 +47,12 @@ interface SurfacePublisher {
     suspend fun publish(snapshot: DeskSnapshot)
 }
 
-private fun safeBatteryPercent(raw: Double?, fallback: Int): Int {
-    val safeFallback = fallback.coerceIn(-1, 100)
-    if (raw == null || !raw.isFinite() || raw < 0.0 || raw > 100.0) return safeFallback
-    return raw.toInt().coerceIn(0, 100)
-}
-
-private fun safeTemperature(raw: Double?, fallback: Double): Double {
-    val safeFallback = if (fallback.isFinite()) fallback else 0.0
-    return if (raw != null && raw.isFinite()) raw else safeFallback
-}
-
-private fun safeCharging(battery: Signal?, fallback: Boolean): Boolean {
-    if (battery == null) return fallback
-    val raw = battery.values["charging"] ?: 0.0
-    return if (raw.isFinite()) raw > 0.5 else fallback
-}
-
-private fun sanitizeStored(snapshot: DeskSnapshot): DeskSnapshot = snapshot.copy(
-    batteryPct = snapshot.batteryPct.coerceIn(-1, 100),
-    tempC = if (snapshot.tempC.isFinite()) snapshot.tempC else 0.0
-)
-
 private fun buildSnapshot(
-    previous: DeskSnapshot,
-    battery: Signal?,
     mood: Mood,
     brainMode: BrainMode,
     digest: Digest,
     reflexCount: Int
 ): DeskSnapshot = DeskSnapshot(
-    batteryPct = safeBatteryPercent(battery?.values?.get("level"), previous.batteryPct),
-    tempC = safeTemperature(battery?.values?.get("tempC"), previous.tempC),
-    charging = safeCharging(battery, previous.charging),
     mood = mood.key,
     brainMode = brainMode.name,
     digestHeadline = digest.headline,
@@ -99,9 +66,7 @@ class DeskStateHolder(
     private val publishers: List<SurfacePublisher>
 ) {
     private val _snapshot = MutableStateFlow(
-        sanitizeStored(
-            store.readOrDefault(STORE_NAME, DeskSnapshot.serializer()) { DeskSnapshot() }
-        )
+        store.readOrDefault(STORE_NAME, DeskSnapshot.serializer()) { DeskSnapshot() }
     )
     val snapshot: StateFlow<DeskSnapshot> = _snapshot.asStateFlow()
 
@@ -112,7 +77,6 @@ class DeskStateHolder(
     @OptIn(FlowPreview::class)
     fun start(
         scope: CoroutineScope,
-        latestSignals: StateFlow<Map<String, Signal>>,
         moodFlow: StateFlow<Mood>,
         brainModeFlow: StateFlow<BrainMode>,
         digestFlow: StateFlow<Digest>,
@@ -122,15 +86,12 @@ class DeskStateHolder(
         liveDigest = digestFlow
         job = scope.launch {
             combine(
-                latestSignals,
                 moodFlow,
                 brainModeFlow,
                 digestFlow,
                 reflexCountFlow
-            ) { signals, mood, brainMode, digest, reflexCount ->
+            ) { mood, brainMode, digest, reflexCount ->
                 buildSnapshot(
-                    previous = _snapshot.value,
-                    battery = signals[Topics.HW_BATTERY],
                     mood = mood,
                     brainMode = brainMode,
                     digest = digest,
@@ -149,15 +110,12 @@ class DeskStateHolder(
     }
 
     suspend fun publishCurrent(
-        signals: Map<String, Signal>,
         mood: Mood,
         brainMode: BrainMode,
         digest: Digest,
         reflexCount: Int
     ) {
         val raw = buildSnapshot(
-            previous = _snapshot.value,
-            battery = signals[Topics.HW_BATTERY],
             mood = mood,
             brainMode = brainMode,
             digest = digest,
@@ -167,7 +125,7 @@ class DeskStateHolder(
     }
 
     private suspend fun persistAndPublish(raw: DeskSnapshot) = publication.withLock {
-        // A worker or an older debounced battery update may finish after an inbox correction.
+        // A worker or an older debounced widget update may finish after an inbox correction.
         val fresh = liveDigest?.value
         val stamped = raw.copy(
             digestHeadline = fresh?.headline ?: raw.digestHeadline,

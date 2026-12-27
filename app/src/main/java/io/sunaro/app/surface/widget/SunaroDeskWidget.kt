@@ -60,7 +60,6 @@ class RefreshDeskWidgetAction : ActionCallback {
             try {
                 val freshDigest = core.digest.refresh()
                 core.desk.publishCurrent(
-                    signals = core.bus.latest.value,
                     mood = core.conversation.mood.value,
                     brainMode = core.brain.mode.value,
                     digest = freshDigest,
@@ -168,12 +167,6 @@ class SunaroDeskWidget : GlanceAppWidget() {
             Color(ColorMath.parseHex(activePalette.muted))
         }
 
-        val telemetryComposeColor = if (useDynamic) {
-            primaryComposeColor
-        } else {
-            Color(ColorMath.parseHex(activePalette.telemetry))
-        }
-
         val activeMoodTints = if (!effectiveDark && preset.light != null) {
             preset.light.moodTints
         } else {
@@ -194,25 +187,9 @@ class SunaroDeskWidget : GlanceAppWidget() {
         val primaryColor = ColorProvider(primaryComposeColor)
         val onSurfaceColor = ColorProvider(onSurfaceComposeColor)
         val mutedColor = ColorProvider(mutedComposeColor)
-        val telemetryColor = ColorProvider(telemetryComposeColor)
         val moodDotColor = ColorProvider(moodComposeColor)
 
         val brandText = context.getString(R.string.widget_brand)
-        val batteryText = if (snapshot.batteryPct >= 0) {
-            val safePct = snapshot.batteryPct.coerceIn(0, 100)
-            val tempText = if (snapshot.tempC.isFinite()) {
-                String.format(Locale.US, "%.1f", snapshot.tempC.coerceIn(-50.0, 150.0))
-            } else {
-                "--"
-            }
-            context.getString(
-                R.string.widget_battery_fmt,
-                safePct,
-                tempText
-            )
-        } else {
-            context.getString(R.string.widget_battery_pending)
-        }
         val safeUpdatedAt = snapshot.updatedAt.coerceIn(0L, 253_402_300_799_000L)
         val timeText = runCatching {
             SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(safeUpdatedAt))
@@ -253,15 +230,6 @@ class SunaroDeskWidget : GlanceAppWidget() {
                         color = primaryColor,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.SansSerif
-                    )
-                )
-                Spacer(modifier = GlanceModifier.defaultWeight())
-                Text(
-                    text = batteryText,
-                    style = TextStyle(
-                        color = telemetryColor,
-                        fontSize = 11.sp,
                         fontFamily = FontFamily.SansSerif
                     )
                 )

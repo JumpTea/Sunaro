@@ -10,9 +10,9 @@ Sunaro 自有核心程序、通用交互、连接器、自动化引擎、构建�
 
 在权利人享有相关权利的范围内，Softea 保留以下自有品牌与独立视听/美术作品的相关权利：
 
-- **品牌标识**：`Sunaro` 名称、字标、宣传 Banner、应用图标（日冕、黑底白标、白底黑标等启动器图标）。
-- **原创角色与视觉表现**：Nim 各款形象、Solano 四种形态（日冕、潮汐、晨雾、流萤）、Refolo 与大肥鱼的原创视觉表现、专属动画、开屏美术与启动音。
-- **涉及位置**：`res/drawable` 下的启动与图标资源、`res/values/launcher.xml`、`res/drawable-nodpi` 下的开屏剪影、`res/raw` 下的启动音、`docs/assets/sunaro-banner.svg`，以及 `Jelly`、`PersonalPortrait`、`SunaroHalo`、`ParticleSpirit`、`RefoloFlyby`、`RefoloVisit` 与 `ui/splash` 中的专属视觉表达。
+- **品牌标识** 包含 `Sunaro` 名称、字标、宣传 Banner 与当前黑底白标应用图标。
+- **原创视觉作品** 包含 Nim 各款形象、大肥鱼的原创视觉表现、星轨滑块与「相逢」开屏美术和动画。相关位置包括 `res/drawable`、`res/mipmap-*`、`res/values/launcher.xml`、`docs/assets/sunaro-banner.svg`、`PersonalPortrait`、`InitiativeSlider` 及 `ui/splash`。
+- **历史素材** 包括其他启动器图标、Solano 四种形态（日冕、潮汐、晨雾、流萤）、Refolo、旧版专属动画、开屏美术与启动音。移除这些素材不改变原有权利边界。
 
 ### 允许的使用方式
 - 基于本仓库原封不动地进行个人学习、本地调试或个人自用编译。
@@ -29,6 +29,8 @@ Sunaro 自有核心程序、通用交互、连接器、自动化引擎、构建�
 
 ## 3. 第三方材料与开源依赖
 
+- AI 选择面板的模型标志来自 [Lobe Icons](https://github.com/lobehub/lobe-icons)（`@lobehub/icons-static-svg` 1.107.0，MIT），转换为 Android 矢量资源，见 `res/drawable/model_*.xml`。版权和许可全文随包收录于 [ThirdParty.txt](app/src/main/assets/licenses/ThirdParty.txt)。各商标归原权利人所有，仅用于识别。
+- 用户导入的角色卡和头像归各自权利人所有。导入功能不授予再分发权。
 - 大肥鱼的角色风格参考了外部创作，未附带外部角色卡。相关权利归原权利人所有。
 - DSH-GO 图标的版权、使用及再分发条件，以[原项目的素材许可声明](https://github.com/ccch1mneyyy/dsh-Go/blob/main/ASSETS.md)为准。
 - 第三方依赖库（AndroidX、Jetpack Compose、Kotlin / Kotlinx、OkHttp、Coil 3、Vosk Android 与离线中文语音模型、JNA、Shizuku API）均遵循各自原有开源许可（Apache-2.0 / MIT），详见 `app/src/main/assets/licenses/ThirdParty.txt`、`Speech.txt` 与 `Apache-2.0.txt`。

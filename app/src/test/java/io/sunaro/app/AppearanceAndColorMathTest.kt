@@ -2,20 +2,11 @@
 package io.sunaro.app
 
 import io.sunaro.app.appearance.AppearanceConfig
-import io.sunaro.app.appearance.SpiritStyle
-import io.sunaro.app.appearance.SpiritLook
-import io.sunaro.app.appearance.SpiritMotion
 import io.sunaro.app.appearance.AppearanceRepository
 import io.sunaro.app.appearance.ColorMath
-import io.sunaro.app.appearance.IntroLabels
-import io.sunaro.app.appearance.IntroPanelConfig
 import io.sunaro.app.appearance.OfficialPresets
-import io.sunaro.app.appearance.MicroFxConfig
-import io.sunaro.app.appearance.SplashConfig
-import io.sunaro.app.appearance.SplashStyle
 import io.sunaro.app.appearance.ThemeMode
 import io.sunaro.app.core.store.JsonStore
-import io.sunaro.app.core.brain.WindSpirit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,112 +16,145 @@ import java.nio.file.Files
 class AppearanceAndColorMathTest {
 
     @Test
-    fun migrateLegacyRingsAndKeepParticleUsers() {
-        val dir = Files.createTempDirectory("sunaro_rings").toFile()
-        try {
-            val store = JsonStore(dir)
-            assertEquals(io.sunaro.app.core.brain.Ring.CORONA, AppearanceRepository(store).config.value.ring)
-            for (spirit in WindSpirit.entries) {
-                for (look in SpiritLook.entries) {
-                    store.write("appearance", AppearanceConfig.serializer(), AppearanceConfig(schemaVersion = 5,
-                        spirit = spirit, spiritStyles = mapOf(spirit to SpiritStyle(look, SpiritMotion.ROAM))))
-                    val migrated = AppearanceRepository(store).config.value
-                    val expected = when {
-                        look != SpiritLook.HALO -> null
-                        spirit == WindSpirit.SOLANO -> io.sunaro.app.core.brain.Ring.CORONA
-                        else -> io.sunaro.app.core.brain.Ring.TIDE
-                    }
-                    assertEquals(expected, migrated.ring)
-                    assertEquals(SpiritMotion.ROAM, migrated.spiritStyles[spirit]?.motion)
-                    assertEquals(migrated, AppearanceRepository(store).config.value)
-                }
-            }
-        } finally {
-            dir.deleteRecursively()
-        }
+    fun warmMonochromeUsesPairedPaperAndGraphiteAndKeepsSoftGlow() {
+        val current = AppearanceConfig()
+        assertEquals(OfficialPresets.ID_INK, current.activePresetId)
+        val ink = OfficialPresets.ink
+        assertEquals(ThemeMode.SYSTEM, ink.mode)
+        assertEquals(OfficialPresets.duskDaylight.palette.background, ink.palette.background)
+        assertEquals(OfficialPresets.duskDaylight.light!!.palette.background, ink.light!!.palette.background)
+        assertTrue(current.microFx.breathingGlow)
+        assertFalse(current.microFx.scanlines)
+        assertTrue(ink.glow in 0.01f..1f)
+        assertTrue(ink.light!!.glow in 0.01f..1f)
     }
 
     @Test
-    fun windSpiritPersistsWithoutOverwritingCustomBrand() {
-        val dir = Files.createTempDirectory("sunaro_spirit").toFile()
+    fun upgradeDropsRetiredVisualsWithoutChangingThemeOrCustomOptions() {
+        val dir = Files.createTempDirectory("sunaro_upgrade").toFile()
         try {
             val store = JsonStore(dir)
+            store.fileFor("appearance").writeText("""{
+                "schemaVersion":7,"onboardingCompleted":true,
+                "activePresetId":"official.midnight_amber",
+                "ring":"TIDE","spirit":"REFOLO","intro":{"labels":{"brand":"old"}},
+                "splash":{"customAssetUri":"content://legacy/image","soundEnabled":true},
+                "paletteOverride":{"primary":"#556677"},
+                "microFx":{"breathingGlow":false,"scanlines":true}
+            }""")
             val repo = AppearanceRepository(store)
-            assertEquals(WindSpirit.SOLANO, repo.config.value.spirit)
-            assertTrue(repo.config.value.spiritStyles.isEmpty())
-            val choices = mapOf(
-                WindSpirit.SOLANO to SpiritStyle(SpiritLook.HALO, SpiritMotion.EDGE),
-                WindSpirit.REFOLO to SpiritStyle(SpiritLook.COLOR, SpiritMotion.ROAM)
-            )
-            repo.update { it.copy(spirit = WindSpirit.REFOLO,
-                spiritStyles = choices,
-                intro = IntroPanelConfig(labels = IntroLabels(brand = "My Sunaro"))) }
-            val restored = AppearanceRepository(store).config.value
-            assertEquals(WindSpirit.REFOLO, restored.spirit)
-            assertEquals(choices, restored.spiritStyles)
-            assertEquals("My Sunaro", restored.intro.labels.brand)
+            val saved = repo.config.value
+            assertTrue(saved.onboardingCompleted)
+            assertTrue(saved.playMeetOnLaunch)
+            assertFalse(saved.meetHintShown)
+            repo.update { it.copy(playMeetOnLaunch = false) }
+            assertFalse(AppearanceRepository(store).config.value.playMeetOnLaunch)
+            repo.update { it.copy(playMeetOnLaunch = true) }
+            assertEquals(OfficialPresets.ID_MIDNIGHT_AMBER, saved.activePresetId)
+            assertEquals("#556677", saved.paletteOverride.primary)
+            assertFalse(saved.microFx.breathingGlow)
+            assertTrue(saved.microFx.scanlines)
+            assertEquals(saved, AppearanceRepository(store).config.value)
+            val serialized = store.fileFor("appearance").readText() + repo.exportPackage()
+            for (field in listOf("ring", "intro", "splash", "spirit", "content://legacy")) {
+                assertFalse(field, serialized.contains("\"$field\"") || serialized.contains("content://legacy"))
+            }
         } finally {
             dir.deleteRecursively()
         }
     }
 
     @Test
-    fun newAndUpgradedProfilesStartCleanAndExplicitOptInSurvives() {
-        val dir = Files.createTempDirectory("sunaro_scanlines").toFile()
+    fun onlySecondLauncherVisitCanOfferTheTipEvenIfOnboardingFinishesOnFirstVisit() {
+        val dir = Files.createTempDirectory("sunaro_second_launch").toFile()
         try {
             val store = JsonStore(dir)
-            val fresh = AppearanceRepository(store).config.value
-            assertFalse(fresh.microFx.scanlines)
-            assertTrue(fresh.splash.showMeet)
-            val legacy = AppearanceConfig(
-                schemaVersion = 4,
-                splash = SplashConfig(style = SplashStyle.SILHOUETTE_NEON),
-                microFx = MicroFxConfig(scanlines = true, glowIntensity = 0.5f)
-            )
-            store.write("appearance", AppearanceConfig.serializer(), legacy)
+            val first = AppearanceRepository(store)
+            assertFalse(first.beginLauncherVisit())
+            first.update { it.copy(onboardingCompleted = true) }
+            assertFalse(first.config.value.meetHintShown)
+            assertEquals(1, first.config.value.meetLaunchCount)
+
+            val second = AppearanceRepository(store)
+            assertTrue(second.beginLauncherVisit())
+            assertFalse(second.config.value.meetHintShown)
+            second.update { it.copy(meetHintShown = true) } // dismissed without opting out
+            val third = AppearanceRepository(store)
+            assertFalse(third.beginLauncherVisit())
+            assertTrue(third.config.value.playMeetOnLaunch)
+            assertEquals(2, third.config.value.meetLaunchCount)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun interruptedWelcomeDoesNotRepeatTheSecondVisitOfferOnLaterLaunches() {
+        val dir = Files.createTempDirectory("sunaro_unfinished").toFile()
+        try {
+            val store = JsonStore(dir)
+            assertFalse(AppearanceRepository(store).beginLauncherVisit())
+            val second = AppearanceRepository(store)
+            assertTrue(second.beginLauncherVisit())
+            assertFalse(second.config.value.onboardingCompleted)
+            assertFalse(second.config.value.meetHintShown)
+            // Closing the app before ever reaching home must not schedule a third-visit tip.
+            val third = AppearanceRepository(store)
+            assertFalse(third.beginLauncherVisit())
+            third.update { it.copy(onboardingCompleted = true) }
+            assertFalse(third.config.value.meetHintShown)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun disabledOrPreviouslySeenOpeningTipStaysSilentAndVisitsAreLocal() {
+        val dir = Files.createTempDirectory("sunaro_local_launch").toFile()
+        try {
+            val sender = AppearanceRepository(JsonStore(dir.resolve("from")))
+            val recipient = AppearanceRepository(JsonStore(dir.resolve("to")))
+            assertFalse(sender.beginLauncherVisit())
+            val exported = sender.exportPackage()
+            assertTrue(recipient.importPackage(exported).isSuccess)
+            assertEquals(0, recipient.config.value.meetLaunchCount)
+            assertFalse(recipient.beginLauncherVisit())
+            assertTrue(recipient.importPackage(exported).isSuccess)
+            assertEquals(1, recipient.config.value.meetLaunchCount)
+            recipient.update { it.copy(playMeetOnLaunch = false) }
+            assertFalse(recipient.beginLauncherVisit())
+            recipient.update { it.copy(playMeetOnLaunch = true) }
+            assertFalse(recipient.beginLauncherVisit())
+            sender.update { it.copy(meetHintShown = true) }
+            assertFalse(sender.beginLauncherVisit())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun oldOptOutAndOpeningTipAreLocalAndSurviveThemeImport() {
+        val dir = Files.createTempDirectory("sunaro_opening").toFile()
+        try {
+            val store = JsonStore(dir)
+            val fresh = AppearanceRepository(store)
+            assertTrue(fresh.config.value.playMeetOnLaunch)
+            assertFalse(fresh.config.value.meetHintShown)
+            store.fileFor("appearance").apply {
+                parentFile?.mkdirs()
+                writeText("""{"schemaVersion":7,"splash":{"enabled":false,"soundEnabled":true}}""")
+            }
             val repo = AppearanceRepository(store)
-            assertEquals(legacy.microFx.copy(scanlines = false), repo.config.value.microFx)
-            assertTrue(repo.config.value.splash.showMeet)
-            repo.update { it.copy(microFx = it.microFx.copy(scanlines = true)) }
-            assertTrue(AppearanceRepository(store).config.value.microFx.scanlines)
-        } finally {
-            dir.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun meetIsDefaultAndSavedStylesSurviveMigrationAndRestart() {
-        val dir = Files.createTempDirectory("sunaro_corona").toFile()
-        try {
-            val store = JsonStore(dir)
-            val meet = SplashConfig(style = SplashStyle.MEET)
-            for (scene in listOf(meet, meet.copy(enabled = false), meet.copy(customAssetUri = "content://test"),
-                meet.copy(style = SplashStyle.CORONA), meet.copy(style = SplashStyle.ORBS),
-                meet.copy(style = SplashStyle.MINIMAL_FADE), meet.copy(tapToSkip = false))) {
-                store.write("appearance", AppearanceConfig.serializer(), AppearanceConfig(schemaVersion = 6, splash = scene))
-                val updated = AppearanceRepository(store).config.value
-                assertEquals(scene, updated.splash)
-                assertEquals(scene, AppearanceRepository(store).config.value.splash)
-                assertEquals(scene.customAssetUri == null && scene.style == SplashStyle.MEET, scene.showMeet)
-            }
-        } finally {
-            dir.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun migrationPreservesCustomAndDisabledSplash() {
-        val dir = Files.createTempDirectory("sunaro_splash").toFile()
-        try {
-            val store = JsonStore(dir)
-            val classic = SplashConfig(style = SplashStyle.SILHOUETTE_NEON)
-            for (splash in listOf(classic.copy(lines = listOf("Hello")), classic.copy(enabled = false),
-                classic.copy(customAudioUri = "content://audio"), SplashConfig(customAssetUri = "content://photo"))) {
-                store.write("appearance", AppearanceConfig.serializer(), AppearanceConfig(schemaVersion = 4, splash = splash))
-                val saved = AppearanceRepository(store).config.value.splash
-                assertEquals(splash, saved)
-                assertFalse(saved.showMeet)
-            }
+            assertFalse(repo.config.value.playMeetOnLaunch)
+            repo.update { it.copy(playMeetOnLaunch = true, meetHintShown = true) }
+            val restored = AppearanceRepository(store)
+            assertTrue(restored.config.value.meetHintShown)
+            assertTrue(restored.importPackage(fresh.exportPackage()).isSuccess)
+            assertTrue(restored.config.value.playMeetOnLaunch)
+            assertTrue(restored.config.value.meetHintShown)
+            restored.update { it.copy(playMeetOnLaunch = false) }
+            assertTrue(restored.importPackage(fresh.exportPackage()).isSuccess)
+            assertFalse(AppearanceRepository(store).config.value.playMeetOnLaunch)
         } finally {
             dir.deleteRecursively()
         }
@@ -142,8 +166,8 @@ class AppearanceAndColorMathTest {
         try {
             val store = JsonStore(dir)
             val repo = AppearanceRepository(store)
-            assertEquals(OfficialPresets.ID_DUSK_DAYLIGHT, repo.activePreset().id)
-            assertEquals(OfficialPresets.ID_DUSK, repo.allPresets().first().id)
+            assertEquals(OfficialPresets.ID_INK, repo.activePreset().id)
+            assertEquals(OfficialPresets.ID_INK, repo.allPresets().first().id)
             assertEquals(repo.allPresets().size, repo.allPresets().distinctBy { it.id }.size)
             repo.selectPreset(OfficialPresets.ID_DUSK)
             val fixed = AppearanceRepository(store).activePreset()
@@ -198,23 +222,13 @@ class AppearanceAndColorMathTest {
     }
 
     @Test
-    fun appearanceRepository_normalizesLegacyBrandAndRejectsInvalidLightHex() {
+    fun appearanceRepositoryRejectsInvalidLightHex() {
         val dir = Files.createTempDirectory("sunaro_appearance_brand_test").toFile()
         try {
             val store = JsonStore(dir)
-            store.write(
-                "appearance",
-                AppearanceConfig.serializer(),
-                AppearanceConfig(
-                    schemaVersion = AppearanceConfig.CURRENT_SCHEMA_VERSION,
-                    intro = IntroPanelConfig(labels = IntroLabels(brand = "||| Sunaro"))
-                )
-            )
             val repo = AppearanceRepository(store)
-            assertEquals("Sunaro", repo.config.value.intro.labels.brand)
-
             val badLightPkg = repo.exportPackage().replace(
-                OfficialPresets.duskDaylight.light!!.palette.background,
+                OfficialPresets.ink.light!!.palette.background,
                 "NOT_A_HEX"
             )
             val badImport = repo.importPackage(badLightPkg)

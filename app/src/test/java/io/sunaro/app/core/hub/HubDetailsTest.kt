@@ -91,14 +91,4 @@ class HubDetailsTest {
             "今天改到明天 16:00", "明天 16:00 UTC", "明天 14:20 验证码", "2月31日 19:00",
             "明天 15:30 开会吗？", "明天 48:61 会议").forEach { assertNull(it, parse(it)) }
     }
-
-    @Test fun offlineDemoUsesSamePlannerAndSelector() {
-        val down = replayHubDemo(true, false)
-        assertEquals(1, down.visible)
-        assertEquals(2, down.folded)
-        assertTrue(down.review!!.passed)
-        val drifted = replayHubDemo(false, true)
-        assertEquals(3, drifted.visible)
-        assertFalse(drifted.review!!.passed)
-    }
 }

@@ -185,7 +185,7 @@ private fun allocatePluginContext(): PluginContext {
 private fun sampleRule(id: String): ReflexRule = ReflexRule(
     id = id,
     title = "rule-$id",
-    topic = Topics.HW_BATTERY,
+    topic = "fixture.battery",
     condition = RuleCondition(key = "level", op = CompareOp.LT, threshold = 20.0),
     actions = listOf(ActionCommand(target = "l1.notice", verb = "say", args = mapOf("text" to "low")))
 )
@@ -769,7 +769,7 @@ class Fuzz_T04_CoreActuatorReflexBus_Test {
             val rule = ReflexRule(
                 id = "cooldown.rule",
                 title = "cooldown",
-                topic = Topics.HW_SENSOR,
+                topic = "fixture.sensor",
                 condition = RuleCondition(key = "v", op = CompareOp.GE, threshold = 0.0),
                 actions = listOf(ActionCommand(target = "test.counter", verb = "hit")),
                 cooldownMs = 1000L
@@ -803,11 +803,11 @@ class Fuzz_T04_CoreActuatorReflexBus_Test {
             )
             for (round in 0 until 250) {
                 val signal = if (rng.nextInt(10) == 0) {
-                    Signal(topic = Topics.HW_SENSOR, values = emptyMap(), at = at)
+                    Signal(topic = "fixture.sensor", values = emptyMap(), at = at)
                 } else {
                     val value = if (rng.nextInt(2) == 0) valuePool[rng.nextInt(valuePool.size)]
                     else rng.nextDouble(-2.0, 3.0)
-                    Signal(topic = Topics.HW_SENSOR, values = mapOf("v" to value), at = at)
+                    Signal(topic = "fixture.sensor", values = mapOf("v" to value), at = at)
                 }
                 val value = signal.values["v"]
                 val matched = value != null && CompareOp.GE.test(value, 0.0)
@@ -849,7 +849,7 @@ class Fuzz_T04_CoreActuatorReflexBus_Test {
             val rule = ReflexRule(
                 id = "overflow.rule",
                 title = "overflow",
-                topic = Topics.HW_SENSOR,
+                topic = "fixture.sensor",
                 condition = RuleCondition(key = "v", op = CompareOp.GE, threshold = 0.0),
                 actions = listOf(ActionCommand(target = "test.counter", verb = "hit")),
                 cooldownMs = 1000L
@@ -873,9 +873,9 @@ class Fuzz_T04_CoreActuatorReflexBus_Test {
             eng.start(this)
             runCurrent()
             val seq = listOf(
-                Signal(topic = Topics.HW_SENSOR, values = mapOf("v" to 1.0), at = Long.MIN_VALUE),
-                Signal(topic = Topics.HW_SENSOR, values = mapOf("v" to -1.0), at = Long.MIN_VALUE + 1L),
-                Signal(topic = Topics.HW_SENSOR, values = mapOf("v" to 1.0), at = Long.MAX_VALUE)
+                Signal(topic = "fixture.sensor", values = mapOf("v" to 1.0), at = Long.MIN_VALUE),
+                Signal(topic = "fixture.sensor", values = mapOf("v" to -1.0), at = Long.MIN_VALUE + 1L),
+                Signal(topic = "fixture.sensor", values = mapOf("v" to 1.0), at = Long.MAX_VALUE)
             )
             var prevMatched = false
             var lastFire: Long? = null
@@ -1026,7 +1026,7 @@ class Fuzz_T04_CoreActuatorReflexBus_Test {
             val base = ReflexRule(
                 id = "dup.id",
                 title = "a",
-                topic = Topics.HW_SENSOR,
+                topic = "fixture.sensor",
                 condition = RuleCondition(key = "v", op = CompareOp.GE, threshold = 0.0),
                 actions = listOf(ActionCommand(target = "test.dupA", verb = "hit")),
                 cooldownMs = 1000L
@@ -1063,7 +1063,7 @@ class Fuzz_T04_CoreActuatorReflexBus_Test {
                 engineDup = eng
                 eng.start(this)
                 runCurrent()
-                bus.emit(Signal(topic = Topics.HW_SENSOR, values = mapOf("v" to 1.0), at = 1000L))
+                bus.emit(Signal(topic = "fixture.sensor", values = mapOf("v" to 1.0), at = 1000L))
                 runCurrent()
                 if (dupA != 1 || dupB != 1) {
                     violations.add(

@@ -1,10 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.fuzz
 
-import io.sunaro.app.core.actuator.ComfortState
 import io.sunaro.app.core.brain.BrainConfig
-import io.sunaro.app.core.bus.Signal
-import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.core.digest.InfoItem
 import io.sunaro.app.core.digest.InfoSourceKind
 import io.sunaro.app.core.hub.*
@@ -25,7 +22,7 @@ import javax.crypto.spec.SecretKeySpec
 import kotlin.random.Random
 
 /**
- * T27_CoreHub_3 fuzz suite: PolicyStudy, HubReflex, HubVault, MobileHub,
+ * T27_CoreHub_3 fuzz suite: PolicyStudy, HubVault, MobileHub,
  * plus a static audit marker for the Android-dependent HubRuntime.
  *
  * Android Framework classes are never instantiated here. JsonStore and
@@ -36,8 +33,6 @@ class Fuzz_T27_CoreHub_3_Test {
     private companion object {
         const val SEED_POLICY = 0x27C001
         const val SEED_POLICY_SM = 0x27C002
-        const val SEED_REFLEX = 0x27C003
-        const val SEED_REFLEX_CLOCK = 0x27C004
         const val SEED_VAULT = 0x27C005
         const val SEED_HUB = 0x27C006
         const val SEED_HUB_FLOW = 0x27C007
@@ -51,11 +46,6 @@ class Fuzz_T27_CoreHub_3_Test {
             Int.MIN_VALUE, Int.MIN_VALUE + 1, -1024, -1, 0, 1, 2, 3, 6, 9, 12, 30,
             127, 1024, Int.MAX_VALUE - 1, Int.MAX_VALUE
         )
-        val EXTREME_DOUBLES = doubleArrayOf(
-            Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
-            Double.MIN_VALUE, -Double.MAX_VALUE, Double.MAX_VALUE,
-            -40.0, -1.0, 0.0, 1.0, 5.0, 10.0, 20.0, 42.0, 100.0, 101.0
-        )
         val NASTY_TOKENS = listOf(
             "", " ", "\t", "\n", "\r\n", "\u0000", "\u0001\u0007\u001b", "\u007f",
             "\u3000", "\u202E", "\u202A\u200F", "\u200B", "\uFEFF", "\uFFFD",
@@ -66,15 +56,6 @@ class Fuzz_T27_CoreHub_3_Test {
             "今天 18:00", "请回复确认", "已取消", "改到明天 10:00", "😀😀😀"
         )
         val DEST_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
-        val TOPICS_LIST = listOf(
-            Topics.HW_BATTERY, Topics.HW_SENSOR, Topics.HW_AUDIO_ROUTE,
-            Topics.INFO_NOTIFICATION, Topics.INFO_TRANSCRIPT, Topics.WORLD_NFC_TAG,
-            "", " ", "hw.battery\u0000", "HW.SENSOR", "hw.sensor/../../x", "😀"
-        )
-        val VALUE_KEYS = listOf(
-            "level", "tempC", "charging", "faceDown", "lux", "near", "connected",
-            "unknown", "", "LUX", "face\u0000down"
-        )
     }
 
     private fun note(findings: MutableList<String>, tag: String, detail: String) {
@@ -86,7 +67,6 @@ class Fuzz_T27_CoreHub_3_Test {
     private fun Random.extremeLong(): Long = if (nextInt(4) < 3) pickLong() else nextLong()
     private fun Random.pickInt(): Int = EXTREME_INTS[nextInt(EXTREME_INTS.size)]
     private fun Random.extremeInt(): Int = if (nextInt(4) < 3) pickInt() else nextInt()
-    private fun Random.pickDouble(): Double = EXTREME_DOUBLES[nextInt(EXTREME_DOUBLES.size)]
     private fun Random.pickScene(): Scene = Scene.entries[nextInt(Scene.entries.size)]
     private fun Random.pickDecision(): Decision = Decision.entries[nextInt(Decision.entries.size)]
     private fun Random.pickSearch(): Search = Search.entries[nextInt(Search.entries.size)]
@@ -110,12 +90,6 @@ class Fuzz_T27_CoreHub_3_Test {
 
     private fun Random.destination(): String =
         buildString { repeat(43) { append(DEST_CHARS[nextInt(DEST_CHARS.length)]) } }
-
-    private fun isFreshWindow(signalAt: Long, now: Long, ttl: Long): Boolean {
-        if (signalAt <= 0L) return false
-        val delta = BigInteger.valueOf(now).subtract(BigInteger.valueOf(signalAt))
-        return delta >= BigInteger.ZERO && delta <= BigInteger.valueOf(ttl)
-    }
 
     private fun Random.validPolicy(decision: Decision): Policy {
         val steps = (decision.range.last - decision.range.first) / decision.step + 1
@@ -243,7 +217,6 @@ class Fuzz_T27_CoreHub_3_Test {
             val value = rnd.extremeInt()
             val probeThreshold = rnd.extremeInt()
             val expectedPredict = when (decision) {
-                Decision.READING -> value < probeThreshold
                 Decision.PRIORITY -> value >= probeThreshold
             }
             if (runCatching { decision.predict(value, probeThreshold) }.getOrNull() != expectedPredict) {
@@ -495,7 +468,7 @@ class Fuzz_T27_CoreHub_3_Test {
         }
 
         // Explicit round overflow boundaries in PolicyStudy.
-        val freshAtMax = Study(Decision.READING, round = Long.MAX_VALUE - 1)
+        val freshAtMax = Study(Decision.PRIORITY, round = Long.MAX_VALUE - 1)
         if (!freshAtMax.valid()) {
             findings += "[generator-invalid] Study(round=Long.MAX_VALUE-1).valid() == false"
         }
@@ -504,14 +477,14 @@ class Fuzz_T27_CoreHub_3_Test {
             findings += "REPRO Study.fresh() overflows round at Long.MAX_VALUE-1 -> round=${freshResult.round} valid=false"
         }
 
-        val undoAtMax = Study(Decision.READING, Policy(12), Policy(10), Long.MAX_VALUE - 1)
+        val undoAtMax = Study(Decision.PRIORITY, Policy(6), Policy(5), Long.MAX_VALUE - 1)
         val undoResult = undoAtMax.undo(Long.MAX_VALUE - 1)
         if (undoResult == null || !undoResult.valid()) {
             findings += "REPRO Study.undo() at round=Long.MAX_VALUE-1 -> result=$undoResult round=${undoResult?.round}"
         }
 
         val observeAtMax = Study(
-            Decision.READING, Policy(12), null, Long.MAX_VALUE - 1,
+            Decision.PRIORITY, Policy(6), null, Long.MAX_VALUE - 1,
             List(Study.TOTAL - 1) { Label(5, true) }, false
         )
         val observeResult = observeAtMax.observe(Label(5, true))
@@ -524,8 +497,8 @@ class Fuzz_T27_CoreHub_3_Test {
         val finder = Random(0x2710AA)
         for (i in 0 until 10_000) {
             val candidate = Study(
-                Decision.READING,
-                labels = List(Study.TOTAL) { Label(finder.nextInt(0, Decision.READING.featureMax + 1), finder.nextBoolean()) }
+                Decision.PRIORITY,
+                labels = List(Study.TOTAL) { Label(finder.nextInt(0, Decision.PRIORITY.featureMax + 1), finder.nextBoolean()) }
             )
             if (candidate.review()?.passed == true) {
                 passing = candidate
@@ -553,7 +526,7 @@ class Fuzz_T27_CoreHub_3_Test {
                 findings += "REPRO Study.decide(approve=true) at round=Long.MAX_VALUE-1 -> round=${approvedAtMax?.round} valid=${approvedAtMax?.valid()}"
             }
             val undoPassing = Study(
-                Decision.READING, passing.current, passing.previous ?: Policy(10), round = 5L
+                Decision.PRIORITY, passing.current, passing.previous ?: Policy(5), round = 5L
             )
             val undone = undoPassing.undo(5L)
             if (undone?.current != undoPassing.previous || undone?.previous != null) {
@@ -562,323 +535,6 @@ class Fuzz_T27_CoreHub_3_Test {
         }
 
         assertTrue("PolicyStudy state-machine findings:\n" + findings.joinToString("\n"), findings.isEmpty())
-    }
-
-    // ---------------------------------------------------------------------
-    // 3. HubReflex: mutated hardware signals + invariants
-    // ---------------------------------------------------------------------
-    @Test
-    fun fuzzHubReflexSignalsAndStateMachine() {
-        val rnd = Random(SEED_REFLEX)
-        val findings = mutableListOf<String>()
-        val config = HubConfig(
-            grants = setOf(Scene.INBOX, Scene.READING, Scene.LEARNING, Scene.AUDIO),
-            since = 1L
-        )
-
-        repeat(450) { outer ->
-            val reflex = HubReflex()
-            reflex.primeAudio(rnd.nextBoolean())
-            repeat(25) { step ->
-                when (rnd.nextInt(10)) {
-                    0 -> {
-                        val topic = if (rnd.nextInt(4) < 3) TOPICS_LIST[rnd.nextInt(3)]
-                        else rnd.pick(TOPICS_LIST)
-                        val values = buildMap {
-                            repeat(rnd.nextInt(0, 5)) {
-                                put(VALUE_KEYS[rnd.nextInt(VALUE_KEYS.size)], rnd.pickDouble())
-                            }
-                        }
-                        val tags = buildMap {
-                            if (rnd.nextBoolean()) put("kind", if (rnd.nextBoolean()) "bt_audio" else rnd.pick(NASTY_TOKENS))
-                            if (rnd.nextBoolean()) put("route", rnd.pick(NASTY_TOKENS))
-                        }
-                        val signalAt = when (rnd.nextInt(5)) {
-                            0 -> rnd.extremeLong()
-                            1 -> 0L
-                            2 -> -1L
-                            3 -> Long.MAX_VALUE
-                            else -> rnd.nextLong()
-                        }
-                        val now = if (rnd.nextInt(3) == 0) rnd.extremeLong() else signalAt + rnd.nextLong(-6_000L, 6_001L)
-                        val elapsed = rnd.extremeLong()
-                        val res = runCatching {
-                            reflex.accept(config, Signal(topic, values, tags, signalAt), now, elapsed)
-                        }
-                        res.exceptionOrNull()?.let {
-                            note(
-                                findings, "accept-threw",
-                                "outer=$outer step=$step topic=$topic at=$signalAt now=$now ${it::class.java.name}:${it.message}"
-                            )
-                        }
-                    }
-                    1 -> {
-                        val elapsed = rnd.extremeLong()
-                        val res = runCatching { reflex.light(elapsed) }
-                        res.exceptionOrNull()?.let {
-                            note(findings, "light-threw", "outer=$outer step=$step elapsed=$elapsed ${it::class.java.name}:${it.message}")
-                        }
-                        res.getOrNull()?.let { sample ->
-                            val delta = BigInteger.valueOf(elapsed).subtract(BigInteger.valueOf(sample.elapsed))
-                            if (sample.id <= 0 || sample.value !in 0..Decision.READING.featureMax) {
-                                note(findings, "light-shape", "outer=$outer step=$step sample=$sample")
-                            }
-                            if (delta < BigInteger.ZERO || delta > BigInteger.valueOf(HubReflex.POSE_TTL)) {
-                                note(
-                                    findings, "light-time-window",
-                                    "outer=$outer step=$step elapsed=$elapsed sampleElapsed=${sample.elapsed} delta=$delta"
-                                )
-                            }
-                        }
-                    }
-                    2 -> {
-                        val elapsed = rnd.extremeLong()
-                        runCatching { reflex.quiet(elapsed) }.exceptionOrNull()?.let {
-                            note(findings, "quiet-threw", "outer=$outer step=$step elapsed=$elapsed ${it::class.java.name}:${it.message}")
-                        }
-                    }
-                    3 -> {
-                        val elapsed = rnd.extremeLong()
-                        val res = runCatching { reflex.nextRefresh(elapsed) }
-                        res.exceptionOrNull()?.let {
-                            note(findings, "nextRefresh-threw", "outer=$outer step=$step elapsed=$elapsed ${it::class.java.name}:${it.message}")
-                        }
-                        val delay = res.getOrNull()
-                        if (delay != null && delay <= 0L) {
-                            note(
-                                findings, "nextRefresh-nonpositive",
-                                "outer=$outer step=$step elapsed=$elapsed delay=$delay"
-                            )
-                        }
-                    }
-                    4 -> reflex.reset(rnd.pickScene())
-                    5 -> reflex.primeAudio(rnd.nextBoolean())
-                    6 -> reflex.labelled(rnd.extremeLong())
-                    7 -> {
-                        val elapsed = rnd.extremeLong()
-                        val res = runCatching { reflex.accept(config, Signal(Topics.HW_BATTERY, emptyMap(), emptyMap(), 0L), rnd.extremeLong(), elapsed) }
-                        res.exceptionOrNull()?.let {
-                            note(findings, "accept-battery-threw", "outer=$outer step=$step ${it::class.java.name}:${it.message}")
-                        }
-                    }
-                    8 -> {
-                        val elapsed = rnd.extremeLong()
-                        val res = runCatching {
-                            reflex.accept(
-                                config,
-                                Signal(Topics.HW_SENSOR, mapOf("faceDown" to 0.0, "near" to 0.0, "lux" to rnd.pickDouble()), emptyMap(), 123L),
-                                123L, elapsed
-                            )
-                        }
-                        res.exceptionOrNull()?.let {
-                            note(findings, "accept-sensor-threw", "outer=$outer step=$step ${it::class.java.name}:${it.message}")
-                        }
-                    }
-                    else -> {
-                        val elapsed = rnd.extremeLong()
-                        runCatching {
-                            reflex.accept(
-                                config,
-                                Signal(Topics.HW_AUDIO_ROUTE, mapOf("connected" to rnd.pickDouble()), mapOf("kind" to "bt_audio"), 123L),
-                                123L, elapsed
-                            )
-                        }.exceptionOrNull()?.let {
-                            note(findings, "accept-audio-threw", "outer=$outer step=$step ${it::class.java.name}:${it.message}")
-                        }
-                    }
-                }
-            }
-        }
-
-        assertTrue("HubReflex signal fuzz findings:\n" + findings.joinToString("\n"), findings.isEmpty())
-    }
-
-    // ---------------------------------------------------------------------
-    // 4. HubReflex: extreme clock arithmetic + reset state boundary
-    // ---------------------------------------------------------------------
-    @Test
-    fun fuzzHubReflexClockOverflowAndReset() {
-        val rnd = Random(SEED_REFLEX_CLOCK)
-        val findings = mutableListOf<String>()
-        val inboxOnly = HubConfig(grants = setOf(Scene.INBOX), since = 1L)
-        val readingConfig = HubConfig(grants = setOf(Scene.INBOX, Scene.READING, Scene.LEARNING), since = 1L)
-        val audioConfig = HubConfig(grants = setOf(Scene.AUDIO), since = 1L)
-
-        // 1. Future timestamp accepted because (now - at) wraps into 0..ttl.
-        val futureReflex = HubReflex()
-        futureReflex.accept(
-            inboxOnly,
-            Signal(Topics.HW_SENSOR, mapOf("faceDown" to 1.0), at = Long.MAX_VALUE),
-            now = Long.MIN_VALUE + 5, elapsed = 0L
-        )
-        if (futureReflex.quiet(0L) == Quiet.FACE_DOWN) {
-            findings += "REPRO HubReflex.accept accepted future signal: at=Long.MAX_VALUE now=Long.MIN_VALUE+5 (wrapped diff=6) -> quiet=FACE_DOWN"
-        }
-
-        // 2. quiet() overflow: future faceDownAt wraps to a small positive age.
-        val quietReflex = HubReflex()
-        quietReflex.accept(
-            inboxOnly,
-            Signal(Topics.HW_SENSOR, mapOf("faceDown" to 1.0), at = 1000L),
-            now = 1000L, elapsed = Long.MAX_VALUE
-        )
-        val quietWrapped = quietReflex.quiet(Long.MIN_VALUE + 7)
-        if (quietWrapped == Quiet.FACE_DOWN) {
-            findings += "REPRO HubReflex.quiet overflow: faceDownAt=Long.MAX_VALUE elapsed=Long.MIN_VALUE+7 -> FACE_DOWN (wrapped delta=8)"
-        }
-
-        // 3. light() overflow: future sample wraps into 0..POSE_TTL.
-        val lightReflex = HubReflex()
-        lightReflex.accept(
-            readingConfig,
-            Signal(Topics.HW_SENSOR, mapOf("faceDown" to 0.0, "near" to 0.0, "lux" to 10.0), at = 1000L),
-            now = 1000L, elapsed = Long.MAX_VALUE
-        )
-        val lightWrapped = lightReflex.light(Long.MIN_VALUE + 7)
-        if (lightWrapped != null) {
-            val delta = BigInteger.valueOf(Long.MIN_VALUE + 7).subtract(BigInteger.valueOf(Long.MAX_VALUE))
-            findings += "REPRO HubReflex.light overflow: sampleElapsed=Long.MAX_VALUE elapsed=Long.MIN_VALUE+7 delta=$delta -> sample=$lightWrapped"
-        }
-
-        // 4. nextRefresh() subtraction overflow returns a negative delay.
-        val refreshReflex = HubReflex()
-        refreshReflex.accept(
-            inboxOnly,
-            Signal(Topics.HW_SENSOR, mapOf("faceDown" to 1.0), at = 1000L),
-            now = 1000L, elapsed = Long.MAX_VALUE - 50_000L
-        )
-        val refreshDelay = refreshReflex.nextRefresh(Long.MIN_VALUE + 10_000L)
-        if (refreshDelay != null && refreshDelay <= 0L) {
-            findings += "REPRO HubReflex.nextRefresh overflow: faceDownAt=Long.MAX_VALUE-50000 elapsed=Long.MIN_VALUE+10000 -> delay=$refreshDelay"
-        }
-
-        // 5. reset(Scene.AUDIO) leaves lastDisconnect behind, suppressing the next protect.
-        val audioReflex = HubReflex()
-        audioReflex.primeAudio(true)
-        val firstDisconnect = audioReflex.accept(
-            audioConfig,
-            Signal(Topics.HW_AUDIO_ROUTE, mapOf("connected" to 0.0), mapOf("kind" to "bt_audio"), at = 1000L),
-            now = 1000L, elapsed = 1000L
-        )
-        audioReflex.reset(Scene.AUDIO)
-        audioReflex.primeAudio(true)
-        val secondDisconnect = audioReflex.accept(
-            audioConfig,
-            Signal(Topics.HW_AUDIO_ROUTE, mapOf("connected" to 0.0), mapOf("kind" to "bt_audio"), at = 2000L),
-            now = 2000L, elapsed = 2000L
-        )
-        if (firstDisconnect == Demand.PROTECT_AUDIO && secondDisconnect == null) {
-            findings += "REPRO HubReflex.reset(Scene.AUDIO) did not clear lastDisconnect; re-enable within 5s suppresses PROTECT_AUDIO"
-        }
-
-        // 6. nextRefresh omits labelledAt + FEEDBACK_GAP when a new sample is valid.
-        val gapReflex = HubReflex()
-        gapReflex.accept(
-            readingConfig,
-            Signal(Topics.HW_SENSOR, mapOf("faceDown" to 0.0, "near" to 0.0, "lux" to 10.0), at = 100L),
-            now = 100L, elapsed = 0L
-        )
-        gapReflex.labelled(0L)
-        gapReflex.accept(
-            readingConfig,
-            Signal(Topics.HW_SENSOR, mapOf("faceDown" to 0.0, "near" to 0.0, "lux" to 10.0), at = 30_100L),
-            now = 30_100L, elapsed = 30_000L
-        )
-        val availableAtGapEnd = gapReflex.light(60_000L)
-        var cursor = 30_000L
-        var sawGapBoundary = false
-        var guard = 0
-        while (guard < 8) {
-            guard++
-            val delay = gapReflex.nextRefresh(cursor) ?: break
-            cursor += delay
-            if (cursor == 60_000L) sawGapBoundary = true
-            if (cursor > 75_001L) break
-        }
-        if (availableAtGapEnd != null && !sawGapBoundary) {
-            findings += "REPRO HubReflex.nextRefresh skipped labelledAt+FEEDBACK_GAP=60000; refresh chain from 30000 landed at cursor=$cursor"
-        }
-
-        // Randomized extreme-clock oracle loop.
-        repeat(250) { round ->
-            val at = rnd.extremeLong()
-            val now = rnd.extremeLong()
-            val reflex = HubReflex()
-            val res = runCatching {
-                reflex.accept(
-                    inboxOnly,
-                    Signal(Topics.HW_SENSOR, mapOf("faceDown" to 1.0), at = at),
-                    now, 0L
-                )
-            }
-            res.exceptionOrNull()?.let {
-                note(findings, "clock-accept-threw", "round=$round at=$at now=$now ${it::class.java.name}:${it.message}")
-            }
-            val mathematicallyFresh = isFreshWindow(at, now, 5_000L)
-            val faceDown = reflex.quiet(0L) == Quiet.FACE_DOWN
-            if (!mathematicallyFresh && faceDown) {
-                note(findings, "accept-time-overflow", "round=$round at=$at now=$now accepted stale signal")
-            }
-            if (mathematicallyFresh && !faceDown) {
-                note(findings, "accept-rejected-fresh", "round=$round at=$at now=$now")
-            }
-
-            val faceElapsed = rnd.extremeLong()
-            val probe = rnd.extremeLong()
-            val qReflex = HubReflex()
-            qReflex.accept(
-                inboxOnly,
-                Signal(Topics.HW_SENSOR, mapOf("faceDown" to 1.0), at = 1000L),
-                now = 1000L, elapsed = faceElapsed
-            )
-            val quietProbe = runCatching { qReflex.quiet(probe) }
-            quietProbe.exceptionOrNull()?.let {
-                note(findings, "clock-quiet-threw", "round=$round elapsed=$faceElapsed probe=$probe ${it::class.java.name}:${it.message}")
-            }
-            if (quietProbe.getOrNull() == Quiet.FACE_DOWN) {
-                val delta = BigInteger.valueOf(probe).subtract(BigInteger.valueOf(faceElapsed))
-                if (delta < BigInteger.ZERO || delta > BigInteger.valueOf(HubReflex.POSE_TTL)) {
-                    note(
-                        findings, "quiet-time-overflow",
-                        "round=$round faceDownAt=$faceElapsed probe=$probe delta=$delta -> FACE_DOWN"
-                    )
-                }
-            }
-
-            val sampleElapsed = rnd.extremeLong()
-            val lightProbe = rnd.extremeLong()
-            val lReflex = HubReflex()
-            lReflex.accept(
-                readingConfig,
-                Signal(Topics.HW_SENSOR, mapOf("faceDown" to 0.0, "near" to 0.0, "lux" to 10.0), at = 1000L),
-                now = 1000L, elapsed = sampleElapsed
-            )
-            val lightRes = runCatching { lReflex.light(lightProbe) }
-            lightRes.exceptionOrNull()?.let {
-                note(findings, "clock-light-threw", "round=$round sample=$sampleElapsed probe=$lightProbe ${it::class.java.name}:${it.message}")
-            }
-            lightRes.getOrNull()?.let { sample ->
-                val delta = BigInteger.valueOf(lightProbe).subtract(BigInteger.valueOf(sample.elapsed))
-                if (delta < BigInteger.ZERO || delta > BigInteger.valueOf(HubReflex.POSE_TTL)) {
-                    note(
-                        findings, "light-time-overflow",
-                        "round=$round sampleElapsed=${sample.elapsed} probe=$lightProbe delta=$delta -> $sample"
-                    )
-                }
-            }
-
-            val refreshProbe = runCatching { qReflex.nextRefresh(probe) }
-            refreshProbe.getOrNull()?.let { delay ->
-                if (delay <= 0L) {
-                    note(
-                        findings, "nextRefresh-time-overflow",
-                        "round=$round faceDownAt=$faceElapsed probe=$probe delay=$delay"
-                    )
-                }
-            }
-        }
-
-        assertTrue("HubReflex clock/reset findings:\n" + findings.joinToString("\n"), findings.isEmpty())
     }
 
     // ---------------------------------------------------------------------
@@ -1185,7 +841,6 @@ class Fuzz_T27_CoreHub_3_Test {
             visible = visibleProvider,
             weights = { emptyMap() },
             model = NoticeModel { _, _, _ -> emptyList() },
-            battery = { null },
             now = now,
             elapsed = elapsed,
             dispatcher = dispatcher,
@@ -1324,11 +979,11 @@ class Fuzz_T27_CoreHub_3_Test {
             runCatching { hub.refresh() }
             hub.clearHistory()
             hub.log(null)
-            hub.log(Outcome.MUTED)
-            hub.log(Outcome.MUTED)
+            hub.log(Outcome.RESTORED)
+            hub.log(Outcome.RESTORED)
             runCatching { hub.refresh() }
             val dedupHistory = hub.state.value.history
-            if (dedupHistory.size != 1 || dedupHistory.first().outcome != Outcome.MUTED) {
+            if (dedupHistory.size != 1 || dedupHistory.first().outcome != Outcome.RESTORED) {
                 findings += "REPRO MobileHub.log dedup/null invariant: history=$dedupHistory"
             }
             val cycle = Outcome.entries
@@ -1360,7 +1015,7 @@ class Fuzz_T27_CoreHub_3_Test {
     // ---------------------------------------------------------------------
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun fuzzMobileHubSignalsPostedAndVaultFlow() = runTest {
+    fun fuzzMobileHubPostedAndVaultFlow() = runTest {
         val rnd = Random(SEED_HUB_FLOW)
         val findings = mutableListOf<String>()
         val dir = Files.createTempDirectory("sunaro-fuzz-t27-flow").toFile()
@@ -1386,7 +1041,6 @@ class Fuzz_T27_CoreHub_3_Test {
             visible = { visible.toList() },
             weights = { emptyMap() },
             model = NoticeModel { _, _, _ -> emptyList() },
-            battery = { null },
             now = now,
             elapsed = elapsed,
             dispatcher = dispatcher,
@@ -1406,7 +1060,7 @@ class Fuzz_T27_CoreHub_3_Test {
             hub.load()
             for (scene in listOf(
                 Scene.INBOX, Scene.CONTENT, Scene.PRIORITY, Scene.FOLLOW,
-                Scene.LEARNING, Scene.READING, Scene.AUDIO, Scene.MEDIA
+                Scene.LEARNING, Scene.MEDIA
             )) {
                 val ok = runCatching { hub.configure(scene, true) }
                 if (ok.getOrNull() != true) {
@@ -1415,61 +1069,9 @@ class Fuzz_T27_CoreHub_3_Test {
             }
             if (!hub.config.valid()) findings += "REPRO config invalid after enabling scenes: ${hub.config}"
 
-            // Battery 0 -> 1 recovery logs CHARGING.
-            hub.clearHistory()
-            tick(1_000)
-            runCatching {
-                hub.signal(Signal(Topics.HW_BATTERY, mapOf("level" to 50.0, "charging" to 0.0), at = now()))
-                runSignals()
-                tick(1_000)
-                hub.signal(Signal(Topics.HW_BATTERY, mapOf("level" to 50.0, "charging" to 1.0), at = now()))
-                runSignals()
-            }.exceptionOrNull()?.let { note(findings, "signal-battery-threw", "${it::class.java.name}:${it.message}") }
-            if (hub.state.value.history.none { it.outcome == Outcome.CHARGING }) {
-                findings += "REPRO battery recovery did not log CHARGING: ${hub.state.value.history}"
-            }
-
-            // Dark -> bright sensor starts/stops reading through HubActions.
-            hub.clearHistory()
-            tick(1_000)
-            hub.signal(Signal(Topics.HW_SENSOR, mapOf("faceDown" to 0.0, "near" to 0.0, "lux" to 5.0), at = now()))
-            runSignals()
-            tick(1_300)
-            hub.signal(Signal(Topics.HW_SENSOR, mapOf("faceDown" to 0.0, "near" to 0.0, "lux" to 5.0), at = now()))
-            runSignals()
-            if (hub.state.value.history.none { it.outcome == Outcome.READING_ON }) {
-                findings += "REPRO dark sensor did not start reading: ${hub.state.value.history} config=${hub.config}"
-            }
-            tick(1_000)
-            hub.signal(Signal(Topics.HW_SENSOR, mapOf("faceDown" to 0.0, "near" to 0.0, "lux" to 20.0), at = now()))
-            runSignals()
-            if (hub.state.value.history.none { it.outcome == Outcome.READING_OFF }) {
-                findings += "REPRO bright sensor did not stop reading: ${hub.state.value.history}"
-            }
-
-            // Bluetooth disconnect mutes and restore returns to the saved level.
-            hub.clearHistory()
-            port.speakerValue = Speaker(5, 15, true, true, true)
-            tick(1_000)
-            hub.signal(Signal(Topics.HW_AUDIO_ROUTE, mapOf("connected" to 0.0), mapOf("kind" to "bt_audio"), at = now()))
-            runSignals()
-            val undo = hub.config.muted
-            if (undo == null) {
-                findings += "REPRO bluetooth disconnect did not record AudioUndo; history=${hub.state.value.history}"
-            } else {
-                if (port.speakerValue?.level != 0 || hub.state.value.history.none { it.outcome == Outcome.MUTED }) {
-                    findings += "REPRO mute did not change speaker/log: speaker=${port.speakerValue} history=${hub.state.value.history}"
-                }
-                tick(1_000)
-                val restored = runCatching { hub.restore(undo) }
-                restored.exceptionOrNull()?.let {
-                    note(findings, "restore-threw", "${it::class.java.name}:${it.message}")
-                }
-                if (restored.getOrNull() != true || port.speakerValue?.level != 5 ||
-                    hub.config.muted != null || hub.state.value.history.none { it.outcome == Outcome.RESTORED }
-                ) {
-                    findings += "REPRO restore failed: ok=${restored.getOrNull()} speaker=${port.speakerValue} muted=${hub.config.muted} history=${hub.state.value.history}"
-                }
+            for (retired in listOf(Scene.AUDIO, Scene.READING)) {
+                assertFalse(hub.configure(retired, true))
+                assertFalse(hub.config.allows(retired))
             }
 
             // Cloud grant + target change revokes with CHANGED.
@@ -1542,42 +1144,7 @@ class Fuzz_T27_CoreHub_3_Test {
                 note(findings, "flow-item2-not-saved", "detail2=$detail2")
             }
 
-            // Mutated signals must never throw or corrupt config.
             repeat(220) { round ->
-                val topic = TOPICS_LIST[rnd.nextInt(TOPICS_LIST.size)]
-                val values = buildMap {
-                    repeat(rnd.nextInt(0, 5)) {
-                        put(VALUE_KEYS[rnd.nextInt(VALUE_KEYS.size)], rnd.pickDouble())
-                    }
-                }
-                val tags = buildMap {
-                    if (rnd.nextBoolean()) put("kind", if (rnd.nextBoolean()) "bt_audio" else rnd.pick(NASTY_TOKENS))
-                }
-                val at = when (rnd.nextInt(6)) {
-                    0 -> 0L
-                    1 -> -1L
-                    2 -> Long.MAX_VALUE
-                    3 -> Long.MIN_VALUE
-                    4 -> rnd.nextLong()
-                    else -> now()
-                }
-                val res = runCatching {
-                    hub.signal(Signal(topic, values, tags, at))
-                    scheduler.runCurrent()
-                }
-                res.exceptionOrNull()?.let {
-                    note(
-                        findings, "flow-signal-threw",
-                        "round=$round topic=$topic at=$at ${it::class.java.name}:${it.message}"
-                    )
-                }
-                if (!hub.config.valid()) {
-                    note(findings, "flow-signal-invalid-config", "round=$round config=${hub.config}")
-                }
-                if (hub.state.value.history.size > 12) {
-                    note(findings, "flow-signal-history-size", "round=$round size=${hub.state.value.history.size}")
-                }
-
                 if (round % 5 == 0) {
                     val stamp = when (rnd.nextInt(4)) {
                         0 -> now() + rnd.nextLong(1L, 10_000L)
@@ -1601,13 +1168,13 @@ class Fuzz_T27_CoreHub_3_Test {
                     }
                 }
             }
-            if (!hub.config.valid()) findings += "REPRO config invalid after signal/posted fuzz: ${hub.config}"
+            if (!hub.config.valid()) findings += "REPRO config invalid after posted fuzz: ${hub.config}"
         } finally {
             dir.deleteRecursively()
             vaultDir.deleteRecursively()
         }
 
-        assertTrue("MobileHub signal/posted/vault findings:\n" + findings.joinToString("\n"), findings.isEmpty())
+        assertTrue("MobileHub posted/vault findings:\n" + findings.joinToString("\n"), findings.isEmpty())
     }
 
     // ---------------------------------------------------------------------
@@ -1618,15 +1185,11 @@ class Fuzz_T27_CoreHub_3_Test {
         // HubRuntime.kt imports android.content.Context and android.os.SystemClock and
         // builds AndroidContextPort / SystemClock::elapsedRealtime. No Android object is
         // instantiated here; full static audit is recorded in T27_CoreHub_3.md.
-        assertEquals(45_000L, HubReflex.POSE_TTL)
-        assertEquals(1_800_000L, HubReflex.POWER_TTL)
-        assertEquals(60_000L, HubReflex.FEEDBACK_GAP)
-        assertEquals(3, HubReflex.hardware.size)
         assertEquals(24, HubVault.LIMIT)
         assertEquals("hub_task_snapshots", HubVault.FILE)
         assertEquals(14, Study.TOTAL)
         assertEquals(10, Scene.entries.size)
-        assertEquals(2, Decision.entries.size)
+        assertEquals(listOf(Decision.PRIORITY), Decision.entries)
         assertTrue("HubRuntime static audit marker", true)
     }
 
@@ -1634,22 +1197,12 @@ class Fuzz_T27_CoreHub_3_Test {
     // Fake DevicePort (no Android Framework)
     // ---------------------------------------------------------------------
     private class FakeDevicePort(
-        var comfortState: ComfortState = ComfortState(),
         var speakerValue: Speaker? = Speaker(5, 15, true, true, true),
         val conflicts: MutableSet<String> = mutableSetOf(),
         val manuals: MutableSet<String> = mutableSetOf(),
-        var swapResult: Boolean = true,
         var changeResult: Boolean = true,
-        var bluetooth: Boolean = true,
         var playbackResult: Boolean = false
     ) : DevicePort {
-        override val comfort: ComfortState get() = comfortState
-        override fun swap(before: ComfortState, after: ComfortState): Boolean {
-            if (!swapResult || comfortState != before) return false
-            comfortState = after
-            return true
-        }
-        override fun bluetoothPresent(): Boolean = bluetooth
         override fun speaker(): Speaker? = speakerValue
         override fun change(expected: Speaker, level: Int): Boolean {
             val current = speakerValue ?: return false

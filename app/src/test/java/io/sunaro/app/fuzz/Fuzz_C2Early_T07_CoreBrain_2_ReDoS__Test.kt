@@ -9,7 +9,6 @@ import io.sunaro.app.core.brain.BrainRouter
 import io.sunaro.app.core.brain.ChatLine
 import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.ChatTurn
-import io.sunaro.app.core.brain.CompanionName
 import io.sunaro.app.core.brain.ConversationEngine
 import io.sunaro.app.core.brain.DeepSeekAccount
 import io.sunaro.app.core.brain.DeepSeekBrowser
@@ -18,10 +17,9 @@ import io.sunaro.app.core.brain.DeepSeekSession
 import io.sunaro.app.core.brain.HomePersona
 import io.sunaro.app.core.brain.LoginState
 import io.sunaro.app.core.brain.MimicBrain
-import io.sunaro.app.core.brain.Ring
+import io.sunaro.app.core.brain.CharacterCard
 import io.sunaro.app.core.brain.contextText
 import io.sunaro.app.core.brain.isTemporaryChat
-import io.sunaro.app.core.brain.withName
 import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.evolution.MemoryStore
 import io.sunaro.app.core.session.SessionRepository
@@ -164,146 +162,13 @@ class Fuzz_C2Early_T07_CoreBrain_2_ReDoS__Test {
     }
 
     @Test(timeout = 30_000L)
-    fun companionNameReDoS_surrogateRtlNulBoundaryFuzz() {
-        val random = Random(0x01D00 + 0)
-        val violations = mutableListOf<String>()
-
-        val corpus = listOf(
-            "",
-            " ",
-            "\u0000",
-            "\u0001\u0002\u001f\u007f",
-            "\n\r\t",
-            "小满",
-            "Refolo",
-            "refolo",
-            "Ｒｅｆｏｌｏ",
-            "  Refolio  ",
-            "【伙伴名】",
-            "【伙伴",
-            "【",
-            "a【伙伴名】b【伙伴名】",
-            "😀",
-            "\uD83D\uDE00",
-            "\uD800",
-            "\uDC00",
-            "a\uD800b",
-            "a\uDC00b",
-            "שלום",
-            "العربية",
-            "\u202Eabc",
-            "\u2066abc\u2069",
-            "a".repeat(21),
-            "a".repeat(4096)
-        )
-        val safeNames = listOf("", "小满", "Solano", "A·B", "x_y", "a.b'c-d e")
-
-        // Bounded {1,20} regex must stay linear even on an ultra-long single-character run.
-        val reDosProbe = "a".repeat(50000)
-        val started = System.nanoTime()
-        val acceptedProbe = try {
-            CompanionName.valid(reDosProbe)
-        } catch (t: Throwable) {
-            violations.add("CompanionName.valid threw ${t.javaClass.name} on 50000-char run")
-            false
+    fun legacySignatureHandlesLongOrMalformedTemplates() {
+        for (part in listOf("\uD800", "\u202E", "\u0000", "【伙伴名】", "【伙伴")) {
+            val raw = part.repeat(50_000)
+            val line = ChatLine(role = ChatRole.ASSISTANT, text = "local", tags = mapOf("nameTemplate" to raw))
+            assertEquals(raw.replace("【伙伴名】", "AI"), line.contextText)
+            assertEquals("local", line.text)
         }
-        val elapsedMs = (System.nanoTime() - started) / 1_000_000L
-        if (acceptedProbe) violations.add("CompanionName.valid accepted a 50000-char run")
-        if (elapsedMs > 3000L) {
-            violations.add("CompanionName.valid ReDoS guard exceeded: ${elapsedMs}ms on 50000 chars")
-        }
-
-        repeat(450) { round ->
-            val raw = random.mutatedText(corpus, maxLen = 512)
-
-            val reserved = try {
-                CompanionName.reserved(raw)
-            } catch (t: Throwable) {
-                violations.add("round=$round reserved threw ${t.javaClass.name} for ${preview(raw)}")
-                false
-            }
-            val expectedReserved = Normalizer.normalize(raw.trim(), Normalizer.Form.NFKC)
-                .equals("Refolo", ignoreCase = true)
-            if (reserved != expectedReserved) {
-                violations.add("round=$round reserved mismatch input=${preview(raw)}")
-            }
-
-            val accepted = try {
-                CompanionName.valid(raw)
-            } catch (t: Throwable) {
-                violations.add("round=$round valid threw ${t.javaClass.name} for ${preview(raw)}")
-                false
-            }
-            if (accepted) {
-                if (reserved) violations.add("round=$round valid accepted reserved input=${preview(raw)}")
-                if (raw.any {
-                        it == '\u0000' || it.isISOControl() || it == '\u202E' || it == '\u2066' ||
-                            it == '\u2069' || it == '/' || it == '\\'
-                    }
-                ) {
-                    violations.add("round=$round valid accepted control/bidi/path input=${preview(raw)}")
-                }
-                if (raw.isNotEmpty() && !hasLetterOrDigit(raw)) {
-                    violations.add("round=$round valid accepted name without letter/digit input=${preview(raw)}")
-                }
-            }
-
-            val name = safeNames[round % safeNames.size]
-            val text = random.mutatedText(corpus, maxLen = 512)
-            val streaming = round % 2 == 0
-            val rendered = try {
-                CompanionName.render(text, name, streaming)
-            } catch (t: Throwable) {
-                violations.add("round=$round render threw ${t.javaClass.name} for ${preview(text)}")
-                ""
-            }
-            if ('【' !in text) {
-                if (rendered != text) {
-                    violations.add("round=$round render changed token-free text=${preview(text)}")
-                }
-            } else if (!streaming) {
-                val expected = text.replace(CompanionName.TOKEN, name.ifBlank { CompanionName.DEFAULT })
-                if (rendered != expected) {
-                    violations.add("round=$round render replace mismatch text=${preview(text)}")
-                }
-            }
-        }
-
-        // Deterministic partial-token / bidi / NUL checks.
-        assertEquals("我是", CompanionName.render("我是【伙伴", "小满", streaming = true))
-        assertEquals("我是小满", CompanionName.render("我是【伙伴名】", "小满", streaming = true))
-        assertEquals("【提示】", CompanionName.render("【提示】", "小满", streaming = true))
-        assertEquals("\u0000\u202E", CompanionName.render("\u0000\u202E", "小满"))
-
-        // Unicode surrogate-pair boundary: regex counts code points, but isLetterOrDigit scans UTF-16 chars.
-        val deseret = String(Character.toChars(0x10400)) // U+10400 DESERET CAPITAL LETTER LONG I (Lu)
-        val cjkExtB = String(Character.toChars(0x20BB7)) // U+20BB7 CJK UNIFIED IDEOGRAPH-20BB7 (Lo)
-        val mixed = "a" + deseret.repeat(19) // 20 code points, 39 UTF-16 code units
-        val mixedValid = try {
-            CompanionName.valid(mixed)
-        } catch (t: Throwable) {
-            violations.add("valid threw on mixed supplementary input: ${t.javaClass.name}")
-            false
-        }
-        if (mixedValid && mixed.length > 20) {
-            violations.add(
-                "[P2] CompanionName.kt:35-38 accepts 'a' + 19 supplementary letters as 20 code points " +
-                    "but length=${mixed.length} UTF-16 units (>20): ${preview(mixed)}"
-            )
-        }
-        val soleCjkExtBValid = try {
-            CompanionName.valid(cjkExtB)
-        } catch (t: Throwable) {
-            violations.add("valid threw on U+20BB7: ${t.javaClass.name}")
-            false
-        }
-        if (!soleCjkExtBValid) {
-            violations.add(
-                "[P2] CompanionName.kt:35-38 rejects sole supplementary-plane letter U+20BB7 " +
-                    "(regex \\p{L} matches, but Char.isLetterOrDigit() checks surrogate code units)"
-            )
-        }
-        assertNoViolations(violations)
     }
 
     @Test(timeout = 30_000L)
@@ -388,30 +253,12 @@ class Fuzz_C2Early_T07_CoreBrain_2_ReDoS__Test {
                     violations.add("round=$round isDefaultGreeting mismatch input=${preview(raw)}")
                 }
 
-                val name = listOf("", "小满", "Solano", "x" + String(Character.toChars(0x10400)))[round % 4]
                 val line = ChatLine(
                     role = if (round % 2 == 0) ChatRole.USER else ChatRole.ASSISTANT,
                     text = raw,
                     tags = if (round % 3 == 0) mapOf("nameTemplate" to "stale", "k" to "v") else mapOf("k" to "v")
                 )
-                val with = try {
-                    line.withName(raw, name, partial = round % 2 == 0)
-                } catch (t: Throwable) {
-                    violations.add("round=$round withName threw ${t.javaClass.name} for ${preview(raw)}")
-                    line
-                }
-                val expectedVisible = CompanionName.render(raw, name, round % 2 == 0)
-                if (with.text != expectedVisible) {
-                    violations.add("round=$round withName text mismatch input=${preview(raw)}")
-                }
-                if (expectedVisible == raw) {
-                    if ("nameTemplate" in with.tags) {
-                        violations.add("round=$round withName kept stale nameTemplate")
-                    }
-                } else if (with.tags["nameTemplate"] != raw) {
-                    violations.add("round=$round withName lost nameTemplate metadata")
-                }
-                if (with.contextText != (with.tags["nameTemplate"] ?: with.text)) {
+                if (line.contextText != (line.tags["nameTemplate"]?.replace("【伙伴名】", "AI") ?: raw)) {
                     violations.add("round=$round contextText invariant broken")
                 }
 
@@ -423,15 +270,17 @@ class Fuzz_C2Early_T07_CoreBrain_2_ReDoS__Test {
                         continue
                     }
                     val expectedSignature = when (persona) {
-                        HomePersona.SOLANO -> if (raw.isBlank()) CompanionName.DEFAULT else raw
+                        HomePersona.DEFAULT -> "AI"
                         HomePersona.NATIVE -> "AI"
                         HomePersona.WHALE -> "大肥鱼"
+                        HomePersona.CARD -> raw.ifBlank { "角色卡" }
                     }
                     if (signature != expectedSignature) {
                         violations.add("round=$round ${persona.name}.signature mismatch input=${preview(raw)}")
                     }
                     val prompt = try {
-                        persona.prompt(Ring.CORONA, signature)
+                        if (persona == HomePersona.CARD) CharacterCard("id", signature, "角色描述").prompt(false)
+                        else persona.prompt()
                     } catch (t: Throwable) {
                         violations.add("round=$round ${persona.name}.prompt threw ${t.javaClass.name}")
                         continue
@@ -439,13 +288,8 @@ class Fuzz_C2Early_T07_CoreBrain_2_ReDoS__Test {
                     if (prompt.isEmpty()) {
                         violations.add("round=$round ${persona.name}.prompt produced empty prompt")
                     }
-                    if (persona == HomePersona.SOLANO) {
-                        if (signature != CompanionName.DEFAULT && CompanionName.TOKEN !in prompt) {
-                            violations.add("round=$round SOLANO prompt missing name token")
-                        }
-                        if (signature == CompanionName.DEFAULT && "Solano" !in prompt) {
-                            violations.add("round=$round SOLANO default prompt missing Solano identity")
-                        }
+                    if (!persona.isolated && ("Solano" in prompt || "【伙伴名】" in prompt)) {
+                        violations.add("round=$round default prompt contains a character")
                     }
                 }
 

@@ -17,10 +17,6 @@ import io.sunaro.app.appearance.AmbientStyle
 import io.sunaro.app.appearance.ColorMath
 import io.sunaro.app.appearance.MicroFxConfig
 import io.sunaro.app.core.brain.Mood
-import io.sunaro.app.core.brain.WindSpirit
-import io.sunaro.app.appearance.SpiritStyle
-import io.sunaro.app.appearance.SpiritLook
-import io.sunaro.app.appearance.SpiritMotion
 
 @Immutable
 data class SunaroShapes(
@@ -70,23 +66,15 @@ data class SunaroVisuals(
     val blur: Dp,
     val glow: Float,
     val microFx: MicroFxConfig,
+    val warmInk: Boolean = false,
     val ambient: AmbientStyle = AmbientStyle.SOFT_ORB,
-    val growth: io.sunaro.app.core.brain.SpiritGrowth = io.sunaro.app.core.brain.SpiritGrowth(),
-    val ring: io.sunaro.app.core.brain.Ring? = io.sunaro.app.core.brain.Ring.CORONA,
-    val spirit: io.sunaro.app.core.brain.WindSpirit = io.sunaro.app.core.brain.WindSpirit.SOLANO,
-    val persona: io.sunaro.app.core.brain.HomePersona = io.sunaro.app.core.brain.HomePersona.SOLANO,
-    val companionName: String = io.sunaro.app.core.brain.CompanionName.DEFAULT,
-    val spiritStyles: Map<WindSpirit, SpiritStyle> = emptyMap(),
+    val persona: io.sunaro.app.core.brain.HomePersona = io.sunaro.app.core.brain.HomePersona.DEFAULT,
+    val chatLabel: String = "AI",
+    val defaultAi: io.sunaro.app.core.brain.ModelIdentity = io.sunaro.app.core.brain.ModelIdentity(),
     val portraits: Map<io.sunaro.app.core.brain.HomePersona, android.graphics.Bitmap> = emptyMap(),
     val materials: SunaroMaterials
 ) {
-    fun lookOf(who: WindSpirit = spirit) = spiritStyles[who]?.look ?: SpiritLook.INK
-    val personalized get() = persona != io.sunaro.app.core.brain.HomePersona.SOLANO || persona in portraits
-    val hasParticles get() = !personalized && ring == null
-    val nativeMode get() = persona == io.sunaro.app.core.brain.HomePersona.NATIVE
-    val formName get() = if (personalized) companionName else ring?.displayName ?: spirit.displayName
-    val spiritMotion get() = if (hasParticles && microFx.breathingGlow)
-        spiritStyles[spirit]?.motion ?: SpiritMotion.HOVER else SpiritMotion.HOVER
+    val nativeMode get() = !persona.isolated
 
     fun moodColor(mood: Mood): Color = moodTints[mood] ?: edgeA
 }

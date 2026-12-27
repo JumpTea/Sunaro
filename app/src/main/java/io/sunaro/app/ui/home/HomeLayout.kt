@@ -9,8 +9,8 @@ internal enum class GreetingLayout(val avatar: Boolean, val fullHint: Boolean) {
     EXPANDED(true, true);
 
     companion object {
-        // Fit two five-character captions with padding. At large scales a stack avoids clipped text.
-        fun sideBySide(width: Float, fontScale: Float): Boolean =
+        // Keep both cards in one row. Reclaim padding before allowing longer captions to wrap.
+        fun roomForCardPadding(width: Float, fontScale: Float): Boolean =
             width >= 100f + 160f * fontScale.coerceAtLeast(1f)
 
         fun haloDp(height: Float, keyboard: Boolean, compact: Boolean): Float {

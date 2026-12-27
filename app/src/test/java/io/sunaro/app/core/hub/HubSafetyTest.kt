@@ -1,7 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.hub
 
-import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.core.store.JsonStore
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -14,7 +13,7 @@ class HubSafetyTest {
 
     @Test fun failureToPersistRevocationDoesNotRestoreOldGrantsOnRestart() = runTest {
         with(HubHarness(this, folder.root)) {
-            prepare(Scene.INBOX, Scene.CONTENT, Scene.READING)
+            prepare(Scene.INBOX, Scene.CONTENT)
             assertTrue(hub.cloud(target))
             check(folder.root.resolve("mobile_hub_v1.json.tmp").mkdir())
             assertFalse(hub.configure(Scene.INBOX, false))
@@ -32,44 +31,42 @@ class HubSafetyTest {
 
     @Test fun independentGenerationsSurviveRestartAndRejectStaleApprovals() = runTest {
         with(HubHarness(this, folder.root)) {
-            prepare(Scene.READING, Scene.LEARNING)
-            val values = listOf(3, 5, 6, 8, 10, 11, 1, 7, 9, 18, 4, 6, 8, 14)
-            values.forEach { value ->
-                tick(61_000)
-                sense(value.toDouble())
-                assertTrue(hub.feedback(state.light!!, value < 6))
+            prepare(Scene.INBOX, Scene.CONTENT, Scene.PRIORITY, Scene.LEARNING)
+            val values = listOf(2, 3, 4, 5, 6, 7, 1, 4, 6, 9, 2, 4, 5, 9)
+            val study = values.fold(state.config.priority) { current, value ->
+                requireNotNull(current.observe(Label(value, value >= 4)))
             }
-            val study = state.config.reading
-            assertEquals(12, study.current.threshold)
-            assertEquals(Policy(6, Search.FULL_RANGE), study.review()?.proposed)
+            assertTrue(hub.locked { hub.save(hub.config.copy(priority = study)) })
+            assertEquals(6, study.current.threshold)
+            assertEquals(Policy(4, Search.FULL_RANGE), study.review()?.proposed)
             hub = newHub()
             hub.load()
-            assertTrue(hub.review(Decision.READING, study.round, Review.APPROVE))
-            assertFalse(hub.review(Decision.READING, study.round, Review.APPROVE))
-            assertEquals(6, state.config.reading.current.threshold)
-            assertEquals(setOf(Scene.READING, Scene.LEARNING), state.config.grants)
+            assertTrue(hub.review(Decision.PRIORITY, study.round, Review.APPROVE))
+            assertFalse(hub.review(Decision.PRIORITY, study.round, Review.APPROVE))
+            assertEquals(4, state.config.priority.current.threshold)
+            assertEquals(setOf(Scene.INBOX, Scene.CONTENT, Scene.PRIORITY, Scene.LEARNING), state.config.grants)
             hub = newHub()
             hub.load()
-            val approved = state.config.reading
+            val approved = state.config.priority
             assertEquals(Search.FULL_RANGE, approved.current.search)
-            assertTrue(hub.review(Decision.READING, approved.round, Review.ROLLBACK))
-            assertEquals(Policy(12), state.config.reading.current)
-            assertNull(state.config.reading.previous)
+            assertTrue(hub.review(Decision.PRIORITY, approved.round, Review.ROLLBACK))
+            assertEquals(Policy(6), state.config.priority.current)
+            assertNull(state.config.priority.previous)
         }
     }
 
     @Test fun persistenceErrorsDoNotApplyProposalsOrCreateLabels() = runTest {
         with(HubHarness(this, folder.root)) {
-            prepare(Scene.READING, Scene.LEARNING)
-            sense(12.0)
+            prepare(Scene.INBOX, Scene.CONTENT, Scene.PRIORITY, Scene.LEARNING)
+            notice("请在今天 18:00 提交报告")
+            val card = state.brief.cards.single()
             check(folder.root.resolve("mobile_hub_v1.json.tmp").mkdir())
-            assertFalse(hub.feedback(state.light!!, true))
-            assertTrue(state.config.reading.labels.isEmpty())
-            assertTrue(hub.feedback(state.light!!, true))
-            assertEquals(1, state.config.reading.labels.size)
+            assertFalse(hub.feedback(card, true))
+            assertTrue(state.config.priority.labels.isEmpty())
+            assertTrue(hub.feedback(card, true))
+            assertEquals(1, state.config.priority.labels.size)
             hub.configure(Scene.LEARNING, false)
-            assertTrue(state.config.reading.labels.isEmpty())
-            assertNull(state.light)
+            assertTrue(state.config.priority.labels.isEmpty())
         }
     }
 
@@ -99,7 +96,7 @@ class HubSafetyTest {
             assertFalse(state.config.running)
             assertFalse(hub.configure(Scene.PRIORITY, true))
             assertFalse(hub.cloud(target))
-            hub.signal(io.sunaro.app.core.bus.Signal(Topics.INFO_NOTIFICATION, tags = mapOf("verb" to "mute")))
+            notice("mute")
             tick(1)
             assertTrue(device.applied.isEmpty())
         }

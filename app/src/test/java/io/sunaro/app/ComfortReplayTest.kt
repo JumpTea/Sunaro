@@ -4,13 +4,11 @@ package io.sunaro.app
 import io.sunaro.app.core.actuator.*
 import io.sunaro.app.core.bus.Signal
 import io.sunaro.app.core.bus.SignalBus
-import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.core.evolution.*
 import io.sunaro.app.core.reflex.ReflexEngine
-import io.sunaro.app.core.reflex.RuleState
+import io.sunaro.app.core.reflex.*
 import io.sunaro.app.core.store.JsonStore
 import io.sunaro.app.core.world.WorldHub
-import io.sunaro.app.plugins.sensor.EnvironmentSensorPlugin
 import kotlinx.coroutines.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -27,12 +25,17 @@ class ComfortReplayTest {
         val store = JsonStore(temp.newFolder())
         val bus = SignalBus()
         val book = RuleBook(store)
-        val rule = EnvironmentSensorPlugin().defaultRules().single { it.id == "sensor.dark.comfort" }
+        val rule = ReflexRule(
+            id = "fixture.threshold", title = "Simulated comfort", topic = "fixture.light",
+            condition = RuleCondition(key = "lux", op = CompareOp.LT, threshold = 12.0, tunedParam = "fixture.lux"),
+            actions = listOf(ActionCommand("l1.comfort", "warm"), ActionCommand("l1.comfort", "dim")),
+            state = RuleState.ACTIVE, origin = RuleOrigin.FACTORY
+        )
         book.seedIfEmpty(listOf(if (mode == Mode.DISABLED) rule.copy(state = RuleState.DORMANT) else rule))
         val key = requireNotNull(rule.condition.tunedParam)
         var now = 0L
         val tuner = AdaptiveTuner(store, bus) { now }
-        EnvironmentSensorPlugin.declareDarkThreshold(tuner)
+        tuner.declare(key, 12.0, 2.0, 50.0, 2.0, TunePolarity.LOWER_IS_STRICTER)
         val commands = mutableListOf<String>()
         val comfort = object : Actuator {
             override val id = "l1.comfort"
@@ -53,7 +56,7 @@ class ComfortReplayTest {
         var helpful = 0
         val levels = listOf(11, 4, 9, 1, 6, 7, 2, 8, 10, 16)
         suspend fun light(lux: Int) {
-            bus.emit(Signal(topic = Topics.HW_SENSOR, values = mapOf("lux" to lux.toDouble()), at = now))
+            bus.emit(Signal(topic = "fixture.light", values = mapOf("lux" to lux.toDouble()), at = now))
         }
         engine.start(scope)
         try {
@@ -102,9 +105,9 @@ class ComfortReplayTest {
     @Test fun manualChoiceWinsOverOldFeedbackAndSurvivesRestart() {
         val dir = temp.newFolder()
         val store = JsonStore(dir)
-        val key = EnvironmentSensorPlugin.PARAM_DARK_LUX
+        val key = "fixture.lux"
         val tuner = AdaptiveTuner(store, SignalBus())
-        EnvironmentSensorPlugin.declareDarkThreshold(tuner)
+        tuner.declare(key, 12.0, 2.0, 50.0, 2.0, TunePolarity.LOWER_IS_STRICTER)
         fun saved() = AdaptiveTuner(store, SignalBus()).value(key, -1.0)
         tuner.recordReflexFire("dark", listOf("l1.comfort"), key)
         check(tuner.feedback(key, Feedback.REJECT_TOO_LATE))

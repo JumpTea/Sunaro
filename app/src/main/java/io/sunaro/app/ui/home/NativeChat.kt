@@ -2,76 +2,79 @@
 package io.sunaro.app.ui.home
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
 import io.sunaro.app.core.brain.*
-import io.sunaro.app.ui.theme.SunaroSpace
+import io.sunaro.app.ui.shell.SunaroViewModel
+import io.sunaro.app.ui.theme.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+/** Reuse the main transcript and empty state without registering a second AI in the main session. */
 @Composable
-internal fun ColumnScope.NativeChat(service: NativeProfiles, book: NativeBook, manage: () -> Unit,
-    drawer: () -> Unit, letters: () -> Unit, world: () -> Unit, notes: () -> Unit,
-    gallery: () -> Unit, info: () -> Unit) {
-    val p = book.selected ?: return
-    var input by remember { mutableStateOf("") }
+internal fun ColumnScope.NativeChat(
+    vm: SunaroViewModel,
+    book: NativeBook,
+    onCopied: () -> Unit,
+    empty: @Composable () -> Unit
+) {
+    val profile = book.selected ?: return
+    val editor = remember(profile.id) { vm.profileDrafts.Editor(profile.id) }
+    DisposableEffect(editor) { onDispose { editor.close() } }
     var running by remember { mutableStateOf<Job?>(null) }
     var failed by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val list = rememberLazyListState()
-    LaunchedEffect(p.history) { if (p.history.isNotEmpty()) list.scrollToItem(p.history.lastIndex) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = SunaroSpace.md), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(manage, Modifier.weight(1f), enabled = running == null) {
-            Text(p.name, style = MaterialTheme.typography.titleLarge)
-        }
-        Box {
-            TextButton({ menu = true }) { Text(stringResource(R.string.np_tools)) }
-            DropdownMenu(menu, { menu = false }) {
-                val labels = stringResource(R.string.np_shortcuts).split('|')
-                listOf(drawer, letters, world, notes, gallery, info).forEachIndexed { index, open ->
-                    DropdownMenuItem({ Text(labels[index]) }, { menu = false; open() })
-                }
-            }
+    val ink = LocalSunaroVisuals.current.materials
+    val transcript = remember(profile.history, profile.authors, profile.name) {
+        profile.history.mapIndexed { index, turn ->
+            val author = profile.authors.getOrNull(index / 2) ?: profile.name
+            ChatLine(role = turn.role, text = turn.content,
+                tags = if (turn.role == ChatRole.USER) emptyMap()
+                    else mapOf("persona" to HomePersona.NATIVE.name, "companion" to author))
         }
     }
-    Text(p.target?.label.orEmpty(), Modifier.align(Alignment.CenterHorizontally), style = MaterialTheme.typography.labelSmall)
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(SunaroSpace.md),
-        verticalArrangement = Arrangement.spacedBy(SunaroSpace.md)) {
-        if (p.history.isEmpty()) item { Text(stringResource(R.string.np_new)) }
-        items(p.history) { turn ->
-            val mine = turn.role == ChatRole.USER
-            Surface(shape = MaterialTheme.shapes.large, color = if (mine) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainer) {
-                Column(Modifier.fillMaxWidth().padding(SunaroSpace.md)) {
-                    Text(if (mine) stringResource(R.string.np_me) else p.name, style = MaterialTheme.typography.labelMedium)
-                    SelectionContainer { Text(turn.content) }
+    val pending = remember(running) {
+        if (running == null) emptyList() else listOf(
+            ChatLine(role = ChatRole.USER, text = editor.text.trim()),
+            ChatLine(role = ChatRole.ASSISTANT, text = "", thinking = true)
+        )
+    }
+    ChatStream(transcript + pending, onFeedback = { _, _ -> }, onHandoff = {},
+        modifier = Modifier.weight(1f), onCopied = onCopied, emptyContent = empty)
+    if (failed) Text(stringResource(R.string.np_error), Modifier.padding(horizontal = SunaroSpace.gutter),
+        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.fillMaxWidth().padding(horizontal = SunaroSpace.gutter, vertical = SunaroSpace.sm)
+        .lensSurface(LocalSunaroVisuals.current.shapes.input).padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        TextField(editor.text, { if (it.length <= 8000) editor.edit(it); failed = false }, Modifier.weight(1f),
+            readOnly = running != null, maxLines = 5, placeholder = { Text(stringResource(R.string.home_native_hint)) },
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
+            ))
+        if (running != null) {
+            FilledIconButton({ running?.cancel() }) { SunaroIcon(SunaroIcons.Stop, stringResource(R.string.np_stop)) }
+        } else {
+            FilledIconButton({
+                val input = editor.text
+                if (input.isBlank() || running != null) return@FilledIconButton
+                failed = false
+                running = scope.launch {
+                    try {
+                        failed = !vm.core.nativeProfiles.reply(book, input.trim())
+                        if (!failed && editor.text == input) editor.edit("")
+                    } finally { running = null }
                 }
+            }, enabled = editor.text.isNotBlank(),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = ink.ink, contentColor = ink.onInk)) {
+                SunaroIcon(SunaroIcons.ArrowUp, stringResource(R.string.np_send))
             }
         }
-    }
-    if (failed) Text(stringResource(R.string.np_error), color = MaterialTheme.colorScheme.error)
-    Row(Modifier.fillMaxWidth().padding(SunaroSpace.md), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(input, { input = it.take(8000) }, Modifier.weight(1f), enabled = running == null,
-            maxLines = 5, label = { Text(p.name) })
-        if (running != null) TextButton({ running?.cancel() }) { Text(stringResource(R.string.np_stop)) }
-        else Button({
-            val text = input.trim()
-            failed = false
-            running = scope.launch {
-                try {
-                    failed = !service.reply(book, text)
-                    if (!failed) input = ""
-                } finally { running = null }
-            }
-        }, enabled = input.isNotBlank()) { Text(stringResource(R.string.np_send)) }
     }
 }

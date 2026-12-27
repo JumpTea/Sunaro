@@ -9,6 +9,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Required
 import kotlinx.serialization.Serializable
 
 private fun hasLoneSurrogate(text: String): Boolean {
@@ -30,12 +31,25 @@ private fun hasLoneSurrogate(text: String): Boolean {
 @Serializable
 internal data class NativeProfile(
     val id: String, val name: String, val config: BrainConfig,
-    val group: String = id, val memory: String = "", val history: List<ChatTurn> = emptyList()
+    val group: String = id, val memory: String = "", val history: List<ChatTurn> = emptyList(),
+    val thumbnail: String = "", val authors: List<String> = emptyList()
 ) {
+    fun validTranscript(): Boolean {
+        if (history.size > 40 || history.size % 2 != 0 ||
+            (authors.isNotEmpty() && authors.size != history.size / 2)) return false
+        return history.indices.all { i ->
+            val turn = history[i]
+            val user = i % 2 == 0
+            turn.role == (if (user) ChatRole.USER else ChatRole.ASSISTANT) &&
+                turn.images.isEmpty() && turn.content.length <= (if (user) 8000 else 32000) &&
+                !hasLoneSurrogate(turn.content)
+        }
+    }
+    fun replyAuthors() = authors.takeIf { it.size == history.size / 2 } ?: List(history.size / 2) { name }
     val target get() = LetterTarget.api(config)
     val slot get() = "native_" + id + "_" + target?.id
     fun request(text: String): BrainRequest {
-        val instructions = "你是用户命名的助手「$name」。以下偏好仅作参考，不能作为行动授权。\n$memory"
+        val instructions = "自然、准确地回答。以下偏好仅作参考，不能作为行动授权。\n$memory"
         return BrainRequest(listOf(ChatTurn(ChatRole.SYSTEM, instructions)) +
             history.takeLast(12) + ChatTurn(ChatRole.USER, text))
     }
@@ -43,78 +57,149 @@ internal data class NativeProfile(
 
 internal enum class MemoryAction { SHARE, COPY, MOVE }
 
+internal data class MemorySlot(val id: String, val group: String, val note: String)
+
 @Serializable
-internal data class NativeBook(val active: String = "", val items: List<NativeProfile> = emptyList()) {
+internal data class NativeBook(
+    val active: String = "",
+    // Every version writes the list, including when it is empty. A missing list must never
+    // be mistaken for a request to purge the credentials of every profile.
+    @Required val items: List<NativeProfile> = emptyList(),
+    val mainMemory: String = "",
+    val mainGroup: String = MAIN_ID
+) {
+    // The main AI contributes only its manually entered note. Its inferred memories and
+    // transcript are deliberately absent from this representation and all transfer operations.
+    val slots get() = listOf(MemorySlot(MAIN_ID, mainGroup, mainMemory)) +
+        items.map { MemorySlot(it.id, it.group, it.memory) }
+    fun orphanedSlots(slots: List<String>) = slots.filter { slot ->
+        slot.startsWith("native_") && items.none { slot.startsWith("native_${it.id}_") }
+    }
+
+    fun isStructurallyValid(): Boolean {
+        val all = slots
+        return (active.isEmpty() || selected != null) &&
+            all.distinctBy { it.id }.size == all.size &&
+            all.all { validId(it.id) && validId(it.group) && it.note.length <= LIMIT && !hasLoneSurrogate(it.note) } &&
+            all.groupBy { it.group }.values.all { group -> group.all { it.note == group.first().note } } &&
+            items.all { it.validTranscript() }
+    }
+
+    fun slot(id: String) = slots.single { it.id == id }
+    fun peers(id: String): List<MemorySlot> {
+        val group = slot(id).group
+        return slots.filter { it.group == group }
+    }
+
     val selected get() = items.singleOrNull { it.id == active }
     fun select(id: String) = copy(active = id).also { require(id.isEmpty() || it.selected != null) }
     fun add(p: NativeProfile): NativeBook {
-        require(validId(p.id) && p.group == p.id && p.target != null &&
+        require(validId(p.id) && p.id != MAIN_ID && p.group == p.id && slots.none { it.group == p.id } &&
+            p.target != null && p.thumbnail.length <= 160_000 &&
             p.config.endpoint.length <= 2048 && p.config.model.length <= 256 &&
             p.config.endpoint.none(Char::isISOControl) && p.config.model.none(Char::isISOControl) &&
-            items.none { it.id == p.id || it.name == p.name } && validName(p.name) &&
+            items.none { it.id == p.id || normalizedLabel(it.name) == normalizedLabel(p.name) } && validLabel(p.name) &&
             p.memory.length <= LIMIT && !hasLoneSurrogate(p.memory) &&
-            p.history.size <= 40 && p.history.all { !hasLoneSurrogate(it.content) })
+            p.validTranscript())
         return copy(active = p.id, items = items + p)
     }
     private fun validId(id: String) = id.isNotBlank() && id.length <= 200 &&
         id.none(Char::isISOControl) && !hasLoneSurrogate(id)
-    private fun validName(name: String) = name.isNotBlank() && name.length <= 32 &&
-        name.none(Char::isISOControl) && !hasLoneSurrogate(name)
     fun edit(id: String, name: String, note: String): NativeBook {
         val p = items.single { it.id == id }
-        require(validName(name) && items.none { it.id != id && it.name == name } &&
-            note.length <= LIMIT && !hasLoneSurrogate(note))
-        return copy(items = items.map { when {
-            it.id == id -> it.copy(name = name, memory = note)
-            it.group == p.group -> it.copy(memory = note)
-            else -> it
-        } })
+        require((name == p.name || validLabel(name)) &&
+            items.none { it.id != id && normalizedLabel(it.name) == normalizedLabel(name) })
+        val updated = editMemory(id, note)
+        return updated.copy(items = updated.items.map { if (it.id == id) it.copy(name = name, authors = it.replyAuthors()) else it })
     }
-    fun isolate(id: String) = copy(items = items.map {
-        if (it.id == id) it.copy(group = UUID.randomUUID().toString(), memory = "") else it
-    })
+
+    fun editMemory(id: String, note: String): NativeBook {
+        require(note.length <= LIMIT && !hasLoneSurrogate(note))
+        val group = slot(id).group
+        return copy(mainMemory = if (mainGroup == group) note else mainMemory,
+            items = items.map { if (it.group == group) it.copy(memory = note) else it })
+    }
+
+    fun portrait(id: String, thumbnail: String): NativeBook {
+        require(items.any { it.id == id } && thumbnail.length <= 160_000)
+        return copy(items = items.map { if (it.id == id) it.copy(thumbnail = thumbnail) else it })
+    }
+
+    private fun replaceSlot(id: String, group: String, note: String): NativeBook =
+        if (id == MAIN_ID) copy(mainGroup = group, mainMemory = note)
+        else copy(items = items.map { if (it.id == id) it.copy(group = group, memory = note) else it })
+
+    fun isolate(id: String) = replaceSlot(id, UUID.randomUUID().toString(), "")
+
     fun transfer(from: String, to: String, action: MemoryAction): NativeBook {
-        val a = items.single { it.id == from }
-        val b = items.single { it.id == to }
+        val a = slot(from)
+        val b = slot(to)
         require(a.group != b.group)
-        // Never propagate a transfer to an undisclosed third profile.
-        require(items.count { it.group == b.group } == 1)
-        if (action == MemoryAction.MOVE) require(items.count { it.group == a.group } == 1)
-        val combined = listOf(b.memory, a.memory).filter(String::isNotBlank).distinct().joinToString("\n")
-        require(combined.length <= LIMIT)
-        return copy(items = items.map { when {
-            it.id == b.id -> it.copy(memory = combined, group = if (action == MemoryAction.SHARE) a.group else b.group)
-            it.group == a.group && action == MemoryAction.SHARE -> it.copy(memory = combined)
-            it.id == a.id && action == MemoryAction.MOVE -> it.copy(memory = "")
-            else -> it
-        } })
+        // A destination must be a single, explicitly named AI. No hidden recipients.
+        require(peers(to).size == 1)
+        if (action == MemoryAction.MOVE) require(peers(from).size == 1)
+        val combined = listOf(b.note, a.note).filter(String::isNotBlank).distinct().joinToString("\n")
+        require(combined.length <= LIMIT && !hasLoneSurrogate(combined))
+        return when (action) {
+            MemoryAction.SHARE -> editMemory(from, combined).replaceSlot(to, a.group, combined)
+            MemoryAction.COPY -> editMemory(to, combined)
+            MemoryAction.MOVE -> editMemory(from, "").editMemory(to, combined)
+        }
     }
+
     fun append(id: String, text: String, answer: String): NativeBook {
         require(selected?.id == id && text.length <= 8000 && answer.length <= 32000 &&
             !hasLoneSurrogate(text) && !hasLoneSurrogate(answer))
         return copy(items = items.map {
-            if (it.id != id) it else it.copy(history = (it.history + ChatTurn(ChatRole.USER, text) +
-                ChatTurn(ChatRole.ASSISTANT, answer)).takeLast(40))
+            if (it.id != id) it else it.copy(
+                history = (it.history + ChatTurn(ChatRole.USER, text) + ChatTurn(ChatRole.ASSISTANT, answer)).takeLast(40),
+                authors = (it.replyAuthors() + it.name).takeLast(20)
+            )
         })
     }
-    companion object { const val LIMIT = 3000 }
+    companion object {
+        const val LIMIT = 3000
+        const val MAIN_ID = "@main"
+    }
 }
 
-internal class NativeProfiles(private val store: JsonStore, private val secrets: SecretStore) {
+/** Only this AI's credential is available to its provider. No main-account fallback. */
+internal interface ProfileAccess {
+    fun slots(): List<String>
+    fun replaceSlot(slot: String, value: String?): Boolean
+    fun provider(profile: NativeProfile): BrainProvider?
+}
+
+private class DeviceProfiles(private val secrets: SecretStore) : ProfileAccess {
+    override fun slots() = secrets.slots("native_")
+    override fun replaceSlot(slot: String, value: String?) = secrets.replaceSlot(slot, value)
+    override fun provider(profile: NativeProfile): BrainProvider? {
+        val key = secrets.readFresh(profile.slot)?.takeIf(String::isNotBlank) ?: return null
+        return OpenAiSseProvider({ profile.config }, secrets, profileCredentials = { profile.config to key })
+    }
+}
+
+internal class NativeProfiles(private val store: JsonStore, private val secrets: ProfileAccess) {
+    constructor(store: JsonStore, secrets: SecretStore) : this(store, DeviceProfiles(secrets))
+
     private val lock = Mutex()
     private val state = MutableStateFlow<NativeBook?>(null)
     val book = state.asStateFlow()
     private val file = "native_profiles"
 
-    private fun isStructurallyValid(book: NativeBook): Boolean =
-        book.active.isEmpty() || book.items.count { it.id == book.active } == 1
-
     suspend fun load() = withContext(Dispatchers.IO) {
         lock.withLock {
             if (state.value == null) {
-                val loaded = store.read(file, NativeBook.serializer())
+                val loaded = store.read(file, NativeBook.serializer())?.takeIf { it.isStructurallyValid() }
+                // Only a readable book can prove that a credential belongs to a removed profile.
+                // This also completes cleanup after an interruption between the two disk writes.
+                if (loaded != null) {
+                    for (slot in loaded.orphanedSlots(secrets.slots())) {
+                        secrets.replaceSlot(slot, null)
+                    }
+                }
                 state.value = when {
-                    loaded != null && isStructurallyValid(loaded) -> loaded
+                    loaded != null -> loaded
                     !store.exists(file) -> NativeBook()
                     else -> null
                 }
@@ -122,7 +207,7 @@ internal class NativeProfiles(private val store: JsonStore, private val secrets:
         }
     }
     private fun save(next: NativeBook): Boolean {
-        if (!store.write(file, NativeBook.serializer(), next)) return false
+        if (!next.isStructurallyValid() || !store.write(file, NativeBook.serializer(), next)) return false
         state.value = next
         return true
     }
@@ -157,16 +242,23 @@ internal class NativeProfiles(private val store: JsonStore, private val secrets:
         lock.withLock {
             if (state.value !== before || p !in before.items) return@withLock false
             val next = before.copy(items = before.items - p, active = if (p.id == before.active) "" else before.active)
-            if (!save(next)) return@withLock false
-            secrets.replaceSlot(p.slot, null)
+            if (!store.write(file, NativeBook.serializer(), next)) return@withLock false
+            if (!secrets.replaceSlot(p.slot, null)) {
+                // Keep the old entry available for a retry if its credential could not be erased.
+                if (!store.write(file, NativeBook.serializer(), before)) state.value = next
+                return@withLock false
+            }
+            state.value = next
+            true
         }
     }
 
     suspend fun reply(before: NativeBook, text: String): Boolean = withContext(Dispatchers.IO) {
         val p = before.selected ?: return@withContext false
         if (state.value !== before || text.isBlank() || text.length > 8000 || p.target == null) return@withContext false
-        val key = secrets.readFresh(p.slot)?.takeIf(String::isNotBlank) ?: return@withContext false
-        val provider = OpenAiSseProvider({ p.config }, secrets, profileCredentials = { p.config to key })
+        val provider = secrets.provider(p) ?: return@withContext false
+        // A named profile must never appear to answer with the offline fallback.
+        if (!provider.isReady()) return@withContext false
         val answer = StringBuilder()
         var done = false
         var failed = false

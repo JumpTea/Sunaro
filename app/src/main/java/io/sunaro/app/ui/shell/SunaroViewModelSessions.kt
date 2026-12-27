@@ -6,18 +6,17 @@ import androidx.lifecycle.viewModelScope
 import io.sunaro.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import io.sunaro.app.core.DeferralPermission
 import io.sunaro.app.core.brain.ChatLine
 import io.sunaro.app.core.brain.HomePersona
 import io.sunaro.app.core.session.SessionMeta
 import kotlinx.coroutines.launch
 
-fun SunaroViewModel.selectPersona(persona: HomePersona) {
-    if (settings.value.persona == persona) return
+fun SunaroViewModel.selectPersona(persona: HomePersona, cardId: String = "") {
+    if (settings.value.persona == persona && settings.value.cardId == cardId) return
     core.voiceLive.stopSession()
     viewModelScope.launch(Dispatchers.IO) {
-        val selected = core.conversation.selectPersona(persona) {
-            core.settings.update { it.copy(persona = persona) }
+        val selected = core.conversation.selectPersona(persona, cardId) {
+            core.settings.update { it.copy(persona = persona, cardId = cardId) }
         }
         if (!selected) postBanner(getApplication<Application>().getString(R.string.whale_switch_error))
     }
@@ -43,20 +42,14 @@ fun SunaroViewModel.renameSession(sessionId: String, title: String) = core.conve
 fun SunaroViewModel.togglePinSession(sessionId: String) = core.conversation.togglePinSession(sessionId)
 
 fun SunaroViewModel.searchMainSessions(query: String): List<SessionMeta> =
-    core.sessions.search(core.conversation.historyScope, query)
+    core.sessions.search(core.conversation.historyScope, query, core.conversation.cardId.value)
 
 fun SunaroViewModel.loadSessionLines(sessionId: String): List<ChatLine> =
-    if (core.sessions.getMeta(sessionId)?.scope == core.conversation.historyScope)
+    if (core.conversation.owns(sessionId))
         core.sessions.loadLines(sessionId) else emptyList()
 
 fun SunaroViewModel.setDreamingEnabled(enabled: Boolean) {
     core.settings.update { it.copy(dreamingEnabled = enabled) }
-}
-
-fun SunaroViewModel.setMemoryDeferral(allowed: Boolean) {
-    core.settings.update {
-        it.copy(memoryDeferral = if (allowed) DeferralPermission.ALLOWED else DeferralPermission.DECLINED)
-    }
 }
 
 fun SunaroViewModel.triggerDreamNow() {

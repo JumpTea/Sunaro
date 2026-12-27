@@ -1,13 +1,14 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.shell
 
+import io.sunaro.app.appearance.AppearanceConfig
 import io.sunaro.app.core.desk.DeskLaunchContract
 import io.sunaro.app.ui.onboarding.WelcomeAction
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class ShellPhase {
-    SPLASH, ONBOARDING, HOME, LETTERS, INFO_CENTER, BRIEF, MAIL, NOTEBOOK, GALLERY, SETTINGS, THEME_GALLERY
+    ONBOARDING, HOME, LETTERS, INFO_CENTER, BRIEF, MAIL, NOTEBOOK, GALLERY, SETTINGS, THEME_GALLERY
 }
 
 internal fun deskDestination(target: String?) = when (target) {
@@ -16,10 +17,12 @@ internal fun deskDestination(target: String?) = when (target) {
     else -> null
 }
 
-internal fun initialPhase(target: String?, completed: Boolean, splash: Boolean): ShellPhase {
+internal fun shouldPlayOpening(launcherStart: Boolean, target: String?, config: AppearanceConfig) =
+    launcherStart && target == null && config.playMeetOnLaunch
+
+internal fun initialPhase(target: String?, completed: Boolean): ShellPhase {
     if (completed) deskDestination(target)?.let { return it }
     return when {
-        splash -> ShellPhase.SPLASH
         !completed -> ShellPhase.ONBOARDING
         else -> ShellPhase.HOME
     }

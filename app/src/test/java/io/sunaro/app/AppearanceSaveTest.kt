@@ -2,8 +2,6 @@
 package io.sunaro.app
 
 import io.sunaro.app.appearance.*
-import io.sunaro.app.core.brain.Ring
-import io.sunaro.app.core.brain.WindSpirit
 import io.sunaro.app.core.store.CoreJson
 import io.sunaro.app.core.store.JsonStore
 import io.sunaro.app.ui.panels.readThemePackage
@@ -44,15 +42,15 @@ class AppearanceSaveTest {
     @Test fun latestChoiceCanBeSavedAfterAnInterruptedWrite() {
         val store = JsonStore(files.root)
         val repo = AppearanceRepository(store)
-        repo.update { it.copy(ring = Ring.TIDE) }
+        repo.update { it.copy(avatarPickerDiscovered = true) }
         val release = block()
-        repo.update { it.copy(ring = null) }
+        repo.update { it.copy(avatarPickerDiscovered = false) }
         assertEquals(AppearanceSaveState.FAILED, repo.saveState.value)
-        repo.update { it.copy(spirit = WindSpirit.REFOLO) }
+        repo.update { it.copy(onboardingCompleted = true) }
         assertFalse(repo.flush())
-        assertEquals(Ring.TIDE, AppearanceRepository(store).config.value.ring)
-        assertNull(repo.config.value.ring)
-        assertEquals(WindSpirit.REFOLO, repo.config.value.spirit)
+        assertTrue(AppearanceRepository(store).config.value.avatarPickerDiscovered)
+        assertFalse(repo.config.value.avatarPickerDiscovered)
+        assertTrue(repo.config.value.onboardingCompleted)
         release()
         assertTrue(repo.flush())
         assertEquals(AppearanceSaveState.SAVED, repo.saveState.value)
@@ -64,22 +62,22 @@ class AppearanceSaveTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
             val repo = AppearanceRepository(store, scope)
-            val start = repo.config.value.splash.durationMs
+            val start = repo.config.value.microFx.glowSpeed
             coroutineScope {
                 repeat(4) {
                     launch(Dispatchers.Default) {
                         repeat(30) { step ->
                             repo.update { config ->
-                                config.copy(splash = config.splash.copy(durationMs = config.splash.durationMs + 1))
+                                config.copy(microFx = config.microFx.copy(glowSpeed = config.microFx.glowSpeed + 1f / 256))
                             }
                             if (step % 10 == 0) assertTrue(repo.flush())
                         }
                     }
                 }
             }
-            repo.update { it.copy(ring = Ring.TIDE) }
+            repo.update { it.copy(avatarPickerDiscovered = true) }
             withTimeout(5_000) { repo.saveState.first { it == AppearanceSaveState.SAVED } }
-            assertEquals(start + 120, repo.config.value.splash.durationMs)
+            assertEquals(start + 120f / 256, repo.config.value.microFx.glowSpeed, 0f)
             assertEquals(repo.config.value, AppearanceRepository(store).config.value)
         } finally {
             scope.cancel()
@@ -94,7 +92,7 @@ class AppearanceSaveTest {
             file.writeText(source)
             val repo = AppearanceRepository(store)
             assertEquals(AppearanceSaveState.UNREADABLE, repo.saveState.value)
-            repo.update { it.copy(ring = Ring.TIDE) }
+            repo.update { it.copy(avatarPickerDiscovered = true) }
             assertFalse(repo.flush())
             assertEquals(source, file.readText())
             assertEquals(listOf(file), dir.listFiles()!!.toList())
@@ -117,14 +115,12 @@ class AppearanceSaveTest {
         assertEquals(repo.config.value, AppearanceRepository(store).config.value)
     }
 
-    @Test fun packageDoesNotShareOrReplaceLocalMediaAndCaptions() {
+    @Test fun packageDoesNotShareOrReplaceLocalMedia() {
         val repo = AppearanceRepository(JsonStore(files.root))
         repo.update {
             it.copy(
                 onboardingCompleted = true,
                 background = BackgroundConfig(BackgroundKind.LOCAL_IMAGE, "content://fixture/wall"),
-                splash = SplashConfig(lines = listOf("fixture-caption"), customAssetUri = "content://fixture/image",
-                    customAudioUri = "content://fixture/audio", soundEnabled = false)
             )
         }
         val exported = repo.exportPackage()
@@ -132,14 +128,11 @@ class AppearanceSaveTest {
         val pkg = CoreJson.decodeFromString(AppearancePackage.serializer(), exported)
         assertFalse(pkg.config!!.onboardingCompleted)
         val incoming = AppearanceConfig(
-            splash = SplashConfig(lines = listOf("incoming"), customAssetUri = "content://other/image",
-                customAudioUri = "content://other/audio"),
             background = BackgroundConfig(BackgroundKind.LOCAL_ANIMATED, "content://other/motion")
         )
         val old = repo.config.value
         val raw = CoreJson.encodeToString(AppearancePackage.serializer(), pkg.copy(config = incoming))
         assertTrue(repo.importPackage(raw).isSuccess)
-        assertEquals(old.splash, repo.config.value.splash)
         assertEquals(old.background, repo.config.value.background)
     }
 

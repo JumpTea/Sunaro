@@ -46,7 +46,7 @@ Nim 是 Sunaro 内置的个人智能体（Personal Agent）。通过应用连接
 
 **Sunaro 希望补上这块拼图，走出一条清晰、克制而开放的道路：**
 
-- **把智能体带回口袋里的原生系统**：在轻量的原生 Android 单包里，把「信息感知 → 自主规划 → 跨应用协同 → 长期记忆演化」打磨成普通人打开就能上手的日常体验。
+- **手机上的个人智能体**。以对话为入口，通过已授权的应用连接器整理信息、规划日程和持续跟进任务。
 - **把选择权与透明度交回用户**：核心代码以 GNU AGPL-3.0 开放审阅，数据与记忆优先留在设备本地，模型与语音通道自由切换，可分别管理通知权限、云端服务与自动化规则。
 - **以开放透明建立长期信任**：当一个 Personal Agent 深入参与你的消息整理、习惯记忆与物理设备联动，**开源透明、边界清晰、用户自主可控**，就是我们坚持的底线与宣言。
 
@@ -82,11 +82,11 @@ Nim 是 Sunaro 内置的个人智能体（Personal Agent）。通过应用连接
 - **多轮公开研究与报告对照**：发起多轮资料搜集，展开可核验来源链接，支持报告版本差异对比与导出。
 - **每日简报**：自动聚合待处理事项与跟进建议，一键确认或忽略。
 
-### 2. 移动端信息中枢 · 跨应用感知与摘要
+### 2. 移动端信息中枢 · 跨应用消息摘要
 - **消息摘要与分享直达**：分享任意聊天片段给 Sunaro，本机优先提取改期、待办与等你回复的关键项。
 - **信息中心（通知 / 来电 / 录音目录）**：统一聚合系统通知、未接来电提醒与手动选定的本地录音目录摘要（绝不进行通话录音），支持按应用筛选与优先级标记。
 - **敏感验证码本机拦截**：在设备上过滤识别出的验证码通知。特殊格式可能漏检，请按需开放通知权限。
-- **桌面视窗小组件（Glance Widget）**：桌面实时呈现电量、设备温度、情绪氛围与近期摘要。
+- **桌面视窗小组件（Glance Widget）**。在桌面查看近期摘要，点按进入信息中心或 Nim。
 
 ### 3. 开放连接生态 · 邮箱、MCP 与跨端协同
 - **应用连接器** 支持邮件、日历、笔记等场景。连接器目录还包括企业微信、飞书和 Slack，可在对话中查看连接状态。具体操作取决于平台和授权范围。
@@ -102,12 +102,12 @@ Nim 是 Sunaro 内置的个人智能体（Personal Agent）。通过应用连接
 
 ### 5. 本地记忆与三层自进化（Dreaming）
 - **跨会话记忆整理**：空闲充电时段静默提炼长期印象、偏好与周期节律，可随时查看与一键清空。
-- **可审计的自适应演化**：记录隐式反向覆盖习惯，提出护眼阈值等规则提案，支持版本快照与一键回滚。
+- **规则审核与回滚**。查看自动化建议及其来源，确认后应用，保留历史版本与回滚入口。
 
 ### 6. 手机硬件与物理世界联动
 - **系统控制与跨应用护眼**：多通道音量、勿扰档位、全局媒体、触感反馈，以及切出应用仍保持柔光的跨应用全局护眼暖光蒙版。
 - **可选 L2 高阶扩展**：默认隐藏，面向高阶用户提供可选 Shizuku 扩展通道。
-- **智能家居与物理设备**：原生支持 **Home Assistant**、纯 Kotlin 轻量 **MQTT**（支持 TLS）、**Webhook**、**BLE** 与 **NFC 桌面贴纸**（内置演示灯零门槛试玩）。
+- **智能家居**。在「Nim → 应用 → 智能家居」管理 Home Assistant、MQTT、Webhook、BLE 和 NFC。可以问「查看家居设备」或说「打开客厅灯」，确认目标后执行。
 
 ---
 
@@ -115,7 +115,7 @@ Nim 是 Sunaro 内置的个人智能体（Personal Agent）。通过应用连接
 
 - **运行环境**：Android 8.0（API 26）及以上，无需 Root、无需电脑、无需 ADB。
 - **只需安装 Sunaro Dev**。它是首次开源提供的开发版（Pre-Alpha）。「Sunaro Test」仅供开发者并装验证，无需额外下载。
-- 在 [Releases](https://github.com/JumpTea/Sunaro/releases) 查找源码标签 `v26.1-dev.26`。如有签名测试包，请下载 `Sunaro-26.1-dev.26.apk` 并对照 `SHA256SUMS.txt` 校验。没有附件时可按下文从源码构建。
+- 在 [Releases](https://github.com/JumpTea/Sunaro/releases) 选择版本，下载 APK 并对照该版本附带的校验值核对。体验[尚未发布的改动](CHANGELOG.md)时，可按下文从源码构建。
 
 > [!TIP]
 > 无需配置任何 API 密钥即可体验：首次打开欢迎页点「直接开始」，即可试用本机消息摘要、Nim 清单、本地提前提醒、本地笔记本、离线语音与演示灯控制。
@@ -143,7 +143,7 @@ flowchart TD
     Root["Composition Root · SunaroApp / CoreAssembly"]
     UI["ui/ · Jetpack Compose 视觉、设置、对话、语音、相册与笔记"]
     Surface["surface/ · Glance 桌面视窗 + 跨应用悬浮护眼蒙版"]
-    Plugins["plugins/* · Battery / InfoTap / Sensor / Bluetooth / World (HA·MQTT·Webhook·BLE·NFC)"]
+    Plugins["plugins/* · InfoTap / World (HA·MQTT·Webhook·BLE·NFC)"]
     Appearance["appearance/ · 可序列化主题与动态外观引擎"]
     Core["core/ · EmanatorCore 纯引擎（零 Compose 依赖）<br/>SignalBus · Reflex · Nim · Connectors (Mail/MCP/OAuth/RemotePC/Sync) · Live Voice/Vision · Dreaming · SecretStore"]
 
@@ -167,9 +167,9 @@ flowchart TD
 | 组件 / 库 | 版本 | 开源许可 | 用途 |
 |---|---|---|---|
 | Kotlin & AGP | `2.2.21` / `8.13.1` | Apache-2.0 | Android 原生开发与构建 |
-| Jetpack Compose BOM & Material 3 | `2025.06.01` | Apache-2.0 | 声明式原生 UI、暮色·晨光主题与动效 |
+| Jetpack Compose BOM & Material 3 | `2025.06.01` | Apache-2.0 | 声明式原生 UI、暖调黑白、自定义主题与动效 |
 | AndroidX Lifecycle / WorkManager / Glance | `2.9.1` / `2.12.0` / `1.1.1` | Apache-2.0 | 状态管理、低功耗定时摘要与桌面小组件 |
-| OkHttp & OkHttp-SSE | `4.12.0` | Apache-2.0 | 网络请求、流式 SSE 与 MCP/OAuth 通信 |
+| OkHttp & OkHttp-SSE | `4.12.1` | Apache-2.0 | 网络请求、流式 SSE 与 MCP/OAuth 通信 |
 | kotlinx.coroutines & serialization | `1.11.0` / `1.9.0` | Apache-2.0 | 协程异步与原子化 JSON 存储 |
 | Coil 3 (`coil-compose` / `coil-video`) | `3.1.0` | Apache-2.0 | 相册图片与视频缩略图加载 |
 | Vosk Android & JNA | `0.3.75` / `5.18.1` | Apache-2.0 | 离线中文语音识别兜底（SHA-256 校验模型） |
@@ -183,8 +183,8 @@ flowchart TD
 
 | 渠道 | 应用名称 | CalVer 版本 | 应用 ID |
 |---|---|---|---|
-| `dev` | Sunaro Dev | `26.1-dev.26` | `io.sunaro.app` |
-| `test (optional)` | Sunaro Test | `26.1-dev.26-test` | `io.sunaro.app.preview` |
+| `dev` | Sunaro Dev | `26.1-dev.28` | `io.sunaro.app` |
+| `test (optional)` | Sunaro Test | `26.1-dev.28-test` | `io.sunaro.app.preview` |
 
 源码构建版与发行包均内置两张头像和 DSH-GO 标志，首次离线打开即可显示。抽屉和详情页各自拥有固定的内置图标，与配套应用是否安装无关。详见[素材说明](ASSETS.md)。
 
@@ -248,9 +248,12 @@ Android 要求同包名覆盖升级必须使用同一签名证书。自行源码
 
 ---
 
-## 角色与美学体验
+## 对话、角色卡与外观
 
-在实用中枢之外，Sunaro 也注重克制而有温度的日常陪伴：支持自定义伙伴昵称、**Solano** 四形态（日冕、潮汐、晨雾、流萤）、**Nim** 三款外观、独立访客 **Refolo** 与 **大肥鱼** 角色卡；内置暮色·晨光（跟随系统）、霓虹雨夜、深夜琥珀与 Material You 动态取色，支持流光呼吸、动态壁纸、开屏仪式、桌面图标切换与主题包导入导出。
+- **切换 AI**。点主页顶部的名称，在「AI 与角色卡」里改名、换头像或添加兼容 OpenAI Chat Completions 的 HTTPS 接口。默认 AI 没有预设人物身份。模型图标和自选头像显示在管理面板，主页用文字显示当前 AI。
+- **记忆范围**。新增 AI 使用独立的文字对话和凭据。默认隔离，确认后才能共享、复制或迁移手填偏好。聊天记录、自动记忆、角色卡和密钥始终分开。直接更换默认 AI 的接口会沿用该档案的历史。
+- **角色卡**。可直接选择内置的「大肥鱼」（仅 DeepSeek），或[导入自定义 JSON、PNG 卡片](docs/character-cards.md)。文字与语音沿用当前角色设定，每张卡保留自己的聊天和手填偏好。
+- **外观**。新装使用暖调黑白，保留原有主题、壁纸、柔光和主题包导入导出。智能程度滑块沿用随主题变色的星轨，按住档位时振动，松手即停。「相逢」默认播放。首次打开和欢迎页都不弹提示。第二次从桌面打开，等主页显示完成后，提示条从左侧伸出。点「以后不播放开屏动画」即可关闭动画，点叉或忽略只收起提示。随时可在「设置 → 主题风格」调整。
 
 ---
 
@@ -260,8 +263,8 @@ Android 要求同包名覆盖升级必须使用同一签名证书。自行源码
 |---|---|---|
 | **自有核心代码** | 核心程序、通用交互、连接器、自动化引擎、构建脚本与单元测试 | 采用 **[GNU AGPL-3.0](LICENSE)**。分发编译版须依第 6 条提供对应源码，修改并提供网络远程交互须满足第 13 条要求；按现状提供，不作担保（第 15、16 条）。 |
 | **作者与贡献者署名** | 通过源码声明引用 `NOTICE` 的原创内容 | 依据 AGPL-3.0 第 7(b) 条，再分发源码、修改版或安装包时，须按 **[NOTICE](NOTICE)** 保留原始创始人与适用贡献者的合理署名。 |
-| **品牌与视觉资产** | Sunaro 名称、字标、Banner、应用图标、原创角色视觉、专属动画、开屏美术与启动音 | 保留相关权利，详见 **[ASSETS.md](ASSETS.md)**。公开发布第三方修改版时，须更换自有名称、图标与独立包名，明确区分于官方版本。 |
-| **第三方材料与依赖** | AndroidX / Kotlin / OkHttp / Coil / Vosk / JNA（Apache-2.0）、Shizuku（MIT） | 归原权利人所有并遵循各自原有许可与署名，详见 [ASSETS.md](ASSETS.md)、[ThirdParty.txt](app/src/main/assets/licenses/ThirdParty.txt) 与 [Speech.txt](app/src/main/assets/licenses/Speech.txt)。 |
+| **品牌与视觉资产** | Sunaro 名称、字标、Banner、应用图标、原创角色视觉、专属动画与开屏美术 | 保留相关权利，详见 **[ASSETS.md](ASSETS.md)**。公开发布第三方修改版时，须更换自有名称、图标与独立包名，明确区分于官方版本。 |
+| **第三方材料与依赖** | AndroidX / Kotlin / OkHttp / Coil / Vosk / JNA（Apache-2.0）、Shizuku 与 Lobe Icons（MIT） | 归原权利人所有并遵循各自原有许可与署名，详见 [ASSETS.md](ASSETS.md)、[ThirdParty.txt](app/src/main/assets/licenses/ThirdParty.txt) 与 [Speech.txt](app/src/main/assets/licenses/Speech.txt)。 |
 
 感谢 Chimney 和所有支持 Sunaro 的开源项目与贡献者。
 

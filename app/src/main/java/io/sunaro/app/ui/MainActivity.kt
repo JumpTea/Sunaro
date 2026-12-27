@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModelProvider
+import io.sunaro.app.appearance.AppearanceHost
 import io.sunaro.app.core.desk.DeskLaunchContract
 import io.sunaro.app.core.emanator
 import io.sunaro.app.ui.shell.SunaroRoot
@@ -25,13 +26,34 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+private const val PENDING_OPENING_HINT = "sunaro.pendingOpeningHint"
+
 class MainActivity : ComponentActivity() {
 
     private var launchTarget by mutableStateOf<String?>(null)
+    private var openingHintPending by mutableStateOf(false)
+
+    private fun Intent.isLauncherEntry() = action == Intent.ACTION_MAIN && hasCategory(Intent.CATEGORY_LAUNCHER) &&
+        flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 &&
+        getStringExtra(DeskLaunchContract.EXTRA_OPEN_TARGET).isNullOrBlank()
+
+    private fun recordLauncherEntry() {
+        val offer = (application as AppearanceHost).appearance.beginLauncherVisit()
+        openingHintPending = offer && android.animation.ValueAnimator.areAnimatorsEnabled()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(PENDING_OPENING_HINT, openingHintPending)
+        super.onSaveInstanceState(outState)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applySystemBars(isDark = true)
+        val launcherEntry = savedInstanceState == null && intent?.isLauncherEntry() == true
+        if (launcherEntry) recordLauncherEntry()
+        else openingHintPending = savedInstanceState?.getBoolean(PENDING_OPENING_HINT) == true
+        val launcherStart = launcherEntry && android.animation.ValueAnimator.areAnimatorsEnabled()
         if (savedInstanceState == null) handleIncomingIntent(intent)
         else if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) setIntent(Intent())
 
@@ -55,6 +77,9 @@ class MainActivity : ComponentActivity() {
             SunaroRoot(
                 onSystemBars = ::applySystemBars,
                 launchTarget = launchTarget,
+                launcherStart = launcherStart,
+                openingHintPending = openingHintPending,
+                onOpeningHintShown = { openingHintPending = false },
                 onLaunchTargetConsumed = { launchTarget = null }
             )
         }
@@ -63,6 +88,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.isLauncherEntry()) recordLauncherEntry() else openingHintPending = false
         handleIncomingIntent(intent)
     }
 

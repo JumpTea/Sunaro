@@ -7,8 +7,6 @@
     <string name="preference_memory_cloud_name">云端整理记忆</string>
     <string name="preference_cloud_tools">允许模型帮忙</string>
     <string name="preference_memory_schedule">整理时间</string>
-    <string name="preference_memory_defer">按本机状态暂缓整理</string>
-    <string name="preference_memory_defer_hint">省电、低电量、手机发热或内存、存储紧张时，稍后再整理。最近 12 条调度记录只留在手机上，可在「本机状态」清空。手动整理不受影响。</string>
     <string name="preference_memory_local">本机</string>
     <string name="preference_memory_remote">云端</string>
     <string name="preference_nim_title">离开后，我可以接着想</string>

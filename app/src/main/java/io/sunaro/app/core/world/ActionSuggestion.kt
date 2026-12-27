@@ -6,7 +6,9 @@ class ActionSuggestion internal constructor(
     val label: String,
     internal val action: SunaroActionDraft,
     internal val connection: Long? = null
-)
+) {
+    internal val window = ConfirmationWindow()
+}
 
 internal fun describeAction(a: SunaroActionDraft, nodes: List<PhysicalNode>): ActionSuggestion? {
     var connection: Long? = null

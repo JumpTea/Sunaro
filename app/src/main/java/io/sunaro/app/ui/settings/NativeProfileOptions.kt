@@ -6,134 +6,183 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.R
 import io.sunaro.app.core.brain.*
 import io.sunaro.app.ui.shell.SunaroViewModel
-import io.sunaro.app.ui.theme.SunaroSpace
+import io.sunaro.app.ui.shell.selectPersona
+import io.sunaro.app.ui.home.ProfilePortrait
+import io.sunaro.app.ui.home.ModelPortrait
+import io.sunaro.app.ui.theme.*
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun NativeProfileOptions(vm: SunaroViewModel) {
+internal fun NativeProfileOptions(vm: SunaroViewModel, importCard: @Composable () -> Unit) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val service = vm.core.nativeProfiles
     val snapshot by service.book.collectAsStateWithLifecycle()
+    val book = snapshot
+    val scope = rememberCoroutineScope()
     var failed by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
     LaunchedEffect(service) {
         service.load()
         failed = service.book.value == null
     }
     if (failed) Text(stringResource(R.string.np_failed), color = MaterialTheme.colorScheme.error)
-    val book = snapshot ?: return
-    val scope = rememberCoroutineScope()
-    var adding by remember(book) { mutableStateOf(false) }
-    var editing by remember(book) { mutableStateOf<NativeProfile?>(null) }
-    var confirm by remember(book) { mutableStateOf<Pair<String, suspend () -> Boolean>?>(null) }
-    fun submit(action: suspend () -> Boolean) {
-        scope.launch { failed = !action() }
-    }
-    Text(stringResource(R.string.np_new), style = MaterialTheme.typography.bodySmall)
-    FilledTonalButton({ adding = true }) { Text(stringResource(R.string.np_add)) }
-    for (p in book.items) {
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(SunaroSpace.md)) {
-                Text(p.name, style = MaterialTheme.typography.titleMedium)
-                Text(p.target?.label.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                FlowRow {
-                    TextButton({ submit { service.update(book) { it.select(p.id) } } }, enabled = book.active != p.id) {
-                        Text(stringResource(if (book.active == p.id) R.string.np_active else R.string.np_use))
-                    }
-                    TextButton({ editing = p }) { Text(stringResource(R.string.np_edit)) }
+    if (book != null) for (profile in book.items) key(profile.id) {
+        val selected = settings.persona == HomePersona.NATIVE && book.active == profile.id
+        Surface(
+            onClick = {
+                scope.launch {
+                    failed = !service.update(book) { it.select(profile.id) }
+                    if (!failed) vm.selectPersona(HomePersona.NATIVE)
                 }
+            },
+            shape = SunaroRadius.Lg,
+            color = if (selected) MaterialTheme.colorScheme.primaryContainer else LocalSunaroVisuals.current.materials.chrome
+        ) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(SunaroSpace.md),
+                horizontalArrangement = Arrangement.spacedBy(SunaroSpace.md), verticalAlignment = Alignment.CenterVertically) {
+                ProfilePortrait(profile, Modifier.size(34.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                    Text(profile.target?.label.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = lensSecondary())
+                }
+                if (selected) SunaroIcon(SunaroIcons.Check, stringResource(R.string.np_active))
             }
         }
     }
-    if (book.active.isNotBlank()) TextButton({ submit { service.update(book) { it.select("") } } }) {
-        Text(stringResource(R.string.np_original))
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
+        FilledTonalButton({ adding = true }, enabled = book != null) {
+            SunaroIcon(SunaroIcons.Plus, null, size = 18.dp)
+            Text(stringResource(R.string.np_add))
+        }
+        importCard()
     }
-    Text(stringResource(R.string.persona_native_info), style = MaterialTheme.typography.bodySmall)
-    val p = editing
-    if (adding || p != null) {
-        var name by remember { mutableStateOf(p?.name.orEmpty()) }
-        var note by remember { mutableStateOf(p?.memory.orEmpty()) }
-        var url by remember { mutableStateOf("") }
-        var model by remember { mutableStateOf("") }
-        var secret by remember { mutableStateOf("") }
-        fun close() { adding = false; editing = null; failed = false }
-        AlertDialog(onDismissRequest = ::close, title = {
-            Text(stringResource(if (adding) R.string.np_add else R.string.np_edit))
+    if (adding && book != null) AddAiDialog(vm, book) { adding = false }
+}
+
+@Composable
+private fun AddAiDialog(vm: SunaroViewModel, book: NativeBook, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("") }
+    // Credentials never go into saved instance state.
+    var secret by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val config = BrainConfig(url.trim(), model.trim())
+    val brand = remember(config) { ModelBrand.resolve(config) }
+    val label = name.trim().ifEmpty { brand.label }
+    val duplicate = book.items.any { normalizedLabel(it.name) == normalizedLabel(label) }
+    AlertDialog(onDismissRequest = { if (!busy) close() },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
+                ModelPortrait(brand, Modifier.size(32.dp))
+                Text(stringResource(R.string.np_add))
+            }
         }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
+                Text(stringResource(R.string.np_new), style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(url, { url = it.take(2048); failed = false }, singleLine = true,
+                    label = { Text(stringResource(R.string.np_url)) }, placeholder = { Text("https://example.org/v1") })
+                OutlinedTextField(model, { model = it.take(256); failed = false }, singleLine = true,
+                    label = { Text(stringResource(R.string.np_model)) })
+                OutlinedTextField(secret, { secret = it; failed = false }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), label = { Text(stringResource(R.string.np_secret)) })
+                OutlinedTextField(name, { name = it.take(32); failed = false }, singleLine = true,
+                    placeholder = { Text(brand.label) }, label = { Text("显示名（可选）") },
+                    isError = duplicate || !validLabel(label))
+                if (duplicate) Text("已有同名 AI，请取一个不同的显示名。", color = MaterialTheme.colorScheme.error)
                 if (failed) Text(stringResource(R.string.np_failed), color = MaterialTheme.colorScheme.error)
-                OutlinedTextField(name, { name = it.take(32) }, singleLine = true, label = { Text(stringResource(R.string.np_name)) })
-                if (p == null) {
-                    OutlinedTextField(url, { url = it }, singleLine = true, label = { Text(stringResource(R.string.np_url)) })
-                    OutlinedTextField(model, { model = it }, singleLine = true, label = { Text(stringResource(R.string.np_model)) })
-                    OutlinedTextField(secret, { secret = it }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                        label = { Text(stringResource(R.string.np_secret)) })
-                } else {
-                    val peers = book.items.filter { it.group == p.group }
-                    val shared = peers.size > 1
-                    val group = if (shared) stringResource(R.string.np_shared, peers.joinToString { it.name })
-                        else stringResource(R.string.np_local)
-                    Text(group)
-                    OutlinedTextField(note, { note = it.take(NativeBook.LIMIT) }, minLines = 3, maxLines = 7,
-                        label = { Text(stringResource(R.string.np_note)) })
-                    val saved = name == p.name && note == p.memory
-                    if (shared) {
-                        val detail = stringResource(R.string.np_unlink_detail)
-                        TextButton({ confirm = Pair(detail, { service.update(book) { it.isolate(p.id) } }) }, enabled = saved) {
-                            Text(stringResource(R.string.np_unlink))
-                        }
-                    }
-                    for (other in book.items.filter { q -> q.group != p.group && book.items.count { it.group == q.group } == 1 }) {
-                        val route = stringResource(R.string.np_transfer, p.name, other.name)
-                        Text(route)
-                        FlowRow {
-                            for (action in MemoryAction.entries) {
-                                if (shared && action == MemoryAction.MOVE) continue
-                                val label = stringResource(when (action) {
-                                    MemoryAction.SHARE -> R.string.np_share
-                                    MemoryAction.COPY -> R.string.np_copy
-                                    MemoryAction.MOVE -> R.string.np_move
-                                })
-                                val detail = stringResource(when (action) {
-                                    MemoryAction.SHARE -> R.string.np_share_detail
-                                    MemoryAction.COPY -> R.string.np_copy_detail
-                                    MemoryAction.MOVE -> R.string.np_move_detail
-                                })
-                                TextButton({
-                                    confirm = Pair("$route\n$group\n$detail\n${other.target?.label}", {
-                                        service.update(book) { it.transfer(p.id, other.id, action) }
-                                    })
-                                }, enabled = saved) { Text(label) }
-                            }
-                        }
-                    }
-                    val clear = stringResource(R.string.np_clear)
-                    val delete = stringResource(R.string.np_delete)
-                    TextButton({ confirm = Pair(clear, { service.update(book) { b ->
-                        b.copy(items = b.items.map { if (it == p) it.copy(history = emptyList()) else it })
-                    } }) }, enabled = saved && p.history.isNotEmpty()) { Text(clear) }
-                    TextButton({ confirm = Pair(delete, { service.remove(book, p) }) }) { Text(delete) }
-                }
             }
         }, confirmButton = {
             TextButton({
-                submit {
-                    if (p == null) service.create(book, name, BrainConfig(url.trim(), model.trim()), secret)
-                    else service.update(book) { it.edit(p.id, name.trim(), note.trim()) }.also { if (it) close() }
+                busy = true
+                scope.launch {
+                    try {
+                        failed = !vm.core.nativeProfiles.create(book, label, config, secret)
+                        if (!failed) {
+                            vm.selectPersona(HomePersona.NATIVE)
+                            close()
+                        }
+                    } finally { busy = false }
                 }
-            }, enabled = name.isNotBlank() && (p != null || (url.isNotBlank() && model.isNotBlank() && secret.isNotBlank()))) {
-                Text(stringResource(R.string.np_save))
+            }, enabled = !busy && validLabel(label) && !duplicate && url.isNotBlank() && model.isNotBlank() && secret.isNotBlank()) {
+                Text("保存并切换")
             }
-        }, dismissButton = { TextButton(::close) { Text(stringResource(R.string.np_cancel)) } })
+        }, dismissButton = { TextButton(close, enabled = !busy) { Text(stringResource(R.string.np_cancel)) } })
+}
+
+@Composable
+internal fun AiOptions(vm: SunaroViewModel, persona: HomePersona) {
+    val snapshot by vm.core.nativeProfiles.book.collectAsStateWithLifecycle()
+    val book = snapshot
+    val profile = if (persona == HomePersona.NATIVE) book?.selected ?: return else null
+    val id = profile?.id ?: NativeBook.MAIN_ID
+    var rename by remember(id) { mutableStateOf(false) }
+    var memory by remember(id) { mutableStateOf(false) }
+    val shared = book != null && book.peers(id).size > 1
+    val name = profile?.name ?: LocalSunaroVisuals.current.defaultAi.label
+    Text(when {
+        profile != null -> name
+        name == "AI" -> "默认 AI"
+        else -> "默认 AI · $name"
+    },
+        style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
+        TextButton({ rename = true }) { Text("改名字") }
+        TextButton({ memory = true }, enabled = book != null) {
+            Text(if (shared) "共享记忆" else "独立记忆")
+        }
+        PortraitOptions(vm, persona, profile)
     }
-    confirm?.let { (detail, action) ->
-        AlertDialog(onDismissRequest = { confirm = null }, text = { Text(detail) },
-            confirmButton = { TextButton({ confirm = null; submit(action) }) { Text(stringResource(R.string.np_confirm)) } },
-            dismissButton = { TextButton({ confirm = null }) { Text(stringResource(R.string.np_cancel)) } })
-    }
+    if (rename) AiNameDialog(vm, profile, book) { rename = false }
+    if (memory && book != null) ProfileMemoryDialog(vm, book, profile) { memory = false }
+}
+
+@Composable
+private fun AiNameDialog(vm: SunaroViewModel, profile: NativeProfile?, book: NativeBook?, close: () -> Unit) {
+    val ai = LocalSunaroVisuals.current.defaultAi
+    val automatic = profile?.let { ModelBrand.resolve(it.config).label } ?: ai.brand.label
+    val old = profile?.name ?: ai.customName
+    var draft by remember { mutableStateOf(old) }
+    val next = draft.trim().ifEmpty { if (profile == null) "" else automatic }
+    val valid = (next.isEmpty() || validLabel(next)) && (profile == null ||
+        book?.items?.none { it.id != profile.id && normalizedLabel(it.name) == normalizedLabel(next) } == true)
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    AlertDialog(onDismissRequest = { if (!saving) close() }, title = { Text("AI 显示名") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            OutlinedTextField(draft, { draft = it.take(32); failed = false }, singleLine = true, label = { Text("显示名") },
+                placeholder = { Text(automatic) }, isError = !valid || failed,
+                supportingText = { Text(when {
+                    failed -> "保存失败，请重试。"
+                    !valid -> "请使用可见字符，并避免与其他 AI 重名。"
+                    else -> "只用于界面和新消息署名，不改变模型的语气和性格。"
+                }) })
+            TextButton({ draft = ""; failed = false }) { Text("恢复默认 · $automatic") }
+        }
+    }, confirmButton = {
+        TextButton({
+            saving = true
+            scope.launch {
+                try {
+                    failed = if (profile == null) !vm.core.aiName.save(next)
+                    else book == null || !vm.core.nativeProfiles.update(book) { it.edit(profile.id, next, profile.memory) }
+                    if (!failed) close()
+                } finally { saving = false }
+            }
+        }, enabled = valid && !saving && next != old) { Text(stringResource(R.string.np_save)) }
+    }, dismissButton = { TextButton(close, enabled = !saving) { Text(stringResource(R.string.np_cancel)) } })
 }

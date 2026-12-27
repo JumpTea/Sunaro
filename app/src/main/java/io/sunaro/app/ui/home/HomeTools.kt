@@ -3,8 +3,6 @@ package io.sunaro.app.ui.home
 
 import io.sunaro.app.R
 import androidx.compose.ui.res.stringResource
-import io.sunaro.app.core.DeferralPermission
-import io.sunaro.app.core.device.MemorySchedule
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,8 +42,6 @@ internal fun FeatureList(
         ToolRow(SunaroIcons.Home, stringResource(R.string.item_world),
             if (nodes.isEmpty()) stringResource(R.string.house_discover)
             else stringResource(R.string.house_devices, nodes.size)) { onPanel(HomePanel.HOME) }
-        ToolRow(SunaroIcons.Waveform, stringResource(R.string.home_tools_device),
-            stringResource(R.string.home_tools_device_info)) { onPanel(HomePanel.DEVICE) }
         if (grouped) Text("个人空间", style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
         ToolRow(SunaroIcons.Note, stringResource(R.string.home_tools_notes),
@@ -65,14 +61,13 @@ internal fun FeatureList(
 }
 
 internal enum class HomePanel(val title: Int) {
-    TOOLS(R.string.home_tools_title), DEVICE(R.string.home_tools_device), HOME(R.string.item_world),
+    TOOLS(R.string.home_tools_title), HOME(R.string.item_world),
     MARKET(R.string.drawer_market), SAVED(R.string.house_saved), STUDIO(R.string.home_tools_studio)
 }
 
 @Composable
 internal fun HomeTools(
-    panel: HomePanel, dreamingEnabled: Boolean, permission: DeferralPermission,
-    setPermission: (Boolean) -> Unit, schedule: MemorySchedule,
+    panel: HomePanel,
     nodes: List<PhysicalNode>, discovery: DiscoveryState, onPanel: (HomePanel?) -> Unit,
     connect: () -> Unit, notebook: () -> Unit, gallery: () -> Unit,
     brief: () -> Unit, mail: () -> Unit,
@@ -96,7 +91,6 @@ internal fun HomeTools(
                 HomePanel.TOOLS -> {
                     FeatureList(nodes, onPanel, brief, mail, notebook, gallery, temporary, toggleTemporary, history)
                 }
-                HomePanel.DEVICE -> DeviceStatus(dreamingEnabled, permission, setPermission, schedule)
                 HomePanel.HOME -> {
                     val tap = rememberActionHaptic()
                     discovery.homeAssistantMessage()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }

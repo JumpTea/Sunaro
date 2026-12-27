@@ -64,8 +64,7 @@ class MimicBrain(private val label: (Int) -> String = { "" }) : BrainProvider {
 
         val greeting = OfflineGreeting.message(userText)
         val reply = if (greeting != null) {
-            label(greeting).ifEmpty { "我是%1\$s，现在用的是「%2\$s」形态。" }
-                .replace("%1\$s", CompanionName.TOKEN).replace("%2\$s", request.avatar.displayName)
+            label(greeting).ifEmpty { "你好，有什么可以帮你？" }
         } else composeReply(userText, mood, handoff != null)
         emit(BrainChunk.Token(reply))
         emit(BrainChunk.Done)

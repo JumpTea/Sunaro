@@ -28,10 +28,6 @@ internal fun HubSettings(state: HubView, hub: MobileHub) {
     if (config.paused) Section(stringResource(R.string.hub_paused))
     Group {
         Section(stringResource(R.string.hub_device))
-        PermissionRow(Scene.READING, state, hub)
-        HairlineDivider()
-        PermissionRow(Scene.AUDIO, state, hub)
-        HairlineDivider()
         PermissionRow(Scene.MEDIA, state, hub)
     }
     Group {
@@ -75,8 +71,7 @@ internal fun HubSettings(state: HubView, hub: MobileHub) {
 @Composable
 internal fun PermissionRow(scene: Scene, state: HubView, hub: MobileHub, enabled: Boolean = true) {
     val (label, details) = when (scene) {
-        Scene.READING -> R.string.hub_reading to R.string.hub_reading_detail
-        Scene.AUDIO -> R.string.hub_audio to R.string.hub_audio_detail
+        Scene.READING, Scene.AUDIO -> return
         Scene.INBOX -> R.string.hub_group to R.string.hub_group_detail
         Scene.PRIORITY -> R.string.hub_priority to R.string.hub_priority_detail
         Scene.CONTENT -> R.string.hub_content to R.string.hub_content_detail

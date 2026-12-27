@@ -11,6 +11,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import io.sunaro.app.core.brain.NativeProfile
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -22,10 +24,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.R
 import io.sunaro.app.core.brain.HomePersona
 import io.sunaro.app.ui.home.PersonalPortrait
-import io.sunaro.app.ui.onboarding.ModelButton
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.shell.selectPersona
 import io.sunaro.app.ui.theme.*
@@ -35,46 +37,21 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PersonaCards(vm: SunaroViewModel, current: HomePersona) {
-    val context = LocalContext.current
     val tap = rememberActionHaptic()
     val v = LocalSunaroVisuals.current
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    var target by rememberSaveable { mutableStateOf<HomePersona?>(null) }
-    fun save(who: HomePersona, source: Uri?) {
-        busy = true
-        failed = false
-        scope.launch {
-            try {
-                failed = !vm.portraits.choose(who, context.contentResolver, source)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                failed = true
-            } finally {
-                busy = false
-            }
-        }
-    }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        val who = target
-        target = null
-        if (uri != null && who != null) save(who, uri)
-    }
-    val labels = listOf(R.string.persona_solano, R.string.persona_native, R.string.persona_whale)
+    val choices = listOf(HomePersona.DEFAULT to R.string.persona_native, HomePersona.WHALE to R.string.persona_whale)
     val large = LocalDensity.current.fontScale > 1.35f
     FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm),
         verticalArrangement = Arrangement.spacedBy(SunaroSpace.sm), maxItemsInEachRow = if (large) 1 else 3) {
-        for (who in HomePersona.entries) {
+        for ((who, labelRes) in choices) {
             val chosen = who == current
-            val label = stringResource(labels[who.ordinal])
+            val label = if (who == HomePersona.DEFAULT && v.defaultAi.label != "AI") v.defaultAi.label
+                else stringResource(labelRes)
             val button = Modifier.weight(1f).clip(SunaroRadius.Lg)
                 .background(if (chosen) MaterialTheme.colorScheme.primaryContainer else v.materials.chrome)
-                .selectable(chosen, enabled = !busy, role = Role.RadioButton) {
+                .selectable(chosen, role = Role.RadioButton) {
                     if (!chosen) {
                         tap()
-                        failed = false
                         vm.selectPersona(who)
                     }
                 }.padding(SunaroSpace.sm)
@@ -92,27 +69,67 @@ internal fun PersonaCards(vm: SunaroViewModel, current: HomePersona) {
                         if (chosen) SunaroIcon(SunaroIcons.Check, null, Modifier.align(Alignment.TopEnd),
                             tint = lensAccent(), size = 15.dp)
                     }
-                    Text(label, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)
+                    Text(label, textAlign = TextAlign.Center, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
-        ModelButton(stringResource(R.string.portrait_select), SunaroIcons.Photo, primary = false, enabled = !busy) {
-            target = current
-            runCatching {
-                picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }.onFailure { target = null; failed = true }
-        }
-        if (current in v.portraits) {
-            ModelButton(stringResource(R.string.portrait_reset), SunaroIcons.Undo, primary = false, enabled = !busy) {
-                save(current, null)
+}
+
+@Composable
+internal fun PortraitOptions(vm: SunaroViewModel, current: HomePersona, profile: NativeProfile? = null) {
+    val context = LocalContext.current
+    val v = LocalSunaroVisuals.current
+    val scope = rememberCoroutineScope()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    var targetId by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var target by rememberSaveable { mutableStateOf<HomePersona?>(null) }
+    fun save(who: HomePersona, id: String, source: Uri?) {
+        busy = true
+        failed = false
+        scope.launch {
+            try {
+                failed = if (who == HomePersona.CARD || who == HomePersona.NATIVE) {
+                    !kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val photo = source?.let { io.sunaro.app.core.brain.Portraits.cardImage(context.contentResolver, it) }.orEmpty()
+                        if (who == HomePersona.CARD) {
+                            val card = vm.core.cards.find(id) ?: return@withContext false
+                            vm.core.cards.change(card, thumbnail = photo)
+                        } else {
+                            val book = vm.core.nativeProfiles.book.value ?: return@withContext false
+                            vm.core.nativeProfiles.update(book) { it.portrait(id, photo) }
+                        }
+                    }
+                } else !vm.portraits.choose(who, context.contentResolver, source)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            } finally {
+                busy = false
             }
         }
     }
-    Text(stringResource(when {
-        busy -> R.string.portrait_loading
-        failed -> R.string.portrait_failed
-        else -> R.string.portrait_local
-    }), style = MaterialTheme.typography.bodySmall, color = if (failed) MaterialTheme.colorScheme.error else lensSecondary())
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val who = target
+        target = null
+        if (uri != null && who != null) save(who, targetId, uri)
+    }
+    val id = profile?.id ?: settings.cardId
+    TextButton(onClick = {
+        targetId = id
+        target = current
+        runCatching {
+            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }.onFailure { target = null; failed = true }
+    }, enabled = !busy) { Text(stringResource(R.string.portrait_select)) }
+    if (profile?.thumbnail?.isNotEmpty() ?: (current in v.portraits)) {
+        TextButton(onClick = { save(current, id, null) }, enabled = !busy) {
+            Text(stringResource(R.string.portrait_reset))
+        }
+    }
+    if (busy || failed) Text(stringResource(if (failed) R.string.portrait_failed else R.string.portrait_loading),
+        style = MaterialTheme.typography.bodySmall, color = if (failed) MaterialTheme.colorScheme.error else lensSecondary())
 }

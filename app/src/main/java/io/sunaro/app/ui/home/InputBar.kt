@@ -250,7 +250,7 @@ internal fun InputBar(
             return@Row
         }
 
-        val name = LocalSunaroVisuals.current.companionName
+        val name = LocalSunaroVisuals.current.chatLabel
         val placeholderText = when {
             attachment -> "想了解这个附件的什么？"
             temporary -> stringResource(R.string.home_temporary_hint)

@@ -1,8 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.hub
 
-import io.sunaro.app.core.bus.Signal
-import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.core.digest.InfoItem
 import io.sunaro.app.core.digest.InfoSourceKind
 import kotlinx.coroutines.awaitCancellation
@@ -22,11 +20,10 @@ class HubContinuityTest {
         hub.posted(row, null, text)
     }
 
-    @Test fun supersedingAnInFlightTaskDoesNotDiscardOtherNoticesOrHardwareEvents() = runTest {
+    @Test fun supersedingAnInFlightTaskDoesNotDiscardOtherNotices() = runTest {
         with(HubHarness(this, folder.root)) {
-            prepare(Scene.INBOX, Scene.CONTENT, Scene.PRIORITY, Scene.AUDIO)
+            prepare(Scene.INBOX, Scene.CONTENT, Scene.PRIORITY)
             hub.cloud(target)
-            audio(true)
             classify = { awaitCancellation() }
             notice("明天 14:00 会议", key = "one")
             tick(HubQueue.MERGE_MS)
@@ -34,11 +31,9 @@ class HubContinuityTest {
             tick(3)
             post("one", now - 1, "改到明天 16:00")
             post("two", now, "请核对材料")
-            hub.signal(Signal(Topics.HW_AUDIO_ROUTE, mapOf("connected" to 0.0),
-                mapOf("kind" to "bt_audio"), now))
             tick(1)
             assertEquals(2, state.brief.total)
-            assertEquals(listOf(0), device.applied)
+            assertTrue(device.applied.isEmpty())
             classify = { batch -> batch.map { Cue(Hint.TASK, 7) } }
             tick(HubQueue.MERGE_MS)
             assertEquals(listOf("改到明天 16:00", "请核对材料"), batches.last().map { it.body })
@@ -73,13 +68,14 @@ class HubContinuityTest {
         }
     }
 
-    @Test fun quietStateTimesOutEvenWhenTheSensorStopsSending() = runTest {
+    @Test fun quietStateOnlyUsesGrantedCalendarAndStopsOnRevocation() = runTest {
         with(HubHarness(this, folder.root)) {
             prepare(Scene.INBOX)
             notice("午后阅读")
-            emit(Topics.HW_BATTERY, mapOf("level" to 19.0, "charging" to 0.0))
+            assertEquals(0, state.brief.folded)
+            busyCalendar()
             assertEquals(1, state.brief.folded)
-            tick(HubReflex.POWER_TTL + 1)
+            assertTrue(hub.configure(Scene.CALENDAR, false))
             assertEquals(0, state.brief.folded)
         }
     }
@@ -166,24 +162,23 @@ class HubContinuityTest {
 
     @Test fun expiredVolumeAndCompetingRulesKeepTheMediaSilent() = runTest {
         with(HubHarness(this, folder.root)) {
-            prepare(Scene.AUDIO)
-            audio(true); audio(false)
-            val first = state.config.muted!!
+            prepare()
+            val first = legacyMute()
             tick(AudioUndo.RESTORE_WINDOW + 1)
             assertNull(state.config.muted)
             assertFalse(hub.restore(first))
             device.media = device.media.copy(level = 5)
-            audio(true); audio(false)
+            legacyMute()
             device.conflict = true
             assertFalse(hub.restore(state.config.muted!!))
-            assertEquals(listOf(0, 0), device.applied)
+            assertTrue(device.applied.isEmpty())
         }
     }
 
     @Test fun foldedNoticesAreAvailableForManualReviewWithoutChangingTheDecision() = runTest {
         with(HubHarness(this, folder.root)) {
             prepare(Scene.INBOX, Scene.CONTENT, Scene.PRIORITY)
-            sense(down = true)
+            busyCalendar()
             notice("周末见")
             notice("明天 18:30 开会")
             val card = state.brief.deferred.single()
@@ -191,7 +186,7 @@ class HubContinuityTest {
             assertTrue(hub.handled(card.token))
             assertEquals(0, state.brief.folded)
             assertTrue(hub.undoHandled(card.token))
-            assertEquals(Quiet.FACE_DOWN, state.brief.quiet)
+            assertEquals(Quiet.BUSY, state.brief.quiet)
             assertEquals(1, state.brief.folded)
             assertTrue(state.brief.cards.single().priority)
         }

@@ -27,9 +27,32 @@ data class RuleBookState(
  */
 class RuleBook(private val store: JsonStore) {
 
+    private fun RuleBookState.withoutRetiredTriggers(): RuleBookState {
+        fun ReflexRule.retired() = topic.startsWith("hw.")
+        if (rules.none { it.retired() } && snapshots.none { it.rules.any { rule -> rule.retired() } } &&
+            proposals.none { it.patches.any { patch -> patch.rule?.retired() == true } }) return this
+        val kept = rules.filterNot { it.retired() }
+        val removedIds = (rules + snapshots.flatMap { it.rules }).filter { it.retired() }
+            .map { it.id }.toSet() - kept.map { it.id }.toSet()
+        return copy(
+            rules = kept,
+            proposals = proposals.filterNot { proposal ->
+                proposal.patches.any { it.rule?.retired() == true || it.ruleId in removedIds }
+            },
+            snapshots = snapshots.mapNotNull { snapshot ->
+                val safe = snapshot.rules.filterNot { it.retired() }
+                if (safe.isEmpty() && snapshot.rules.isNotEmpty()) null else snapshot.copy(rules = safe)
+            }
+        )
+    }
+
     private val lock = Any()
     private val _state = MutableStateFlow(
-        store.readOrDefault(STORE_NAME, RuleBookState.serializer()) { RuleBookState() }
+        store.readOrDefault(STORE_NAME, RuleBookState.serializer()) { RuleBookState() }.let { saved ->
+            saved.withoutRetiredTriggers().also { clean ->
+                if (clean != saved) store.write(STORE_NAME, RuleBookState.serializer(), clean)
+            }
+        }
     )
     val state: StateFlow<RuleBookState> = _state.asStateFlow()
 
@@ -38,7 +61,8 @@ class RuleBook(private val store: JsonStore) {
     fun seedIfEmpty(factoryRules: List<ReflexRule>): Unit = synchronized(lock) {
         val current = _state.value
         if (current.seeded || factoryRules.isEmpty()) return
-        val uniqueRules = factoryRules.distinctBy { it.id }
+        val uniqueRules = factoryRules.filterNot { it.topic.startsWith("hw.") }.distinctBy { it.id }
+        if (uniqueRules.isEmpty()) return
         val snapshot = RuleSnapshot(
             version = 1,
             rules = uniqueRules,
@@ -192,7 +216,8 @@ class RuleBook(private val store: JsonStore) {
                     val matchesOperation = if (patch.op == PatchOp.ADD) prior == null
                         else prior != null && prior.state == rule.state
                     matchesOperation && rule.id == patch.ruleId && rule.actions.isNotEmpty() &&
-                        rule.cooldownMs >= 0 && rule.topic.isNotBlank() && rule.condition.threshold.isFinite() &&
+                        rule.cooldownMs >= 0 && rule.topic.isNotBlank() && !rule.topic.startsWith("hw.") &&
+                        rule.condition.threshold.isFinite() &&
                         rule.condition.key.isNotBlank() && rule.condition.key.none { it.isISOControl() } &&
                         rule.actions.all { validL1Target(it.target) && validVerb(it.verb) }
                 }

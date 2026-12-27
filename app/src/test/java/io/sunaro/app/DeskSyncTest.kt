@@ -136,7 +136,7 @@ class DeskSyncTest {
         val old = LocalDigestComposer.compose(listOf(row("old")))
         val live = MutableStateFlow(old)
         val mode = MutableStateFlow(BrainMode.MIMIC)
-        desk.start(backgroundScope, MutableStateFlow(emptyMap()), MutableStateFlow(Mood.CALM), mode, live, MutableStateFlow(0))
+        desk.start(backgroundScope, MutableStateFlow(Mood.CALM), mode, live, MutableStateFlow(0))
         runCurrent()
         assertEquals(old.bullets, events.single().digestBullets)
         mode.value = BrainMode.CLOUD
@@ -145,7 +145,7 @@ class DeskSyncTest {
         live.value = LocalDigestComposer.compose(emptyList())
         runCurrent()
         assertEquals(live.value.bullets, events.last().digestBullets)
-        desk.publishCurrent(emptyMap(), Mood.CALM, mode.value, old, 0)
+        desk.publishCurrent(Mood.CALM, mode.value, old, 0)
         advanceTimeBy(2000)
         assertTrue(events.drop(1).all { it.digestBullets == live.value.bullets })
         assertEquals(live.value.headline, DeskStateHolder(store, emptyList()).snapshot.value.digestHeadline)

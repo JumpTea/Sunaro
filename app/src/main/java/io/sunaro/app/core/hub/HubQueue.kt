@@ -41,7 +41,7 @@ internal class HubQueue(private val hub: MobileHub) {
     fun prune() {
         waiting.removeAll { hub.inbox.entry(it) == null }
         if (active.any { hub.inbox.entry(it) == null }) {
-            // Only the outgoing request is stale. Local hardware and other notices remain current.
+            // Only the outgoing request is stale. Other local notices remain current.
             generation++
             job?.cancel()
             job = null

@@ -10,27 +10,15 @@ import io.sunaro.app.appearance.BackgroundConfig
 import io.sunaro.app.appearance.BackgroundKind
 import io.sunaro.app.appearance.ColorMath
 import io.sunaro.app.appearance.GlowPosition
-import io.sunaro.app.appearance.IntroLabels
-import io.sunaro.app.appearance.IntroPanelConfig
 import io.sunaro.app.appearance.MicroFxConfig
 import io.sunaro.app.appearance.OfficialPresets
-import io.sunaro.app.appearance.OfficialSplashCaptions
 import io.sunaro.app.appearance.PaletteOverride
 import io.sunaro.app.appearance.ShapeSpec
-import io.sunaro.app.appearance.SilhouetteRim
-import io.sunaro.app.appearance.SplashConfig
-import io.sunaro.app.appearance.SplashStyle
-import io.sunaro.app.appearance.SpiritLook
-import io.sunaro.app.appearance.SpiritMotion
-import io.sunaro.app.appearance.SpiritStyle
 import io.sunaro.app.appearance.ThemeMode
 import io.sunaro.app.appearance.ThemePalette
 import io.sunaro.app.appearance.ThemePreset
 import io.sunaro.app.appearance.forSharing
 import io.sunaro.app.appearance.validated
-import io.sunaro.app.appearance.withLocalAssets
-import io.sunaro.app.core.brain.Ring
-import io.sunaro.app.core.brain.WindSpirit as CoreWindSpirit
 import io.sunaro.app.core.store.CoreJson
 import io.sunaro.app.core.store.CorePrettyJson
 import io.sunaro.app.core.store.JsonStore
@@ -408,114 +396,7 @@ class Fuzz_T05_AppearanceColorMath_Test {
         val failures = mutableListOf<String>()
 
         repeat(300) { iter ->
-            val customAsset = rand.nextWeirdString(40).ifBlank { "../asset" }
-            val customAudio = rand.nextWeirdString(40)
-            val importedLines = when (rand.nextInt(4)) {
-                0 -> OfficialSplashCaptions.CLASSIC_EN
-                1 -> OfficialSplashCaptions.COMPANION_ZH
-                2 -> emptyList()
-                else -> List(rand.nextInt(1, 4)) { rand.nextWeirdString(30) }
-            }
-            val localLines = when (rand.nextInt(4)) {
-                0 -> OfficialSplashCaptions.CLASSIC_EN
-                1 -> OfficialSplashCaptions.COMPANION_ZH
-                2 -> emptyList()
-                else -> List(rand.nextInt(1, 4)) { rand.nextWeirdString(30) }
-            }
-            val localOfficial = localLines == OfficialSplashCaptions.CLASSIC_EN ||
-                localLines == OfficialSplashCaptions.COMPANION_ZH
-            val importedOfficial = importedLines == OfficialSplashCaptions.CLASSIC_EN ||
-                importedLines == OfficialSplashCaptions.COMPANION_ZH
-            val localHasAudio = rand.nextBoolean()
-            val local = SplashConfig(
-                enabled = rand.nextBoolean(),
-                style = SplashStyle.entries[rand.nextInt(SplashStyle.entries.size)],
-                lines = localLines,
-                silhouetteHex = if (rand.nextBoolean()) "#" + rand.nextHexDigits(8) else rand.nextWeirdString(12),
-                rim = SilhouetteRim.entries[rand.nextInt(SilhouetteRim.entries.size)],
-                customAssetUri = if (rand.nextBoolean()) customAsset else null,
-                soundEnabled = rand.nextBoolean(),
-                soundVolume = rand.nextFloat(), // healthy recipient value in [0,1)
-                customAudioUri = if (localHasAudio) customAudio.ifBlank { "content://local/audio" } else null,
-                durationMs = listOf(Long.MIN_VALUE, Long.MAX_VALUE, -1L, 0L, 1799L, 1800L, 9001L, rand.nextLong())[rand.nextInt(8)],
-                tapToSkip = rand.nextBoolean()
-            )
-            val importedVolume = when (rand.nextInt(6)) {
-                0 -> Float.NaN
-                1 -> Float.POSITIVE_INFINITY
-                2 -> Float.NEGATIVE_INFINITY
-                3 -> -0.5f
-                4 -> 1.5f
-                else -> rand.nextFloat() * 2f - 0.5f
-            }
-            val importedDuration = listOf(
-                Long.MIN_VALUE, Long.MAX_VALUE, -1L, 0L, 1799L, 1800L, 9001L, rand.nextLong()
-            )[rand.nextInt(8)]
-            val importedAsset = if (rand.nextBoolean()) "../../imported" else "file:///secret/asset"
-            val importedAudio = "file:///secret/audio"
-            val imported = SplashConfig(
-                enabled = rand.nextBoolean(),
-                style = SplashStyle.entries[rand.nextInt(SplashStyle.entries.size)],
-                lines = importedLines,
-                silhouetteHex = if (rand.nextBoolean()) "#" + rand.nextHexDigits(6) else rand.nextWeirdString(10),
-                rim = SilhouetteRim.entries[rand.nextInt(SilhouetteRim.entries.size)],
-                customAssetUri = importedAsset,
-                soundEnabled = rand.nextBoolean(),
-                soundVolume = importedVolume,
-                customAudioUri = importedAudio,
-                durationMs = importedDuration,
-                tapToSkip = rand.nextBoolean()
-            )
-
             try {
-                val out = imported.withLocalAssets(local)
-                if (out.customAssetUri != local.customAssetUri) {
-                    recordFailure(failures, "iter=$iter asset uri leaked: ${out.customAssetUri}")
-                }
-                if (out.customAudioUri != local.customAudioUri) {
-                    recordFailure(failures, "iter=$iter audio uri leaked: ${out.customAudioUri}")
-                }
-                val expectedSil = if (ColorMath.isValidHex(imported.silhouetteHex)) imported.silhouetteHex else local.silhouetteHex
-                if (out.silhouetteHex != expectedSil) {
-                    recordFailure(failures, "iter=$iter silhouette expected=$expectedSil got=${out.silhouetteHex}")
-                }
-                if (out.durationMs !in 1_800L..9_000L) {
-                    recordFailure(failures, "iter=$iter duration not clamped: ${out.durationMs}")
-                }
-                if (local.customAudioUri == null) {
-                    if (!out.soundVolume.isFinite() || out.soundVolume !in 0f..1f) {
-                        recordFailure(
-                            failures,
-                            "iter=$iter soundVolume not sanitized: imported=$importedVolume -> out=${out.soundVolume}"
-                        )
-                    }
-                } else if (out.soundVolume != local.soundVolume) {
-                    recordFailure(failures, "iter=$iter local audio volume overwritten: ${out.soundVolume}")
-                }
-                val expectedLines = if (localOfficial && importedOfficial) importedLines else localLines
-                if (out.lines != expectedLines) {
-                    recordFailure(failures, "iter=$iter lines rule broken: out=${out.lines.size} expected=${expectedLines.size}")
-                }
-                val expectedSoundEnabled = if (local.customAudioUri == null) imported.soundEnabled else local.soundEnabled
-                if (out.soundEnabled != expectedSoundEnabled) {
-                    recordFailure(failures, "iter=$iter soundEnabled expected=$expectedSoundEnabled got=${out.soundEnabled}")
-                }
-                if (out.enabled != imported.enabled || out.style != imported.style || out.rim != imported.rim ||
-                    out.tapToSkip != imported.tapToSkip
-                ) {
-                    recordFailure(failures, "iter=$iter non-local styling field was not copied from imported config")
-                }
-            } catch (t: Throwable) {
-                recordFailure(failures, "iter=$iter withLocalAssets threw ${t::class.simpleName}: ${t.message}")
-            }
-
-            try {
-                val introLabels = IntroLabels(
-                    brand = rand.nextWeirdString(20),
-                    status = rand.nextWeirdString(20),
-                    action = rand.nextWeirdString(20),
-                    sequence = List(rand.nextInt(0, 4)) { rand.nextWeirdString(12) }
-                )
                 val original = AppearanceConfig(
                     onboardingCompleted = true,
                     activePresetId = if (iter % 3 == 0) OfficialPresets.ID_HOLO_RAIN else "custom." + rand.nextWeirdString(20),
@@ -524,16 +405,7 @@ class Fuzz_T05_AppearanceColorMath_Test {
                         accent = rand.nextHexish(),
                         background = rand.nextHexish()
                     ),
-                    splash = imported.copy(
-                        customAssetUri = "content://local/secret",
-                        customAudioUri = "file:///secret/" + rand.nextWeirdString(12),
-                        lines = importedLines
-                    ),
-                    intro = IntroPanelConfig(
-                        enabled = rand.nextBoolean(),
-                        holdMs = rand.nextLong(),
-                        labels = introLabels
-                    ),
+                    playMeetOnLaunch = true,
                     background = BackgroundConfig(
                         kind = BackgroundKind.entries[rand.nextInt(BackgroundKind.entries.size)],
                         imageUri = "content://secret/img/" + rand.nextWeirdString(12),
@@ -550,28 +422,12 @@ class Fuzz_T05_AppearanceColorMath_Test {
                         glowPosition = GlowPosition.entries[rand.nextInt(GlowPosition.entries.size)]
                     ),
                     avatarPickerDiscovered = true,
-                    ring = if (rand.nextBoolean()) Ring.entries[rand.nextInt(Ring.entries.size)] else null,
-                    spirit = CoreWindSpirit.entries[rand.nextInt(CoreWindSpirit.entries.size)],
-                    spiritStyles = mapOf(
-                        CoreWindSpirit.SOLANO to SpiritStyle(
-                            SpiritLook.entries[rand.nextInt(SpiritLook.entries.size)],
-                            SpiritMotion.entries[rand.nextInt(SpiritMotion.entries.size)]
-                        )
-                    )
                 )
                 val shared = original.forSharing()
                 if (shared.onboardingCompleted) recordFailure(failures, "iter=$iter forSharing leaked onboardingCompleted")
                 if (shared.avatarPickerDiscovered) recordFailure(failures, "iter=$iter forSharing leaked avatarPickerDiscovered")
-                if (shared.splash.customAssetUri != null || shared.splash.customAudioUri != null) {
-                    recordFailure(failures, "iter=$iter forSharing leaked local media URI")
-                }
-                if (shared.splash.lines != OfficialSplashCaptions.CLASSIC_EN &&
-                    shared.splash.lines != OfficialSplashCaptions.COMPANION_ZH
-                ) {
-                    recordFailure(failures, "iter=$iter forSharing leaked edited captions")
-                }
-                if (shared.intro.labels != IntroLabels()) {
-                    recordFailure(failures, "iter=$iter forSharing leaked intro labels")
+                if (shared.playMeetOnLaunch) {
+                    recordFailure(failures, "iter=$iter forSharing enabled launch animation")
                 }
                 if (shared.background != BackgroundConfig(dim = original.background.dim)) {
                     recordFailure(failures, "iter=$iter forSharing leaked background kind/uri")
@@ -584,7 +440,7 @@ class Fuzz_T05_AppearanceColorMath_Test {
                 ) {
                     recordFailure(failures, "iter=$iter forSharing lost theme selection/override")
                 }
-                if (original.splash.customAssetUri == null || original.intro.labels != introLabels) {
+                if (original.background.imageUri == null || !original.playMeetOnLaunch) {
                     recordFailure(failures, "iter=$iter forSharing mutated the original config")
                 }
             } catch (t: Throwable) {
@@ -640,6 +496,7 @@ class Fuzz_T05_AppearanceColorMath_Test {
         val ids = OfficialPresets.all.map { it.id }
         if (ids.size != ids.toSet().size) recordFailure(failures, "duplicate official preset ids: $ids")
         val expectedIds = setOf(
+            OfficialPresets.ID_INK,
             OfficialPresets.ID_DUSK,
             OfficialPresets.ID_DUSK_DAYLIGHT,
             OfficialPresets.ID_HOLO_RAIN,
@@ -701,29 +558,7 @@ class Fuzz_T05_AppearanceColorMath_Test {
                     accent = sanitizeSurrogates(rand.nextHexish()),
                     background = sanitizeSurrogates(rand.nextHexish())
                 ),
-                splash = SplashConfig(
-                    enabled = rand.nextBoolean(),
-                    style = SplashStyle.entries[rand.nextInt(SplashStyle.entries.size)],
-                    lines = List(rand.nextInt(0, 5)) { sanitizeSurrogates(rand.nextWeirdString(30)) },
-                    silhouetteHex = sanitizeSurrogates(rand.nextHexish()),
-                    rim = SilhouetteRim.entries[rand.nextInt(SilhouetteRim.entries.size)],
-                    customAssetUri = sanitizeSurrogates(rand.nextWeirdString(20)).ifBlank { null },
-                    soundEnabled = rand.nextBoolean(),
-                    soundVolume = rand.nextFloat(),
-                    customAudioUri = sanitizeSurrogates(rand.nextWeirdString(20)).ifBlank { null },
-                    durationMs = rand.nextLong(),
-                    tapToSkip = rand.nextBoolean()
-                ),
-                intro = IntroPanelConfig(
-                    enabled = rand.nextBoolean(),
-                    holdMs = rand.nextLong(),
-                    labels = IntroLabels(
-                        brand = sanitizeSurrogates(rand.nextWeirdString(12)),
-                        status = sanitizeSurrogates(rand.nextWeirdString(12)),
-                        action = sanitizeSurrogates(rand.nextWeirdString(12)),
-                        sequence = List(rand.nextInt(0, 5)) { sanitizeSurrogates(rand.nextWeirdString(10)) }
-                    )
-                ),
+                playMeetOnLaunch = rand.nextBoolean(),
                 background = BackgroundConfig(
                     kind = BackgroundKind.entries[rand.nextInt(BackgroundKind.entries.size)],
                     imageUri = sanitizeSurrogates(rand.nextWeirdString(25)).ifBlank { null },
@@ -740,18 +575,6 @@ class Fuzz_T05_AppearanceColorMath_Test {
                     glowPosition = GlowPosition.entries[rand.nextInt(GlowPosition.entries.size)]
                 ),
                 avatarPickerDiscovered = rand.nextBoolean(),
-                ring = if (rand.nextBoolean()) Ring.entries[rand.nextInt(Ring.entries.size)] else null,
-                spirit = CoreWindSpirit.entries[rand.nextInt(CoreWindSpirit.entries.size)],
-                spiritStyles = mapOf(
-                    CoreWindSpirit.SOLANO to SpiritStyle(
-                        SpiritLook.entries[rand.nextInt(SpiritLook.entries.size)],
-                        SpiritMotion.entries[rand.nextInt(SpiritMotion.entries.size)]
-                    ),
-                    CoreWindSpirit.REFOLO to SpiritStyle(
-                        SpiritLook.entries[rand.nextInt(SpiritLook.entries.size)],
-                        SpiritMotion.entries[rand.nextInt(SpiritMotion.entries.size)]
-                    )
-                )
             )
             try {
                 val json = CoreJson.encodeToString(AppearanceConfig.serializer(), cfg)
@@ -989,22 +812,13 @@ class Fuzz_T05_AppearanceColorMath_Test {
                 if (!c.microFx.glowSpeed.isFinite() || c.microFx.glowSpeed !in 0.4f..2f) {
                     recordFailure(failures, "iter=$iter microFx.glowSpeed not sanitized: ${c.microFx.glowSpeed}")
                 }
-                if (!c.splash.soundVolume.isFinite() || c.splash.soundVolume !in 0f..1f) {
-                    recordFailure(failures, "iter=$iter splash.soundVolume not sanitized: ${c.splash.soundVolume}")
-                }
-                if (c.splash.durationMs !in 1_800L..9_000L) {
-                    recordFailure(failures, "iter=$iter splash.durationMs not clamped: ${c.splash.durationMs}")
-                }
-                if (!ColorMath.isValidHex(c.splash.silhouetteHex)) {
-                    recordFailure(failures, "iter=$iter splash.silhouetteHex invalid: '${c.splash.silhouetteHex}'")
-                }
+                    if (c.playMeetOnLaunch != before.playMeetOnLaunch || c.meetHintShown != before.meetHintShown) {
+                        recordFailure(failures, "iter=$iter import changed local opening preferences")
+                    }
                 listOf(c.paletteOverride.primary, c.paletteOverride.accent, c.paletteOverride.background).forEach { v ->
                     if (v != null && !ColorMath.isValidHex(v)) {
                         recordFailure(failures, "iter=$iter paletteOverride not sanitized: '$v'")
                     }
-                }
-                if (c.intro.holdMs < 0L) {
-                    recordFailure(failures, "iter=$iter imported negative intro.holdMs=${c.intro.holdMs} raw='${jsonLog(raw)}'")
                 }
                 if (expectedPresetId != null) {
                     if (c.activePresetId != expectedPresetId) {
@@ -1107,17 +921,7 @@ class Fuzz_T05_AppearanceColorMath_Test {
                         accent = null,
                         background = "#" + rand.nextHexDigits(8)
                     ),
-                    splash = SplashConfig(
-                        lines = listOf("private caption $iter"),
-                        customAssetUri = "content://local/asset",
-                        customAudioUri = "file:///local/audio",
-                        soundVolume = 0.4f,
-                        durationMs = 5200L,
-                        silhouetteHex = "#123456"
-                    ),
-                    intro = IntroPanelConfig(
-                        labels = IntroLabels(brand = "MyBrand", status = "s", action = "a", sequence = listOf("x"))
-                    ),
+                    playMeetOnLaunch = true,
                     background = BackgroundConfig(
                         kind = BackgroundKind.LOCAL_IMAGE,
                         imageUri = "content://local/img",
@@ -1157,10 +961,10 @@ class Fuzz_T05_AppearanceColorMath_Test {
                 if (pkg.config?.onboardingCompleted != false) {
                     recordFailure(failures, "iter=$iter exported config leaked onboardingCompleted")
                 }
-                if (pkg.config?.splash?.customAssetUri != null || pkg.config?.splash?.customAudioUri != null) {
-                    recordFailure(failures, "iter=$iter exported config contains local URI")
-                }
+                    if (pkg.config?.playMeetOnLaunch == true) recordFailure(failures, "iter=$iter exported launch opt-in")
                 val recipient = AppearanceRepository(JsonStore(dir2))
+                recipient.update { it.copy(playMeetOnLaunch = iter % 2 == 0, meetHintShown = iter % 3 == 0) }
+                val local = recipient.config.value
                 val res = recipient.importPackage(exported)
                 if (res.isFailure) {
                     recordFailure(
@@ -1169,15 +973,11 @@ class Fuzz_T05_AppearanceColorMath_Test {
                     )
                 } else {
                     val imported = recipient.config.value
-                    if (imported.splash.customAssetUri != null || imported.splash.customAudioUri != null) {
-                        recordFailure(failures, "iter=$iter imported config opened foreign local URI")
-                    }
                     if (imported.background.kind != BackgroundKind.AMBIENT || imported.background.imageUri != null) {
                         recordFailure(failures, "iter=$iter imported config kept foreign background asset")
                     }
-                    if (imported.intro.labels != IntroLabels()) {
-                        recordFailure(failures, "iter=$iter imported config overwrote recipient labels")
-                    }
+                        if (imported.playMeetOnLaunch != local.playMeetOnLaunch || imported.meetHintShown != local.meetHintShown)
+                        recordFailure(failures, "iter=$iter imported foreign opening preferences")
                 }
             }
 
@@ -1240,10 +1040,7 @@ class Fuzz_T05_AppearanceColorMath_Test {
                             background = "#" + rand.nextHexDigits(6)
                         ),
                         background = BackgroundConfig(dim = (iter % 80) / 100f),
-                        splash = SplashConfig(
-                            soundVolume = rand.nextFloat(),
-                            durationMs = 2000L + iter * 10L
-                        ),
+                        playMeetOnLaunch = true,
                         microFx = MicroFxConfig(intensity = 0.2f + (iter % 100) / 100f)
                     )
                 )

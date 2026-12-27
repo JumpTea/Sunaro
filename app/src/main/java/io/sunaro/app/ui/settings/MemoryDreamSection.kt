@@ -38,8 +38,6 @@ import io.sunaro.app.ui.shell.removeMemoryFact
 import io.sunaro.app.ui.shell.removeMemoryRoutine
 import io.sunaro.app.ui.shell.removeMemoryTrait
 import io.sunaro.app.ui.shell.setDreamingEnabled
-import io.sunaro.app.ui.shell.setMemoryDeferral
-import io.sunaro.app.core.DeferralPermission
 import io.sunaro.app.ui.shell.triggerDreamNow
 import io.sunaro.app.ui.theme.LocalSunaroVisuals
 import io.sunaro.app.ui.theme.SunaroIcon
@@ -74,13 +72,6 @@ fun MemoryDreamSection(vm: SunaroViewModel) {
                 subtitle = stringResource(R.string.toggle_dreaming_subtitle),
                 checked = settings.dreamingEnabled,
                 onCheckedChange = vm::setDreamingEnabled
-            )
-            PreferenceToggle(
-                icon = SunaroIcons.Device,
-                label = stringResource(R.string.preference_memory_defer),
-                subtitle = stringResource(R.string.preference_memory_defer_hint),
-                checked = settings.memoryDeferral == DeferralPermission.ALLOWED,
-                onCheckedChange = vm::setMemoryDeferral
             )
         }
 

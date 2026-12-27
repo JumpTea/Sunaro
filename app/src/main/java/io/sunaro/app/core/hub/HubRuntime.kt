@@ -32,7 +32,6 @@ internal fun EmanatorCore.buildMobileHub(context: Context): MobileHub {
         },
         weights = { tuner.state.value.pkgImportance },
         model = HubCloudClient(config, key),
-        battery = { bus.latestFor(Topics.HW_BATTERY) },
         elapsed = SystemClock::elapsedRealtime,
         details = HubDetails(infoBuffer::markHandled) { draft ->
             (actuators.get("l1.schedule") as? io.sunaro.app.core.actuator.CalendarAlarmActuator)
@@ -45,7 +44,6 @@ internal fun EmanatorCore.buildMobileHub(context: Context): MobileHub {
 
 internal suspend fun EmanatorCore.startMobileHub() {
     mobileHub.load()
-    reflex.onDeviceSignal = mobileHub::signal
     mobileHub.watchContext()
     scope.launch(Dispatchers.IO) {
         infoBuffer.itemsFlow.collect {

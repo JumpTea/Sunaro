@@ -3,7 +3,6 @@ package io.sunaro.app.fuzz
 
 import io.sunaro.app.core.AccessOptions
 import io.sunaro.app.core.CoreSettings
-import io.sunaro.app.core.DeferralPermission
 import io.sunaro.app.core.agent.AgentRegistry
 import io.sunaro.app.core.agent.AgentTask
 import io.sunaro.app.core.agent.AgentTaskKind
@@ -13,16 +12,11 @@ import io.sunaro.app.core.agent.HandoffClassifier
 import io.sunaro.app.core.agent.HandoffResult
 import io.sunaro.app.core.brain.BrainMode
 import io.sunaro.app.core.brain.Mood
-import io.sunaro.app.core.bus.Signal
-import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.core.desk.DeskSnapshot
 import io.sunaro.app.core.desk.DeskStateHolder
 import io.sunaro.app.core.desk.SurfacePublisher
-import io.sunaro.app.core.device.DeviceState
 import io.sunaro.app.core.device.MemorySchedule
 import io.sunaro.app.core.device.ScheduleResult
-import io.sunaro.app.core.device.requestsDeviceStatus
-import io.sunaro.app.core.device.shouldDeferMemory
 import io.sunaro.app.core.digest.Digest
 import io.sunaro.app.core.evolution.DreamRecord
 import io.sunaro.app.core.store.CoreJson
@@ -844,7 +838,7 @@ class Fuzz_T03_CoreSyncAgentDevice_Test {
     }
 
     @Test
-    fun fuzzExternalAgentDeviceStateAndStatus() {
+    fun fuzzExternalAgentClassificationAndRegistry() {
         val rng = Random(0x5307)
         val failures = mutableListOf<String>()
         fun fail(message: String) {
@@ -857,12 +851,6 @@ class Fuzz_T03_CoreSyncAgentDevice_Test {
             "编译", "脚本", "服务器ssh", "😀", "مرحبا", "\uD800", "\uDFFF", "x".repeat(200)
         )
         val createdAtCases = listOf(0L, 1L, -1L, Long.MIN_VALUE, Long.MAX_VALUE, System.currentTimeMillis())
-        val intCases = listOf<Int?>(null, Int.MIN_VALUE, -1, 0, 1, 2, 3, 6, 20, 21, 100, Int.MAX_VALUE)
-        val boolCases = listOf<Boolean?>(null, true, false)
-        val longCases = listOf<Long?>(
-            null, Long.MIN_VALUE, -1L, 0L, 1L, 1024L * 1024 * 1024 - 1,
-            1024L * 1024 * 1024, Long.MAX_VALUE
-        )
         val registry = AgentRegistry()
 
         for (i in 0 until 400) {
@@ -901,73 +889,11 @@ class Fuzz_T03_CoreSyncAgentDevice_Test {
             }
             registry.register(StubBridge(bridgeId))
             if (registry.get(bridgeId) !is StubBridge) fail("AgentRegistry lost bridge '$bridgeId' at round $i")
-
-            val state = DeviceState(
-                percent = rng.pick(intCases),
-                plugged = rng.pick(boolCases),
-                saver = rng.pick(boolCases),
-                thermal = rng.pick(intCases),
-                memoryPressure = rng.pick(boolCases),
-                availableMemory = rng.pick(longCases),
-                storageFree = rng.pick(longCases)
-            )
-            val reasonsOutcome = runCatching { state.reasons }
-            val adviceOutcome = runCatching { state.advice }
-            if (reasonsOutcome.isFailure || adviceOutcome.isFailure) {
-                fail("DeviceState reasons/advice threw at round $i: ${reasonsOutcome.exceptionOrNull() ?: adviceOutcome.exceptionOrNull()}")
-            } else {
-                val reasons = reasonsOutcome.getOrThrow()
-                val advice = adviceOutcome.getOrThrow()
-                val defaultAdvice = "已读取的指标中没有发现需要暂缓的情况。"
-                if (reasons.isEmpty() && advice != defaultAdvice) {
-                    fail("DeviceState empty reasons returned non-default advice at round $i: $advice")
-                }
-                if (reasons.isNotEmpty() && advice == defaultAdvice) {
-                    fail("DeviceState non-empty reasons returned default advice at round $i: $reasons")
-                }
-                if (reasons.size != reasons.distinct().size) {
-                    fail("DeviceState duplicate reasons at round $i: $reasons")
-                }
-            }
-
-            var sampleCalls = 0
-            val deniedPermission = if (rng.nextBoolean()) DeferralPermission.DECLINED else DeferralPermission.UNDECIDED
-            val deniedResult = shouldDeferMemory(deniedPermission) { sampleCalls++; state }
-            if (deniedResult || sampleCalls != 0) {
-                fail("non-allowed deferral returned=$deniedResult sampleCalls=$sampleCalls at round $i")
-            }
-            sampleCalls = 0
-            val allowedResult = shouldDeferMemory(DeferralPermission.ALLOWED) { sampleCalls++; state }
-            val expectedDefer = state.reasons.isNotEmpty()
-            if (allowedResult != expectedDefer || sampleCalls != 1) {
-                fail("allowed deferral result=$allowedResult expected=$expectedDefer sampleCalls=$sampleCalls at round $i")
-            }
-
-            val statusInput = when (i % 4) {
-                0 -> rng.pick(
-                    listOf(
-                        "手机状态", "请看看我的设备现在状态怎么样？", "帮我检查一下手机还剩多少电!!",
-                        "设备发热吗", "查看本机存储空间", "我的手机内存。"
-                    )
-                )
-                1 -> " " + rng.pick(listOf("设备状态", "手机电量?", "检查设备")) + " "
-                2 -> input
-                else -> "设备状态" + rng.pick(fragments)
-            }
-            val statusOutcome = runCatching { requestsDeviceStatus(statusInput) }
-            if (statusOutcome.isFailure) {
-                fail("requestsDeviceStatus threw at round $i for length=${statusInput.length}: ${statusOutcome.exceptionOrNull()}")
-            }
         }
 
         val allIds = registry.all().map { it.id }
         if (allIds != allIds.sorted()) fail("AgentRegistry.all() is not sorted by id: $allIds")
         if (registry.primary() == null) fail("AgentRegistry.primary() returned null after registrations")
-
-        if (!requestsDeviceStatus("手机状态")) fail("baseline status query '手机状态' was not recognized")
-        if (requestsDeviceStatus("手机状态" + "x".repeat(10))) fail("junk suffix accepted as a status query")
-        val longStatus = runCatching { requestsDeviceStatus("手".repeat(100_000) + "机") }
-        if (longStatus.isFailure) fail("requestsDeviceStatus threw on long malformed input: ${longStatus.exceptionOrNull()}")
 
         // HandoffClassifier.classify uses default-locale lowercase(); under Turkish locale "I" folds to dotless "ı",
         // so ASCII keywords such as KOTLIN/LINUX must still be recognized identically across locales.
@@ -995,20 +921,7 @@ class Fuzz_T03_CoreSyncAgentDevice_Test {
             if (failures.size < 14) failures += message
         }
 
-        val tempCases = listOf(
-            0.0, -1.0, 25.5, 100.0, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
-            Double.MAX_VALUE, -Double.MAX_VALUE, Double.MIN_VALUE
-        )
-        val levelCases = listOf(
-            0.0, 1.0, 50.0, 100.0, -1.0, 101.0, 250.0, Double.NaN,
-            Double.POSITIVE_INFINITY, Double.MAX_VALUE, -Double.MAX_VALUE
-        )
-        val chargingCases = listOf(0.0, 0.4, 0.5, 0.6, 1.0, -1.0, Double.NaN, Double.POSITIVE_INFINITY)
         val textPieces = listOf("", " ", "\u0000", "\n", "\r\n", "\t", "😀", "مرحبا", "\uD800", "x".repeat(300))
-        val longCases = listOf<Long?>(
-            null, Long.MIN_VALUE, -1L, 0L, 1024L * 1024 * 1024 - 1,
-            1024L * 1024 * 1024, Long.MAX_VALUE
-        )
         val tempDir = Files.createTempDirectory("sunaro-fuzz-t03-").toFile()
 
         try {
@@ -1026,19 +939,6 @@ class Fuzz_T03_CoreSyncAgentDevice_Test {
             runTest {
                 for (i in 0 until 200) {
                     if (i % 2 == 0) {
-                        val temp = rng.pick(tempCases)
-                        val level = rng.pick(levelCases)
-                        val charging = rng.pick(chargingCases)
-                        val signals = if (i % 10 == 8) {
-                            emptyMap()
-                        } else {
-                            mapOf(
-                                Topics.HW_BATTERY to Signal(
-                                    topic = Topics.HW_BATTERY,
-                                    values = mapOf("level" to level, "tempC" to temp, "charging" to charging)
-                                )
-                            )
-                        }
                         val digest = Digest(
                             headline = rng.pick(textPieces) + rng.pick(textPieces),
                             bullets = List(rng.nextInt(0, 6)) { rng.pick(textPieces) + rng.pick(textPieces) },
@@ -1050,19 +950,13 @@ class Fuzz_T03_CoreSyncAgentDevice_Test {
                         val mood = Mood.entries[rng.nextInt(Mood.entries.size)]
                         val brainMode = BrainMode.entries[rng.nextInt(BrainMode.entries.size)]
                         val outcome = runCatching {
-                            holder.publishCurrent(signals, mood, brainMode, digest, reflexCount)
+                            holder.publishCurrent(mood, brainMode, digest, reflexCount)
                         }
                         if (outcome.isFailure) {
                             fail("DeskStateHolder.publishCurrent threw at round $i: ${outcome.exceptionOrNull()}")
                             continue
                         }
                         val snapshot = holder.snapshot.value
-                        if (!snapshot.tempC.isFinite()) {
-                            fail("non-finite tempC=${snapshot.tempC} published at round $i (input temp=$temp)")
-                        }
-                        if (snapshot.batteryPct !in -1..100) {
-                            fail("batteryPct=${snapshot.batteryPct} outside -1..100 at round $i (input level=$level)")
-                        }
                         if (snapshot.digestHeadline != digest.headline) {
                             fail("digestHeadline mismatch at round $i")
                         }
@@ -1076,9 +970,9 @@ class Fuzz_T03_CoreSyncAgentDevice_Test {
                         } else {
                             val persisted = persistedOutcome.getOrNull()
                             if (persisted == null) {
-                                fail("DeskSnapshot was not persisted for temp=$temp level=$level at round $i")
+                                fail("DeskSnapshot was not persisted at round $i")
                             } else if (persisted != snapshot) {
-                                fail("persisted DeskSnapshot diverged from memory at round $i (temp=$temp level=$level): storedTemp=${persisted.tempC} memTemp=${snapshot.tempC}")
+                                fail("persisted DeskSnapshot diverged from memory at round $i")
                             }
                         }
                         if (published.isEmpty() || published.last() != snapshot) {
@@ -1088,32 +982,16 @@ class Fuzz_T03_CoreSyncAgentDevice_Test {
                         val dreaming = rng.nextInt(5) != 0
                         val useMemory = rng.nextBoolean()
                         val sharedPages = if (rng.nextBoolean()) setOf("MAIN") else emptySet()
-                        val permission = DeferralPermission.entries[rng.nextInt(DeferralPermission.entries.size)]
                         val settings = CoreSettings(
                             dreamingEnabled = dreaming,
-                            memoryDeferral = permission,
                             access = AccessOptions(useMemory = useMemory, sharedPages = sharedPages)
                         )
-                        val state = DeviceState(
-                            percent = rng.pick(listOf<Int?>(null, 5, 20, 21, 100)),
-                            plugged = rng.pick(listOf<Boolean?>(null, true, false)),
-                            saver = rng.pick(listOf<Boolean?>(null, true, false)),
-                            thermal = rng.pick(listOf<Int?>(null, 0, 2, 3, 6, Int.MAX_VALUE)),
-                            memoryPressure = rng.pick(listOf<Boolean?>(null, true, false)),
-                            storageFree = rng.pick(longCases)
-                        )
-                        var sampleCalls = 0
                         var dreamCalls = 0
                         val failDream = rng.nextInt(4) == 0
                         val dreamMode = rng.pick(listOf("DEEP", "SKIPPED", "CLOUD", "LOCAL", "\u0000"))
                         val periodic = rng.nextBoolean()
-                        val attempt = rng.pick(
-                            listOf(0, 1, 2, 3, Int.MIN_VALUE, -1, Int.MAX_VALUE, rng.nextInt(-5, 10))
-                        )
                         val schedule = MemorySchedule(
-                            store = store,
                             settings = { settings },
-                            sample = { sampleCalls++; state },
                             dream = { mode ->
                                 dreamCalls++
                                 if (failDream) {
@@ -1123,96 +1001,22 @@ class Fuzz_T03_CoreSyncAgentDevice_Test {
                                 }
                             }
                         )
-                        val historyBefore = schedule.entries.value
-                        val runOutcome = runCatching { schedule.run(periodic, attempt) }
-                        if (runOutcome.isFailure) {
-                            fail("MemorySchedule.run threw at round $i: ${runOutcome.exceptionOrNull()}")
-                            continue
+                        val result = schedule.run(periodic)
+                        val allowed = dreaming && useMemory && sharedPages.isNotEmpty()
+                        val expected = when {
+                            !allowed -> ScheduleResult.DISABLED
+                            failDream -> ScheduleResult.FAILED
+                            else -> ScheduleResult.COMPLETED
                         }
-                        val result = runOutcome.getOrThrow()
-                        val enabled = dreaming && useMemory && sharedPages.isNotEmpty()
-                        when {
-                            !enabled -> {
-                                if (result != ScheduleResult.DISABLED) {
-                                    fail("disabled schedule returned $result at round $i")
-                                }
-                                if (sampleCalls != 0 || dreamCalls != 0) {
-                                    fail("disabled schedule sampled=$sampleCalls dreamCalls=$dreamCalls at round $i")
-                                }
-                                if (schedule.entries.value != historyBefore) {
-                                    fail("disabled schedule mutated history at round $i")
-                                }
-                            }
-                            permission != DeferralPermission.ALLOWED -> {
-                                if (sampleCalls != 0) {
-                                    fail("non-allowed schedule sampled device state at round $i")
-                                }
-                                if (dreamCalls != 1) {
-                                    fail("enabled schedule dreamCalls=$dreamCalls at round $i")
-                                }
-                                val expected = if (failDream) ScheduleResult.FAILED else ScheduleResult.COMPLETED
-                                if (result != expected) {
-                                    fail("schedule result=$result expected=$expected at round $i")
-                                }
-                                if (schedule.entries.value != historyBefore) {
-                                    fail("non-allowed schedule recorded an audit entry at round $i")
-                                }
-                            }
-                            else -> {
-                                if (sampleCalls != 1) {
-                                    fail("allowed schedule sampleCalls=$sampleCalls at round $i")
-                                }
-                                val reasons = state.reasons
-                                if (reasons.isNotEmpty()) {
-                                    if (result != ScheduleResult.DEFERRED) {
-                                        fail("deferring state returned $result at round $i")
-                                    }
-                                    if (dreamCalls != 0) {
-                                        fail("deferred schedule still ran dream at round $i")
-                                    }
-                                    val latest = schedule.entries.value.firstOrNull()
-                                    if (latest == null || !latest.outcome.startsWith("暂缓 · ") ||
-                                        latest.reason != reasons.joinToString("、")
-                                    ) {
-                                        fail("deferred audit entry malformed at round $i: $latest")
-                                    }
-                                } else {
-                                    val expected = if (failDream) ScheduleResult.FAILED else ScheduleResult.COMPLETED
-                                    if (result != expected) {
-                                        fail("schedule result=$result expected=$expected at round $i")
-                                    }
-                                    if (dreamCalls != 1) {
-                                        fail("schedule dreamCalls=$dreamCalls at round $i")
-                                    }
-                                    val latest = schedule.entries.value.firstOrNull()
-                                    if (latest == null || latest.trigger.isBlank() || latest.outcome.isBlank()) {
-                                        fail("completion audit entry missing at round $i")
-                                    }
-                                }
-                                if (schedule.entries.value.size > 12) {
-                                    fail("schedule history exceeded 12 entries at round $i")
-                                }
-                            }
-                        }
-                        if (i % 20 == 1) {
-                            val cleared = schedule.clear()
-                            if (!cleared || schedule.entries.value.isNotEmpty() || schedule.writeFailed.value) {
-                                fail("MemorySchedule.clear failed at round $i: cleared=$cleared entries=${schedule.entries.value}")
-                            }
+                        if (result != expected || dreamCalls != (if (allowed) 1 else 0)) {
+                            fail("Unexpected schedule result $result, calls=$dreamCalls at round $i")
                         }
                     }
                 }
 
                 // Explicit lone-surrogate persistence probe after the fuzz loop.
-                val cleanSignal = mapOf(
-                    Topics.HW_BATTERY to Signal(
-                        topic = Topics.HW_BATTERY,
-                        values = mapOf("level" to 50.0, "tempC" to 25.0, "charging" to 1.0)
-                    )
-                )
                 val surrogateHeadline = "head\uD800line"
                 holder.publishCurrent(
-                    signals = cleanSignal,
                     mood = Mood.CALM,
                     brainMode = BrainMode.MIMIC,
                     digest = Digest(headline = surrogateHeadline, bullets = emptyList(), itemCount = 1),

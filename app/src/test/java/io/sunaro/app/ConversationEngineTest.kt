@@ -6,8 +6,6 @@ import io.sunaro.app.core.brain.BrainChunk
 import io.sunaro.app.core.brain.BrainMode
 import io.sunaro.app.core.brain.BrainProvider
 import io.sunaro.app.core.brain.BrainRequest
-import io.sunaro.app.core.brain.WindSpirit
-import io.sunaro.app.core.brain.SpiritHistory
 import io.sunaro.app.core.brain.BrainRouter
 import io.sunaro.app.core.brain.ChatLine
 import io.sunaro.app.core.brain.ChatLineKind
@@ -41,18 +39,17 @@ class ConversationEngineTest {
     fun sendAndAwaitReply_sendsUserMessageExactlyOnce() = runBlocking {
         val dir = Files.createTempDirectory("sunaro_conv_test").toFile()
         try {
-            var name = "小满"
             val capturedRequests = mutableListOf<BrainRequest>()
             val fakeCloud = object : BrainProvider {
                 override val mode: BrainMode = BrainMode.CLOUD
                 override fun isReady(): Boolean = true
                 override fun stream(request: BrainRequest): Flow<BrainChunk> = flow {
                     capturedRequests += request
-                    if (request.avatar == WindSpirit.SOLANO) {
+                    if (request.purpose == io.sunaro.app.core.brain.BrainPurpose.CHAT && capturedRequests.size == 1) {
                         emit(BrainChunk.Token("<mood:con"))
                         emit(BrainChunk.Token("cerned>"))
                     }
-                    emit(BrainChunk.Token("我是【伙伴名】"))
+                    emit(BrainChunk.Token("明白了"))
                     emit(BrainChunk.Done)
                 }
             }
@@ -68,60 +65,38 @@ class ConversationEngineTest {
                 memory = memory,
                 sessions = sessions,
                 titleGenerator = titleGen,
-                currentName = { name },
-                guestGreeting = { "来访测试" },
-                spiritHistory = SpiritHistory(store),
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
             )
 
-            engine.currentAvatar = { WindSpirit.SOLANO }
             val reply = engine.sendAndAwaitReply("你好 Sunaro")
-            assertEquals("我是小满", reply)
+            assertEquals("明白了", reply)
             val firstReply = engine.lines.value.last()
-            assertEquals("小满", firstReply.authorName)
+            assertEquals("AI", firstReply.authorName)
             assertEquals(io.sunaro.app.core.brain.Mood.CONCERNED, engine.mood.value)
             val chatRequests = capturedRequests.filter { it.purpose == io.sunaro.app.core.brain.BrainPurpose.CHAT }
             assertEquals(1, chatRequests.size)
             val userTurns = chatRequests.first().turns.filter { it.role == ChatRole.USER }
             assertEquals(1, userTurns.size)
             assertEquals("你好 Sunaro", userTurns.first().content)
-            assertEquals(WindSpirit.SOLANO, chatRequests.single().avatar)
-            engine.currentAvatar = { WindSpirit.REFOLO }
             engine.sendAndAwaitReply("你叫什么？")
             val next = capturedRequests.last { it.purpose == io.sunaro.app.core.brain.BrainPurpose.CHAT }
-            assertEquals(WindSpirit.REFOLO, next.avatar)
             assertEquals(io.sunaro.app.core.brain.Mood.CALM, engine.mood.value)
-            assertTrue(next.turns.first().content.startsWith(WindSpirit.REFOLO.introduction))
+            assertTrue("Solano" !in next.turns.first().content)
+            assertTrue("【伙伴名】" !in next.turns.first().content)
             assertTrue(next.turns.any { it.content == "你好 Sunaro" })
-            assertEquals("小满", engine.lines.value.last().authorName)
+            assertEquals("AI", engine.lines.value.last().authorName)
             assertTrue(next.turns.none { "小满" in it.content })
-            assertTrue(next.turns.any { it.content == "我是【伙伴名】" })
-            name = "阿星"
-            assertEquals("REFOLO", engine.lines.value.last().tags["spirit"])
-            for (ring in io.sunaro.app.core.brain.Ring.entries) {
-                engine.currentAvatar = { ring }
-                engine.sendAndAwaitReply("你是谁")
-                val request = capturedRequests.last { it.purpose == io.sunaro.app.core.brain.BrainPurpose.CHAT }
-                assertEquals("阿星", engine.lines.value.last().authorName)
-                assertEquals("小满", firstReply.authorName)
-                assertEquals(ring, request.avatar)
-                assertTrue(request.turns.first().content.startsWith(ring.introduction))
-                assertEquals(ring.name, engine.lines.value.last().tags["ring"])
-                assertEquals(null, engine.lines.value.last().tags["spirit"])
-            }
-            val before = capturedRequests.size
-            assertEquals("来访测试", engine.sendAndAwaitReply("你认识 Refolo 吗？"))
-            assertEquals("Refolo", engine.lines.value.last().authorName)
-            assertEquals("Refolo", sessions.loadLines(engine.activeSessionId.value).last().authorName)
-            assertEquals(before, capturedRequests.size)
-            name = ""
+            assertTrue(next.turns.any { it.content == "明白了" })
+            engine.sendAndAwaitReply("你认识 Refolo 吗？")
+            assertEquals("AI", engine.lines.value.last().authorName)
+            assertEquals("AI", firstReply.authorName)
+            assertEquals("AI", sessions.loadLines(engine.activeSessionId.value).last().authorName)
+            assertTrue(engine.lines.value.last().tags.keys.none { it in setOf("ring", "spirit", "visit") })
             engine.sendAndAwaitReply("继续")
-            assertEquals("Solano", engine.lines.value.last().authorName)
+            assertEquals("AI", engine.lines.value.last().authorName)
             val resumed = capturedRequests.last { it.purpose == io.sunaro.app.core.brain.BrainPurpose.CHAT }
-            assertTrue(resumed.turns.none { it.content == "来访测试" || it.content == "你认识 Refolo 吗？" })
-            val restored = SpiritHistory(store).growth.value
-            assertEquals(1L, restored.solano.turns)
-            assertEquals(1L, restored.refolo.turns)
+            assertTrue(resumed.turns.any { it.content == "你认识 Refolo 吗？" })
+            assertTrue(resumed.turns.none { "阿星" in it.content })
         } finally {
             dir.deleteRecursively()
         }
@@ -157,7 +132,6 @@ class ConversationEngineTest {
             )
             val liveCtx = LiveContextBuilder(
                 infoBuffer = infoBuffer,
-                bus = bus,
                 isNotificationAccessEnabled = { true }
             )
             val router = BrainRouter(cloud = fakeCloud, mimic = MimicBrain())

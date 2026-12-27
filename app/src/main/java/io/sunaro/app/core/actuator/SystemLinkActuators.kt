@@ -159,13 +159,7 @@ class HapticsActuator(
     private val isEnabledProvider: () -> Boolean
 ) : Actuator {
 
-    private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val mgr = context.applicationContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-        mgr?.defaultVibrator
-    } else {
-        @Suppress("DEPRECATION")
-        context.applicationContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-    }
+    private val vibrator = touchVibrator(context)
 
     override val id: String = "l1.haptics"
     override val tier: CapabilityTier = CapabilityTier.L1_STANDARD
@@ -203,16 +197,27 @@ class HapticsActuator(
             }
             else -> return ActuatorResult.Failed("未知触感指令: ${command.verb}")
         }
-        runCatching {
-            if (Build.VERSION.SDK_INT >= 33) {
-                vib.vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
-            } else {
-                @Suppress("DEPRECATION")
-                vib.vibrate(effect, android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            }
-        }
+        runCatching { vib.playTouchEffect(effect) }
         return ActuatorResult.Done("已触发轻触感反馈")
+    }
+}
+
+internal fun touchVibrator(context: Context): Vibrator? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val mgr = context.applicationContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+        mgr?.defaultVibrator
+    } else {
+        @Suppress("DEPRECATION")
+        context.applicationContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+    }
+
+internal fun Vibrator.playTouchEffect(effect: VibrationEffect) {
+    if (Build.VERSION.SDK_INT >= 33) {
+        vibrate(effect, android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
+    } else {
+        @Suppress("DEPRECATION")
+        vibrate(effect, android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
     }
 }

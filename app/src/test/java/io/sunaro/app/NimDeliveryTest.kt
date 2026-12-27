@@ -174,7 +174,7 @@ class NimDeliveryTest {
         settings.update { it.copy(brain = config) }
         settings.update { it.copy(letters = grant) }
         for (other in SessionScope.entries.filter { it != SessionScope.MAIN }) {
-            val foreign = sessions.createSession(other).id
+            val foreign = sessions.createSession(other, cardId = if (other == SessionScope.CARD) "test-card" else "").id
             val queued = LetterPolicy.queue(Mailbox(), "打算学画画", foreign, start, grant)
             check(store.write("letters", Mailbox.serializer(), queued))
             now = queued.due

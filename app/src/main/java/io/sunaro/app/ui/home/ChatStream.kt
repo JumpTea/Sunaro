@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
 import io.sunaro.app.core.agent.AgentTask
 import io.sunaro.app.core.brain.ChatLine
-import io.sunaro.app.core.brain.isRefoloGuest
 import io.sunaro.app.core.brain.ChatLineKind
 import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.MoodTagParser
@@ -82,8 +81,6 @@ fun ChatStream(
     onNoticeFeedback: ((lineId: String, paramKey: String?, feedback: Feedback) -> Unit)? = null,
     onRetry: ((lineId: String, prompt: String) -> Unit)? = null,
     emptyContent: (@Composable () -> Unit)? = null,
-    windMood: io.sunaro.app.core.brain.Mood? = null,
-    windBusy: Boolean = false,
     onReadingChanged: (Boolean) -> Unit = {},
     onCopied: () -> Unit = {},
     onOlder: (() -> Unit)? = null
@@ -116,9 +113,6 @@ fun ChatStream(
     }
 
     Box(modifier = modifier.fillMaxWidth()) {
-        if (windMood != null && LocalSunaroVisuals.current.spiritMotion != io.sunaro.app.appearance.SpiritMotion.HOVER) {
-            RoamingSpirit(listState, lines, windMood, windBusy, reading)
-        }
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -283,8 +277,6 @@ private fun ChatBubble(
                 )
             }
             Spacer(modifier = Modifier.height(6.dp))
-        } else if (line.isRefoloGuest) {
-            RefoloVisit(line)
         } else {
             ChatByline(line)
         }

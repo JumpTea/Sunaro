@@ -2,9 +2,6 @@
 package io.sunaro.app
 
 import io.sunaro.app.core.brain.LiveContextBuilder
-import io.sunaro.app.core.bus.Signal
-import io.sunaro.app.core.bus.SignalBus
-import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.core.digest.InfoBuffer
 import io.sunaro.app.core.digest.InfoItem
 import io.sunaro.app.core.digest.InfoSourceKind
@@ -90,7 +87,7 @@ class InfoBufferThreadTest {
                     )
                 )
             }
-            val builder = LiveContextBuilder(buffer, SignalBus(), { true }) { now + 20_000L }
+            val builder = LiveContextBuilder(buffer, { true }) { now + 20_000L }
             for (text in listOf("不要总结通知", "怎么查看通知权限", "消息真多")) {
                 assertTrue(builder.buildContext(text).isEmpty())
             }
@@ -114,22 +111,14 @@ class InfoBufferThreadTest {
         assertEquals("小C的AI交流小屋（原 TUI 群）", item.displayTitle())
         assertEquals("com.tencent.mobileqq|小C的AI交流小屋（原 TUI 群）", item.normalizedThreadKey())
 
-        val dir = Files.createTempDirectory("sunaro_bt_ctx_test").toFile()
+        val dir = Files.createTempDirectory("sunaro_notification_ctx_test").toFile()
         try {
-            val bus = SignalBus()
-            bus.tryEmit(
-                Signal(
-                    topic = Topics.HW_AUDIO_ROUTE,
-                    values = mapOf("connected" to 1.0),
-                    tags = mapOf("kind" to "bt_audio", "device" to "AirPods Pro")
-                )
-            )
-            val ctx = LiveContextBuilder(InfoBuffer(JsonStore(dir)), bus, { true }).buildContext("hi")
+            val ctx = LiveContextBuilder(InfoBuffer(JsonStore(dir)), { true }).buildContext("hi")
             assertTrue(ctx.isEmpty())
             val buffer = InfoBuffer(JsonStore(dir))
             buffer.add(item)
-            assertTrue(LiveContextBuilder(buffer, bus, { false }).buildContext("通知").isEmpty())
-            assertTrue(LiveContextBuilder(buffer, bus, { true }).buildContext("你好").isEmpty())
+            assertTrue(LiveContextBuilder(buffer, { false }).buildContext("通知").isEmpty())
+            assertTrue(LiveContextBuilder(buffer, { true }).buildContext("你好").isEmpty())
         } finally {
             dir.deleteRecursively()
         }

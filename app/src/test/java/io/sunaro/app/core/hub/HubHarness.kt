@@ -1,10 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.hub
 
-import io.sunaro.app.core.actuator.ComfortState
 import io.sunaro.app.core.brain.BrainConfig
-import io.sunaro.app.core.bus.Signal
-import io.sunaro.app.core.bus.Topics
 import io.sunaro.app.core.digest.InfoItem
 import io.sunaro.app.core.digest.InfoSourceKind
 import io.sunaro.app.core.store.JsonStore
@@ -18,22 +15,14 @@ import kotlinx.coroutines.test.runCurrent
 import java.io.File
 
 internal class FakeDevice : DevicePort {
-    override var comfort = ComfortState()
     var media = Speaker(7, 15, true, true, true)
     var manual = false
     var conflict = false
-    var bluetooth = false
     var applied = mutableListOf<Int>()
     val mediaKeys = mutableListOf<Playback>()
     override suspend fun playback(action: Playback) = mediaKeys.add(action)
     var race = false
     var unknown = false
-    override fun swap(before: ComfortState, after: ComfortState): Boolean {
-        if (comfort != before) return false
-        comfort = after
-        return true
-    }
-    override fun bluetoothPresent() = bluetooth
     override fun speaker() = media
     override fun change(expected: Speaker, level: Int): Boolean {
         if (race) media = media.copy(level = 3)
@@ -79,7 +68,7 @@ internal class HubHarness(private val scope: TestScope, private val root: File) 
             check(valid())
             batches.add(rows)
             classify(rows)
-        }, { null }, { now }, { scope.testScheduler.currentTime }, StandardTestDispatcher(scope.testScheduler),
+        }, { now }, { scope.testScheduler.currentTime }, StandardTestDispatcher(scope.testScheduler),
         HubDetails({ id, handled ->
             val index = items.indexOfFirst { it.id == id }
             if (index == -1 || !writable) false else {
@@ -111,15 +100,16 @@ internal class HubHarness(private val scope: TestScope, private val root: File) 
         scope.runCurrent()
     }
 
-    fun sense(lux: Double = 50.0, down: Boolean = false, near: Boolean = down) {
-        emit(Topics.HW_SENSOR, mapOf("lux" to lux, "faceDown" to if (down) 1.0 else 0.0,
-            "near" to if (near) 1.0 else 0.0))
+    suspend fun busyCalendar() {
+        available = HubContext(true, false, listOf(BusySlot(now - 1, now + 60_000)), null)
+        check(hub.configure(Scene.CALENDAR, true))
+        hub.refresh()
     }
-    fun emit(topic: String, readings: Map<String, Double>, at: Long? = null) {
-        tick(1)
-        hub.signal(Signal(topic, readings, if (topic == Topics.HW_AUDIO_ROUTE)
-            mapOf("kind" to "bt_audio") else emptyMap(), at ?: now))
-        scope.runCurrent()
+
+    suspend fun legacyMute(): AudioUndo {
+        val old = AudioUndo(device.media.level, device.media.max, now)
+        device.media = device.media.copy(level = 0)
+        check(hub.locked { hub.save(hub.config.copy(muted = old)) })
+        return old
     }
-    fun audio(up: Boolean) = emit(Topics.HW_AUDIO_ROUTE, mapOf("connected" to if (up) 1.0 else 0.0))
 }

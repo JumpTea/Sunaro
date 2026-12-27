@@ -6,8 +6,6 @@ import io.sunaro.app.core.brain.ChatLine
 import io.sunaro.app.core.brain.ChatLineKind
 import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.HomePersona
-import io.sunaro.app.core.brain.Ring
-import io.sunaro.app.core.brain.WindSpirit
 import io.sunaro.app.core.brain.authorName
 import io.sunaro.app.core.letters.ProjectDocument
 import io.sunaro.app.ui.home.GreetingLayout
@@ -141,7 +139,6 @@ class Fuzz_T48_UiShellHomeLogic_Test {
                 targets[rnd.nextInt(targets.size)]
             }
             val completed = rnd.nextBoolean()
-            val splash = rnd.nextBoolean()
 
             val expectedDestination = when (target) {
                 "info_center" -> ShellPhase.INFO_CENTER
@@ -150,20 +147,18 @@ class Fuzz_T48_UiShellHomeLogic_Test {
             }
             assertEquals(expectedDestination, deskDestination(target))
 
-            val phase = initialPhase(target, completed, splash)
+            val phase = initialPhase(target, completed)
             val expectedPhase = if (completed && expectedDestination != null) {
                 expectedDestination
             } else {
                 when {
-                    splash -> ShellPhase.SPLASH
                     !completed -> ShellPhase.ONBOARDING
                     else -> ShellPhase.HOME
                 }
             }
             assertEquals(expectedPhase, phase)
-            if (!completed) assertTrue(phase == ShellPhase.SPLASH || phase == ShellPhase.ONBOARDING)
-            if (completed && expectedDestination == null && !splash) assertEquals(ShellPhase.HOME, phase)
-            if (completed && expectedDestination == null && splash) assertEquals(ShellPhase.SPLASH, phase)
+            if (!completed) assertTrue(phase == ShellPhase.ONBOARDING)
+            if (completed && expectedDestination == null) assertEquals(ShellPhase.HOME, phase)
 
             val action = WelcomeAction.entries[rnd.nextInt(WelcomeAction.entries.size)]
             val pending = if (rnd.nextBoolean()) ShellPhase.entries[rnd.nextInt(ShellPhase.entries.size)] else null
@@ -366,15 +361,15 @@ class Fuzz_T48_UiShellHomeLogic_Test {
             val expectedOwner: HomePersona? = if (!isReply) {
                 null
             } else if (tags["persona"] != null) {
-                HomePersona.entries.firstOrNull { it.name == tags["persona"] }
-            } else if (tags["spirit"] == WindSpirit.SOLANO.name) {
-                HomePersona.SOLANO
+                if (tags["persona"] == "SOLANO") HomePersona.DEFAULT else HomePersona.entries.firstOrNull { it.name == tags["persona"] }
+            } else if (tags["spirit"] == "SOLANO") {
+                HomePersona.DEFAULT
             } else if (tags["companion"].isNullOrBlank()) {
                 null
-            } else if (tags["spirit"] == WindSpirit.REFOLO.name) {
-                HomePersona.SOLANO
-            } else if (Ring.entries.any { it.name == tags["ring"] }) {
-                HomePersona.SOLANO
+            } else if (tags["spirit"] == "REFOLO") {
+                HomePersona.DEFAULT
+            } else if (tags["ring"] in setOf("CORONA", "TIDE")) {
+                HomePersona.DEFAULT
             } else {
                 null
             }
@@ -390,9 +385,9 @@ class Fuzz_T48_UiShellHomeLogic_Test {
                 isGuest -> "Refolo"
                 tags.containsKey("companion") -> tags["companion"]!!.ifBlank { "伙伴" }
                 else -> when (tags["spirit"]) {
-                    WindSpirit.SOLANO.name -> "Solano"
-                    WindSpirit.REFOLO.name -> "Refolo"
-                    else -> Ring.entries.firstOrNull { it.name == tags["ring"] }?.displayName ?: "助手"
+                    "SOLANO" -> "Solano"
+                    "REFOLO" -> "Refolo"
+                    else -> if ("ring" in tags) "Solano" else "助手"
                 }
             }
             assertEquals("round=$round tags=$tags", expectedAuthor, line.authorName)
@@ -403,15 +398,15 @@ class Fuzz_T48_UiShellHomeLogic_Test {
         assertNull(base.copy(role = ChatRole.USER).portraitOwner)
         assertNull(base.copy(kind = ChatLineKind.NOTICE).portraitOwner)
         assertNull(base.copy(tags = mapOf("visit" to "refolo")).portraitOwner)
-        assertEquals(HomePersona.SOLANO, base.copy(tags = mapOf("persona" to "SOLANO")).portraitOwner)
+        assertEquals(HomePersona.DEFAULT, base.copy(tags = mapOf("persona" to "SOLANO")).portraitOwner)
         assertEquals(HomePersona.WHALE, base.copy(tags = mapOf("persona" to "WHALE")).portraitOwner)
-        assertEquals(HomePersona.SOLANO, base.copy(tags = mapOf("spirit" to "SOLANO")).portraitOwner)
+        assertEquals(HomePersona.DEFAULT, base.copy(tags = mapOf("spirit" to "SOLANO")).portraitOwner)
         assertEquals(
-            HomePersona.SOLANO,
+            HomePersona.DEFAULT,
             base.copy(tags = mapOf("companion" to "阿星", "spirit" to "REFOLO")).portraitOwner
         )
         assertEquals(
-            HomePersona.SOLANO,
+            HomePersona.DEFAULT,
             base.copy(tags = mapOf("companion" to "阿星", "ring" to "CORONA")).portraitOwner
         )
         assertNull(base.copy(tags = mapOf("companion" to "   ", "ring" to "CORONA")).portraitOwner)
@@ -528,7 +523,7 @@ class Fuzz_T48_UiShellHomeLogic_Test {
             val fontScale = randomExtremeFloat(rnd)
             val layout = GreetingLayout.forSpace(width, height, fontScale)
             assertNotNull(layout)
-            val side = GreetingLayout.sideBySide(width, fontScale)
+            val side = GreetingLayout.roomForCardPadding(width, fontScale)
             if (width.isFinite() && fontScale.isFinite()) {
                 val scale = fontScale.coerceAtLeast(1f)
                 assertEquals("width=$width fontScale=$fontScale", width >= 100f + 160f * scale, side)
@@ -660,13 +655,13 @@ class Fuzz_T48_UiShellHomeLogic_Test {
         assertEquals("主页", MainTab.HOME.title)
         assertEquals(
             listOf(
-                "SPLASH", "ONBOARDING", "HOME", "LETTERS", "INFO_CENTER", "BRIEF",
+                "ONBOARDING", "HOME", "LETTERS", "INFO_CENTER", "BRIEF",
                 "MAIL", "NOTEBOOK", "GALLERY", "SETTINGS", "THEME_GALLERY"
             ),
             ShellPhase.entries.map { it.name }
         )
         assertEquals(
-            setOf("TOOLS", "DEVICE", "HOME", "MARKET", "SAVED", "STUDIO"),
+            setOf("TOOLS", "HOME", "MARKET", "SAVED", "STUDIO"),
             HomePanel.entries.map { it.name }.toSet()
         )
         assertEquals(

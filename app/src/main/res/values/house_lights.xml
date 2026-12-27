@@ -1,6 +1,6 @@
 <!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
 <resources>
-    <string name="house_no_lights">还没找到灯。点「＋」进入智能家居，连接或刷新设备后再试。</string>
+    <string name="house_no_lights">还没找到灯。请到「智能家居」连接或刷新设备。</string>
     <string name="house_not_found">没有找到这盏可用的灯。请核对设备列表中的完整名称和状态。</string>
     <string name="house_discover">先试一盏演示灯，再连接家里的设备</string>
     <string name="house_devices">已发现 %1$d 台设备</string>

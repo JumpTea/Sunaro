@@ -24,7 +24,6 @@ internal fun HubNow(state: HubView, hub: MobileHub, settings: () -> Unit) {
     val scope = rememberCoroutineScope()
     val config = state.config
     val brief = state.brief
-    var showDemo by remember { mutableStateOf(false) }
     Group {
         when {
             config.paused -> {
@@ -40,12 +39,6 @@ internal fun HubNow(state: HubView, hub: MobileHub, settings: () -> Unit) {
             else -> {
                 Section(stringResource(R.string.hub_status, config.grants.size, brief.total))
                 Small(stringResource(if (config.cloud == null) R.string.hub_no_cloud else R.string.hub_has_cloud))
-                if (state.reading) {
-                    Text(stringResource(R.string.hub_warming, config.reading.current.threshold))
-                    TextButton(onClick = { scope.launch { hub.stopReading() } }) {
-                        Text(stringResource(R.string.hub_restore_light))
-                    }
-                }
                 OutlinedButton(onClick = { scope.launch { hub.pause(true) } }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.hub_pause))
                 }
@@ -60,9 +53,6 @@ internal fun HubNow(state: HubView, hub: MobileHub, settings: () -> Unit) {
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { expanded = false }
         if (brief.folded != 0) {
             val reason = when (brief.quiet) {
-                Quiet.LOW_BATTERY -> R.string.hub_low
-                Quiet.HOT -> R.string.hub_hot
-                Quiet.FACE_DOWN -> R.string.hub_down
                 Quiet.NONE -> R.string.hub_idle
                 Quiet.BUSY -> R.string.hub_busy
             }
@@ -94,14 +84,6 @@ internal fun HubNow(state: HubView, hub: MobileHub, settings: () -> Unit) {
             }
             TextButton(onClick = { scope.launch { hub.clearHistory() } }) { Text(stringResource(R.string.hub_clear)) }
         }
-    }
-    Group {
-        Section(stringResource(R.string.hub_demo))
-        Small(stringResource(R.string.hub_demo_note))
-        OutlinedButton(onClick = { showDemo = !showDemo }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(if (showDemo) R.string.hub_hide else R.string.hub_try))
-        }
-        if (showDemo) HubDemo()
     }
 }
 
@@ -228,18 +210,10 @@ private fun kind(hint: Hint) = when (hint) {
 }
 
 private fun result(outcome: Outcome) = when (outcome) {
-    Outcome.READING_ON -> R.string.hub_on
-    Outcome.READING_OFF -> R.string.hub_light_off
-    Outcome.MANUAL -> R.string.hub_manual
-    Outcome.CONFLICT -> R.string.hub_conflict
-    Outcome.SKIPPED -> R.string.hub_skip
-    Outcome.MUTED -> R.string.hub_mute
     Outcome.RESTORED -> R.string.hub_restored
     Outcome.AUDIO_CHANGED -> R.string.hub_audio_changed
-    Outcome.SAVE_FAILED -> R.string.hub_write_error
     Outcome.UNKNOWN -> R.string.hub_unknown
     Outcome.FAILED -> R.string.hub_operation_failed
-    Outcome.CHARGING -> R.string.hub_charging
     Outcome.MEDIA_SENT -> R.string.hub_media_sent
     Outcome.MEDIA_UNAVAILABLE -> R.string.hub_playback_unavailable
     Outcome.FREE_AGAIN -> R.string.hub_free_again

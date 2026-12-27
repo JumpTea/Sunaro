@@ -34,6 +34,7 @@ internal class Portraits(private val store: JsonStore) {
         lock.withLock {
             images.value = buildMap {
                 for (who in HomePersona.entries) {
+                    if (who == HomePersona.CARD) continue
                     val data = read(who) ?: continue
                     val bytes = runCatching { Base64.getDecoder().decode(data.jpeg) }.getOrNull() ?: continue
                     if (bytes.size > MAX_JPEG) continue
@@ -79,13 +80,49 @@ internal class Portraits(private val store: JsonStore) {
     companion object {
         private const val SIDE = 320
         private const val MAX_JPEG = 320 * 1024
-        internal fun key(who: HomePersona) = "avatar_" + who.name.lowercase(Locale.ROOT)
+        internal fun key(who: HomePersona) = if (who == HomePersona.DEFAULT) "avatar_solano" else "avatar_" + who.name.lowercase(Locale.ROOT)
 
         internal fun sample(width: Int, height: Int): Int {
             require(width in 1..65536 && height in 1..65536)
             var factor = 1
             while (maxOf(width, height) / factor > 1280) factor *= 2
             return factor
+        }
+
+        internal fun cardImage(resolver: ContentResolver, uri: Uri): String {
+            require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+            return encodeCardImage(thumbnail(resolver, uri))
+        }
+
+        // Use the exact bytes whose PNG metadata was checked. A content URI may change between reads.
+        internal fun cardImage(png: ByteArray): String {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(png, 0, png.size, opts)
+            opts.inSampleSize = sample(opts.outWidth, opts.outHeight)
+            opts.inJustDecodeBounds = false
+            val image = requireNotNull(BitmapFactory.decodeByteArray(png, 0, png.size, opts))
+            return encodeCardImage(squareCrop(image))
+        }
+
+        private fun encodeCardImage(image: Bitmap): String {
+            return try {
+                val bytes = ByteArrayOutputStream().use {
+                    check(image.compress(Bitmap.CompressFormat.JPEG, 85, it))
+                    it.toByteArray()
+                }
+                Base64.getEncoder().encodeToString(bytes).also { require(it.length <= 160_000) }
+            } finally { image.recycle() }
+        }
+
+        internal fun cardBitmap(value: String): Bitmap? {
+            if (value.isEmpty() || value.length > 160_000) return null
+            return runCatching {
+                val bytes = Base64.getDecoder().decode(value)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                require(bounds.outWidth == SIDE && bounds.outHeight == SIDE)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            }.getOrNull()
         }
 
         private fun thumbnail(resolver: ContentResolver, uri: Uri): Bitmap {
@@ -101,6 +138,10 @@ internal class Portraits(private val store: JsonStore) {
                 opts.inJustDecodeBounds = false
                 requireNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) })
             }
+            return squareCrop(bitmap)
+        }
+
+        private fun squareCrop(bitmap: Bitmap): Bitmap {
             val edge = minOf(bitmap.width, bitmap.height)
             val center = Bitmap.createBitmap(bitmap, (bitmap.width - edge) / 2, (bitmap.height - edge) / 2, edge, edge)
             val square = center.scale(SIDE, SIDE)

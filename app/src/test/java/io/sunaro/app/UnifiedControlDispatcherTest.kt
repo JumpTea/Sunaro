@@ -8,6 +8,7 @@ import io.sunaro.app.core.actuator.ComfortChannel
 import io.sunaro.app.core.actuator.L2Bridge
 import io.sunaro.app.core.brain.ChatLineKind
 import io.sunaro.app.core.bus.SignalBus
+import io.sunaro.app.core.connectors.NimHome
 import io.sunaro.app.core.evolution.AdaptiveTuner
 import io.sunaro.app.core.evolution.HabitLogStore
 import io.sunaro.app.core.store.JsonStore
@@ -70,6 +71,73 @@ class UnifiedControlDispatcherTest {
     }
 
     private val tag = """<world_action>{"kind":"node","nodeId":"light.living","verb":"on"}</world_action>"""
+
+    @Test fun nimKeepsHomeCommandsLocalAndWaitsForASingleFreshTap() = runBlocking {
+        val adapter = TestLights()
+        val hub = WorldHub(listOf(adapter))
+        val dispatcher = newDispatcher(hub).first
+        assertEquals(NimHome.Missing, NimHome.parse("开灯", emptyList()))
+        assertEquals(NimHome.Manage, NimHome.parse("管理智能家居", emptyList()))
+        assertEquals(NimHome.ListDevices, NimHome.parse("查看家居设备", emptyList()))
+        val nodes = hub.refreshNodes()
+        for (text in listOf("不要开灯", "客厅灯开了吗？", "告诉我怎么打开客厅灯", "把“开灯”写进笔记")) {
+            assertEquals(text, null, NimHome.parse(text, nodes))
+        }
+        val choice = (NimHome.parse("打开客厅灯", nodes) as NimHome.Lights).request
+        val lamp = choice.options.single()
+        assertTrue(adapter.calls.isEmpty())
+        dispatcher.confirmLamp(choice, lamp)
+        assertEquals("on", adapter.calls.single().verb)
+        assertTrue(dispatcher.confirmLamp(choice, lamp).contains("过期"))
+        assertEquals(1, adapter.calls.size)
+        val off = (NimHome.parse("关灯", hub.nodes.value) as NimHome.Lights).request
+        val before = off.options.single()
+        adapter.devices = listOf(before.copy(connection = before.connection + 1))
+        hub.refreshNodes()
+        assertTrue(dispatcher.confirmLamp(off, before).contains("变化"))
+        assertEquals(1, adapter.calls.size)
+    }
+
+    @Test fun nimRequiresAnExactSelectionAndRejectsChangedOrRepeatedActions() = runBlocking {
+        val adapter = TestLights()
+        val one = adapter.lamp
+        val two = one.copy(id = "light.other")
+        val fan = one.copy(id = "fan.study", kind = NodeKind.SWITCH, name = "书房风扇")
+        adapter.devices = listOf(one, two, fan)
+        val hub = WorldHub(listOf(adapter))
+        val dispatcher = newDispatcher(hub).first
+        val nodes = hub.refreshNodes()
+        val lights = (NimHome.parse("打开客厅灯", nodes) as NimHome.Lights).request
+        assertEquals(2, lights.options.size)
+        assertTrue(dispatcher.confirmLamp(lights, fan).contains("变化"))
+        assertTrue(adapter.calls.isEmpty())
+        val command = (NimHome.parse("打开书房风扇", nodes) as NimHome.Device).request
+        assertTrue(adapter.calls.isEmpty())
+        dispatcher.confirm(command)
+        assertEquals("fan.study", adapter.calls.single().nodeId)
+        assertTrue(dispatcher.confirm(command).contains("过期"))
+        assertEquals(1, adapter.calls.size)
+        val scene = one.copy(id = "scene.read", kind = NodeKind.SCENE, name = "阅读场景")
+        assertTrue(NimHome.parse("启动阅读场景", listOf(scene)) is NimHome.Device)
+        assertEquals(null, NimHome.parse("启动阅读场景", listOf(scene, scene.copy(id = "scene.duplicate"))))
+        assertEquals(null, NimHome.parse("打开门锁", listOf(fan.copy(name = "门锁"))))
+    }
+
+    @Test fun confirmationWindowExpiresAndNeverReopens() {
+        var nanos = 0L
+        val request = ConfirmationWindow { nanos }
+        nanos = ConfirmationWindow.LIFETIME_MS * 1_000_000L
+        assertTrue(!request.claim())
+        nanos = 0
+        assertTrue(!request.claim())
+        val live = ConfirmationWindow { nanos }
+        nanos += 1
+        assertTrue(live.claim())
+        assertTrue(!live.claim())
+        val stale = ConfirmationWindow { nanos }
+        nanos = 0
+        assertTrue(!stale.claim())
+    }
 
     @Test fun localFanNeedsConfirmationAndRechecksTheTarget() = runBlocking {
         val adapter = TestLights()
@@ -380,7 +448,6 @@ class UnifiedControlDispatcherTest {
                 "开启勿扰" to R.string.retry_local_command,
                 "摘录分析：请开灯" to R.string.retry_local_brief,
                 "查看邮件" to R.string.retry_local_mail,
-                "手机电量" to R.string.retry_local_device,
                 "明天八点提醒我带上书" to R.string.retry_local_nim,
                 "还有什么没做" to R.string.retry_local_nim,
                 "面试要带什么" to R.string.retry_local_nim

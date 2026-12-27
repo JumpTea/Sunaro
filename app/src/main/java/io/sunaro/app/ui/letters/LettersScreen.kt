@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import io.sunaro.app.core.mail.localResult
+import io.sunaro.app.core.connectors.NimHome
 import io.sunaro.app.core.mail.HomeMailRequest
 import io.sunaro.app.core.brain.AgentIntent
 import io.sunaro.app.core.brain.AgentTool
@@ -24,6 +25,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -215,6 +217,11 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var interpreting by remember { mutableStateOf<Job?>(null) }
     var protectedInput by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<ConnectorChat.Turn?>(null) }
+    val devices by vm.worldNodes.collectAsStateWithLifecycle()
+    val discovery by vm.discovery.collectAsStateWithLifecycle()
+    var homeRequest by remember { mutableStateOf<Pair<String, NimHome>?>(null) }
+    var manageHome by rememberSaveable { mutableStateOf(false) }
+    var homeWorking by remember { mutableStateOf<Job?>(null) }
     var systemMotionOff by remember { mutableStateOf(animatorsDisabled(context)) }
     var composeMotionOff by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -230,6 +237,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         actions.clear()
         reaction = null
         pending = null
+        homeRequest = null
+        homeWorking?.cancel()
+        homeWorking = null
         interpreting?.cancel()
         interpreting = null
         feedback = null
@@ -291,9 +301,82 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         }
     }
     var center by remember { mutableStateOf(false) }
+    fun handleHome(words: String, command: NimHome) {
+        if (homeRequest != null || homeWorking != null || connector.editing) return
+        if (command != NimHome.Manage && service.state.value.paused) {
+            feedback = ConnectorChat.Turn(words, "Nim 已暂停，恢复后再操作设备。", System.currentTimeMillis())
+            return
+        }
+        val answer = when (command) {
+            NimHome.Manage -> { manageHome = true; return }
+            NimHome.ListDevices -> io.sunaro.app.core.mail.NimPlan.Devices.localResult(box) { devices.map { it.name } }
+            NimHome.Missing -> "没找到可用的灯。可以在「应用 → 智能家居」连接或刷新设备。"
+            is NimHome.Lights, is NimHome.Device -> {
+                homeRequest = words to command
+                return
+            }
+        }
+        feedback = ConnectorChat.Turn(words, answer, System.currentTimeMillis())
+    }
+    if (manageHome) SunaroSheet("智能家居", { manageHome = false }) {
+        io.sunaro.app.ui.home.StatusBanner(vm)
+        io.sunaro.app.ui.settings.WorldSettingsSection(vm)
+    }
+    homeRequest?.let { pendingHome ->
+        val (words, command) = pendingHome
+        LaunchedEffect(pendingHome, box.paused, connector.editing) {
+            val unavailableNow = box.paused || connector.editing
+            if (!unavailableNow) kotlinx.coroutines.delay(io.sunaro.app.core.world.ConfirmationWindow.LIFETIME_MS)
+            if (homeRequest === pendingHome) {
+                homeRequest = null
+                val reason = if (unavailableNow) "已取消，未操作设备。" else "确认已过期，未操作设备。"
+                feedback = ConnectorChat.Turn(words, reason, System.currentTimeMillis())
+            }
+        }
+        fun answer(action: suspend () -> String) {
+            if (homeRequest !== pendingHome || homeWorking != null) return
+            homeRequest = null
+            if (service.state.value.paused || connector.editing) {
+                feedback = ConnectorChat.Turn(words, "已取消，未操作设备。", System.currentTimeMillis())
+                return
+            }
+            homeWorking = turnScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                try {
+                    val result = try { action() }
+                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { "操作未完成，请检查设备连接。" }
+                    feedback = ConnectorChat.Turn(words, result, System.currentTimeMillis())
+                } finally {
+                    if (homeWorking === coroutineContext[Job]) homeWorking = null
+                }
+            }
+            homeWorking?.start()
+        }
+        fun cancel() { homeRequest = null; feedback = ConnectorChat.Turn(words, "已取消，未操作设备。", System.currentTimeMillis()) }
+        when (command) {
+            is NimHome.Lights -> SunaroSheet("确认灯光操作", ::cancel) {
+                io.sunaro.app.ui.home.LightChoices(command.request, devices, discovery.loading, {
+                    homeRequest = null
+                    manageHome = true
+                }) { lamp, _ ->
+                    if (lamp == null) cancel()
+                    else answer { vm.core.controlDispatcher.confirmLamp(command.request, lamp) }
+                }
+            }
+            is NimHome.Device -> AlertDialog(onDismissRequest = ::cancel, title = { Text("确认智能家居操作") },
+                text = { Text(command.request.label) },
+                confirmButton = { TextButton(enabled = !discovery.loading && !box.paused, onClick = {
+                    answer { vm.core.controlDispatcher.confirm(command.request) }
+                }) { Text("确认") } },
+                dismissButton = { TextButton(onClick = ::cancel) { Text("取消") } })
+            else -> Unit
+        }
+    }
     LaunchedEffect(initialQuery) {
         if (initialQuery != null) {
-            connector.accept(initialQuery, HomeMailRequest.nim(initialQuery), initialIntent) { action ->
+            val home = NimHome.parse(initialQuery, vm.worldNodes.value)
+            if (home != null) handleHome(initialQuery, home)
+            else connector.accept(initialQuery, HomeMailRequest.nim(initialQuery), initialIntent) { action ->
                 action.localResult(box) { vm.worldNodes.value.map { it.name } }
             }
             consumed()
@@ -301,8 +384,13 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     }
     var discover by remember { mutableStateOf(false) }
     val canStart = draft.isBlank() && !connector.busy && !connector.editing && !busy &&
-        !box.paused && interpreting == null && !listening
+        !box.paused && interpreting == null && !listening && homeWorking == null && homeRequest == null
     fun startApp(text: String) {
+        if (text == "管理智能家居") {
+            discover = false
+            manageHome = true
+            return
+        }
         if (!canStart) return
         tap()
         discover = false
@@ -318,7 +406,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     }
     if (discover) ConnectedApps(connector, canStart, { discover = false }, ::startApp,
         { draft = it; discover = false }, { discover = false; center = true },
-        { discover = false; options = true }, hub = vm.core.connectorHub)
+        { discover = false; options = true }, hub = vm.core.connectorHub, homeDevices = devices.size)
     var conversation by remember { mutableStateOf(false) }
     var collapsed by remember { mutableStateOf(false) }
     if (voiceMenu) VoiceMessageSheet({ voiceMenu = false }, {
@@ -414,7 +502,12 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     val gutter = if (narrow) 8.dp else 12.dp
     Box(Modifier.fillMaxSize().swipeHome(!embedded && !conversation && !typing && !listening && !connector.busy, back)) {
         Surface(Modifier.fillMaxSize(), color = if (embedded) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background) {
-            val page = if (embedded) Modifier else Modifier.background(Brush.verticalGradient(listOf(
+            val visual = LocalSunaroVisuals.current
+            if (!embedded && visual.warmInk && vm.appearance.value.background.kind == io.sunaro.app.appearance.BackgroundKind.AMBIENT) {
+                io.sunaro.app.ui.home.SoftOrbGlow(io.sunaro.app.core.brain.Mood.CALM)
+            }
+            val page = if (embedded) Modifier else if (visual.warmInk) Modifier.safeDrawingPadding().imePadding()
+            else Modifier.background(Brush.verticalGradient(listOf(
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = .27f),
                 MaterialTheme.colorScheme.surface,
                 MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .18f)
@@ -443,6 +536,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         conversation = true
                     }, size = 48.dp, iconSize = 20.dp, container = androidx.compose.ui.graphics.Color.Transparent,
                         enabled = conversation || (!listening && !busy && interpreting == null && !connector.busy))
+                }
+                if (!manageHome && !conversation) {
+                    io.sunaro.app.ui.home.StatusBanner(vm, obscured = manageMail || options || tools || homeRequest != null)
                 }
                 if (config.checksMail && initialQuery == null)
                     MailArrivalHint(connector, interpreting == null && !connector.active && !typing && draft.isBlank() && !options && !manageMail)
@@ -585,9 +681,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 LetterComposer(draft, {
                     draft = it
                     protectedInput = it.isNotBlank() && (connector.active || protectedInput)
-                }, conversation || busy || connector.busy || interpreting != null, send = {
+                }, conversation || busy || connector.busy || interpreting != null || homeWorking != null, send = {
                     val text = draft
-                    if (conversation || text.isBlank() || interpreting != null || connector.busy || busy) return@LetterComposer
+                    if (conversation || text.isBlank() || interpreting != null || connector.busy || busy ||
+                        homeWorking != null || homeRequest != null) return@LetterComposer
                     tap()
                     keyboard?.hide()
                     feedback = null
@@ -605,12 +702,21 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         feedback = ConnectorChat.Turn(text, answer, System.currentTimeMillis())
                         consume()
                     }
+                    val home = NimHome.parse(text, vm.worldNodes.value)
+                    if (home != null && !connector.editing) {
+                        if (box.paused && home != NimHome.Manage) respondHere("Nim 已暂停，恢复后再操作设备。")
+                        else {
+                            consume()
+                            handleHome(text, home)
+                        }
+                        return@LetterComposer
+                    }
                     val connectorCmd = io.sunaro.app.core.connectors.NimConnectorCommands.parse(text)
                     if (connectorCmd != null && !connector.editing) {
                         val ov = connectorHub.overview.value
                         when (connectorCmd) {
                             io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.Overview ->
-                                respondHere(connectorHub.statusSummaryText())
+                                respondHere(connectorHub.statusSummaryText() + "\n智能家居 · 已发现 ${devices.size} 台设备")
                             io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.McpList -> {
                                 val summary = if (ov.mcpServers.isEmpty()) "当前尚未添加自定义 MCP 服务，点右上角「应用」即可添加 HTTPS MCP 网关。"
                                 else "已配置 ${ov.mcpServers.size} 个 MCP 服务：" + ov.mcpServers.joinToString("、") { "${it.name}（${it.statusLabel}）" }
@@ -751,7 +857,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 service.recordCall(summary)
             }, { words, intent ->
                 val task = intent?.errand(words)
-                if (task != null) quick(task)
+                val home = NimHome.parse(words, vm.worldNodes.value)
+                if (home != null) handleHome(words, home)
+                else if (task != null) quick(task)
                 else connector.accept(words, HomeMailRequest.nim(words), intent) { action ->
                     action.localResult(box) { vm.worldNodes.value.map { it.name } }
                 }

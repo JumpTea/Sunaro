@@ -32,15 +32,14 @@ internal fun ThemePreviewCard(
     preview: (Boolean) -> Unit
 ) {
     val host = LocalSunaroVisuals.current
-    val config = remember(choice.original.id, host.microFx, host.ring, host.spirit, host.spiritStyles) {
+    val config = remember(choice.original.id, host.microFx) {
         AppearanceConfig(
-            activePresetId = choice.original.id, microFx = host.microFx, ring = host.ring,
-            spirit = host.spirit, spiritStyles = host.spiritStyles
+            activePresetId = choice.original.id, microFx = host.microFx
         )
     }
     SunaroTheme(
         choice.sample, config, onSystemBars = {},
-        companionName = host.companionName, persona = host.persona, growth = host.growth,
+        chatLabel = host.chatLabel, persona = host.persona,
         portraits = host.portraits, hapticsEnabled = LocalActionHaptics.current != null
     ) {
         val colors = MaterialTheme.colorScheme
@@ -58,8 +57,8 @@ internal fun ThemePreviewCard(
                 Row(
                     Modifier.fillMaxWidth().selectableGroup().lensSurface(SunaroRadius.Pill).padding(SunaroSpace.xs)
                 ) {
-                    ModeSegment(R.string.preview_dusk, choice.dark, Modifier.weight(1f)) { preview(true) }
-                    ModeSegment(R.string.preview_daylight, !choice.dark, Modifier.weight(1f)) { preview(false) }
+                    ModeSegment(if (choice.original.id == io.sunaro.app.appearance.OfficialPresets.ID_INK) R.string.ink_dark else R.string.preview_dusk, choice.dark, Modifier.weight(1f)) { preview(true) }
+                    ModeSegment(if (choice.original.id == io.sunaro.app.appearance.OfficialPresets.ID_INK) R.string.ink_light else R.string.preview_daylight, !choice.dark, Modifier.weight(1f)) { preview(false) }
                 }
             } else {
                 Row(
@@ -75,8 +74,8 @@ internal fun ThemePreviewCard(
                 verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                CompanionAvatar(Modifier.size(if (compact) 96.dp else 132.dp), miniature = true)
-                Text(host.companionName, style = type.titleMedium, textAlign = TextAlign.Center, color = colors.onSurface)
+                CompanionAvatar(Modifier.size(if (compact) 96.dp else 132.dp))
+                Text(host.chatLabel, style = type.titleMedium, textAlign = TextAlign.Center, color = colors.onSurface)
             }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(space)) {
                 val bubble = RoundedCornerShape(SunaroRadius.lg, SunaroRadius.lg, SunaroRadius.xs, SunaroRadius.lg)

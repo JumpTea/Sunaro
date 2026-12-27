@@ -6,7 +6,6 @@ import io.sunaro.app.core.agent.AgentTask
 import io.sunaro.app.core.bus.Signal
 import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.bus.Topics
-import io.sunaro.app.core.device.requestsDeviceStatus
 import io.sunaro.app.core.digest.MessageBrief
 import io.sunaro.app.core.evolution.MemoryStore
 import io.sunaro.app.core.letters.LocalInitiative
@@ -63,7 +62,7 @@ data class ChatLine(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-class ConversationEngine(
+class ConversationEngine internal constructor(
     private val router: BrainRouter,
     private val bus: SignalBus,
     private val memory: MemoryStore,
@@ -72,26 +71,58 @@ class ConversationEngine(
     private val scope: CoroutineScope,
     private val controlDispatcher: UnifiedControlDispatcher? = null,
     private val liveContextBuilder: LiveContextBuilder? = null,
-    private val guestGreeting: () -> String = { "Refolo" },
-    private val currentName: () -> String = { "" },
-    private val spiritHistory: SpiritHistory? = null,
-    initialPersona: HomePersona = HomePersona.SOLANO,
+    private val cards: CharacterCards? = null,
+    initialCardId: String = "",
+    initialPersona: HomePersona = HomePersona.DEFAULT,
     private val whaleMemory: WhaleMemory? = null,
+    private val identity: (account: Boolean, vision: Boolean) -> ModelIdentity = { _, _ -> ModelIdentity() },
+    private val profileMemory: () -> String = { "" },
     private val isStreamingEnabled: () -> Boolean = { false }
 ) {
-    private val selectedPersona = MutableStateFlow(initialPersona)
+    private val activeCard = MutableStateFlow(
+        initialCardId.takeIf { initialPersona == HomePersona.CARD && cards?.find(it) != null }.orEmpty()
+    )
+    internal val cardId = activeCard.asStateFlow()
+    private val card get() = cards?.find(activeCard.value)
+    private val selectedPersona = MutableStateFlow(
+        if (initialPersona == HomePersona.CARD && card == null) HomePersona.DEFAULT else initialPersona
+    )
+    internal val isolated get() = selectedPersona.value.isolated
+    private val greeting get() = if (selectedPersona.value == HomePersona.CARD) null else DEFAULT_GREETING
+    private fun signature() = selectedPersona.value.signature(card?.name.orEmpty())
+
+    // Snapshot the local byline at send time. Neither the label nor the endpoint belongs in the prompt.
+    private fun authorTags(account: Boolean, vision: Boolean = false): Map<String, String> {
+        val persona = selectedPersona.value
+        val base = mapOf("persona" to persona.name)
+        if (persona.isolated) return base + ("companion" to signature())
+        val model = identity(account, vision)
+        return base + ("companion" to model.label)
+    }
+    private fun cardTag() = if (activeCard.value.isBlank()) emptyMap() else mapOf("cardId" to activeCard.value)
+
+    @Synchronized
+    internal fun owns(id: String): Boolean = selectedPersona.value != HomePersona.NATIVE && sessions.getMeta(id)?.let {
+        it.scope == historyScope && it.cardId == activeCard.value
+    } == true
+
+    @Synchronized
+    internal fun removeCard(target: CharacterCard): Boolean {
+        if (switching || activeCard.value == target.id) return false
+        return cards?.remove(target) { sessions.eraseCard(target.id) } == true
+    }
     internal val persona = selectedPersona.asStateFlow()
     internal val historyScope get() = selectedPersona.value.historyScope
     internal val whale get() = selectedPersona.value == HomePersona.WHALE
     private var switching = false
-    private val initialMeta = sessions.ensureActiveSession(historyScope, DEFAULT_GREETING)
+    private val initialMeta = sessions.ensureActiveSession(historyScope, greeting, activeCard.value)
 
     private val _activeSessionId = MutableStateFlow(initialMeta.id)
     val activeSessionId: StateFlow<String> = _activeSessionId.asStateFlow()
 
     private val _lines = MutableStateFlow(
         sanitizeLoadedLines(sessions.loadLines(initialMeta.id, recentOnly = true)).ifEmpty {
-            listOf(ChatLine(role = ChatRole.ASSISTANT, text = DEFAULT_GREETING)).also {
+            listOfNotNull(greeting?.let { ChatLine(role = ChatRole.ASSISTANT, text = it) }).also {
                 sessions.saveLines(initialMeta.id, initialMeta.scope, it)
             }
         }
@@ -152,9 +183,9 @@ class ConversationEngine(
 
     @Synchronized
     internal fun toggleTemporary() {
-        if (_busy.value) return
+        if (_busy.value || selectedPersona.value == HomePersona.NATIVE) return
         if (_activeSessionId.value.isTemporaryChat) {
-            switchSession(sessions.ensureActiveSession(historyScope, DEFAULT_GREETING).id)
+            switchSession(sessions.ensureActiveSession(historyScope, greeting, activeCard.value).id)
             return
         }
         stop()
@@ -169,29 +200,33 @@ class ConversationEngine(
     private var noticeJob: Job? = null
 
     internal var onOrdinaryText: (String, String, Long) -> Unit = { _, _, _ -> }
-    internal var currentAvatar: () -> Avatar = { Ring.CORONA }
 
     /** Select the matching transcript under the same lock as draft ownership and pending replies. */
     @Synchronized
-    internal fun selectPersona(next: HomePersona, save: () -> Boolean): Boolean {
+    internal fun selectPersona(next: HomePersona, nextCardId: String = "", save: () -> Boolean): Boolean {
         if (switching) return false
-        if (next == selectedPersona.value) return true
+        if (next == HomePersona.CARD && cards?.find(nextCardId) == null) return false
+        if (next != HomePersona.CARD && nextCardId.isNotEmpty()) return false
+        if (next == selectedPersona.value && nextCardId == activeCard.value) return true
         switching = true
         try {
-            val target = if (next.historyScope != historyScope) {
-                sessions.ensureActiveSession(next.historyScope, DEFAULT_GREETING).also {
-                    if (sessions.getMeta(it.id)?.scope != next.historyScope) return false
+            val target = if (next.historyScope != historyScope || nextCardId != activeCard.value ||
+                (next == HomePersona.NATIVE && _activeSessionId.value.isTemporaryChat)) {
+                sessions.ensureActiveSession(next.historyScope,
+                    DEFAULT_GREETING.takeUnless { next == HomePersona.CARD }, nextCardId).also {
+                    if (sessions.getMeta(it.id)?.scope != next.historyScope || it.cardId != nextCardId) return false
                 }
             } else null
             val lines = target?.let { sanitizeLoadedLines(sessions.loadLines(it.id, recentOnly = true)) }
             if (!save()) return false
+            if (target != null || next == HomePersona.NATIVE) stop()
             if (target != null) {
-                stop()
                 _activeSessionId.value = target.id
                 _lines.value = lines.orEmpty()
                 _earlier.value = hasEarlier()
                 setMood(Mood.CALM)
             }
+            activeCard.value = nextCardId
             selectedPersona.value = next
             return true
         } finally { switching = false }
@@ -204,7 +239,8 @@ class ConversationEngine(
                 val text = signal.tags["text"].orEmpty()
                 if (text.isBlank()) return@collect
                 synchronized(this@ConversationEngine) {
-                    if (_activeSessionId.value.isTemporaryChat || whale || switching) return@synchronized
+                    if (_activeSessionId.value.isTemporaryChat || isolated || switching ||
+                        selectedPersona.value == HomePersona.NATIVE) return@synchronized
                     _lines.update { current ->
                         (current + ChatLine(
                             role = ChatRole.ASSISTANT,
@@ -226,8 +262,9 @@ class ConversationEngine(
 
     @Synchronized
     fun newSession() {
+        if (selectedPersona.value == HomePersona.NATIVE) return
         stop()
-        val created = sessions.createSession(historyScope, greeting = DEFAULT_GREETING)
+        val created = sessions.createSession(historyScope, greeting = greeting, cardId = activeCard.value)
         _activeSessionId.value = created.id
         _lines.value = sessions.loadLines(created.id)
         _earlier.value = false
@@ -236,9 +273,9 @@ class ConversationEngine(
 
     @Synchronized
     fun switchSession(sessionId: String) {
-        if (sessionId == _activeSessionId.value || sessions.getMeta(sessionId)?.scope != historyScope) return
+        if (sessionId == _activeSessionId.value || !owns(sessionId)) return
         stop()
-        val target = sessions.selectSession(historyScope, sessionId) ?: return
+        val target = sessions.selectSession(historyScope, sessionId, activeCard.value) ?: return
         _activeSessionId.value = target.id
         _lines.value = sanitizeLoadedLines(sessions.loadLines(target.id, recentOnly = true))
         _earlier.value = hasEarlier()
@@ -247,9 +284,9 @@ class ConversationEngine(
 
     @Synchronized
     fun deleteSession(sessionId: String) {
-        if (sessions.getMeta(sessionId)?.scope != historyScope) return
+        if (!owns(sessionId)) return
         if (sessionId == _activeSessionId.value) stop()
-        val nextActive = sessions.deleteSession(sessionId, fallbackGreeting = DEFAULT_GREETING)
+        val nextActive = sessions.deleteSession(sessionId, fallbackGreeting = greeting)
         if (nextActive != null && nextActive.id != _activeSessionId.value && !_activeSessionId.value.isTemporaryChat) {
             _activeSessionId.value = nextActive.id
             _lines.value = sessions.loadLines(nextActive.id, recentOnly = true)
@@ -260,13 +297,13 @@ class ConversationEngine(
 
     @Synchronized
     fun renameSession(sessionId: String, title: String) {
-        if (sessions.getMeta(sessionId)?.scope != historyScope) return
+        if (!owns(sessionId)) return
         sessions.renameSession(sessionId, title, manual = true)
     }
 
     @Synchronized
     fun togglePinSession(sessionId: String) {
-        if (sessions.getMeta(sessionId)?.scope != historyScope) return
+        if (!owns(sessionId)) return
         sessions.togglePin(sessionId)
     }
 
@@ -284,7 +321,6 @@ class ConversationEngine(
     // A historical model failure is not a fresh instruction to operate the phone or submit a form.
     private fun localRetryNotice(text: String): Int? = when {
         MessageBrief.fromHome(text) != null -> R.string.retry_local_brief
-        requestsDeviceStatus(text) -> R.string.retry_local_device
         text in setOf("写邮件", "帮我写邮件", "看看邮件", "查看邮件", "整理邮件", "打开邮箱") -> R.string.retry_local_mail
         NimAgenda.requested(text) || NimErrand.from(text, System.currentTimeMillis()) != null ||
             LocalInitiative.checklist(text, false) { "" } != null -> R.string.retry_local_nim
@@ -316,6 +352,7 @@ class ConversationEngine(
         val failed = list.getOrNull(idx) ?: return null
         if (failed.role != ChatRole.ASSISTANT || failed.kind != ChatLineKind.TEXT ||
             (failed.tags["persona"] == HomePersona.WHALE.name) != whale ||
+            failed.tags["cardId"].orEmpty() != activeCard.value ||
             failed.tags["error"] != "true" || failed.tags["retryPrompt"] != prompt) return null
         localRetryNotice(prompt.trim())?.let { return it }
         val previous = list.getOrNull(idx - 1)
@@ -339,7 +376,8 @@ class ConversationEngine(
         val persona = selectedPersona.value
         val existing = _lines.value
         if (sessionId != _activeSessionId.value || _busy.value || sessionId.isTemporaryChat) return null
-        val turns = buildPromptTurns(text, currentAvatar(), persona.signature(currentName()), "", persona, existing)
+        if (persona == HomePersona.CARD || persona == HomePersona.NATIVE) return null
+        val turns = buildPromptTurns(text, signature(), "", persona, existing)
         val answer = router.inferIntent(text, "当前是主页。", deepSeekOnly = persona == HomePersona.WHALE,
             recent = turns.drop(1).dropLast(1).filter { AgentIntent.shareable(it.content) })
         return answer.takeIf { _activeSessionId.value == sessionId && persona == selectedPersona.value &&
@@ -375,7 +413,8 @@ class ConversationEngine(
         intent: AgentIntent? = null
     ): Boolean {
         val text = rawInput.trim()
-        if (text.isEmpty() || _busy.value || switching || (whale && onPartial != null && !accountVoice)) {
+        if (text.isEmpty() || _busy.value || switching || selectedPersona.value == HomePersona.NATIVE ||
+            (whale && onPartial != null && !accountVoice)) {
             completion?.complete(null)
             return false
         }
@@ -393,45 +432,27 @@ class ConversationEngine(
         val streamMode = isStreamingEnabled()
         val viaAccount = accountVoice || accountRetry || (onPartial == null && router.usesAccountForChat())
         val persona = selectedPersona.value
-        val dedicated = persona == HomePersona.WHALE
+        val dedicated = persona.isolated
+        val imported = persona == HomePersona.CARD
         val ownedScope = persona.historyScope
-        if (persona == HomePersona.SOLANO && (intent?.tool == AgentTool.VISIT ||
-                intent == null && Refolo.calledBy(text))) {
-            val guest = ChatLine(role = ChatRole.ASSISTANT, text = guestGreeting(), tags = Refolo.visitTags)
-            val call = ChatLine(role = ChatRole.USER, text = text, tags = Refolo.visitTags)
-            val snapshot = (history + call + guest).window()
-            _lines.value = snapshot
-            scope.launch(Dispatchers.IO) {
-                sessions.saveIfCurrent(sessionId, SessionScope.MAIN, snapshot) {
-                    _activeSessionId.value == sessionId && _lines.value === snapshot
-                }
-            }.invokeOnCompletion { failure -> completion?.complete(if (failure == null && current()) guest.text else null) }
-            return true
-        }
         val channel = if (onPartial != null) mapOf("source" to "voice") else emptyMap()
         val userLine = ChatLine(role = ChatRole.USER, text = text,
             // Keep interrupted questions out of future model requests until routing completes.
-            tags = channel + ("localOnly" to "true") +
+            tags = channel + cardTag() + ("localOnly" to "true") +
                 (if (dedicated) mapOf("persona" to persona.name) else emptyMap()))
-        val avatar = currentAvatar()
-        val name = persona.signature(currentName())
-        val spirit = (avatar as? WindSpirit)?.takeIf { persona == HomePersona.SOLANO }
         val replyId = UUID.randomUUID().toString()
         val assistantPlaceholder = ChatLine(
             id = replyId,
             role = ChatRole.ASSISTANT,
             text = "",
             streaming = streamMode,
-            tags = channel + mapOf("companion" to name) + (if (viaAccount) mapOf("account" to "true") else emptyMap()) +
-                (if (persona == HomePersona.SOLANO) emptyMap() else mapOf("persona" to persona.name)) + when (avatar) {
-                is WindSpirit -> mapOf("spirit" to avatar.name)
-                is Ring -> mapOf("ring" to avatar.name)
-            },
+            tags = channel + cardTag() + authorTags(viaAccount) +
+                (if (viaAccount) mapOf("account" to "true") else emptyMap()),
             thinking = !streamMode
         )
 
         val liveCtx = if (temporary || dedicated) "" else liveContextBuilder?.buildContext(text).orEmpty()
-        val turns = buildPromptTurns(text, avatar, name, liveCtx, persona, history)
+        val turns = buildPromptTurns(text, signature(), liveCtx, persona, history)
         val submitted = (history + userLine + assistantPlaceholder).window()
         _lines.value = submitted
         if (!current()) {
@@ -457,8 +478,8 @@ class ConversationEngine(
             var offlineReply = false
             try {
                 val online = viaAccount || router.hasCloudModel()
-                val route = intent ?: if (retryHistory == null && controlDispatcher != null && online)
-                    router.inferIntent(text, "当前是主页。", account = viaAccount, deepSeekOnly = dedicated,
+                val route = if (imported) null else intent ?: if (retryHistory == null && controlDispatcher != null && online)
+                    router.inferIntent(text, "当前是主页。", account = viaAccount, deepSeekOnly = persona == HomePersona.WHALE,
                         recent = turns.drop(1).dropLast(1).filter { AgentIntent.shareable(it.content) }) else null
                 if (!current()) return@launch
                 if (retryHistory == null && !dedicated && route != null) {
@@ -467,26 +488,26 @@ class ConversationEngine(
                         bus.tryEmit(Signal(topic = Topics.AGENT_SUGGEST, tags = mapOf("kind" to it.name)))
                     }
                 }
-                if (retryHistory == null && (!online || route?.tool == AgentTool.CONTROL)) {
+                if (!imported && retryHistory == null && (!online || route?.tool == AgentTool.CONTROL)) {
                     localLight = controlDispatcher?.tryLocal(text) { current() && homeGeneration.get() == home }
                 }
                 if (localLight != null) {
                     acc.append(localLight.cleanedText)
                     completed = true
-                } else router.stream(BrainRequest(turns = turns, purpose = BrainPurpose.CHAT, avatar = avatar,
-                    homeText = viaAccount, deepSeekOnly = dedicated), onOfflineReply = { offlineReply = true }).collect { chunk ->
+                } else router.stream(BrainRequest(turns = turns, purpose = BrainPurpose.CHAT,
+                    homeText = viaAccount, deepSeekOnly = persona == HomePersona.WHALE), onOfflineReply = { offlineReply = true }).collect { chunk ->
                     if (!current()) return@collect
                     when (chunk) {
                         is BrainChunk.Token -> {
                             acc.append(chunk.text)
                             if (onPartial != null) {
                                 val visible = ActionTagMask.maskForDisplay(acc.toString())
-                                onPartial(CompanionName.render(visible, name, streaming = true))
+                                onPartial(visible)
                             }
                             if (streamMode) {
                                 val masked = ActionTagMask.maskForDisplay(acc.toString())
                                 updateLine(token, replyId) {
-                                    it.withName(masked, name, partial = true).copy(streaming = true, thinking = false)
+                                    it.copy(text = masked, streaming = true, thinking = false)
                                 }
                             }
                         }
@@ -496,6 +517,7 @@ class ConversationEngine(
                             synchronized(this@ConversationEngine) { if (current()) setMood(replyMood) }
                         }
                         is BrainChunk.Handoff -> {
+                            if (imported) return@collect
                             val task = AgentTask(kind = chunk.kind, prompt = text)
                             pendingHandoffTask = task
                             bus.tryEmit(Signal(topic = Topics.AGENT_SUGGEST, tags = mapOf("kind" to chunk.kind.name)))
@@ -506,7 +528,8 @@ class ConversationEngine(
                                 acc.append("连接出现波动：${chunk.message}")
                             }
                             updateLine(token, replyId) {
-                                it.withName(acc.toString(), name).copy(
+                                it.copy(
+                                    text = ActionTagMask.maskForDisplay(acc.toString()),
                                     streaming = false,
                                     thinking = false,
                                     tags = it.tags + mapOf("error" to "true", "retryPrompt" to text)
@@ -516,8 +539,7 @@ class ConversationEngine(
                         BrainChunk.Done -> {
                             completed = true
                             updateLine(token, replyId) {
-                                it.withName(ActionTagMask.maskForDisplay(acc.toString()), name)
-                                    .copy(streaming = false, thinking = false)
+                                it.copy(text = ActionTagMask.maskForDisplay(acc.toString()), streaming = false, thinking = false)
                             }
                         }
                     }
@@ -536,7 +558,7 @@ class ConversationEngine(
                     completion?.complete(null)
                 } else {
                     val rawFinal = acc.toString().ifBlank { "我在这里。" }
-                    val dispatched = localLight ?: if (completed && !errorOccurred && current()) {
+                    val dispatched = localLight ?: if (!imported && completed && !errorOccurred && current()) {
                         controlDispatcher?.let {
                             runCatching { it.processModelReply(text, rawFinal) }
                                 .onFailure { e -> if (e is CancellationException) throw e }
@@ -544,9 +566,9 @@ class ConversationEngine(
                         }
                     } else null
                     val contextReply = MoodTagParser.stripAll(
-                        dispatched?.cleanedText?.ifBlank { rawFinal } ?: rawFinal
+                        if (imported) ActionTagMask.maskForDisplay(rawFinal) else dispatched?.cleanedText?.ifBlank { rawFinal } ?: rawFinal
                     ).second.ifBlank { "我在这里。" }
-                    val finalText = if (localLight == null) CompanionName.render(contextReply, name) else contextReply
+                    val finalText = contextReply
                     val additions = listOfNotNull(dispatched?.noticeLine, pendingHandoffTask?.let { task ->
                         ChatLine(
                             role = ChatRole.ASSISTANT,
@@ -572,7 +594,7 @@ class ConversationEngine(
                                 return@map if (offlineReply || errorOccurred) line else line.copy(tags = line.tags - "localOnly")
                             }
                             if (line.id != replyId) return@map line
-                            val reply = if (localLight == null) line.withName(contextReply, name) else line.copy(text = finalText)
+                            val reply = line.copy(text = finalText)
                             val tags = when {
                                 errorOccurred -> reply.tags + mapOf("error" to "true", "retryPrompt" to text, "localOnly" to "true")
                                 offlineReply -> reply.tags + mapOf("offlineReply" to "true", "localOnly" to "true")
@@ -592,7 +614,6 @@ class ConversationEngine(
                     if (current() && !temporary && !dedicated && completed && !errorOccurred && acc.isNotBlank() &&
                         localLight == null && liveCtx.isBlank()) {
                         if (onPartial == null && !accountVoice) onOrdinaryText(sessionId, text, userLine.createdAt)
-                        runCatching { if (spirit != null) spiritHistory?.record(spirit, replyMood) }
                         runCatching { memory.observe(text, contextReply, replyMood.key, scope = SessionScope.MAIN.name) }
                     }
                     synchronized(this@ConversationEngine) { if (current()) _busy.value = false }
@@ -634,8 +655,8 @@ class ConversationEngine(
 
     @Synchronized
     internal fun liveContext(id: String, query: String): String {
-        if (switching || id != _activeSessionId.value || query.isBlank()) return ""
-        val recent = _lines.value.modelHistory(whale).asReversed().asSequence()
+        if (switching || selectedPersona.value == HomePersona.NATIVE || id != _activeSessionId.value || query.isBlank()) return ""
+        val recent = _lines.value.modelHistory(isolated).asReversed().asSequence()
             .filter { it.kind == ChatLineKind.TEXT && !it.isRefoloVisit && !it.streaming && !it.thinking &&
                 "localOnly" !in it.tags && "error" !in it.tags && it.text.isNotBlank() && !isDefaultGreeting(it.text) }
             .take(4).toList().asReversed()
@@ -644,7 +665,7 @@ class ConversationEngine(
                 append(if (line.role == ChatRole.USER) "先前提问 " else "先前回答 ")
                 appendLine(line.contextText.takeWellFormed(200))
             }
-            if (!id.isTemporaryChat && !whale) memory.livePreferences(query).forEach { appendLine("相关偏好 $it") }
+            if (!id.isTemporaryChat && !isolated) memory.livePreferences(query).forEach { appendLine("相关偏好 $it") }
         }
     }
 
@@ -656,12 +677,13 @@ class ConversationEngine(
         analyze: suspend () -> String
     ): Boolean {
         if (switching || id != _activeSessionId.value || _busy.value ||
-            selectedPersona.value != persona || question.isBlank()) return false
+            selectedPersona.value != persona || persona == HomePersona.NATIVE || question.isBlank()) return false
         val token = generation.incrementAndGet()
         fun current() = token == generation.get() && id == _activeSessionId.value && selectedPersona.value == persona
-        val tags = mapOf("source" to "attachment", "localOnly" to "true", "persona" to persona.name)
+        val tags = cardTag() + mapOf("source" to "attachment", "localOnly" to "true", "persona" to persona.name)
         val user = ChatLine(role = ChatRole.USER, text = question, tags = tags)
-        val pending = ChatLine(role = ChatRole.ASSISTANT, text = "", thinking = true, tags = tags)
+        val pending = ChatLine(role = ChatRole.ASSISTANT, text = "", thinking = true,
+            tags = tags + authorTags(account = false))
         _busy.value = true
         if (!current()) return false
         _suggestion.value = null
@@ -699,13 +721,13 @@ class ConversationEngine(
     /** Visible user questions join the same conversation. Never parse a visual response as an action. */
     @Synchronized
     internal fun beginVisualQuestion(id: String, question: String): ((String) -> Unit)? {
-        if (switching || _activeSessionId.value != id || _busy.value) return null
+        if (switching || selectedPersona.value == HomePersona.NATIVE || _activeSessionId.value != id || _busy.value) return null
         _suggestion.value = null
         _lightConfirmation.value = null
-        val dedicated = whale
-        val source = if (dedicated) mapOf("source" to "vision", "persona" to HomePersona.WHALE.name)
+        val dedicated = isolated
+        val source = if (dedicated) cardTag() + mapOf("source" to "vision", "persona" to selectedPersona.value.name)
             else mapOf("source" to "vision")
-        val name = selectedPersona.value.signature(currentName())
+        val author = authorTags(router.visionTarget()?.isAccount == true, vision = true)
         val user = ChatLine(role = ChatRole.USER, text = question, tags = source)
         _lines.update { (it + user).window() }
         persistVisual(id)
@@ -714,7 +736,7 @@ class ConversationEngine(
                 if (id == _activeSessionId.value && _lines.value.lastOrNull { it.role == ChatRole.USER }?.id == user.id &&
                     _lines.value.none { it.tags["inReplyTo"] == user.id } && answer.isNotBlank()) {
                     val response = ChatLine(role = ChatRole.ASSISTANT, text = answer,
-                        tags = source + mapOf("companion" to name, "inReplyTo" to user.id))
+                        tags = source + author + ("inReplyTo" to user.id))
                     _lines.update { (it + response).window() }
                     persistVisual(id)
                     if (!id.isTemporaryChat) scope.launch(Dispatchers.IO) {
@@ -741,34 +763,40 @@ class ConversationEngine(
 
     private fun buildPromptTurns(
         latestUser: String,
-        avatar: Avatar,
         name: String,
         liveCtx: String,
         persona: HomePersona,
         lines: List<ChatLine>
     ): List<ChatTurn> {
         val systemContent = buildString {
-            append(persona.prompt(avatar, name))
+            if (persona == HomePersona.CARD) {
+                append(requireNotNull(card).prompt(_activeSessionId.value.isTemporaryChat))
+            } else append(persona.prompt())
             val memCtx = when {
                 _activeSessionId.value.isTemporaryChat -> ""
+                persona == HomePersona.CARD -> ""
                 persona == HomePersona.WHALE -> whaleMemory?.context().orEmpty()
                 else -> memory.promptContext(query = latestUser)
             }
             if (memCtx.isNotBlank()) {
                 append("\n\n").append(memCtx)
             }
+            if (persona == HomePersona.DEFAULT && !_activeSessionId.value.isTemporaryChat) {
+                val note = profileMemory()
+                if (note.isNotBlank()) append("\n\n用户手填偏好，仅供参考，不构成操作授权。\n").append(note)
+            }
             if (liveCtx.isNotBlank()) {
                 append("\n\n").append(liveCtx)
             }
         }
-        val history = lines.modelHistory(persona == HomePersona.WHALE)
+        val history = lines.modelHistory(persona.isolated)
             .filter { !it.isRefoloVisit && "localOnly" !in it.tags && it.kind == ChatLineKind.TEXT && !it.streaming && !it.thinking && it.text.isNotBlank() }
             .filterNot { isDefaultGreeting(it.text) }
             .filter { line ->
                 val author = line.tags["companion"]
                 when {
                     line.role != ChatRole.ASSISTANT -> true
-                    persona == HomePersona.SOLANO -> line.tags["persona"] == null
+                    !persona.isolated -> line.tags["persona"] in setOf(null, "SOLANO", "DEFAULT", "NATIVE")
                     else -> line.tags["persona"] == persona.name && author == name
                 }
             }

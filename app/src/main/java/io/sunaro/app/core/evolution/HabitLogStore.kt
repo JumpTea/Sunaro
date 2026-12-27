@@ -23,7 +23,9 @@ enum class HabitKind {
     WORLD_ACTION,
     SENSOR_MILESTONE,
     AUDIO_ROUTE,
-    NFC_SCAN
+    NFC_SCAN;
+
+    internal val retired get() = this == SENSOR_MILESTONE || this == AUDIO_ROUTE
 }
 
 @Serializable
@@ -45,7 +47,7 @@ data class HabitLogState(
 
 /**
  * Desensitized persistent behavioral habit log for Layer 2 rule emergence and Layer 3 Routine distillation.
- * Stores only coarse time slots, telemetry milestones, reflex firings, and manual override actions — never chat PII.
+ * Stores only coarse time slots, reflex firings, and manual override actions — never chat PII.
  */
 class HabitLogStore(
     private val store: JsonStore,
@@ -53,15 +55,18 @@ class HabitLogStore(
 ) {
     private val lock = Any()
     private val _state = MutableStateFlow(
-        store.readOrDefault(STORE_NAME, HabitLogState.serializer()) { HabitLogState() }
+        store.readOrDefault(STORE_NAME, HabitLogState.serializer()) { HabitLogState() }.let { saved ->
+            // Decode older logs without feeding retired sensor events into summaries or proposals.
+            val entries = saved.entries.filterNot { it.kind.retired || it.topic.startsWith("hw.") }
+            if (entries.size == saved.entries.size) saved else saved.copy(
+                entries = entries,
+                eventsSinceLastAutoSynthesize = saved.eventsSinceLastAutoSynthesize.coerceIn(0, entries.size)
+            ).also { store.write(STORE_NAME, HabitLogState.serializer(), it) }
+        }
     )
     val state: StateFlow<HabitLogState> = _state.asStateFlow()
 
     private var job: Job? = null
-    private var lastAudioTag: String? = null
-    private var lastFaceDown: String? = null
-    private var lastDarkLogAt: Long = 0L
-    private var lastBatteryLogAt: Long = 0L
 
     fun start(scope: CoroutineScope) {
         if (job?.isActive == true) return
@@ -78,6 +83,7 @@ class HabitLogStore(
     }
 
     fun record(kind: HabitKind, topic: String, summary: String, countTowardAutoSynthesize: Boolean = true) {
+        if (kind.retired || topic.startsWith("hw.")) return
         val clean = summary.safeSingleLine(MAX_SUMMARY_LENGTH)
         if (clean.isEmpty()) return
         val safeTopic = topic.safeSingleLine(MAX_TOPIC_LENGTH)
@@ -189,59 +195,7 @@ class HabitLogStore(
             Topics.WORLD_NFC_TAG -> {
                 record(HabitKind.NFC_SCAN, sig.topic, "触碰 NFC")
             }
-            Topics.HW_AUDIO_ROUTE -> {
-                val bt = sig.tags["btConnected"] == "1" ||
-                    (sig.tags["kind"] == "bt_audio" && (sig.values["connected"] ?: 0.0) >= 0.5)
-                val wired = sig.tags["wiredConnected"] == "1" ||
-                    (sig.tags["kind"] == "wired_audio" && (sig.values["connected"] ?: 0.0) >= 0.5)
-                val routeTag = "bt=${if (bt) 1 else 0},wired=${if (wired) 1 else 0}"
-                if (routeTag == lastAudioTag) return
-                lastAudioTag = routeTag
-                val label = when {
-                    bt -> "连接蓝牙音频"
-                    wired -> "连接有线音频"
-                    else -> "切回外放音频"
-                }
-                record(HabitKind.AUDIO_ROUTE, sig.topic, label)
-            }
-            Topics.HW_SENSOR -> {
-                val faceDown = sig.tags["faceDown"]
-                if (faceDown != null && faceDown != lastFaceDown) {
-                    lastFaceDown = faceDown
-                    if (faceDown == "1") {
-                        record(HabitKind.SENSOR_MILESTONE, sig.topic, "手机扣屏静置")
-                    }
-                }
-                val lux = sig.values["lux"]
-                if (lux != null && lux < 15.0 && milestoneAllowed(sig.at, lastDarkLogAt)) {
-                    lastDarkLogAt = sig.at
-                    record(HabitKind.SENSOR_MILESTONE, sig.topic, "处于暗光环境")
-                }
-            }
-            Topics.HW_BATTERY -> {
-                if (!milestoneAllowed(sig.at, lastBatteryLogAt)) return
-                val level = sig.values["level"]
-                val tempC = sig.values["tempC"]
-                val charging = sig.tags["charging"] == "1"
-                when {
-                    level != null && level < 20.0 && !charging -> {
-                        lastBatteryLogAt = sig.at
-                        record(HabitKind.SENSOR_MILESTONE, sig.topic, "未充电低电量")
-                    }
-                    tempC != null && tempC > 41.0 -> {
-                        lastBatteryLogAt = sig.at
-                        record(HabitKind.SENSOR_MILESTONE, sig.topic, "机身温度偏高")
-                    }
-                }
-            }
         }
-    }
-
-    private fun milestoneAllowed(now: Long, lastAt: Long): Boolean {
-        if (now < lastAt) return false
-        val elapsed = now - lastAt
-        // A wrapped negative difference means the true span exceeds Long.MAX_VALUE.
-        return elapsed < 0L || elapsed >= MILESTONE_THROTTLE_MS
     }
 
     private fun slotForHour(hour: Int): String = when (hour) {
@@ -259,7 +213,6 @@ class HabitLogStore(
         private const val MAX_ENTRIES = 120
         private const val MAX_SUMMARY_LENGTH = 80
         private const val MAX_TOPIC_LENGTH = 120
-        private const val MILESTONE_THROTTLE_MS = 30 * 60 * 1000L
         private const val AUTO_SYNTH_EVENT_THRESHOLD = 15
         private const val AUTO_SYNTH_COOLDOWN_MS = 24 * 60 * 60 * 1000L
     }

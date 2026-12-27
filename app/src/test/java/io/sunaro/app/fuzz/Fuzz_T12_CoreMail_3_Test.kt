@@ -735,7 +735,7 @@ class Fuzz_T12_CoreMail_3_Test {
                         }
                     }
                     if (p is NimPlan.Devices) {
-                        if (names.isEmpty() && out != "没有已发现的设备，请先在家居中连接和发现。") {
+                        if (names.isEmpty() && ("智能家居" !in out || "连接" !in out)) {
                             violations += "round $round empty devices message mismatch"
                         }
                         if (names.isNotEmpty() && !out.startsWith("上次发现 · 非实时状态")) {

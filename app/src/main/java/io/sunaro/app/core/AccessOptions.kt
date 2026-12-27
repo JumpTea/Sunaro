@@ -20,5 +20,5 @@ data class AccessOptions(
         cloudDream = cloudDream && (enabled || !accountDream)
     )
 
-    fun shares(page: String) = useMemory && page != "WHALE" && page in sharedPages
+    fun shares(page: String) = useMemory && page != "WHALE" && page != "CARD" && page in sharedPages
 }

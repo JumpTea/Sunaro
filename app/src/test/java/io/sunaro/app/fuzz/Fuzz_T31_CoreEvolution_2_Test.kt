@@ -116,8 +116,8 @@ private fun rule(
     threshold: Double = 30.0,
     cooldownMs: Long = 60_000L,
     state: RuleState = RuleState.ACTIVE,
-    conditionKey: String = "hw.battery.level",
-    topic: String = "hw.battery",
+    conditionKey: String = "fixture.level.level",
+    topic: String = "fixture.level",
     title: String = "rule-$id"
 ): ReflexRule = ReflexRule(
     id = id,
@@ -138,8 +138,8 @@ private fun validDraftJson(
     threshold: Double
 ): String = "{\"title\":\"${jsonEscape(title)}\",\"rationale\":\"${jsonEscape(rationale)}\"," +
     "\"patches\":[{\"op\":\"ADD\",\"ruleId\":\"${jsonEscape(ruleId)}\",\"rule\":{" +
-    "\"id\":\"${jsonEscape(ruleId)}\",\"title\":\"t\",\"topic\":\"hw.battery\"," +
-    "\"condition\":{\"key\":\"hw.battery.level\",\"op\":\"GT\",\"threshold\":$threshold}," +
+    "\"id\":\"${jsonEscape(ruleId)}\",\"title\":\"t\",\"topic\":\"fixture.level\"," +
+    "\"condition\":{\"key\":\"fixture.level.level\",\"op\":\"GT\",\"threshold\":$threshold}," +
     "\"actions\":[{\"target\":\"${jsonEscape(target)}\",\"verb\":\"${jsonEscape(verb)}\"}]}}]}"
 
 class Fuzz_T31_CoreEvolution_2_Test {
@@ -429,9 +429,9 @@ class Fuzz_T31_CoreEvolution_2_Test {
             val r = ReflexRule(
                 id = if (rnd.nextInt(6) == 0) mutateString(rnd, i).take(40) else id,
                 title = mutateString(rnd, i).take(50),
-                topic = if (rnd.nextInt(8) == 0) " " else "hw.battery",
+                topic = if (rnd.nextInt(8) == 0) " " else "fixture.level",
                 condition = RuleCondition(
-                    key = if (rnd.nextInt(6) == 0) "" else listOf("hw.battery.level", "lux")[rnd.nextInt(2)],
+                    key = if (rnd.nextInt(6) == 0) "" else listOf("fixture.level.level", "lux")[rnd.nextInt(2)],
                     op = CompareOp.entries[rnd.nextInt(CompareOp.entries.size)],
                     threshold = threshold
                 ),
@@ -727,7 +727,7 @@ class Fuzz_T31_CoreEvolution_2_Test {
                 4 -> {
                     val target = listOf("l1.comfort", "l1.", "l2.bridge", "world:lamp", "l1.comfort/../x", "")[rnd.nextInt(6)]
                     "{\"title\":\"x\",\"patches\":[{\"op\":\"ADD\",\"ruleId\":\"r_$i\"," +
-                        "\"rule\":{\"id\":\"r_$i\",\"title\":\"t\",\"topic\":\"hw.battery\"," +
+                        "\"rule\":{\"id\":\"r_$i\",\"title\":\"t\",\"topic\":\"fixture.level\"," +
                         "\"condition\":{\"key\":\"k\",\"op\":\"GT\",\"threshold\":1.0}," +
                         "\"actions\":[{\"target\":\"${jsonEscape(target)}\",\"verb\":\"warm\"}]}}]}"
                 }
@@ -742,7 +742,7 @@ class Fuzz_T31_CoreEvolution_2_Test {
                     "{\"patches\":[{\"op\":\"MODIFY\",\"ruleId\":\"r_$i\"}]}",
                     "{\"title\":\"t\",\"patches\":[{\"op\":\"WAKE\",\"ruleId\":\"base\"}]}",
                     "{\"patches\":null}", "{\"title\":null,\"patches\":null}",
-                    "{\"title\":\"${jsonEscape(mutateString(rnd, i).take(80))}\",\"rationale\":\"r\",\"patches\":[{\"op\":\"MODIFY\",\"ruleId\":\"r_$i\",\"rule\":{\"id\":\"r_$i\",\"title\":\"t\",\"topic\":\"hw.battery\",\"condition\":{\"key\":\"k\",\"op\":\"GT\",\"threshold\":NaN},\"actions\":[{\"target\":\"l1.comfort\",\"verb\":\"warm\"}]}}]}"
+                    "{\"title\":\"${jsonEscape(mutateString(rnd, i).take(80))}\",\"rationale\":\"r\",\"patches\":[{\"op\":\"MODIFY\",\"ruleId\":\"r_$i\",\"rule\":{\"id\":\"r_$i\",\"title\":\"t\",\"topic\":\"fixture.level\",\"condition\":{\"key\":\"k\",\"op\":\"GT\",\"threshold\":NaN},\"actions\":[{\"target\":\"l1.comfort\",\"verb\":\"warm\"}]}}]}"
                 )[rnd.nextInt(8)]
             }
             provider.raw = raw

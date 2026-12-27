@@ -4,16 +4,12 @@ package io.sunaro.app.core.hub
 import kotlinx.serialization.Serializable
 import kotlin.math.abs
 
-/** Only these two bounded decisions can change. Grants, safety gates and the evaluator are fixed. */
+/** Only notification priority can change. Grants and the evaluator are fixed. */
 @Serializable
 internal enum class Decision(val initial: Int, val range: IntRange, val step: Int, val featureMax: Int) {
-    READING(12, 2..30, 2, 30),
     PRIORITY(6, 3..9, 1, 10);
 
-    fun predict(value: Int, threshold: Int) = when (this) {
-        READING -> value < threshold
-        PRIORITY -> value >= threshold
-    }
+    fun predict(value: Int, threshold: Int) = value >= threshold
 
     fun accepts(policy: Policy) = policy.threshold in range && (policy.threshold - range.first) % step == 0
 }

@@ -13,22 +13,14 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun HubStudy(state: HubView, hub: MobileHub) {
-    val scope = rememberCoroutineScope()
     val enabled = state.config.allows(Scene.LEARNING)
     Group {
         Section(stringResource(if (enabled) R.string.hub_learn_active else R.string.hub_learn_inactive))
         Small(stringResource(R.string.hub_method))
         Small(stringResource(R.string.hub_standard))
     }
-    state.light?.let { sample ->
-        Group {
-            Section(stringResource(R.string.hub_light_sample, sample.value))
-            FeedbackRow(R.string.hub_light_ask) { scope.launch { hub.feedback(sample, it) } }
-        }
-    }
-    listOf(state.config.reading, state.config.priority).forEach { study ->
-        key(study.decision, study.round) { StudyCard(study, hub, state.config.eligible(study.decision)) }
-    }
+    val study = state.config.priority
+    key(study.round) { StudyCard(study, hub, state.config.eligible(study.decision)) }
 }
 
 @Composable
@@ -37,9 +29,9 @@ private fun StudyCard(study: Study, hub: MobileHub, enabled: Boolean) {
     val review = remember(study) { study.review() }
     var ask by remember { mutableStateOf<Review?>(null) }
     var failed by remember { mutableStateOf(false) }
-    val current = policyText(study.decision, study.current)
-    val proposed = review?.let { policyText(study.decision, it.proposed) }
-    val title = stringResource(if (study.decision == Decision.READING) R.string.hub_reading else R.string.hub_priority)
+    val current = policyText(study.current)
+    val proposed = review?.let { policyText(it.proposed) }
+    val title = stringResource(R.string.hub_priority)
     val evidence = review?.let {
         stringResource(R.string.hub_metrics, it.before.extra, it.after.extra, it.before.missed, it.after.missed,
             it.incumbentProposal.total, it.after.total)
@@ -48,8 +40,7 @@ private fun StudyCard(study: Study, hub: MobileHub, enabled: Boolean) {
         Section(title)
         Text(current)
         if (!enabled) {
-            Small(stringResource(if (study.decision == Decision.READING) R.string.hub_reading_depends else
-                R.string.hub_priority_depends))
+            Small(stringResource(R.string.hub_priority_depends))
         }
         if (failed) Small(stringResource(R.string.hub_retry))
         if (review?.passed == true && proposed != null && evidence != null) {
@@ -65,7 +56,7 @@ private fun StudyCard(study: Study, hub: MobileHub, enabled: Boolean) {
             Small(stringResource(R.string.hub_progress, study.labels.size, Study.TOTAL))
         }
         study.previous?.let {
-            Small(stringResource(R.string.hub_previous, policyText(study.decision, it)))
+            Small(stringResource(R.string.hub_previous, policyText(it)))
             OutlinedButton(onClick = { ask = Review.ROLLBACK }) { Text(stringResource(R.string.hub_rollback)) }
         }
         if (study.labels.isNotEmpty() || study.previous != null || study.current != Policy(study.decision.initial)) {
@@ -81,7 +72,7 @@ private fun StudyCard(study: Study, hub: MobileHub, enabled: Boolean) {
         val detail = when (action) {
             Review.APPROVE -> stringResource(R.string.hub_review_text, current, proposed.orEmpty(), evidence.orEmpty())
             Review.ROLLBACK -> stringResource(R.string.hub_revert_text,
-                policyText(study.decision, study.previous ?: study.current))
+                policyText(study.previous ?: study.current))
             else -> stringResource(R.string.hub_reset_text)
         }
         Confirm(title, detail, label, { ask = null }) {
@@ -92,14 +83,13 @@ private fun StudyCard(study: Study, hub: MobileHub, enabled: Boolean) {
 }
 
 @Composable
-private fun policyText(decision: Decision, policy: Policy): String {
+private fun policyText(policy: Policy): String {
     val name = when (policy.search) {
         Search.NEIGHBORS -> R.string.hub_step
         Search.FULL_RANGE -> R.string.hub_range
         Search.RECENT -> R.string.hub_recent
     }
-    return stringResource(if (decision == Decision.READING) R.string.hub_light_rule else R.string.hub_score_rule,
-        policy.threshold, stringResource(name))
+    return stringResource(R.string.hub_score_rule, policy.threshold, stringResource(name))
 }
 
 @Composable

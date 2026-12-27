@@ -48,7 +48,7 @@ internal class TranscriptPages(private val store: JsonStore) {
         var pages = start?.pages?.coerceIn(0, MAX_PAGES) ?: 0
         var messages = start?.messages?.coerceAtLeast(0) ?: 0
         var offset = 0
-        while ((scope == SessionScope.MAIN || scope == SessionScope.WHALE) && lines.size - offset >= 2 * PAGE) {
+        while ((scope == SessionScope.MAIN || scope.isolated) && lines.size - offset >= 2 * PAGE) {
             if (pages >= MAX_PAGES) return null
             val part = lines.subList(offset, offset + PAGE)
             val file = name(id, pages)

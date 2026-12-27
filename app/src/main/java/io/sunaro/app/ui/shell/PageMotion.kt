@@ -102,6 +102,9 @@ internal val LocalPageGesture = staticCompositionLocalOf<PageGesture?> { null }
 /** True while a page matches the deck's current destination and may own page gestures. */
 internal val LocalPageActive = compositionLocalOf { true }
 
+/** Inline home content, available only after the previous page has fully left the screen. */
+internal val LocalHomeNotice = compositionLocalOf<(@Composable () -> Unit)?> { null }
+
 private data class GestureHandoff(val revealed: Float, val held: Float)
 
 /** Static, opaque theme backdrop so a dragged page never uncovers pure black. */
@@ -119,7 +122,12 @@ private fun HomeBackdrop(modifier: Modifier = Modifier) {
 
 /** Keep the lower plane opaque even between two rapidly interrupted transitions. */
 @Composable
-internal fun PageDeck(phase: ShellPhase, tools: Boolean, content: @Composable (ShellPhase, Boolean) -> Unit) {
+internal fun PageDeck(
+    phase: ShellPhase,
+    tools: Boolean,
+    homeNotice: (@Composable () -> Unit)? = null,
+    content: @Composable (ShellPhase, Boolean) -> Unit
+) {
     val gesture = remember { PageGesture() }
     val destination = phase to (tools && phase == ShellPhase.HOME)
     val transition = updateTransition(destination, label = "shell")
@@ -163,7 +171,7 @@ internal fun PageDeck(phase: ShellPhase, tools: Boolean, content: @Composable (S
                         val time = tween<androidx.compose.ui.unit.IntOffset>(
                             durationMillis = (300 - 160 * completed).toInt(), easing = ease)
                         when {
-                            initialState.first == ShellPhase.SPLASH || initialState.first == ShellPhase.ONBOARDING ->
+                            initialState.first == ShellPhase.ONBOARDING ->
                                 fadeIn(tween(220)) togetherWith fadeOut(tween(180))
                             returning -> (slideInHorizontally(time) { -it / 10 } togetherWith
                                 slideOutHorizontally(time) { (it * (1f - held)).toInt() }).apply {
@@ -179,7 +187,9 @@ internal fun PageDeck(phase: ShellPhase, tools: Boolean, content: @Composable (S
                 }
             ) { (target, menu) ->
                 val active = target == destination.first && menu == destination.second
-                CompositionLocalProvider(LocalPageActive provides active) {
+                val notice = if (active && target == ShellPhase.HOME && !menu &&
+                    transition.currentState == destination && !transition.isRunning) homeNotice else null
+                CompositionLocalProvider(LocalPageActive provides active, LocalHomeNotice provides notice) {
                     // The shared backdrop is already opaque; page layers keep their own backgrounds.
                     Box(Modifier.fillMaxSize()) { content(target, menu) }
                 }

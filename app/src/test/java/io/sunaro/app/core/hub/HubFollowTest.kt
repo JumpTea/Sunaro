@@ -92,7 +92,7 @@ class HubFollowTest {
         }
     }
 
-    @Test fun busyIntervalUnionsAndChargingRecheckWithoutPolling() = runTest {
+    @Test fun busyIntervalUnionsAndMissedCallRefreshWithoutPolling() = runTest {
         with(HubHarness(this, folder.root)) {
             available = HubContext(true, true, listOf(
                 BusySlot(now - 10, now + 1000), BusySlot(now + 500, now + 2000)
@@ -111,12 +111,9 @@ class HubFollowTest {
             assertEquals(0, state.brief.folded)
             assertEquals(Outcome.FREE_AGAIN, state.history.first().outcome)
             available = HubContext(true, true, emptyList(), 2)
-            emit(io.sunaro.app.core.bus.Topics.HW_BATTERY, mapOf("level" to 12.0, "charging" to 0.0))
-            assertEquals(1, state.brief.folded)
-            emit(io.sunaro.app.core.bus.Topics.HW_BATTERY, mapOf("level" to 12.0, "charging" to 1.0))
+            hub.refresh()
             assertEquals(2, state.context.missed)
             assertEquals(0, state.brief.folded)
-            assertEquals(Outcome.CHARGING, state.history.first().outcome)
             available = HubContext()
             busyEvents.tryEmit(Unit)
             tick(1)

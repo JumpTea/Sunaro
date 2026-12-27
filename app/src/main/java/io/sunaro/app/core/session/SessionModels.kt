@@ -11,7 +11,10 @@ enum class SessionScope {
     WORLD,
     NOTEBOOK,
     GALLERY,
-    WHALE
+    WHALE,
+    CARD;
+
+    val isolated get() = this == WHALE || this == CARD
 }
 
 @Serializable
@@ -24,13 +27,15 @@ data class SessionMeta(
     val preview: String = "",
     val messageCount: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val cardId: String = ""
 )
 
 @Serializable
 data class SessionIndex(
     val activeByScope: Map<SessionScope, String> = emptyMap(),
-    val sessions: List<SessionMeta> = emptyList()
+    val sessions: List<SessionMeta> = emptyList(),
+    val activeByCard: Map<String, String> = emptyMap()
 )
 
 @Serializable

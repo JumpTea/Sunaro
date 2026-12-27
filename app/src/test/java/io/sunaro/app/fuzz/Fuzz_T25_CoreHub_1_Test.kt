@@ -1,7 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.fuzz
 
-import io.sunaro.app.core.actuator.ComfortState
 import io.sunaro.app.core.brain.BrainConfig
 import io.sunaro.app.core.hub.Allowance
 import io.sunaro.app.core.hub.AudioUndo
@@ -29,7 +28,6 @@ import io.sunaro.app.core.hub.Scene
 import io.sunaro.app.core.hub.Search
 import io.sunaro.app.core.hub.Speaker
 import io.sunaro.app.core.hub.Study
-import io.sunaro.app.core.hub.replayHubDemo
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -242,7 +240,6 @@ class Fuzz_T25_CoreHub_1_Test {
             cloud = cloud,
             usage = usage,
             muted = muted,
-            reading = validStudy(Decision.READING, maxRound = nextInt(4) == 0),
             priority = validStudy(Decision.PRIORITY, maxRound = nextInt(4) == 0)
         )
     }
@@ -260,7 +257,6 @@ class Fuzz_T25_CoreHub_1_Test {
         } else null,
         usage = HubUsage(extremeLong(), extremeInt()),
         muted = if (nextBoolean()) AudioUndo(extremeInt(), extremeInt(), extremeLong()) else null,
-        reading = randomStudy(pick(Decision.entries)),
         priority = randomStudy(pick(Decision.entries))
     )
 
@@ -301,22 +297,17 @@ class Fuzz_T25_CoreHub_1_Test {
                     noteIf(findings, "valid-negative-since-any", "round=$round followSince=${valid.followSince} missedSince=${valid.missedSince}")
                 }
             }
-            if (valid.running != (valid.grants.isNotEmpty() && !valid.paused)) {
+            if (valid.running != (valid.grants.any { !it.retired } && !valid.paused)) {
                 noteIf(findings, "running-invariant", "round=$round grants=${valid.grants} paused=${valid.paused}")
             }
             for (scene in allScenes) {
-                val expectedAllows = !valid.paused && scene in valid.grants
+                val expectedAllows = !scene.retired && !valid.paused && scene in valid.grants
                 if (valid.allows(scene) != expectedAllows) {
                     noteIf(findings, "allows-invariant", "round=$round scene=$scene")
                 }
             }
             for (decision in Decision.entries) {
-                val expectedStudy = if (decision == Decision.READING) valid.reading else valid.priority
-                if (valid.study(decision) != expectedStudy) {
-                    noteIf(findings, "study-mismatch", "round=$round decision=$decision")
-                }
                 val expectedEligible = valid.allows(Scene.LEARNING) && when (decision) {
-                    Decision.READING -> valid.allows(Scene.READING)
                     Decision.PRIORITY -> valid.allows(Scene.PRIORITY) && valid.allows(Scene.CONTENT)
                 }
                 if (valid.eligible(decision) != expectedEligible) {
@@ -326,7 +317,7 @@ class Fuzz_T25_CoreHub_1_Test {
 
             // replace() with a valid Study must keep the config valid
             val replacement = rnd.validStudy(rnd.pick(Decision.entries), maxRound = rnd.nextBoolean())
-            val replaced = valid.replace(replacement)
+            val replaced = valid.copy(priority = replacement)
             if (!replaced.valid()) {
                 noteIf(findings, "replace-invalid", "round=$round study=$replacement")
             }
@@ -346,7 +337,7 @@ class Fuzz_T25_CoreHub_1_Test {
                 } else if (!disabled.valid()) {
                     noteIf(
                         findings, "setScene-disable-invalid",
-                        "round=$round scene=$scene readingRound=${disabled.reading.round} priorityRound=${disabled.priority.round}"
+                            "round=$round scene=$scene priorityRound=${disabled.priority.round}"
                     )
                 } else if (scene in disabled.grants) {
                     noteIf(findings, "setScene-disable-still-granted", "round=$round scene=$scene")
@@ -391,7 +382,7 @@ class Fuzz_T25_CoreHub_1_Test {
             runCatching { chaos.valid() }.exceptionOrNull()?.let {
                 noteIf(findings, "valid-threw-on-chaos", "round=$round ${it::class.java.name}:${it.message}")
             }
-            runCatching { chaos.replace(rnd.randomStudy(rnd.pick(Decision.entries))) }.exceptionOrNull()?.let {
+            runCatching { chaos.copy(priority = rnd.randomStudy(rnd.pick(Decision.entries))) }.exceptionOrNull()?.let {
                 noteIf(findings, "replace-threw-on-chaos", "round=$round ${it::class.java.name}:${it.message}")
             }
             for (s in allScenes) {
@@ -841,11 +832,6 @@ class Fuzz_T25_CoreHub_1_Test {
                 playing = rnd.nextBoolean(),
                 changeable = rnd.nextBoolean()
             )
-            val expectedCanMute = speaker.builtInOnly && speaker.playing && speaker.changeable &&
-                speaker.level in 1..speaker.max && speaker.max in 1..1024
-            if (speaker.canMute != expectedCanMute) {
-                noteIf(findings, "speaker-canMute-mismatch", "round=$round speaker=$speaker")
-            }
 
             // AudioUndo.fits
             val fitsActual = runCatching { undo.fits(speaker, now) }
@@ -922,9 +908,6 @@ class Fuzz_T25_CoreHub_1_Test {
 
         repeat(300) { round ->
             val port = FakeDevicePort(
-                comfortState = if (rnd.nextInt(5) == 0) {
-                    ComfortState(dim = if (rnd.nextBoolean()) 0f else 0.3f, warmth = 0f)
-                } else ComfortState(),
                 speakerValue = if (rnd.nextInt(6) == 0) null else Speaker(
                     level = rnd.extremeInt(),
                     max = rnd.extremeInt(),
@@ -932,88 +915,15 @@ class Fuzz_T25_CoreHub_1_Test {
                     playing = rnd.nextBoolean(),
                     changeable = rnd.nextBoolean()
                 ),
-                swapResult = rnd.nextInt(6) != 0,
                 changeResult = rnd.nextInt(6) != 0
             )
-            if (rnd.nextBoolean()) port.conflicts.add("l1.comfort")
             if (rnd.nextBoolean()) port.conflicts.add("l1.volume")
-            if (rnd.nextBoolean()) port.manuals.add("l1.comfort")
             if (rnd.nextBoolean()) port.manuals.add("l1.volume")
             val actions = HubActions(port)
 
             repeat(30) { step ->
-                when (rnd.nextInt(6)) {
+                when (rnd.nextInt(3)) {
                     0 -> {
-                        val beforeActive = actions.readingActive
-                        val res = runCatching { actions.startReading() }
-                        res.exceptionOrNull()?.let {
-                            noteIf(findings, "start-threw", "round=$round step=$step ${it::class.java.name}:${it.message}")
-                        }
-                        res.getOrNull()?.let { outcome ->
-                            if (outcome == Outcome.READING_ON && !actions.readingActive) {
-                                noteIf(findings, "start-on-not-active", "round=$round step=$step")
-                            }
-                            if (outcome != Outcome.READING_ON && beforeActive != actions.readingActive) {
-                                noteIf(findings, "start-failed-mutated-reading", "round=$round step=$step outcome=$outcome")
-                            }
-                        }
-                    }
-                    1 -> {
-                        val res = runCatching { actions.endReading() }
-                        res.exceptionOrNull()?.let {
-                            noteIf(findings, "end-threw", "round=$round step=$step ${it::class.java.name}:${it.message}")
-                        }
-                        res.getOrNull()?.let { outcome ->
-                            // READING_OFF must deactivate; null is a no-op so nothing can be active.
-                            // MANUAL may keep the tint when the device is still in the warmed state
-                            // (transient swap failure) so a later endReading() can retry.
-                            if (outcome == Outcome.READING_OFF && actions.readingActive) {
-                                noteIf(findings, "end-off-still-active", "round=$round step=$step")
-                            }
-                            if (outcome == null && actions.readingActive) {
-                                noteIf(findings, "end-null-still-active", "round=$round step=$step")
-                            }
-                        }
-                    }
-                    2 -> {
-                        val at = rnd.extremeLong()
-                        val saveOk = rnd.nextInt(4) != 0
-                        val offered = mutableListOf<AudioUndo?>()
-                        var saved: AudioUndo? = null
-                        val res = runCatching {
-                            actions.mute(at) { undo ->
-                                offered += undo
-                                if (undo != null && !undo.valid()) {
-                                    noteIf(findings, "mute-offered-invalid-undo", "round=$round step=$step at=$at undo=$undo")
-                                }
-                                if (saveOk) {
-                                    saved = undo
-                                    true
-                                } else false
-                            }
-                        }
-                        res.exceptionOrNull()?.let {
-                            noteIf(findings, "mute-threw", "round=$round step=$step at=$at ${it::class.java.name}:${it.message}")
-                        }
-                        res.getOrNull()?.let { outcome ->
-                            if (outcome == Outcome.MUTED) {
-                                val current = port.speaker()
-                                if (current == null || current.level != 0) {
-                                    noteIf(findings, "mute-muted-invariant", "round=$round step=$step outcome=$outcome current=$current")
-                                }
-                            }
-                            if (outcome == Outcome.SKIPPED) {
-                                val before = port.speaker()
-                                if (before != null && before.canMute) {
-                                    noteIf(findings, "mute-skipped-mutable", "round=$round step=$step before=$before")
-                                }
-                            }
-                        }
-                        if (saved == null && offered.none { it != null }) {
-                            // no-op; saved may clear via record(null) on rollback
-                        }
-                    }
-                    3 -> {
                         val undo = if (rnd.nextInt(3) == 0) {
                             val max = rnd.extremeInt()
                             AudioUndo(rnd.extremeInt(), max, rnd.extremeLong())
@@ -1038,36 +948,15 @@ class Fuzz_T25_CoreHub_1_Test {
                             }
                         }
                     }
-                    4 -> {
-                        // External/out-of-order state mutation.
-                        if (rnd.nextBoolean()) {
-                            port.comfortState = ComfortState(
-                                dim = if (rnd.nextBoolean()) 0f else 0.2f,
-                                warmth = if (rnd.nextBoolean()) 0f else 0.24f
-                            )
-                        } else {
-                            port.speakerValue = if (rnd.nextInt(5) == 0) null else Speaker(
-                                rnd.extremeInt(), rnd.extremeInt(),
-                                rnd.nextBoolean(), rnd.nextBoolean(), rnd.nextBoolean()
-                            )
-                        }
+                    1 -> {
+                        port.speakerValue = if (rnd.nextInt(5) == 0) null else Speaker(
+                            rnd.extremeInt(), rnd.extremeInt(),
+                            rnd.nextBoolean(), rnd.nextBoolean(), rnd.nextBoolean()
+                        )
                     }
                     else -> {
-                        val target = if (rnd.nextBoolean()) "l1.comfort" else "l1.volume"
-                        val flag = if (rnd.nextBoolean()) {
-                            val set = if (target == "l1.comfort") port.conflicts else port.manuals
-                            set.add(target)
-                            true
-                        } else {
-                            val set = if (target == "l1.comfort") port.manuals else port.conflicts
-                            set.remove(target)
-                            false
-                        }
-                        if (flag) {
-                            if (rnd.nextBoolean()) {
-                                (if (target == "l1.comfort") port.manuals else port.conflicts).add(target)
-                            }
-                        }
+                        val group = if (rnd.nextBoolean()) port.conflicts else port.manuals
+                        if (rnd.nextBoolean()) group.add("l1.volume") else group.remove("l1.volume")
                     }
                 }
             }
@@ -1187,43 +1076,18 @@ class Fuzz_T25_CoreHub_1_Test {
         // intentionally not instantiated in JVM unit tests. Pure CalendarRead was fuzzed above.
         assertEquals(128, CalendarRead.MAX_SLOTS)
         assertEquals(512, CalendarRead.MAX_ROWS)
-
-        val first = replayHubDemo(faceDown = false, drift = false)
-        val second = replayHubDemo(faceDown = false, drift = false)
-        assertEquals(first, second)
-        assertTrue(first.visible >= 0)
-        assertTrue(first.folded >= 0)
-
-        for (faceDown in listOf(false, true)) {
-            for (drift in listOf(false, true)) {
-                val outcome = runCatching { replayHubDemo(faceDown, drift) }
-                assertTrue("replayHubDemo threw for faceDown=$faceDown drift=$drift: ${outcome.exceptionOrNull()}", outcome.isSuccess)
-                val demo = outcome.getOrThrow()
-                assertEquals(demo, replayHubDemo(faceDown, drift))
-            }
-        }
     }
 
     // ---------------------------------------------------------------------
     // Fake DevicePort (no Android framework)
     // ---------------------------------------------------------------------
     private class FakeDevicePort(
-        var comfortState: ComfortState = ComfortState(),
         var speakerValue: Speaker? = Speaker(5, 15, true, true, true),
         val conflicts: MutableSet<String> = mutableSetOf(),
         val manuals: MutableSet<String> = mutableSetOf(),
-        var swapResult: Boolean = true,
         var changeResult: Boolean = true,
         var playbackResult: Boolean = false
     ) : DevicePort {
-        override val comfort: ComfortState get() = comfortState
-        override fun swap(before: ComfortState, after: ComfortState): Boolean {
-            if (!swapResult) return false
-            if (comfortState != before) return false
-            comfortState = after
-            return true
-        }
-        override fun bluetoothPresent(): Boolean = true
         override fun speaker(): Speaker? = speakerValue
         override fun change(expected: Speaker, level: Int): Boolean {
             val current = speakerValue ?: return false

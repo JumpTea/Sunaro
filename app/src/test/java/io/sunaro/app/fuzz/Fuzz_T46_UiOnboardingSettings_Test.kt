@@ -178,7 +178,7 @@ class Fuzz_T46_UiOnboardingSettings_Test {
                 if (active >= 0) {
                     active
                 } else {
-                    presets.indexOfFirst { it.id == OfficialPresets.ID_DUSK_DAYLIGHT }.coerceAtLeast(0)
+                    presets.indexOfFirst { it.id == OfficialPresets.ID_INK }.coerceAtLeast(0)
                 }
             }
             assertEquals(
@@ -234,7 +234,7 @@ class Fuzz_T46_UiOnboardingSettings_Test {
             val idPreview = "round=$round id=${preview(original.id)} mode=${original.mode} " +
                 "hasLight=${original.light != null} systemDark=$systemDark previewDark=$previewDark"
 
-            val expectedPaired = original.id == OfficialPresets.ID_DUSK_DAYLIGHT &&
+            val expectedPaired = original.id in setOf(OfficialPresets.ID_DUSK_DAYLIGHT, OfficialPresets.ID_INK) &&
                 original.mode == ThemeMode.SYSTEM && original.light != null
             assertEquals("$idPreview paired", expectedPaired, choice.paired)
 
@@ -264,7 +264,7 @@ class Fuzz_T46_UiOnboardingSettings_Test {
 
             assertEquals(
                 "$idPreview systemLabel",
-                if (systemDark) R.string.apply_system_dusk else R.string.apply_system_day,
+                if (original.id == OfficialPresets.ID_INK) R.string.ink_system else if (systemDark) R.string.apply_system_dusk else R.string.apply_system_day,
                 choice.systemLabel
             )
 
@@ -279,7 +279,7 @@ class Fuzz_T46_UiOnboardingSettings_Test {
             for (systemDark in listOf(false, true)) {
                 for (previewDark in previews) {
                     val choice = ThemeChoice(preset, systemDark, previewDark)
-                    val expectedPaired = preset.id == OfficialPresets.ID_DUSK_DAYLIGHT &&
+                    val expectedPaired = preset.id in setOf(OfficialPresets.ID_DUSK_DAYLIGHT, OfficialPresets.ID_INK) &&
                         preset.mode == ThemeMode.SYSTEM && preset.light != null
                     assertEquals(
                         "paired mismatch for ${preset.id} mode=${preset.mode} light=${preset.light != null}",
@@ -337,6 +337,7 @@ class Fuzz_T46_UiOnboardingSettings_Test {
 
             val actual = invokeInt(description, choice, round, "ThemeChoice.description")
             val expected = when {
+                original.id == OfficialPresets.ID_INK -> R.string.ink_description
                 choice.paired && choice.dark != systemDark ->
                     if (choice.dark) R.string.theme_gallery_dusk_preview else R.string.theme_gallery_day_preview
                 choice.paired -> R.string.theme_system_pair

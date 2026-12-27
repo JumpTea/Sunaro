@@ -59,12 +59,11 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
     internal val portraits = io.sunaro.app.core.brain.Portraits(core.store)
     init {
         viewModelScope.launch { portraits.load() }
+        viewModelScope.launch { core.nativeProfiles.load() }
     }
 
     private val appearanceRepo = (application as AppearanceHost).appearance
 
-    val companionName = core.companionName.name
-    suspend fun renameCompanion(name: String) = core.companionName.save(name)
 
     val appearance: StateFlow<AppearanceConfig> = appearanceRepo.config
     val appearanceSaveState = appearanceRepo.saveState
@@ -75,16 +74,18 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
     val lines: StateFlow<List<ChatLine>> = core.conversation.lines
     val activeSessionId: StateFlow<String> = core.conversation.activeSessionId
     internal val homeDrafts = HomeDrafts { activeSessionId.value }
-    val sessions: StateFlow<List<SessionMeta>> = combine(core.sessions.index, core.conversation.persona) { idx, persona ->
-        idx.sessions.filter { it.scope == persona.historyScope }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, core.sessions.sessionsFor(core.conversation.historyScope))
+    internal val profileDrafts = HomeDrafts {
+        if (core.settings.current().persona == io.sunaro.app.core.brain.HomePersona.NATIVE)
+            core.nativeProfiles.book.value?.active.orEmpty() else ""
+    }
+    val sessions: StateFlow<List<SessionMeta>> = combine(core.sessions.index, core.conversation.persona, core.conversation.cardId) { idx, persona, cardId ->
+        idx.sessions.filter { it.scope == persona.historyScope && it.cardId == cardId }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, core.sessions.sessionsFor(core.conversation.historyScope, core.conversation.cardId.value))
     val memoryProfile: StateFlow<MemoryProfile> = core.memory.profile
     val dreaming: StateFlow<Boolean> = core.dreamer.dreaming
-    val spiritGrowth = core.spirits.growth
     val mood: StateFlow<Mood> = core.conversation.mood
     val busy: StateFlow<Boolean> = core.conversation.busy
     val brainMode: StateFlow<BrainMode> = core.brain.mode
-    val latestSignals: StateFlow<Map<String, Signal>> = core.bus.latest
     val reflexCount: StateFlow<Int> = core.reflex.fireCount
     val comfort: StateFlow<ComfortState> = core.comfort.state
     val digest: StateFlow<Digest> = core.digest.digest
@@ -140,8 +141,7 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
             settings.value.modelHintSeen || modelHint.dismissed.value ||
             io.sunaro.app.core.brain.OfflineGreeting.message(text) != null ||
             (settings.value.letters.watchesHome && io.sunaro.app.core.letters.LetterPolicy.topic(text) > 0) ||
-            core.controlDispatcher.hasLocalPlan(text) ||
-            io.sunaro.app.core.brain.Refolo.calledBy(text, settings.value.persona)) return false
+            core.controlDispatcher.hasLocalPlan(text)) return false
         if (!modelHint.dismissOnce(settings.value.modelHintSeen)) return false
         saveHint { it.copy(modelHintSeen = true) }
         return true
@@ -330,7 +330,16 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
             showBanner("已取消，灯光未变更")
             return
         }
-        if (target !in request.options) return
+        if (!request.window.claim()) {
+            showBanner("确认已过期，请重新发起。")
+            return
+        }
+        if (target !in request.options || discovery.value.loading || worldNodes.value.singleOrNull {
+                it.id == target.id && it.adapterId == target.adapterId
+            } != target) {
+            showBanner("设备信息已变化，请刷新后重试")
+            return
+        }
         if (!makeDefault) return triggerWorldNode(target, request.operation.verb)
         if (!request.allowDefault) return
         val session = activeSessionId.value

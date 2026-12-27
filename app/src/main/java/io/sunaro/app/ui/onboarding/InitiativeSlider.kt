@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -18,15 +19,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import io.sunaro.app.R
 import io.sunaro.app.ui.theme.SunaroSpace
-import io.sunaro.app.ui.theme.rememberActionHaptic
 import kotlin.math.roundToInt
 
 @Composable
 internal fun InitiativeSlider(level: Int, change: (Int) -> Unit) {
     var selected by remember(level) { mutableIntStateOf(level.coerceIn(0, 2)) }
-    val tap = rememberActionHaptic()
     val title = stringResource(R.string.nim_level)
     val labels = listOf(stringResource(R.string.nim_quiet), stringResource(R.string.nim_remind),
         stringResource(R.string.nim_level_active))
@@ -39,32 +41,53 @@ internal fun InitiativeSlider(level: Int, change: (Int) -> Unit) {
                 thumbColor = clear, activeTrackColor = clear, inactiveTrackColor = clear,
                 activeTickColor = clear, inactiveTickColor = clear
             ), onValueChange = {
-                val next = it.roundToInt()
-                if (next != selected) {
-                    selected = next
-                    tap()
-                }
+                selected = it.roundToInt()
             }, steps = 1, valueRange = 0f..2f, onValueChangeFinished = {
                 if (level != selected) change(selected)
-            }, modifier = Modifier.fillMaxWidth().semantics {
+            }, modifier = Modifier.fillMaxWidth().initiativeHaptics().semantics {
                 contentDescription = title
                 stateDescription = labels[selected]
             })
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            labels.forEachIndexed { index, label ->
-                Text(label, style = MaterialTheme.typography.labelLarge,
-                    color = if (index == selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val style = MaterialTheme.typography.labelLarge
+            val measurer = rememberTextMeasurer()
+            val gap = SunaroSpace.sm
+            val needed = labels.maxOf { measurer.measure(it, style, softWrap = false).size.width }
+            val wrap = with(androidx.compose.ui.platform.LocalDensity.current) {
+                3 * needed + 2 * gap.roundToPx() > constraints.maxWidth
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                labels.forEachIndexed { index, label ->
+                    val caption = if (wrap && label.length == 4) label.chunked(2).joinToString("\n") else label
+                    Text(caption, Modifier.weight(1f), style = style,
+                        textAlign = when (index) { 0 -> TextAlign.Start; 1 -> TextAlign.Center; else -> TextAlign.End },
+                        color = if (index == selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
-        Text(stringResource(when (selected) {
-            0 -> R.string.nim_quiet_detail
-            1 -> R.string.nim_remind_detail
-            else -> R.string.nim_level_active_detail
-        }), Modifier.padding(top = SunaroSpace.sm), style = MaterialTheme.typography.bodyMedium)
+        // Preview the next level inside the committed description's bounds. Expanding the
+        // longer text during a drag would move the track away from the finger on first run.
+        val committed = level.coerceIn(0, 2)
+        val preview = selected != committed
+        val body = MaterialTheme.typography.bodyMedium
+        Box(Modifier.fillMaxWidth().padding(top = SunaroSpace.sm)) {
+            Text(stringResource(initiativeDetail(committed)),
+                if (preview) Modifier.clearAndSetSemantics {}.alpha(0f) else Modifier, style = body)
+            if (preview) Text(stringResource(initiativeDetail(selected)), Modifier.matchParentSize(),
+                style = body, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
+
+private fun initiativeDetail(level: Int) = when (level) {
+    0 -> R.string.nim_quiet_detail
+    1 -> R.string.nim_remind_detail
+    else -> R.string.nim_level_active_detail
+}
+
+internal val StarTrackHeight = 36.dp
 
 @Composable
 private fun StarTrack(level: Int) {
@@ -75,7 +98,7 @@ private fun StarTrack(level: Int) {
         Brush.horizontalGradient(listOf(lerp(Color.Black, fx.edgeA, .22f),
             lerp(Color.Black, fx.edgeB, .45f), lerp(Color.Black, fx.edgeA, .34f)))
     }
-    Canvas(Modifier.fillMaxWidth().height(36.dp).clip(CircleShape)) {
+    Canvas(Modifier.fillMaxWidth().height(StarTrackHeight).clip(CircleShape)) {
         drawRect(sky)
         val p = if (layoutDirection == LayoutDirection.Rtl) 1f - phase else phase
         val x = center.y + (size.width - size.height) * p

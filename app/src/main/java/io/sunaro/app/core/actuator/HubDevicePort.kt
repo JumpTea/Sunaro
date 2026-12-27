@@ -16,13 +16,7 @@ internal class HubDevicePort(
     private val rules: RuleBook,
     private val tuner: AdaptiveTuner
 ) : DevicePort {
-    private val channel get() = (hub.get("l1.comfort") as? ComfortActuator)?.guardedChannel
     private val audio get() = (hub.get("l1.volume") as? VolumeActuator)?.mediaService
-
-    override val comfort get() = channel?.state?.value ?: ComfortState()
-
-    override fun swap(before: ComfortState, after: ComfortState) =
-        channel?.replaceIfUnchanged(before, after) == true
 
     override fun manual(target: String) = tuner.manuallyControlled(target)
 
@@ -37,14 +31,6 @@ internal class HubDevicePort(
     override fun conflict(target: String) = rules.activeRules().any { rule ->
         rule.actions.any { it.target == target }
     }
-
-    override fun bluetoothPresent(): Boolean = runCatching {
-        audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.any {
-            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                Build.VERSION.SDK_INT >= 31 && (it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                    it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
-        } == true
-    }.getOrDefault(false)
 
     override fun speaker(): Speaker? = runCatching {
         val service = audio ?: return null

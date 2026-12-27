@@ -57,7 +57,6 @@ enum class BrainPurpose {
 data class BrainRequest(
     val turns: List<ChatTurn>,
     val purpose: BrainPurpose = BrainPurpose.CHAT,
-    val avatar: Avatar = Ring.CORONA,
     val homeText: Boolean = false,
     val accountDream: Boolean = false,
     val approvedVision: VisionTarget? = null,

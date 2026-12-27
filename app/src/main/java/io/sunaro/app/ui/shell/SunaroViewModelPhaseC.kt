@@ -18,12 +18,6 @@ fun SunaroViewModel.resetTunedParam(key: String) {
     }
 }
 
-fun SunaroViewModel.adjustComfortThreshold(key: String, earlier: Boolean) {
-    saveRuleChange {
-        core.tuner.feedback(key, if (earlier) Feedback.REJECT_TOO_LATE else Feedback.REJECT_TOO_EAGER)
-    }
-}
-
 fun SunaroViewModel.approveProposalWithFeedback(proposalId: String) {
     saveRuleChange(onSaved = {
         viewModelScope.launch {

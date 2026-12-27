@@ -56,7 +56,10 @@ internal fun NimBubble(text: String, mine: Boolean, shape: Int, modifier: Modifi
         else RoundedCornerShape(tip, corner, corner, tail)
     val ink = if (c.onPrimary.luminance() > .5f)
         androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White
-    val fill = if (mine) listOf(lerp(c.primary, ink, .19f), lerp(lerp(c.primary, c.tertiary, .38f), ink, .22f))
+    val fill = if (LocalSunaroVisuals.current.warmInk) {
+        if (mine) listOf(c.primary, lerp(c.primary, c.tertiary, .25f))
+        else listOf(c.surface, lerp(c.surface, c.background, .12f))
+    } else if (mine) listOf(lerp(c.primary, ink, .19f), lerp(lerp(c.primary, c.tertiary, .38f), ink, .22f))
         else listOf(c.surface, lerp(c.surface, c.secondaryContainer, .24f))
     Row(modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         if (!mine) {

@@ -61,6 +61,8 @@ import kotlin.random.Random
  * Regression fuzz suite covering session archiving, routing, and transcript bounds.
  */
 class Fuzz_T35_CoreSession_Test {
+    private fun card(scope: SessionScope) = if (scope == SessionScope.CARD) "test-card" else ""
+
 
     private val weirdPieces = listOf(
         "a", "我", "😀", "\uD83D", "\uDE00", "\u0000", "\u0001", "\u001F",
@@ -318,7 +320,7 @@ class Fuzz_T35_CoreSession_Test {
 
             val sidByScope = mutableMapOf<SessionScope, String>()
             scopes.forEach { scope ->
-                sidByScope[scope] = repo.createSession(scope, greeting = "g_$scope").id
+                sidByScope[scope] = repo.createSession(scope, greeting = "g_$scope", cardId = card(scope)).id
             }
 
             // 250 rounds of paging roundtrip across all scopes and boundary sizes
@@ -354,7 +356,7 @@ class Fuzz_T35_CoreSession_Test {
                 if (loaded != expected) {
                     record(failures, "paging roundtrip mismatch scope=$scope count=$count expectedSize=${expected.size} actualSize=${loaded.size}")
                 }
-                if (scope != SessionScope.MAIN && scope != SessionScope.WHALE) {
+                if (scope !in setOf(SessionScope.MAIN, SessionScope.WHALE, SessionScope.CARD)) {
                     if (store.exists("session_${sid}_page_0")) {
                         record(failures, "non-paged scope $scope wrote page_0 file")
                     }
@@ -472,6 +474,12 @@ class Fuzz_T35_CoreSession_Test {
                 if (ids.size != ids.toSet().size) {
                     record(failures, "$tag duplicate session ids in index")
                 }
+                for ((owner, id) in index.activeByCard) {
+                    val meta = index.sessions.singleOrNull { it.id == id }
+                    if (meta?.scope != SessionScope.CARD || meta.cardId != owner) {
+                        record(failures, "$tag activeByCard[$owner]=$id has invalid ownership")
+                    }
+                }
                 for ((scope, id) in index.activeByScope) {
                     val meta = index.sessions.firstOrNull { it.id == id }
                     if (meta == null || meta.scope != scope) {
@@ -479,7 +487,7 @@ class Fuzz_T35_CoreSession_Test {
                     }
                 }
                 for (scope in scopes) {
-                    val list = repo.sessionsFor(scope)
+                    val list = repo.sessionsFor(scope, card(scope))
                     if (list.any { it.scope != scope }) {
                         record(failures, "$tag sessionsFor($scope) leaked another scope")
                     }
@@ -509,7 +517,7 @@ class Fuzz_T35_CoreSession_Test {
                     0 -> {
                         val title = if (rnd.nextInt(4) == 0) randomWeird(rnd, 8) else "t_$i"
                         val greeting = if (rnd.nextInt(3) == 0) randomWeird(rnd, 8) else "hello_$i"
-                        val created = runCatching { repo.createSession(scope, title = title, greeting = greeting) }
+                        val created = runCatching { repo.createSession(scope, title = title, greeting = greeting, cardId = card(scope)) }
                         if (created.isFailure) {
                             val e = created.exceptionOrNull()!!
                             record(failures, "createSession threw ${e::class.simpleName}: ${e.message}")
@@ -518,29 +526,29 @@ class Fuzz_T35_CoreSession_Test {
                         }
                     }
                     1 -> {
-                        val ensured = runCatching { repo.ensureActiveSession(scope, randomWeird(rnd, 8)) }
+                        val ensured = runCatching { repo.ensureActiveSession(scope, randomWeird(rnd, 8), card(scope)) }
                         if (ensured.isFailure) {
                             val e = ensured.exceptionOrNull()!!
                             record(failures, "ensureActiveSession threw ${e::class.simpleName}: ${e.message}")
                         } else {
                             val meta = ensured.getOrThrow()
                             if (meta.scope != scope) record(failures, "ensureActiveSession returned wrong scope ${meta.scope} != $scope")
-                            if (repo.activeSessionId(scope) != meta.id) record(failures, "ensureActiveSession did not activate returned id")
+                            if (repo.activeSessionId(scope, card(scope)) != meta.id) record(failures, "ensureActiveSession did not activate returned id")
                         }
                     }
                     2 -> {
                         val all = repo.index.value.sessions
                         if (all.isNotEmpty()) {
                             val meta = all[rnd.nextInt(all.size)]
-                            val before = repo.activeSessionId(meta.scope)
+                            val before = repo.activeSessionId(meta.scope, meta.cardId)
                             val targetScope = if (rnd.nextInt(4) == 0) scopes[rnd.nextInt(scopes.size)] else meta.scope
-                            val selected = repo.selectSession(targetScope, meta.id)
+                            val selected = repo.selectSession(targetScope, meta.id, card(targetScope))
                             if (targetScope == meta.scope) {
                                 if (selected == null) record(failures, "selectSession failed for valid same-scope id")
-                                if (repo.activeSessionId(meta.scope) != meta.id) record(failures, "selectSession did not update active")
+                                if (repo.activeSessionId(meta.scope, meta.cardId) != meta.id) record(failures, "selectSession did not update active")
                             } else {
                                 if (selected != null) record(failures, "selectSession accepted foreign scope")
-                                if (repo.activeSessionId(meta.scope) != before) record(failures, "invalid selectSession changed active")
+                                if (repo.activeSessionId(meta.scope, meta.cardId) != before) record(failures, "invalid selectSession changed active")
                             }
                         }
                     }
@@ -622,7 +630,7 @@ class Fuzz_T35_CoreSession_Test {
                             rnd.nextInt(3) == 0 -> randomWeird(rnd, 8, safe = true)
                             else -> ""
                         }
-                        val res = runCatching { repo.search(scope, query) }
+                        val res = runCatching { repo.search(scope, query, card(scope)) }
                         if (res.isFailure) {
                             val e = res.exceptionOrNull()!!
                             record(failures, "search threw ${e::class.simpleName}: ${e.message}")
@@ -632,10 +640,10 @@ class Fuzz_T35_CoreSession_Test {
                             if (items.map { it.id }.size != items.map { it.id }.toSet().size) {
                                 record(failures, "search returned duplicate ids")
                             }
-                            if (query.trim().isEmpty() && items != repo.sessionsFor(scope)) {
+                            if (query.trim().isEmpty() && items != repo.sessionsFor(scope, card(scope))) {
                                 record(failures, "blank search did not equal sessionsFor(scope)")
                             }
-                            val scopedIds = repo.sessionsFor(scope).map { it.id }.toSet()
+                            val scopedIds = repo.sessionsFor(scope, card(scope)).map { it.id }.toSet()
                             if (items.any { it.id !in scopedIds }) record(failures, "search returned unknown id")
                         }
                     }
@@ -664,7 +672,7 @@ class Fuzz_T35_CoreSession_Test {
                             } else {
                                 val snippets = res.getOrThrow()
                                 for (s in snippets) {
-                                    if (s.scope == SessionScope.WHALE || s.scope.name !in allowed) {
+                                    if (s.scope in setOf(SessionScope.WHALE, SessionScope.CARD) || s.scope.name !in allowed) {
                                         record(failures, "snippet leaked disallowed scope ${s.scope}")
                                     }
                                     if (s.createdAt <= after) record(failures, "snippet createdAt did not satisfy after filter")
@@ -678,7 +686,7 @@ class Fuzz_T35_CoreSession_Test {
                 checkInvariants("round=$i")
                 val sessions = repo.index.value.sessions
                 if (sessions.size > 30) {
-                    val candidates = sessions.filter { it.id != repo.index.value.activeByScope[it.scope] }
+                    val candidates = sessions.filter { it.id != repo.activeSessionId(it.scope, it.cardId) }
                     val victim = if (candidates.isEmpty()) sessions.first() else candidates[rnd.nextInt(candidates.size)]
                     repo.deleteSession(victim.id, "cap_$i")
                 }
@@ -1043,7 +1051,7 @@ class Fuzz_T35_CoreSession_Test {
             val lines = List(size) { idx ->
                 val id = if (useDuplicatePool) idPool[rnd.nextInt(idPool.size)] else "u_${round}_$idx"
                 val tags = if (rnd.nextInt(4) == 0) mapOf("persona" to HomePersona.WHALE.name) else {
-                    if (rnd.nextInt(5) == 0) mapOf("persona" to HomePersona.SOLANO.name) else emptyMap()
+                    if (rnd.nextInt(5) == 0) mapOf("persona" to HomePersona.DEFAULT.name) else emptyMap()
                 }
                 ChatLine(
                     id = id,
@@ -1135,7 +1143,7 @@ class Fuzz_T35_CoreSession_Test {
         // historyScope mapping invariant (3 rounds x samples)
         repeat(3) {
             assertEquals(SessionScope.WHALE, HomePersona.WHALE.historyScope)
-            assertEquals(SessionScope.MAIN, HomePersona.SOLANO.historyScope)
+            assertEquals(SessionScope.MAIN, HomePersona.DEFAULT.historyScope)
             assertEquals(SessionScope.MAIN, HomePersona.NATIVE.historyScope)
         }
         assertNoFailures("WhaleTurns filtering", failures)

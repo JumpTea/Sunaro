@@ -65,12 +65,10 @@ data class NotificationFilterConfig(
 )
 
 @Serializable
-enum class DeferralPermission { UNDECIDED, ALLOWED, DECLINED }
-
-@Serializable
 data class CoreSettings(
     val letters: io.sunaro.app.core.letters.LetterAccess = io.sunaro.app.core.letters.LetterAccess(),
-    val persona: io.sunaro.app.core.brain.HomePersona = io.sunaro.app.core.brain.HomePersona.SOLANO,
+    val cardId: String = "",
+    val persona: io.sunaro.app.core.brain.HomePersona = io.sunaro.app.core.brain.HomePersona.DEFAULT,
     val showAdvancedTiers: Boolean = false,
     val l2Enabled: Boolean = false,
     val globalComfortOverlay: Boolean = false,
@@ -90,7 +88,6 @@ data class CoreSettings(
     val brain: BrainConfig = BrainConfig(),
     val visionBrain: BrainConfig = BrainConfig(),
     val dreamingEnabled: Boolean = false,
-    val memoryDeferral: DeferralPermission = DeferralPermission.UNDECIDED,
     @Serializable(with = DreamIntervalSerializer::class)
     val dreamIntervalHours: Int = 12,
     val hapticsEnabled: Boolean = true,

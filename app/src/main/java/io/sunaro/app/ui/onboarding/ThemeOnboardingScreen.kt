@@ -39,17 +39,17 @@ import kotlin.math.absoluteValue
 internal fun initialThemeIndex(presets: List<ThemePreset>, saved: String): Int {
     val active = presets.indexOfFirst { it.id == saved }
     if (active >= 0) return active
-    return presets.indexOfFirst { it.id == OfficialPresets.ID_DUSK_DAYLIGHT }.coerceAtLeast(0)
+    return presets.indexOfFirst { it.id == OfficialPresets.ID_INK }.coerceAtLeast(0)
 }
 
 /** Only the preview card may force a light or dark variant. The host always receives the original. */
 internal data class ThemeChoice(val original: ThemePreset, val systemDark: Boolean, val previewDark: Boolean?) {
-    val paired = original.id == OfficialPresets.ID_DUSK_DAYLIGHT && original.mode == ThemeMode.SYSTEM &&
+    val paired = original.id in setOf(OfficialPresets.ID_DUSK_DAYLIGHT, OfficialPresets.ID_INK) && original.mode == ThemeMode.SYSTEM &&
         original.light != null
     val dark = if (paired) previewDark ?: systemDark else
         original.mode == ThemeMode.DARK || (original.mode == ThemeMode.SYSTEM && systemDark)
     val sample = if (paired) original.copy(mode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT) else original
-    val systemLabel = if (systemDark) R.string.apply_system_dusk else R.string.apply_system_day
+    val systemLabel = if (original.id == OfficialPresets.ID_INK) R.string.ink_system else if (systemDark) R.string.apply_system_dusk else R.string.apply_system_day
 }
 
 @Composable
@@ -182,6 +182,7 @@ fun ThemeOnboardingScreen(
 }
 
 private fun ThemeChoice.description(): Int = when {
+    original.id == OfficialPresets.ID_INK -> R.string.ink_description
     paired && dark != systemDark -> if (dark) R.string.theme_gallery_dusk_preview else R.string.theme_gallery_day_preview
     paired -> R.string.theme_system_pair
     original.id == OfficialPresets.ID_DUSK -> R.string.theme_tagline_dusk

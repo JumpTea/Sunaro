@@ -11,6 +11,7 @@ import io.sunaro.app.ui.home.HomeDrawerContainer
 import io.sunaro.app.ui.letters.LocalSpeechInput
 import io.sunaro.app.ui.shell.PageDeck
 import io.sunaro.app.ui.shell.ShellPhase
+import io.sunaro.app.ui.splash.OpeningHint
 import io.sunaro.app.ui.letters.SpeechInput
 import io.sunaro.app.ui.letters.SpeechRoute
 import io.sunaro.app.ui.letters.SpeechSession
@@ -93,12 +94,42 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         runBlocking { withTimeout(8000) { while (chat.busy) delay(50) } }
     }
     try {
+        val core = (activity.application as io.sunaro.app.core.CoreHost).core
+        if (interaction == "homeVoice" || interaction == "smartHome") {
+            // The fixture exercises only the offline demo, never a configured home or model.
+            check(core.world.nodes.value.isEmpty() && !core.world.homeEnabled && core.world.defaultLamp == null)
+            check(!core.deepSeekChat.isReady() && core.brain.mode.value == io.sunaro.app.core.brain.BrainMode.MIMIC)
+            runBlocking { core.nativeProfiles.load() }
+            check(core.nativeProfiles.book.value?.items?.isEmpty() == true)
+            check(core.settings.current().persona == io.sunaro.app.core.brain.HomePersona.DEFAULT)
+        }
+        // Exercise both responses without touching the installation's launcher preferences.
+        val openingCase = interaction == "openingDismiss" || interaction == "openingDisable"
+        var offer by mutableStateOf(openingCase)
+        var shown = 0
+        var disabled = false
+        // A previous voice test may have left a conversation open. Recommendations live in a new chat.
+        if (interaction == "homeCards" || openingCase) core.conversation.newSession()
         runOnMainSync {
             val vm = SunaroViewModel(activity.application)
             activity.setContent {
                 SunaroTheme(if (interaction == "compact") OfficialPresets.midnightAmber else OfficialPresets.duskDaylight,
                     AppearanceConfig(), {}) {
-                    if (interaction == "receipt") {
+                    if (interaction == "modelIcons") {
+                        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                            Column(Modifier.safeDrawingPadding().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                androidx.compose.material3.Text("模型头像")
+                                io.sunaro.app.core.brain.ModelBrand.entries.chunked(5).forEach { line ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        line.forEach { brand ->
+                                            io.sunaro.app.ui.home.ModelPortrait(brand, Modifier.size(48.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (interaction == "receipt") {
                         val action = remember { io.sunaro.app.ui.letters.NimMessageActions().apply {
                             agent[io.sunaro.app.ui.letters.MessageKey("sample", true, "辛苦啦")] = "❤️"
                         } }
@@ -115,12 +146,15 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                                 }
                             }
                         }
-                    } else if (interaction in listOf("navigation", "wave", "homeVoice", "homeMail", "motion") || media != null) {
+                    } else if (openingCase || interaction in listOf("navigation", "wave", "homeVoice", "homeMail", "motion", "homeCards") || media != null) {
                         var tab by remember { mutableStateOf(if (interaction in listOf("wave", "file")) MainTab.NIM else MainTab.HOME) }
                         var folded by remember { mutableStateOf(true) }
                         val fixture = remember { LabSpeech(interaction == "homeVoice") }
                         PageDeck(if (tab == MainTab.NIM) ShellPhase.LETTERS else ShellPhase.HOME,
-                            tab == MainTab.TOOLS) { page, tools ->
+                            tab == MainTab.TOOLS, homeNotice = {
+                                if (openingCase) OpeningHint(offer, onShown = { shown++; offer = false },
+                                    disable = { disabled = true })
+                            }) { page, tools ->
                         val active = if (page == ShellPhase.LETTERS) MainTab.NIM else if (tools) MainTab.TOOLS else MainTab.HOME
                         CompositionLocalProvider(LocalNavigation provides MainNavigation(active, folded, { tab = it }, { folded = it }),
                             androidx.activity.compose.LocalActivityResultRegistryOwner provides (media ?: activity),
@@ -158,7 +192,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         }
         val letters = interaction == null || interaction in setOf(
             "compact", "brief", "agent", "natural", "quick", "dot", "chat", "stop", "tools",
-            "compose", "long", "arrival", "wave", "file"
+            "compose", "long", "arrival", "wave", "file", "smartHome"
         )
         val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
         val decor = activity.window.decorView
@@ -173,15 +207,19 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
             val samePackage = root != null && root.packageName == activity.packageName
             var meaningful = 0
             var hasInput = false
-            if (samePackage && root != null) {
+            var composerVisible = false
+            if (samePackage) {
                 val stack = ArrayList<Node>()
                 stack.add(root)
                 while (stack.isNotEmpty()) {
                     val current = stack.removeAt(stack.size - 1)
                     runCatching { current.refresh() }
                     if (current.isVisibleToUser) {
-                        if (current.isEditable) {
-                            if (current.contentDescription?.toString() in prompts) hasInput = true
+                        // Compose can expose the prompt on a parent and ACTION_SET_TEXT on its child.
+                        val description = current.contentDescription?.toString()
+                        if (description in prompts || description == "语音输入") composerVisible = true
+                        if (current.isEditable || current.actionList.any { it.id == Node.ACTION_SET_TEXT }) {
+                            if (!current.isPassword) hasInput = true
                             meaningful++
                         } else if (!current.text?.toString().isNullOrBlank() ||
                             !current.contentDescription?.toString().isNullOrBlank()) {
@@ -191,15 +229,20 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                     for (i in 0 until current.childCount) current.getChild(i)?.let { stack.add(it) }
                 }
             }
-            val ready = focused && attached && laidOut && samePackage && meaningful > 0 && (!letters || hasInput)
+            val ready = focused && attached && laidOut && samePackage && meaningful > 0 && (!letters || (hasInput && composerVisible))
             stable = if (ready) stable + 1 else 0
-            state = "focused=$focused attached=$attached laidOut=$laidOut root=$samePackage nodes=$meaningful input=$hasInput"
+            state = "focused=$focused attached=$attached laidOut=$laidOut root=$samePackage nodes=$meaningful input=$hasInput composer=$composerVisible"
             if (stable >= 2) break
             if (SystemClock.uptimeMillis() >= deadline) error("connector screen not ready: $state")
             Thread.sleep(100)
         }
         if (interaction != null) {
-            try { NimInteraction(this, activity, chat, sent).verify(interaction) }
+            try {
+                NimInteraction(this, activity, chat, sent).verify(interaction)
+                if (openingCase) runOnMainSync {
+                    check(shown == 1 && disabled == (interaction == "openingDisable"))
+                }
+            }
             finally { media?.cleanup() }
             return
         }
@@ -235,7 +278,7 @@ private class LabSpeech(private val home: Boolean) : SpeechInput {
     override fun route(context: Context) = SpeechRoute()
     override fun create(status: (Int) -> Unit, partial: (String) -> Unit, level: (Float) -> Unit,
         finish: (String?, Int?) -> Unit) = object : SpeechSession {
-        val words = listOf("早上好", "新的一天", if (home) "查看本机状态" else "查看最近邮件")[index++]
+        val words = listOf("早上好", "新的一天", if (home) "开灯" else "查看最近邮件")[index++]
         override fun start(context: Context, route: SpeechRoute) {
             status(R.string.nim_dictation_listening)
             repeat(80) { level((it * 13 % 21) / 22f) }

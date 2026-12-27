@@ -196,7 +196,6 @@ class DndActuator(context: Context) : Actuator {
 }
 
 class ComfortActuator(private val channel: ComfortChannel) : Actuator {
-    internal val guardedChannel get() = channel
     override val id: String = "l1.comfort"
     override val tier: CapabilityTier = CapabilityTier.L1_STANDARD
     override val title: String = "柔光护眼与屏幕舒缓"

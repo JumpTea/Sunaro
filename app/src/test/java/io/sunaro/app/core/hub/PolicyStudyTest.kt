@@ -5,38 +5,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PolicyStudyTest {
-    private val training = listOf(3, 5, 6, 8, 10, 11)
-    private val selection = listOf(1, 7, 9, 18)
-    private val audit = listOf(4, 6, 8, 14)
+    private val training = listOf(2, 3, 4, 5, 6, 7)
+    private val selection = listOf(1, 4, 6, 9)
+    private val audit = listOf(2, 4, 5, 9)
 
-    private fun Study.label(values: List<Int>, cutoff: Int = 6) = values.fold(this) { study, value ->
-        requireNotNull(study.observe(Label(value, value < cutoff)))
+    private fun Study.label(values: List<Int>, cutoff: Int = 4) = values.fold(this) { study, value ->
+        requireNotNull(study.observe(Label(value, value >= cutoff)))
     }
 
     @Test fun improvesSearchThenUsesApprovedMethodOnFreshRound() {
-        val first = Study(Decision.READING)
+        val first = Study(Decision.PRIORITY)
         val ready = first.label(training + selection)
         assertNull(ready.review())
         assertNull(ready.decide(1, true))
         val proposed = ready.label(audit)
-        assertEquals(Policy(6, Search.FULL_RANGE), proposed.review()?.proposed)
+        assertEquals(Policy(4, Search.FULL_RANGE), proposed.review()?.proposed)
         assertEquals(2, proposed.review()?.before?.total)
         assertEquals(0, proposed.review()?.after?.total)
         assertEquals(first.current, proposed.current)
         assertNull(proposed.observe(Label(4, true)))
         assertNull(proposed.decide(2, true))
         val enabled = proposed.decide(1, true)!!
-        assertEquals(Policy(6, Search.FULL_RANGE), enabled.current)
+        assertEquals(Policy(4, Search.FULL_RANGE), enabled.current)
         assertEquals(first.current, enabled.previous)
         assertTrue(enabled.labels.isEmpty())
         assertNull(enabled.undo(1))
-        val next = enabled.label(listOf(4, 8, 9, 10, 11, 12) + listOf(4, 8, 10, 15), 10)
-        assertEquals(Policy(10, Search.FULL_RANGE), next.candidates()!!.first)
-        val second = next.label(listOf(2, 6, 9, 13), 10)
+        val next = enabled.label(listOf(3, 5, 6, 7, 8, 9) + listOf(2, 5, 6, 9), 7)
+        assertEquals(Policy(7, Search.FULL_RANGE), next.candidates()!!.first)
+        val second = next.label(listOf(2, 5, 6, 9), 7)
         assertEquals(enabled.current, second.current)
         assertTrue(second.review()!!.passed)
         val updated = second.decide(2, true)!!
-        assertEquals(Policy(10, Search.FULL_RANGE), updated.current)
+        assertEquals(Policy(7, Search.FULL_RANGE), updated.current)
         assertEquals(enabled.current, updated.undo(3)!!.current)
         assertFalse(updated.labels.isNotEmpty())
         assertNull(updated.decide(2, true))
@@ -47,25 +47,25 @@ class PolicyStudyTest {
     }
 
     @Test fun auditIsUnseenAndBadRoundCannotBeReusedOrCherryPicked() {
-        val ready = Study(Decision.READING).label(training + selection)
+        val ready = Study(Decision.PRIORITY).label(training + selection)
         val expected = ready.candidates()
-        val drifted = ready.label(audit.take(3), 12)
+        val drifted = ready.label(audit.take(3), 6)
         assertEquals(expected, drifted.candidates())
-        val failed = drifted.label(audit.takeLast(1), 12)
+        val failed = drifted.label(audit.takeLast(1), 6)
         assertTrue(failed.lastFailed)
         assertTrue(failed.labels.isEmpty())
         assertEquals(2L, failed.round)
         assertNull(failed.decide(1, true))
-        assertEquals(Policy(12), failed.current)
+        assertEquals(Policy(6), failed.current)
     }
 
     @Test fun rejectsAllNegativeAuditEvenWhenAccuracyWouldImprove() {
-        val failed = Study(Decision.READING).label(training + selection + listOf(7, 8, 9, 10))
+        val failed = Study(Decision.PRIORITY).label(training + selection + listOf(0, 1, 2, 3))
         assertTrue(failed.lastFailed)
         assertFalse(Errors(0, 1).beats(Errors(3, 0)))
         assertNull(failed.observe(Label(-1, false)))
         assertNull(failed.observe(Label(31, true)))
-        assertFalse(failed.copy(current = Policy(3)).valid())
+        assertFalse(failed.copy(current = Policy(2)).valid())
     }
 
     @Test fun priorityLearnsHigherIsStrongerAndKeepsMethodWhenTied() {

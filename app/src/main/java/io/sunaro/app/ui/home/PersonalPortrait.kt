@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -19,9 +20,23 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import io.sunaro.app.R
 import io.sunaro.app.core.brain.HomePersona
-import io.sunaro.app.core.brain.Ring
+import io.sunaro.app.core.brain.ModelBrand
+import io.sunaro.app.core.brain.NativeProfile
+import io.sunaro.app.core.brain.Portraits
 import io.sunaro.app.ui.theme.*
+
+@Composable
+internal fun CompanionAvatar(modifier: Modifier) {
+    PersonalPortrait(LocalSunaroVisuals.current.persona, modifier)
+}
+
+@Composable
+internal fun SunaroMark(modifier: Modifier) {
+    Image(androidx.compose.ui.res.painterResource(io.sunaro.app.R.drawable.launcher_mark_white), null,
+        modifier.clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black))
+}
 
 @Composable
 internal fun PersonalPortrait(persona: HomePersona, modifier: Modifier) {
@@ -32,10 +47,9 @@ internal fun PersonalPortrait(persona: HomePersona, modifier: Modifier) {
         return
     }
     when (persona) {
-        HomePersona.SOLANO -> if (v.ring != null) SunaroHalo(modifier, v.ring)
-            else ParticleSpirit(modifier, v.spirit, io.sunaro.app.core.brain.Mood.CALM, miniature = true)
+        HomePersona.DEFAULT, HomePersona.NATIVE -> ModelPortrait(v.defaultAi.brand, modifier)
         HomePersona.WHALE -> WhalePortrait(modifier)
-        HomePersona.NATIVE -> Box(
+        HomePersona.CARD -> Box(
             modifier.clip(CircleShape).background(
                 Brush.linearGradient(listOf(v.materials.ink, MaterialTheme.colorScheme.onSurfaceVariant))
             ), contentAlignment = Alignment.Center
@@ -43,6 +57,54 @@ internal fun PersonalPortrait(persona: HomePersona, modifier: Modifier) {
             Image(SunaroIcons.Sparkle, null, Modifier.fillMaxSize(.58f),
                 colorFilter = ColorFilter.tint(v.materials.onInk))
         }
+    }
+}
+
+@Composable
+internal fun ProfilePortrait(profile: NativeProfile, modifier: Modifier) {
+    val bitmap = androidx.compose.runtime.key(profile.id, profile.thumbnail) {
+        androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                Portraits.cardBitmap(profile.thumbnail)
+            }
+        }.value
+    }
+    if (bitmap != null) Image(bitmap.asImageBitmap(), null, modifier.clip(CircleShape), contentScale = ContentScale.Crop)
+    else ModelPortrait(androidx.compose.runtime.remember(profile.config) { ModelBrand.resolve(profile.config) }, modifier)
+}
+
+@Composable
+internal fun ModelPortrait(brand: ModelBrand, modifier: Modifier) {
+    val visuals = LocalSunaroVisuals.current
+    val icon = when (brand) {
+        ModelBrand.OPENAI -> R.drawable.model_openai
+        ModelBrand.DEEPSEEK -> R.drawable.model_deepseek
+        ModelBrand.CLAUDE -> R.drawable.model_claude
+        ModelBrand.GEMINI -> R.drawable.model_gemini
+        ModelBrand.GEMMA -> R.drawable.model_gemma
+        ModelBrand.GROK -> R.drawable.model_grok
+        ModelBrand.QWEN -> R.drawable.model_qwen
+        ModelBrand.KIMI -> R.drawable.model_kimi
+        ModelBrand.DOUBAO -> R.drawable.model_doubao
+        ModelBrand.ZHIPU -> R.drawable.model_zhipu
+        ModelBrand.META -> R.drawable.model_meta
+        ModelBrand.HUNYUAN -> R.drawable.model_hunyuan
+        ModelBrand.MINIMAX -> R.drawable.model_minimax
+        ModelBrand.MISTRAL -> R.drawable.model_mistral
+        ModelBrand.PERPLEXITY -> R.drawable.model_perplexity
+        ModelBrand.SPARK -> R.drawable.model_spark
+        ModelBrand.STEPFUN -> R.drawable.model_stepfun
+        ModelBrand.WENXIN -> R.drawable.model_wenxin
+        ModelBrand.COHERE -> R.drawable.model_cohere
+        ModelBrand.OLLAMA -> R.drawable.model_ollama
+        ModelBrand.OPENROUTER -> R.drawable.model_openrouter
+        ModelBrand.SILICONCLOUD -> R.drawable.model_siliconcloud
+        ModelBrand.UNKNOWN -> null
+    }
+    Box(modifier.clip(CircleShape).background(visuals.materials.chrome), contentAlignment = Alignment.Center) {
+        val size = Modifier.fillMaxSize(.66f)
+        if (icon != null) Icon(androidx.compose.ui.res.painterResource(icon), null, size, tint = visuals.materials.ink)
+        else Icon(SunaroIcons.Sparkle, null, size, tint = visuals.materials.ink)
     }
 }
 

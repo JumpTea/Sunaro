@@ -10,6 +10,13 @@ You can try a Nim checklist or write a note without connecting an account. Grant
 - **Models and voice.** When you use cloud chat, speech or vision, the selected provider receives the request and the context included with it. Avoid private material when testing. Check the provider's retention policy before use.
 - **Connectors.** Email, calendars, webhooks and remote devices may exchange content with configured services. Review recipients and drafts before sending. Disable automatic rules before connecting a real mailbox.
 
+## Chat profiles and character cards
+
+- **AI profiles.** Display names and portrait thumbnails are stored locally in encrypted app files. Changing them does not add them to the model prompt. A model mark comes from a bundled icon. Choosing a new model in the default profile keeps that profile’s history. Use **Add AI** in the Home title menu for a separate text chat, endpoint and API key.
+- **Sharing.** Profiles start separate. Confirming a share keeps your handwritten preferences in sync across the named profiles. Copy and move are one-time operations. Leaving a group clears the note on that profile. Conversations, inferred memories, character cards and keys stay separate. A request to each provider can include the current note, the new message and relevant history. Added profiles keep up to 20 exchanges on the device and include up to six recent exchanges per request. Do not put passwords or API keys in these notes.
+- **Character cards.** Import reads only the file you select. Review the description before accepting. Imported character notes, portraits and histories are stored separately by card. Using a card sends its character description, relevant conversation context and any saved preference to the chosen chat model. Temporary chats omit the saved preference. Voice and vision may use additional services you configure. Deleting a card removes its app data. It leaves the original file and any copies already sent to a provider untouched.
+- **Smart home.** Nim can display the devices your connectors discover. Check the destination and action before confirming an operation. The manual eye-comfort overlay and smart-home Bluetooth access are independent of one another.
+
 ## How to limit access
 
 Open **Android Settings → Apps → Sunaro Dev → Permissions** to review microphone, camera, calendar, call log, media and nearby device permissions. Also check notification access, display over other apps and Do Not Disturb access in Android's special access settings. Turning off Sunaro notifications alone does not revoke its ability to read notifications.

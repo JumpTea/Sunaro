@@ -37,8 +37,6 @@ class ReflexEngine(
 
     private var job: Job? = null
 
-    internal var onDeviceSignal: ((Signal) -> Unit)? = null
-
     fun start(scope: CoroutineScope) {
         if (job?.isActive == true) return
         job = scope.launch {
@@ -50,8 +48,6 @@ class ReflexEngine(
                     ) {
                         return@collect
                     }
-                    if (signal.topic == Topics.HW_SENSOR || signal.topic == Topics.HW_BATTERY ||
-                        signal.topic == Topics.HW_AUDIO_ROUTE) onDeviceSignal?.invoke(signal)
                     evaluate(signal)
                 } catch (e: CancellationException) {
                     throw e

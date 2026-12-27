@@ -11,7 +11,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Only a closed set of non-sending proposals can cross from the model to the UI. */
 internal enum class AgentTool {
     CHAT, WRITE, AUTHOR, CONTENT, SUBJECT, RECENT, TODAY, YESTERDAY, WEEK, READ, REPLY, RESTORE, AGENDA, CALENDAR,
-    PHOTO, DEVICES, SEARCH, DAY, DOCUMENT, REMINDER, CHECKLIST, STATUS, BRIEF, CONTROL, VISIT, CODE, TERMINAL, DEVOPS
+    PHOTO, DEVICES, SEARCH, DAY, DOCUMENT, REMINDER, CHECKLIST, BRIEF, CONTROL, CODE, TERMINAL, DEVOPS
 }
 
 internal data class AgentIntent(val tool: AgentTool, val argument: String = "", val question: String = "") {
@@ -58,7 +58,7 @@ internal data class AgentIntent(val tool: AgentTool, val argument: String = "", 
             append("读信READ、回信REPLY后空格加列表序号；草稿RESTORE；待办AGENDA；")
             append("CALENDAR 后接如明天下午有哪些空档？或今天三点有空吗？；PHOTO选图；DEVICES家居列表；")
             append("SEARCH 加本地搜索原词；REMINDER提醒；CHECKLIST清单。")
-            if (home) append("STATUS手机状态；BRIEF消息摘要；CONTROL控制设备；VISIT召唤Refolo；需电脑协助CODE/TERMINAL/DEVOPS。")
+            if (home) append("BRIEF消息摘要；CONTROL控制设备；需电脑协助CODE/TERMINAL/DEVOPS。")
             if (!home) append("DAY 汇总今天的日历忙闲、待办和来信；DOCUMENT 让用户从本机选择一个文件预览。")
             if (!home && context.contains("正在写信")) append("代拟或改写AUTHOR；提供正文CONTENT或主题SUBJECT。")
             if (!home) append("普通聊天若适合回应用户情绪，可在CHAT后空格加一个表情（👍、❤️、😄、🎉、🤔），默认不加。")
@@ -71,8 +71,8 @@ internal data class AgentIntent(val tool: AgentTool, val argument: String = "", 
             val line = raw.substringBefore('\n').trim()
             val tool = AgentTool.entries.singleOrNull { it.name == line.substringBefore(' ') } ?: return null
             if (home && tool in setOf(AgentTool.DAY, AgentTool.DOCUMENT, AgentTool.AUTHOR, AgentTool.CONTENT, AgentTool.SUBJECT)) return null
-            if (!home && tool in setOf(AgentTool.STATUS, AgentTool.BRIEF, AgentTool.CONTROL,
-                    AgentTool.VISIT, AgentTool.CODE, AgentTool.TERMINAL, AgentTool.DEVOPS)) return null
+            if (!home && tool in setOf(AgentTool.BRIEF, AgentTool.CONTROL,
+                    AgentTool.CODE, AgentTool.TERMINAL, AgentTool.DEVOPS)) return null
             val arg = line.substringAfter(' ', "").trim()
             val question = raw.substringAfter('\n', "").trim()
             if (arg.any { it.isISOControl() } || question.any { it.isISOControl() }) return null

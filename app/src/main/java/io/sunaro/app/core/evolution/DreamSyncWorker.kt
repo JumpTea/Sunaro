@@ -24,9 +24,9 @@ class DreamSyncWorker(
     override suspend fun doWork(): Result {
         val host = applicationContext as? CoreHost ?: return Result.success()
         return try {
-            when (host.core.memorySchedule.run(periodic = true, attempt = runAttemptCount)) {
+            when (host.core.memorySchedule.run(periodic = true)) {
                 ScheduleResult.DISABLED, ScheduleResult.BUSY -> Result.success()
-                ScheduleResult.DEFERRED, ScheduleResult.FAILED ->
+                ScheduleResult.FAILED ->
                     if (runAttemptCount < 2) Result.retry() else Result.success()
                 ScheduleResult.COMPLETED -> {
                     try {

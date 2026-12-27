@@ -40,14 +40,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import io.sunaro.app.R
-import io.sunaro.app.ui.theme.LocalSunaroVisuals
 import io.sunaro.app.ui.theme.SunaroMotion
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** The same frame is used for cold launch, reduced motion and the settings preview. */
 @Composable
-internal fun MeetSplash(brandLabel: String, tapToSkip: Boolean, onFinished: () -> Unit) {
+internal fun MeetSplash(onFinished: () -> Unit) {
     val finished by rememberUpdatedState(onFinished)
     var closed by remember { mutableStateOf(false) }
     fun finish() {
@@ -56,22 +53,18 @@ internal fun MeetSplash(brandLabel: String, tapToSkip: Boolean, onFinished: () -
         finished()
     }
 
-    val fx = LocalSunaroVisuals.current.microFx
-    val moving = fx.breathingGlow && fx.intensity > 0
-    val time = remember { Animatable(if (moving) 0f else 1f) }
+    val time = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        if (!moving || coroutineContext[MotionDurationScale]?.scaleFactor == 0f) {
-            time.snapTo(1f)
-            delay(360)
-        } else {
+        if (coroutineContext[MotionDurationScale]?.scaleFactor != 0f) {
             withTimeoutOrNull(1200L) { time.animateTo(1f, tween(1200, easing = LinearEasing)) }
         }
         finish()
     }
-    val skip = if (tapToSkip) Modifier.clickable(
+    androidx.activity.compose.BackHandler(onBack = ::finish)
+    val skip = Modifier.clickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = null, onClickLabel = stringResource(R.string.splash_skip_hint), onClick = ::finish
-    ) else Modifier
+    )
     val ink = colorResource(R.color.meet_ink)
     val peach = meetBrush(colorResource(R.color.meet_peach))
     val violet = meetBrush(colorResource(R.color.meet_lilac))
@@ -96,7 +89,7 @@ internal fun MeetSplash(brandLabel: String, tapToSkip: Boolean, onFinished: () -
         ) {
             val fontScale = LocalDensity.current.fontScale
             val size = minOf(44f, maxWidth.value / (3.5f * fontScale))
-            val brand = brandLabel.replace("|", "").trim().ifBlank { stringResource(R.string.app_name) }
+            val brand = "Sunaro"
             Text(
                 brand, color = ink, style = MaterialTheme.typography.displayMedium,
                 fontSize = size.sp, lineHeight = (size * 1.15f).sp,
@@ -108,7 +101,7 @@ internal fun MeetSplash(brandLabel: String, tapToSkip: Boolean, onFinished: () -
                     translationY = 9.dp.toPx() * (1f - a)
                 }
             )
-            if (tapToSkip) Text(
+            Text(
                 stringResource(R.string.splash_meet_skip), color = ink,
                 style = MaterialTheme.typography.labelMedium, fontSize = 13.sp, lineHeight = 18.sp,
                 modifier = Modifier.offset(y = (34f + .6f * size * fontScale).dp).graphicsLayer {

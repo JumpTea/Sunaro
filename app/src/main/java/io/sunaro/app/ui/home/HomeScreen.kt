@@ -4,6 +4,7 @@ package io.sunaro.app.ui.home
 import io.sunaro.app.ui.letters.swipeHome
 import kotlinx.coroutines.launch
 import io.sunaro.app.ui.shell.CompactNavigation
+import io.sunaro.app.ui.shell.LocalHomeNotice
 import io.sunaro.app.ui.shell.LocalNavigation
 import io.sunaro.app.ui.shell.MainTab
 import io.sunaro.app.core.brain.AgentTool
@@ -80,7 +81,7 @@ import io.sunaro.app.ui.fx.ChromaticEdge
 import io.sunaro.app.ui.fx.ComfortOverlay
 import io.sunaro.app.ui.fx.scanlines
 import io.sunaro.app.ui.shell.SunaroViewModel
-import io.sunaro.app.ui.shell.setMemoryDeferral
+import io.sunaro.app.ui.shell.selectPersona
 import io.sunaro.app.ui.shell.approveProposalWithFeedback
 import io.sunaro.app.ui.shell.rejectProposalWithFeedback
 import io.sunaro.app.ui.theme.SunaroMotion
@@ -127,7 +128,7 @@ internal fun HomeScreen(
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         inlineMail = null
     }
-    val canViewAgenda = !temporary && settings.persona != io.sunaro.app.core.brain.HomePersona.WHALE
+    val canViewAgenda = !temporary && !settings.persona.isolated
     var agenda by remember(session, canViewAgenda) { mutableStateOf(false) }
     if (agenda && canViewAgenda) NimAgendaSheet(vm) { agenda = false }
     val earlier by vm.core.conversation.earlier.collectAsStateWithLifecycle()
@@ -164,27 +165,17 @@ internal fun HomeScreen(
     val pendingProposal = ruleBook.proposals.lastOrNull { it.status == ProposalStatus.PENDING }
 
     var listening by remember(session, settings.persona) { mutableStateOf(false) }
-    val hasDraft by remember(vm, session) { derivedStateOf { vm.homeDrafts[session].isNotEmpty() } }
-    var writing by remember(session) { mutableStateOf(false) }
     var readingHistory by remember(session) { mutableStateOf(false) }
     val chatLines = remember(lines) { lines.withoutHomeGreeting() }
-    var showSpirits by remember { mutableStateOf(false) }
+    var showSpirits by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val openAvatarPicker = {
         showSpirits = true
-        if (!config.avatarPickerDiscovered) vm.updateAppearance { it.copy(avatarPickerDiscovered = true) }
     }
     if (showSpirits) {
         io.sunaro.app.ui.panels.SunaroSheet(
             title = stringResource(R.string.spirit_title),
             onDismiss = { showSpirits = false }
         ) {
-            if (!visuals.nativeMode) {
-                Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(SunaroSpace.md)) {
-                    CompanionAvatar(Modifier.size(76.dp), mood, active = busy)
-                    Text("${visuals.formName} · ${mood.label}", style = MaterialTheme.typography.titleMedium)
-                }
-            }
             io.sunaro.app.ui.settings.AvatarPicker(vm)
         }
     }
@@ -195,8 +186,7 @@ internal fun HomeScreen(
         confirmScope.launch(Dispatchers.IO) { vm.core.conversation.toggleTemporary() }
     }
     panel?.let { current ->
-        HomeTools(current, settings.dreamingEnabled, settings.memoryDeferral, vm::setMemoryDeferral,
-            vm.core.memorySchedule, worldNodes, discovery, onPanel = onPanel,
+        HomeTools(current, worldNodes, discovery, onPanel = onPanel,
             connect = { onPanel(null); onOpenWorld() },
             brief = { onPanel(null); onBrief(null) },
             mail = { onPanel(null); onMail() },
@@ -243,19 +233,6 @@ internal fun HomeScreen(
     LaunchedEffect(obscured) {
         if (obscured) focus.clearFocus()
     }
-    val foreground = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-    val accessibility = LocalAccessibilityManager.current
-    LaunchedEffect(banner, foreground, obscured) {
-        val message = banner
-        if (message != null && foreground && !obscured) {
-            val readingTime = (message.length * 100L).coerceIn(3200L, 12000L)
-            delay(accessibility?.calculateRecommendedTimeoutMillis(
-                readingTime, containsText = true, containsControls = true
-            ) ?: readingTime)
-            vm.clearBanner()
-        }
-    }
-
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     Box(
@@ -276,14 +253,6 @@ internal fun HomeScreen(
             Box(Modifier.fillMaxSize().dawnLight())
         }
 
-        // Layer 2: Borderless Blade Runner optical glass projection (reserved for Aurora / legacy themes)
-        if (visuals.ambient != AmbientStyle.SOFT_ORB) {
-            IntroPanelLayer(
-                config = config.intro,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
         // Layer 3: Subtle chromatic edge micro-FX
         ChromaticEdge(modifier = Modifier.fillMaxSize())
 
@@ -296,34 +265,12 @@ internal fun HomeScreen(
                 // Apply it once to the foreground so the ambient layers stay full-bleed.
                 .safeDrawingPadding()
         ) {
-            val native = settings.persona == io.sunaro.app.core.brain.HomePersona.NATIVE && !temporary
-            val profiles = if (native) vm.core.nativeProfiles else null
-            val book = profiles?.book?.collectAsStateWithLifecycle()?.value
-            LaunchedEffect(profiles) { profiles?.load() }
-            if (native && book == null) {
-                CompactNavigation()
-                androidx.compose.material3.TextButton(onClick = openAvatarPicker) { Text(stringResource(R.string.persona_native)) }
-                return@Column
-            } else if (native && book?.selected != null) {
-                Column(Modifier.weight(1f)) { key(book.active) {
-                    NativeChat(profiles, book, openAvatarPicker, onOpenDrawer, onLetters, onOpenWorld,
-                        onNotebook, onGallery, onOpenInfoCenter)
-                } }
-                CompactNavigation()
-                return@Column
-            } else if (showToolGuide) {
+            val native = settings.persona == io.sunaro.app.core.brain.HomePersona.NATIVE
+            if (showToolGuide) {
                 ToolGuide(Modifier.weight(1f), dismissGuide)
-            } else androidx.compose.runtime.CompositionLocalProvider(
-                LocalWindActivity provides windActivity(
-                    readingHistory, writing, busy, chatLines.lastOrNull()?.let {
-                        it.role == ChatRole.ASSISTANT && it.streaming && it.text.isNotEmpty()
-                    } == true
-                )
-            ) {
+                if (native) return@Column
+            } else {
                 TelemetryHeader(
-                    reading = readingHistory,
-                    suggestSwitch = !config.avatarPickerDiscovered,
-                    mood = mood,
                     infoCount = infoCount,
                     onOpenDigest = onOpenInfoCenter,
                     mail = {
@@ -332,43 +279,45 @@ internal fun HomeScreen(
                             settings.letters.shape, mail.unread, onLetters, mail.messages.lastOrNull()?.time
                         )
                     },
-                    chatting = chatLines.isNotEmpty(),
-                    busy = busy,
                     onOpenSpirits = openAvatarPicker,
                     onOpenDrawer = onOpenDrawer
                 )
 
-                if (temporary) TemporaryPill(toggleTemporary, enabled = !busy)
-                if (!showVoiceLive) LiveStorageNotice(vm)
-
-                AnimatedVisibility(
-                    visible = banner != null,
-                    enter = fadeIn(SunaroMotion.enter()) + slideInVertically(SunaroMotion.enter()) { -it / 3 },
-                    exit = fadeOut(SunaroMotion.exit())
-                ) {
-                    banner?.let { msg ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = SunaroSpace.gutter, vertical = 4.dp)
-                                .glassSurface(SunaroRadius.Lg, elevation = 10.dp)
-                                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.cd_dismiss)) {
-                                    vm.clearBanner()
-                                }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = msg,
-                                modifier = Modifier.heightIn(max = 88.dp)
-                                    .verticalScroll(rememberScrollState())
-                                    .semantics { liveRegion = LiveRegionMode.Polite },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                val notice = if (!obscured && !keyboardVisible && banner == null && inlineMail == null &&
+                    !readingHistory && !listening && !busy && pendingProposal == null
+                ) LocalHomeNotice.current else null
+                StatusBanner(vm, obscured)
+                if (native) {
+                    val service = vm.core.nativeProfiles
+                    val book by service.book.collectAsStateWithLifecycle()
+                    val snapshot = book
+                    val selected = snapshot?.selected
+                    if (selected == null) {
+                        LaunchedEffect(snapshot) {
+                            if (snapshot != null) vm.selectPersona(io.sunaro.app.core.brain.HomePersona.DEFAULT)
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.TextButton(onClick = openAvatarPicker) { Text(stringResource(R.string.spirit_title)) }
+                        }
+                    } else {
+                        key(snapshot.active) {
+                            if (selected.history.isNotEmpty()) notice?.invoke()
+                            NativeChat(vm, snapshot, onCopied = { vm.showBanner(context.getString(R.string.chat_copied_banner)) }) {
+                                EmptyGreeting(
+                                    { onPanel(HomePanel.HOME) }, worldNodes.isNotEmpty(), infoCount, onOpenInfoCenter,
+                                    onOpenSpirits = openAvatarPicker, agendaCount = 0, onAgenda = {},
+                                    temporary = false, keyboard = keyboardVisible, cardGreeting = "", notice = notice
+                                )
+                            }
                         }
                     }
+                    CompactNavigation()
+                    return@Column
                 }
+                // A transcript needs a dedicated row. EmptyGreeting can use the free space above its title.
+                if (chatLines.isNotEmpty()) notice?.invoke()
+                if (temporary) TemporaryPill(toggleTemporary, enabled = !busy)
+                if (!showVoiceLive) LiveStorageNotice(vm)
 
                 AnimatedVisibility(
                     visible = pendingProposal != null && !keyboardVisible && !readingHistory && !busy &&
@@ -399,8 +348,6 @@ internal fun HomeScreen(
                     } else ChatStream(
                         lines = chatLines,
                         onOlder = if (earlier && !busy) vm.core.conversation::loadEarlier else null,
-                        windMood = mood.takeUnless { visuals.nativeMode },
-                        windBusy = busy,
                         onReadingChanged = { readingHistory = it },
                         onFeedback = vm::feedback,
                         onNoticeFeedback = vm::feedbackOnNotice,
@@ -422,13 +369,12 @@ internal fun HomeScreen(
                                 if (canViewAgenda) NimAgenda.pending(inbox.tasks).size else 0
                             }
                             EmptyGreeting(
-                                { onPanel(HomePanel.HOME) }, worldNodes.isNotEmpty(), infoCount, onOpenInfoCenter, mood = mood,
+                                { onPanel(HomePanel.HOME) }, worldNodes.isNotEmpty(), infoCount, onOpenInfoCenter,
                                 onOpenSpirits = openAvatarPicker,
                                 agendaCount = outstanding, onAgenda = { agenda = true },
-                                visits = vm.core.refoloVisits, temporary = temporary, keyboard = keyboardVisible,
-                                idle = !temporary && !covered && !hasDraft && !writing && !keyboardVisible && !busy &&
-                                    !showSpirits && !showVoiceLive && panel == null && lightRequest == null &&
-                                    banner == null && pendingProposal == null
+                                temporary = temporary, keyboard = keyboardVisible,
+                                cardGreeting = vm.core.cards.find(settings.cardId)?.greeting.orEmpty(),
+                                notice = notice
                             )
                         },
                         onCopied = { vm.showBanner(context.getString(R.string.chat_copied_banner)) },
@@ -467,10 +413,12 @@ internal fun HomeScreen(
                     onSend = { text ->
                         if (attachments.loading) return@InputBar false
                         if (attachments.item != null) return@InputBar attachments.submit(vm, text)
+                        if (settings.persona == io.sunaro.app.core.brain.HomePersona.CARD)
+                            return@InputBar vm.sendDraft(session, text)
                         val localMail = io.sunaro.app.core.mail.HomeMailRequest.nim(text)
                         val connectMail = text.trim().takeIf { it in connectMailCommands }
                         val excerpt = MessageBrief.fromHome(text)
-                        val personal = excerpt == null && canViewAgenda && !vm.core.conversation.whale
+                        val personal = excerpt == null && canViewAgenda && !vm.core.conversation.isolated
                         val online = vm.core.brain.usesAccountForChat() || vm.brainMode.value == BrainMode.CLOUD
                         val original = vm.homeDrafts[session]
                         val safe = if (online && !temporary && connectMail == null && excerpt.isNullOrEmpty())
@@ -493,7 +441,6 @@ internal fun HomeScreen(
                                     vm.homeDrafts.submit(session, original) { input ->
                                         val task = intent.errand(input)
                                         when {
-                                            intent.tool == AgentTool.STATUS -> { onPanel(HomePanel.DEVICE); true }
                                             intent.tool == AgentTool.BRIEF -> { onOpenInfoCenter(); true }
                                             intent.plan(0, -1) != null || task != null -> {
                                                 if (!canViewAgenda) {
@@ -553,7 +500,6 @@ internal fun HomeScreen(
                                     }
                                     true
                                 }
-                                io.sunaro.app.core.device.requestsDeviceStatus(text) -> { onPanel(HomePanel.DEVICE); true }
                                 excerpt != null && excerpt.length > MessageBrief.INPUT_LIMIT -> {
                                     vm.showBanner(context.getString(R.string.brief_over))
                                     false
@@ -589,7 +535,6 @@ internal fun HomeScreen(
                     onStop = { interpreting?.cancel() ?: vm.stop() },
                     onOpenVoiceLive = { onVoiceRequest(true) },
                     guide = showToolGuide,
-                    onWritingChange = { writing = it },
                     onLeadingAction = {
                         if (showToolGuide) dismissGuide()
                         focus.clearFocus()
@@ -622,4 +567,51 @@ internal fun List<ChatLine>.withoutHomeGreeting(): List<ChatLine> {
     if (first.role != ChatRole.ASSISTANT || first.kind != ChatLineKind.TEXT ||
         first.streaming || first.thinking || first.tags.isNotEmpty()) return this
     return if (ConversationEngine.isDefaultGreeting(first.text)) drop(1) else this
+}
+
+@Composable
+internal fun StatusBanner(vm: SunaroViewModel, obscured: Boolean = false) {
+    val banner by vm.statusBanner.collectAsStateWithLifecycle()
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val foreground = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(banner, foreground, obscured) {
+        val message = banner
+        if (message != null && foreground && !obscured) {
+            val readingTime = (message.length * 100L).coerceIn(3200L, 12000L)
+            delay(accessibility?.calculateRecommendedTimeoutMillis(
+                readingTime, containsText = true, containsControls = true
+            ) ?: readingTime)
+            vm.clearBanner()
+        }
+    }
+
+    AnimatedVisibility(
+        visible = banner != null,
+        enter = fadeIn(SunaroMotion.enter()) + slideInVertically(SunaroMotion.enter()) { -it / 3 },
+        exit = fadeOut(SunaroMotion.exit())
+    ) {
+        banner?.let { msg ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = SunaroSpace.gutter, vertical = 4.dp)
+                    .glassSurface(SunaroRadius.Lg, elevation = 10.dp)
+                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.cd_dismiss)) {
+                        vm.clearBanner()
+                    }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = msg,
+                    modifier = Modifier.heightIn(max = 88.dp)
+                        .verticalScroll(rememberScrollState())
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
 }

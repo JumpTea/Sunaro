@@ -51,7 +51,7 @@ class JsonStore internal constructor(
     private fun protects(name: String) = historyCipher != null && (name.startsWith("session_") ||
         name.startsWith("avatar_") ||
         name == "letters.json" || name == "sessions_index.json" || name == "memory_profile.json" ||
-        name == "native_profiles.json" || name == "whale_memory.json" || name == "gallery_vision_index.json")
+        name == "ai_display.json" || name == "native_profiles.json" || name == "character_cards.json" || name == "whale_memory.json" || name == "gallery_vision_index.json")
 
     internal fun clearHistoryWarning() { _historyProblem.value = false }
 

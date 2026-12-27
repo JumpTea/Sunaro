@@ -111,7 +111,7 @@ internal fun LiveReviewSheet(
     val compareQuestion = stringResource(R.string.history_compare_question)
     var detail by remember(reference) { mutableStateOf("") }
     LaunchedEffect(reference) {
-        if (reference != null && !session.isTemporaryChat && !whale) {
+        if (reference != null && !session.isTemporaryChat && !config.persona.isolated) {
             val decoded = withContext(Dispatchers.IO) {
                 vm.core.liveArchive.read(reference)?.let { item ->
                     item.thumbnail(true)?.let { it to item.asFrame() }
@@ -161,7 +161,7 @@ internal fun LiveReviewSheet(
                 else -> R.string.history_live_text
             }
             Text(stringResource(explanation), style = MaterialTheme.typography.bodySmall)
-            Text(stringResource(if (!whale && !session.isTemporaryChat && config.access.shares("MAIN"))
+            Text(stringResource(if (!config.persona.isolated && !session.isTemporaryChat && config.access.shares("MAIN"))
                 R.string.history_live_context else R.string.history_live_context_off),
                 style = MaterialTheme.typography.bodySmall)
             Text(

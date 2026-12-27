@@ -6,11 +6,8 @@ import io.sunaro.app.core.CoreSettings
 import io.sunaro.app.core.brain.BrainConfig
 import io.sunaro.app.core.voice.VoiceConfig
 import io.sunaro.app.core.voice.VoiceVendor
-import io.sunaro.app.plugins.battery.BatteryPlugin
-import io.sunaro.app.plugins.bluetooth.BluetoothAudioPlugin
 import io.sunaro.app.plugins.infotap.InfoTapPlugin
 import io.sunaro.app.plugins.infotap.transcriptEndpoint
-import io.sunaro.app.plugins.sensor.EnvironmentSensorPlugin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -462,110 +459,6 @@ class Fuzz_T43_PluginsInfoTapSurface_Test {
     }
 
     // ---------------------------------------------------------------------
-    // 4. isSignificantLuxDelta: all Double patterns, no exceptions, contract
-    // ---------------------------------------------------------------------
-
-    @Test
-    fun fuzzSignificantLuxDelta_allDoublePatterns_neverThrowsAndPreservesContract() {
-        val rand = Random(BASE_SEED + 4)
-        val failures = mutableListOf<String>()
-        val specials = doubleArrayOf(
-            Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
-            Double.MAX_VALUE, -Double.MAX_VALUE, Double.MIN_VALUE, -Double.MIN_VALUE,
-            0.0, -0.0, 1.0, -1.0, 12.0, 120.0, 2.5, -2.5, 1e308, -1e308
-        )
-
-        repeat(500) { iter ->
-            val current = pickDouble(rand, specials)
-            val previous = pickDouble(rand, specials)
-            val result = try {
-                EnvironmentSensorPlugin.isSignificantLuxDelta(current, previous)
-            } catch (t: Throwable) {
-                recordFailure(
-                    failures,
-                    "iter=$iter isSignificantLuxDelta($current, $previous) threw " +
-                        "${t::class.simpleName}: ${t.message}"
-                )
-                null
-            } ?: return@repeat
-
-            if (previous.isNaN() && !result) {
-                recordFailure(
-                    failures,
-                    "iter=$iter previous NaN must be significant, got false (current=$current)"
-                )
-            }
-            if (current.isFinite() && previous.isFinite()) {
-                if (current == previous && result) {
-                    recordFailure(
-                        failures,
-                        "iter=$iter equal finite lux must not be significant (value=$current)"
-                    )
-                }
-                val threshold = maxOf(2.0, previous * 0.12)
-                val expected = kotlin.math.abs(current - previous) >= threshold
-                if (result != expected) {
-                    recordFailure(
-                        failures,
-                        "iter=$iter contract mismatch current=$current previous=$previous " +
-                            "expected=$expected got=$result"
-                    )
-                }
-            }
-        }
-
-        assertTrue(
-            "isSignificantLuxDelta contract fuzz failures:\n" + failures.take(8).joinToString("\n"),
-            failures.isEmpty()
-        )
-    }
-
-    // ---------------------------------------------------------------------
-    // 5. Defect probe: currentLux NaN is silently treated as insignificant
-    // ---------------------------------------------------------------------
-
-    @Test
-    fun fuzzSignificantLuxDelta_nanCurrentLux_mustBeTreatedAsSignificantDefectProbe() {
-        val rand = Random(BASE_SEED + 5)
-        val failures = mutableListOf<String>()
-
-        repeat(200) { iter ->
-            val previous = when (iter % 6) {
-                0 -> 0.0
-                1 -> rand.nextDouble(0.0, 1000.0)
-                2 -> -rand.nextDouble(0.0, 1000.0)
-                3 -> Double.MAX_VALUE
-                4 -> Double.MIN_VALUE
-                else -> rand.nextDouble(-1e300, 1e300)
-            }
-            val result = try {
-                EnvironmentSensorPlugin.isSignificantLuxDelta(Double.NaN, previous)
-            } catch (t: Throwable) {
-                recordFailure(
-                    failures,
-                    "iter=$iter isSignificantLuxDelta(NaN, $previous) threw " +
-                        "${t::class.simpleName}: ${t.message}"
-                )
-                false
-            }
-            if (!result) {
-                recordFailure(
-                    failures,
-                    "iter=$iter isSignificantLuxDelta(NaN, $previous) returned false; " +
-                        "NaN current lux is silently treated as unchanged " +
-                        "(asymmetry vs previousLux=NaN returning true)"
-                )
-            }
-        }
-
-        assertTrue(
-            "isSignificantLuxDelta NaN-current defect (${failures.size} shown):\n" +
-                failures.take(4).joinToString("\n"),
-            failures.isEmpty()
-        )
-    }
-
-    // ---------------------------------------------------------------------
     // 6. Surface ColorMath: overlay tint + widget palette hex parsing/fallback
     // ---------------------------------------------------------------------
 
@@ -682,29 +575,5 @@ class Fuzz_T43_PluginsInfoTapSurface_Test {
     fun staticAuditMarker_androidFrameworkCoupledFragments() {
         // Pure descriptor/rule data only: no Context/Uri/Bitmap/Log/Notification/Sensor calls.
         assertEquals("plugin.l1.infotap", InfoTapPlugin().descriptor.id)
-
-        val batteryRules = BatteryPlugin().defaultRules()
-        assertEquals(setOf("battery.hot.guard", "battery.low.guard"), batteryRules.map { it.id }.toSet())
-        val hot = batteryRules.single { it.id == "battery.hot.guard" }
-        assertEquals("tempC", hot.condition.key)
-        assertEquals(42.0, hot.condition.threshold, 0.0001)
-        assertTrue(hot.condition.threshold in 38.0..48.0)
-        val low = batteryRules.single { it.id == "battery.low.guard" }
-        assertEquals("level", low.condition.key)
-        assertEquals(20.0, low.condition.threshold, 0.0001)
-        assertTrue(low.condition.threshold in 10.0..35.0)
-        assertEquals(mapOf("charging" to "0"), low.condition.requireTag)
-
-        val btRules = BluetoothAudioPlugin().defaultRules()
-        assertEquals(setOf("bt.disconnect.mute", "bt.connect.safe_volume"), btRules.map { it.id }.toSet())
-        assertTrue(btRules.all { it.condition.requireTag == mapOf("kind" to "bt_audio") })
-
-        val sensorRules = EnvironmentSensorPlugin().defaultRules()
-        assertEquals(setOf("sensor.dark.comfort", "sensor.facedown.dnd"), sensorRules.map { it.id }.toSet())
-        val dark = sensorRules.single { it.id == "sensor.dark.comfort" }
-        assertEquals("lux", dark.condition.key)
-        assertEquals(12.0, dark.condition.threshold, 0.0001)
-        assertTrue(dark.condition.threshold in 2.0..50.0)
-        assertTrue(EnvironmentSensorPlugin.isSignificantLuxDelta(10.0, Double.NaN))
     }
 }

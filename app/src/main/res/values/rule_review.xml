@@ -1,7 +1,7 @@
 <!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
 <resources>
     <string name="rule_tune_title">根据手动纠正调整阈值</string>
-    <string name="rule_tune_help">自动开启护眼或勿扰后，60 秒内手动关闭会让对应的可调规则下次更难触发。关闭自动调节后沿用当前阈值，仍可手动调整。手动操作后 60 秒内，相关规则不会覆盖你的选择。</string>
+    <string name="rule_tune_help">你手动纠正规则执行结果时，可调规则会参考这次反馈。关闭后保留当前阈值。手动操作后 60 秒内，相关规则不会覆盖你的选择。</string>
     <string name="rule_history_help">恢复历史版本会还原规则内容和启停状态，保留你当前的阈值调整。可从历史中再次恢复。</string>
     <string name="rule_history_version">v%1$d · 启用 %2$d / %3$d 条</string>
     <string name="rule_history_paused">全部暂停</string>
@@ -11,10 +11,6 @@
     <string name="rule_modify">调整 · %1$s</string>
     <string name="rule_pause">暂停 · %1$s</string>
     <string name="rule_wake">启用 · %1$s</string>
-    <string name="rule_lux">环境光（lx）</string>
-    <string name="rule_level">电量（百分比）</string>
-    <string name="rule_temp">温度（°C）</string>
-    <string name="rule_flip">屏幕朝下</string>
     <string name="rule_comfort">护眼</string>
     <string name="rule_dnd">勿扰</string>
     <string name="rule_volume">音量</string>

@@ -22,7 +22,6 @@ import io.sunaro.app.core.reflex.ReflexRule
 import io.sunaro.app.core.reflex.RuleCondition
 import io.sunaro.app.core.store.JsonStore
 import io.sunaro.app.core.world.WorldHub
-import io.sunaro.app.plugins.sensor.EnvironmentSensorPlugin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -75,12 +74,7 @@ class ReflexAndTunerTest {
     }
 
     @Test
-    fun sensorLuxDelta_and_timerDurationFormatting_behaveAsExpected() {
-        assertTrue(EnvironmentSensorPlugin.isSignificantLuxDelta(10.0, Double.NaN))
-        assertTrue(EnvironmentSensorPlugin.isSignificantLuxDelta(15.0, 10.0))
-        assertFalse(EnvironmentSensorPlugin.isSignificantLuxDelta(105.0, 100.0))
-        assertTrue(EnvironmentSensorPlugin.isSignificantLuxDelta(120.0, 100.0))
-        assertFalse(EnvironmentSensorPlugin.isSignificantLuxDelta(6.0, 5.0))
+    fun timerDurationFormatting_behavesAsExpected() {
 
         assertEquals("45 秒", CalendarAlarmActuator.formatDurationZh(45))
         assertEquals("5 分钟", CalendarAlarmActuator.formatDurationZh(300))
@@ -160,7 +154,7 @@ class ReflexAndTunerTest {
     }
 
     @Test
-    fun habitLogStore_recordsBluetoothAudioRouteSignals() = runBlocking {
+    fun habitLogStore_ignoresRetiredAudioRouteSignals() = runBlocking {
         val dir = Files.createTempDirectory("sunaro_habit_bt_test").toFile()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
@@ -172,7 +166,7 @@ class ReflexAndTunerTest {
 
             bus.emit(
                 Signal(
-                    topic = Topics.HW_AUDIO_ROUTE,
+                    topic = "hw.audio_route",
                     values = mapOf("connected" to 1.0),
                     tags = mapOf("kind" to "bt_audio", "device" to "AirPods")
                 )
@@ -180,16 +174,14 @@ class ReflexAndTunerTest {
             delay(80L)
             bus.emit(
                 Signal(
-                    topic = Topics.HW_AUDIO_ROUTE,
+                    topic = "hw.audio_route",
                     values = mapOf("connected" to 0.0),
                     tags = mapOf("kind" to "bt_audio", "device" to "AirPods")
                 )
             )
             delay(80L)
 
-            val summaries = habit.state.value.entries.map { it.summary }
-            assertTrue(summaries.contains("连接蓝牙音频"))
-            assertTrue(summaries.contains("切回外放音频"))
+            assertTrue(habit.state.value.entries.isEmpty())
             habit.stop()
         } finally {
             scope.cancel()

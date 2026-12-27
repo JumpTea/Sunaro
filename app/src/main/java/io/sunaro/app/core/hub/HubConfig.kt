@@ -4,7 +4,12 @@ package io.sunaro.app.core.hub
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal enum class Scene { READING, INBOX, PRIORITY, CONTENT, AUDIO, LEARNING, FOLLOW, CALENDAR, MISSED, MEDIA }
+internal enum class Scene {
+    // Keep persisted names readable so upgrades preserve unrelated grants.
+    READING, INBOX, PRIORITY, CONTENT, AUDIO, LEARNING, FOLLOW, CALENDAR, MISSED, MEDIA;
+
+    val retired get() = this == READING || this == AUDIO
+}
 
 @Serializable
 internal data class HubConfig(
@@ -18,11 +23,11 @@ internal data class HubConfig(
     val cloud: HubCloudGrant? = null,
     val usage: HubUsage = HubUsage(),
     val muted: AudioUndo? = null,
-    val reading: Study = Study(Decision.READING),
     val priority: Study = Study(Decision.PRIORITY)
 ) {
-    val running get() = grants.isNotEmpty() && !paused
-    fun allows(scene: Scene) = !paused && scene in grants
+    fun withoutRetiredScenes() = copy(grants = grants.filterNot { it.retired }.toSet())
+    val running get() = grants.any { !it.retired } && !paused
+    fun allows(scene: Scene) = !scene.retired && !paused && scene in grants
 
     fun valid() = schema == 1 && since >= 0 && contentSince >= 0 && followSince >= 0 && missedSince >= 0 &&
         usage.valid() &&
@@ -34,22 +39,13 @@ internal data class HubConfig(
         (Scene.PRIORITY !in grants || Scene.INBOX in grants) &&
         (Scene.FOLLOW !in grants || Scene.CONTENT in grants && followSince >= contentSince) &&
         (Scene.MISSED !in grants || missedSince > 0) &&
-        reading.decision == Decision.READING && priority.decision == Decision.PRIORITY &&
-        reading.valid() && priority.valid()
+        priority.decision == Decision.PRIORITY && priority.valid()
 
-    fun study(decision: Decision) = if (decision == Decision.READING) reading else priority
-
-    fun replace(study: Study) = when (study.decision) {
-        Decision.READING -> copy(reading = study)
-        Decision.PRIORITY -> copy(priority = study)
-    }
-
-    fun eligible(decision: Decision) = allows(Scene.LEARNING) && when (decision) {
-        Decision.READING -> allows(Scene.READING)
-        Decision.PRIORITY -> allows(Scene.PRIORITY) && allows(Scene.CONTENT)
-    }
+    fun eligible(decision: Decision) = decision == Decision.PRIORITY &&
+        allows(Scene.LEARNING) && allows(Scene.PRIORITY) && allows(Scene.CONTENT)
 
     fun setScene(scene: Scene, enabled: Boolean, now: Long): HubConfig? {
+        if (enabled && scene.retired) return null
         if (enabled == (scene in grants)) return this
         if (enabled) {
             val added = copy(grants = grants + scene)
@@ -72,8 +68,7 @@ internal data class HubConfig(
                 contentSince = 0, followSince = 0, cloud = null, priority = safeFresh(priority))
             Scene.FOLLOW -> removed.copy(followSince = 0)
             Scene.MISSED -> removed.copy(missedSince = 0)
-            Scene.READING -> removed.copy(reading = safeFresh(reading))
-            Scene.LEARNING -> removed.copy(reading = safeFresh(reading), priority = safeFresh(priority))
+            Scene.LEARNING -> removed.copy(priority = safeFresh(priority))
             else -> removed
         }
     }
@@ -104,8 +99,6 @@ internal data class HubView(
     val phase: CloudPhase = CloudPhase.OFF,
     val brief: Brief = Brief(),
     val history: List<Trace> = emptyList(),
-    val reading: Boolean = false,
-    val light: LightSample? = null,
     val undoItem: Long? = null,
     val context: HubContext = HubContext(),
     val busyUntil: Long? = null,

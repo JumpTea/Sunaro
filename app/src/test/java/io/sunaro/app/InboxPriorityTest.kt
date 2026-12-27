@@ -68,7 +68,7 @@ class InboxPriorityTest {
         assertTrue(digest.bullets[1].contains("agenda"))
         assertEquals(5, digest.itemCount)
         val desk = DeskStateHolder(store, emptyList())
-        desk.publishCurrent(emptyMap(), Mood.CALM, BrainMode.MIMIC, digest, 0)
+        desk.publishCurrent(Mood.CALM, BrainMode.MIMIC, digest, 0)
         assertEquals(digest.bullets, DeskStateHolder(store, emptyList()).snapshot.value.digestBullets)
         repeat(4) { tuner.notifyFeedback("agenda", true) }
         tuner.notifyFeedback("agenda", false)
@@ -113,7 +113,7 @@ class InboxPriorityTest {
         buffer.upsertAll(listOf(notification("private", 1), notification("code", 2).copy(body = "验证码 123456")))
         config = config.copy(mutedPackages = setOf("private"))
         assertEquals(0, engine.refresh().itemCount)
-        val context = LiveContextBuilder(buffer, bus, { true }, filter::includes).buildContext("看看通知")
+        val context = LiveContextBuilder(buffer, { true }, filter::includes).buildContext("看看通知")
         assertFalse(context.contains("private"))
         assertFalse(context.contains("123456"))
         assertTrue(requests.isEmpty())

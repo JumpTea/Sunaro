@@ -51,7 +51,6 @@ import kotlin.math.roundToInt
 @Composable
 internal fun ComfortSettings(vm: SunaroViewModel) {
     val context = LocalContext.current
-    val signals by vm.latestSignals.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val comfort by vm.comfort.collectAsStateWithLifecycle()
 
@@ -73,35 +72,8 @@ internal fun ComfortSettings(vm: SunaroViewModel) {
         if (canOverlay) vm.setGlobalComfortOverlay(true)
     }
 
-    val bat = signals[Topics.HW_BATTERY]
-    // 3. Eye-comfort sliders + Cross-app Global Floating Overlay
-    SectionTitle(stringResource(R.string.section_hardware))
+    SectionTitle(stringResource(R.string.item_comfort))
     SettingsGroupCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val batLine = if (bat != null) {
-                val pct = bat.values["level"]?.toInt() ?: 0
-                val temp = String.format(Locale.US, "%.1f", bat.values["tempC"] ?: 0.0)
-                stringResource(R.string.widget_battery_fmt, pct, temp)
-            } else {
-                stringResource(R.string.widget_battery_pending)
-            }
-            Text(
-                text = batLine,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (comfort.dim > 0.01f || comfort.warmth > 0.01f) {
-                PillButton(
-                    text = stringResource(R.string.hint_comfort_reset),
-                    onClick = vm::resetComfort
-                )
-            }
-        }
-        HairlineDivider()
         LabeledSlider(
             label = stringResource(R.string.label_comfort_warmth),
             valueText = "${(comfort.warmth * 100f).roundToInt()}%",
@@ -116,6 +88,9 @@ internal fun ComfortSettings(vm: SunaroViewModel) {
             valueRange = 0f..0.7f,
             onValueChange = vm::setComfortDim
         )
+        if (comfort.dim > 0.01f || comfort.warmth > 0.01f) {
+            PillButton(text = stringResource(R.string.hint_comfort_reset), onClick = vm::resetComfort)
+        }
         HairlineDivider()
         ToggleRow(
             label = stringResource(R.string.toggle_global_overlay),
@@ -166,100 +141,6 @@ internal fun ModelSettings(vm: SunaroViewModel) {
         )
     }
 
-}
-
-@Composable
-internal fun DeviceStatusSettings(vm: SunaroViewModel) {
-    val context = LocalContext.current
-    val visuals = LocalSunaroVisuals.current
-    val plugins by vm.pluginStatuses.collectAsStateWithLifecycle()
-    val settings by vm.settings.collectAsStateWithLifecycle()
-    var refreshTick by remember { mutableIntStateOf(0) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) refreshTick++
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    val visiblePlugins = plugins.filter {
-        settings.showAdvancedTiers || it.descriptor.tier == CapabilityTier.L1_STANDARD
-    }
-    val actuators = remember(settings.showAdvancedTiers, refreshTick) { vm.actuators() }
-
-    // 6. Smart sensing plugins & actuators
-    SectionTitle(stringResource(R.string.section_plugins))
-    SettingsGroupCard {
-        visiblePlugins.forEachIndexed { idx, status ->
-            if (idx > 0) HairlineDivider()
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = status.descriptor.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = if (status.running) stringResource(R.string.status_running) else stringResource(R.string.status_idle),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = visuals.telemetry
-                    )
-                }
-                Text(
-                    text = status.descriptor.summary,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                    color = visuals.muted
-                )
-            }
-        }
-    }
-
-    SectionTitle(stringResource(R.string.section_actuators))
-    SettingsGroupCard {
-        actuators.forEachIndexed { idx, act ->
-            if (idx > 0) HairlineDivider()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (!act.available) {
-                            Modifier.clickable {
-                                val intent = if (act.id == "l1.dnd") {
-                                    Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-                                } else {
-                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                        data = Uri.fromParts("package", context.packageName, null)
-                                    }
-                                }
-                                runCatching {
-                                    context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                }
-                            }
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = act.title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = if (act.available) stringResource(R.string.status_ready) else "${stringResource(R.string.status_need_perm)} ›",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (act.available) visuals.telemetry else MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-    }
 }
 
 @Composable

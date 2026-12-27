@@ -3,7 +3,6 @@ package io.sunaro.app.ui.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,8 +14,6 @@ import io.sunaro.app.core.brain.ChatLine
 import io.sunaro.app.core.brain.ChatLineKind
 import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.HomePersona
-import io.sunaro.app.core.brain.Ring
-import io.sunaro.app.core.brain.WindSpirit
 import io.sunaro.app.core.brain.authorName
 import io.sunaro.app.core.brain.isRefoloGuest
 import io.sunaro.app.ui.theme.*
@@ -28,14 +25,16 @@ private val ChatLine.isReply: Boolean
 internal val ChatLine.portraitOwner: HomePersona?
     get() {
         if (!isReply) return null
-        tags["persona"]?.let { id -> return HomePersona.entries.firstOrNull { it.name == id } }
+        tags["persona"]?.let { id ->
+            return if (id == "SOLANO") HomePersona.DEFAULT else HomePersona.entries.firstOrNull { it.name == id }
+        }
         // Prior Solano replies have a form instead of a persona. A standalone REFOLO is a legacy signature.
         val spirit = tags["spirit"]
-        if (spirit == WindSpirit.SOLANO.name) return HomePersona.SOLANO
+        if (spirit == "SOLANO") return HomePersona.DEFAULT
         if (tags["companion"].isNullOrBlank()) return null
         return when {
-            spirit == WindSpirit.REFOLO.name -> HomePersona.SOLANO
-            Ring.entries.any { it.name == tags["ring"] } -> HomePersona.SOLANO
+            spirit == "REFOLO" -> HomePersona.DEFAULT
+            tags["ring"] in setOf("CORONA", "TIDE") -> HomePersona.DEFAULT
             else -> null
         }
     }
@@ -56,19 +55,8 @@ internal fun ChatByline(line: ChatLine) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)
     ) {
-        // Keep the uncustomized Solano mark static instead of starting a new animation on each row.
-        if (owner != null && (owner != HomePersona.SOLANO || owner in visuals.portraits)) {
+        if (owner?.isolated == true) {
             PersonalPortrait(owner, Modifier.size(SunaroSpace.xxl))
-        } else {
-            val colors = MaterialTheme.colorScheme
-            Box(
-                Modifier.size(SunaroSpace.lg).background(
-                    androidx.compose.ui.graphics.Brush.sweepGradient(
-                        listOf(colors.primary, colors.secondary, colors.primary)
-                    ),
-                    CircleShape
-                )
-            )
         }
         Text(
             text = line.authorName,

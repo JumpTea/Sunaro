@@ -25,7 +25,6 @@
     <string name="hub_media_sent">已发送媒体按键请求，播放结果待核对</string>
     <string name="hub_pause_music">暂停媒体</string>
     <string name="hub_play">继续播放</string>
-    <string name="hub_charging">已接通电源，复查了待查看项和已授权的忙闲状态</string>
     <string name="hub_changes">跟进 %1$d 条 · %2$s</string>
     <string name="hub_first">新事项</string>
     <string name="hub_moved_tag">可能已改期</string>

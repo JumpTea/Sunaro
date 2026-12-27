@@ -83,9 +83,6 @@ private fun ActiveAmbientLight(mood: Mood) {
         AmbientStyle.SOFT_ORB -> SoftOrbGlow(mood = mood)
         AmbientStyle.AURORA -> GeminiBreathingAurora(mood = mood)
     }
-    if (!style.nativeMode && style.hasParticles && style.microFx.breathingGlow) {
-        ParticleSpirit(Modifier.fillMaxSize(), style.spirit, mood, ambient = true)
-    }
 }
 
 /**
@@ -123,7 +120,7 @@ internal fun SoftOrbGlow(mood: Mood) {
             labelPrefix = "soft_orb"
         )
 
-        val userIntensity = fx.glowIntensity.coerceIn(0.2f, 1.6f)
+        val userIntensity = fx.glowIntensity.coerceIn(0.2f, 1.6f) * if (visuals.warmInk) visuals.glow else 1f
 
         if (!visuals.isDark) {
             // Daylight (A): fresh warm-peach sunrise wash at top or bottom edge

@@ -46,7 +46,7 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 
 **Sunaro is built to bridge that gap along a clear, transparent path:**
 
-- **Bring the Personal Agent natively into your pocket**: In one lightweight native Android app, unite *perception → autonomous planning → cross-app execution → local memory evolution* into an everyday experience we want to make accessible to everyone.
+- **A phone-first Personal Agent**. Use chat and the connectors you authorize to organize messages, plan your day and follow up on tasks.
 - **Keep choice and clarity in the user's hands**: Core source code is open for audit under GNU AGPL-3.0; memories and OTP filters stay local-first; LLM, vision, and voice providers remain freely swappable; you manage notification access, cloud services and automation rules separately.
 - **Earn long-term trust through openness**: When a Personal Agent touches your inbox, routines, and physical devices, **open-source transparency, clear boundaries, and user sovereignty** are the foundation we commit to.
 
@@ -86,7 +86,7 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 - **Share-to-Digest**: Share any chat snippet to extract schedule changes, tasks, and pending replies — local-first.
 - **Unified Info Center**: Combine system notifications, missed-call reminders, and user-selected local recording folders (never records phone calls) with per-app priority filtering.
 - **On-Device OTP Protection**: Filters recognized verification-code notifications on the device. Unusual formats may evade detection.
-- **Home-Screen Widget**: Jetpack Glance desk widget showing live battery, thermal status, ambient mood, and recent digests.
+- **Home-screen widget**. Read recent digests and open the information center or Nim from the Glance widget.
 
 ### 3. Open Connector Ecosystem · Mail, MCP & Cross-Device
 - **App connectors** — Work with email, calendars, notes and more. The connector catalog includes WeCom, Feishu and Slack. You can check connection status in chat. Available actions depend on the service and granted permissions.
@@ -102,12 +102,12 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 
 ### 5. Local Memory & 3-Layer Self-Evolution (Dreaming)
 - **Cross-Session Memory Consolidation**: Distills long-term impressions, preferences, and routines while idle/charging, with full inspection and one-tap clear.
-- **Auditable Self-Evolution**: Learns from implicit overrides to propose adaptive rules (e.g., eye-comfort thresholds), backed by versioned snapshots and instant rollback.
+- **Rule review and rollback**. Inspect proposed automations, review their source, and restore earlier versions.
 
 ### 6. Phone Controls & Physical World
 - **System Controls & Cross-App Eye-Comfort**: Multi-channel volume, DND modes, global media controls, haptics, and a touch-transparent warm eye-comfort overlay.
 - **Optional L2 Extension**: Hidden by default; optional Shizuku bridge for power users.
-- **Smart Home & Hardware**: Native **Home Assistant**, lightweight pure-Kotlin **MQTT** (with TLS), custom **Webhooks**, **BLE** peripherals, and **NFC desk-tag** triggers — plus a built-in demo lamp.
+- **Smart home**. Open Nim → Apps → Smart Home to manage Home Assistant, MQTT, webhooks, BLE and NFC. Ask Nim to list devices or turn on a light, then check the target and confirm the action.
 
 ---
 
@@ -115,7 +115,7 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 
 - **Requirements**: Android 8.0 (API 26) or higher — no Root, PC, or ADB required.
 - **Install Sunaro Dev only.** This is a Pre-Alpha build. The optional side-by-side test app is for developers and is built from source.
-- Check [Releases](https://github.com/JumpTea/Sunaro/releases) for tag `v26.1-dev.26`. If a signed APK is attached, verify `Sunaro-26.1-dev.26.apk` against `SHA256SUMS.txt`. Otherwise build from source.
+- Choose a build from [Releases](https://github.com/JumpTea/Sunaro/releases) and verify the APK against the checksum attached to that release. For [unreleased changes](CHANGELOG.md), build from source using the instructions below.
 
 > [!TIP]
 > **Zero-key start**: Tap *"Start Directly"* on first launch to explore local message digests, Nim checklists, local advance reminders, offline Mandarin speech, local notebook, and the demo lamp with no API key required.
@@ -143,7 +143,7 @@ flowchart TD
     Root["Composition Root · SunaroApp / CoreAssembly"]
     UI["ui/ · Jetpack Compose Screens, Settings, Chat, Voice, Gallery & Notebook"]
     Surface["surface/ · Glance Desk Widget + Cross-App Eye-Comfort Overlay"]
-    Plugins["plugins/* · Battery / InfoTap / Sensor / Bluetooth / World (HA·MQTT·Webhook·BLE·NFC)"]
+    Plugins["plugins/* · InfoTap / World (HA·MQTT·Webhook·BLE·NFC)"]
     Appearance["appearance/ · Serializable Themes & Dynamic Visual Engine"]
     Core["core/ · EmanatorCore Pure Engine (Zero Compose)<br/>SignalBus · Reflex · Nim · Connectors (Mail/MCP/OAuth/RemotePC/Sync) · Live Voice/Vision · Dreaming · SecretStore"]
 
@@ -167,9 +167,9 @@ flowchart TD
 | Component / Library | Version | License | Role |
 |---|---|---|---|
 | Kotlin & AGP | `2.2.21` / `8.13.1` | Apache-2.0 | Native Android build & language runtime |
-| Jetpack Compose BOM & Material 3 | `2025.06.01` | Apache-2.0 | Declarative UI, Dusk/Daylight themes & motion |
+| Jetpack Compose BOM & Material 3 | `2025.06.01` | Apache-2.0 | Declarative UI, warm monochrome, custom themes and motion |
 | AndroidX Lifecycle / WorkManager / Glance | `2.9.1` / `2.12.0` / `1.1.1` | Apache-2.0 | Lifecycle state, low-power scheduling & desk widget |
-| OkHttp & OkHttp-SSE | `4.12.0` | Apache-2.0 | HTTP, streaming SSE, MCP & OAuth transport |
+| OkHttp & OkHttp-SSE | `4.12.1` | Apache-2.0 | HTTP, streaming SSE, MCP & OAuth transport |
 | kotlinx.coroutines & serialization | `1.11.0` / `1.9.0` | Apache-2.0 | Structured concurrency & atomic JSON storage |
 | Coil 3 (`coil-compose` / `coil-video`) | `3.1.0` | Apache-2.0 | Gallery image & video thumbnail loading |
 | Vosk Android & JNA | `0.3.75` / `5.18.1` | Apache-2.0 | Offline Mandarin speech recognition fallback |
@@ -183,8 +183,8 @@ flowchart TD
 
 | Channel | App Name | CalVer Version | Application ID |
 |---|---|---|---|
-| `dev` | Sunaro Dev | `26.1-dev.26` | `io.sunaro.app` |
-| `test (optional)` | Sunaro Test | `26.1-dev.26-test` | `io.sunaro.app.preview` |
+| `dev` | Sunaro Dev | `26.1-dev.28` | `io.sunaro.app` |
+| `test (optional)` | Sunaro Test | `26.1-dev.28-test` | `io.sunaro.app.preview` |
 
 Source builds and release APKs bundle both profile pictures and the DSH-GO logo for offline display. The drawer and details each have a fixed bundled icon, independent of companion installation. See [asset notices](ASSETS.md).
 
@@ -248,9 +248,12 @@ Please review our **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)** before participat
 
 ---
 
-## Companions & Aesthetics
+## AI profiles, character cards and appearance
 
-Sunaro blends utility with warmth: customize companion nicknames and switch between **Solano**'s four forms (Corona, Tide, Morning Mist, Firefly), three **Nim** appearances, visitor **Refolo**, and the **Whale (大肥鱼)** persona card, paired with *Dusk · Daylight*, *Holo Rain*, *Midnight Amber*, *Material You*, breathing glow, animated wallpapers, splash ceremonies, selectable launcher icons, and theme import/export.
+- **Choose an AI**. Tap the title on Home to rename an AI, change its picture, or add an OpenAI Chat Completions compatible HTTPS endpoint. The default AI has no assigned persona. Model marks and custom pictures appear in the picker. Home shows the AI’s name.
+- **Choose what to share**. Added profiles have separate text chats and credentials. Sharing, copying or moving a handwritten preference requires confirmation. Chat history, inferred memories, character cards and keys stay separate. Changing the model inside the default profile retains its history.
+- **Character cards**. Select the built-in Whale (大肥鱼, DeepSeek only) or [import a JSON or PNG card](docs/character-cards.md). Each card has its own conversation and preferences. Chat and voice use the same character description.
+- **Appearance**. New installations start with warm monochrome colors. Existing themes, wallpaper, soft light and theme transfers remain available. The initiative slider follows the theme and vibrates while you hold a stop. The opening animation plays by default. The first launch and welcome screen stay clear. The second time you open the app from its launcher icon, a small tab slides out from the left edge once Home is ready. Tap its text to turn off the animation or dismiss the tab to keep it. You can also change it in Settings → Theme.
 
 ---
 
@@ -260,8 +263,8 @@ Sunaro blends utility with warmth: customize companion nicknames and switch betw
 |---|---|---|
 | **Core Source Code** | Core logic, generic UI, connectors, automation engines, build scripts & unit tests | **[GNU AGPL-3.0](LICENSE)**. Binary distribution requires Corresponding Source (Section 6); modified network-facing versions must satisfy Section 13. Provided "AS IS" without warranty (Sections 15 & 16). |
 | **Author & Contributor Attribution** | Original material referencing `NOTICE` | Under AGPL-3.0 Section 7(b), conveying source, modified versions, or binaries must preserve the reasonable attribution in **[NOTICE](NOTICE)**. |
-| **Brand & Visual Assets** | Sunaro name, wordmark, banner, app icons, original companion art, bespoke animations, splash art & startup audio | Rights reserved — see **[ASSETS.md](ASSETS.md)**. Public third-party modified builds must use distinct app names, icons, and Application IDs to avoid confusion with official builds. |
-| **Third-Party Material & Libraries** | AndroidX / Kotlin / OkHttp / Coil / Vosk / JNA (Apache-2.0), Shizuku (MIT) | Owned by respective rights holders under their original licenses; see [ASSETS.md](ASSETS.md), [ThirdParty.txt](app/src/main/assets/licenses/ThirdParty.txt), and [Speech.txt](app/src/main/assets/licenses/Speech.txt). |
+| **Brand & Visual Assets** | Sunaro name, wordmark, banner, app icons, original companion art, bespoke animations and splash art | Rights reserved — see **[ASSETS.md](ASSETS.md)**. Public third-party modified builds must use distinct app names, icons, and Application IDs to avoid confusion with official builds. |
+| **Third-Party Material & Libraries** | AndroidX / Kotlin / OkHttp / Coil / Vosk / JNA (Apache-2.0), Shizuku and Lobe Icons (MIT) | Owned by respective rights holders under their original licenses; see [ASSETS.md](ASSETS.md), [ThirdParty.txt](app/src/main/assets/licenses/ThirdParty.txt), and [Speech.txt](app/src/main/assets/licenses/Speech.txt). |
 
 Our thanks to Chimney and the open-source projects and contributors behind Sunaro.
 

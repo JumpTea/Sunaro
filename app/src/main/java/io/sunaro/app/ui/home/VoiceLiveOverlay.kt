@@ -62,7 +62,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -299,9 +298,6 @@ fun VoiceLiveOverlay(
         } else {
             VoiceAurora(activeEnergyState, phaseState, pulseState, cPrimary, cCyan, cMagenta, cMood)
         }
-        if (visuals.hasParticles && visuals.microFx.breathingGlow) {
-            ParticleSpirit(Modifier.fillMaxSize(), visuals.spirit, mood, energy = activeEnergyState, ambient = true)
-        }
         // Quiet the animated backdrop behind the header and glass dock.
         val edge = background.copy(alpha = if (visuals.isDark) .46f else .68f)
         val clear = background.copy(alpha = 0f)
@@ -508,8 +504,8 @@ fun VoiceLiveOverlay(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (soft || visuals.hasParticles) {
-                        CompanionAvatar(Modifier.fillMaxSize(), mood, energy = activeEnergyState)
+                    if (visuals.persona.isolated) {
+                        CompanionAvatar(Modifier.fillMaxSize(.68f))
                     }
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val center = Offset(size.width / 2f, size.height / 2f)
@@ -517,7 +513,6 @@ fun VoiceLiveOverlay(
                         val phase = phaseState.value
                         val pulse = pulseState.value
                         val rOuter = size.minDimension * (0.44f + 0.06f * pulse * activeEnergy)
-                        val rInner = size.minDimension * (0.30f + 0.05f * (1f - pulse) * activeEnergy)
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
@@ -531,16 +526,6 @@ fun VoiceLiveOverlay(
                             radius = rOuter * 1.18f,
                             center = center
                         )
-                        if (!soft && !visuals.hasParticles) drawCircle(
-                            brush = Brush.sweepGradient(
-                                colors = listOf(cCyan, cPrimary, cMagenta, cMood, cCyan)
-                            ),
-                            radius = rInner,
-                            center = center,
-                            style = Stroke(width = 1.dp.toPx()),
-                            alpha = (0.80f * activeEnergy).coerceIn(0.25f, 1f)
-                        )
-
                         val barCount = 5
                         val spacing = 9.dp.toPx()
                         val startX = center.x - ((barCount - 1) * spacing) / 2f
@@ -565,7 +550,7 @@ fun VoiceLiveOverlay(
                     voiceState.muted -> stringResource(R.string.voice_live_state_muted)
                     voiceState.phase == VoicePhase.TRANSCRIBING -> stringResource(R.string.voice_live_phase_transcribing)
                     voiceState.phase == VoicePhase.THINKING -> stringResource(R.string.voice_live_phase_thinking)
-                    voiceState.phase == VoicePhase.SPEAKING -> stringResource(R.string.voice_live_phase_speaking, LocalSunaroVisuals.current.companionName)
+                    voiceState.phase == VoicePhase.SPEAKING -> stringResource(R.string.voice_live_phase_speaking, LocalSunaroVisuals.current.chatLabel)
                     else -> stringResource(R.string.voice_live_phase_listening)
                 }
 

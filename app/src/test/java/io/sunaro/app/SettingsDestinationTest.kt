@@ -27,19 +27,13 @@ class SettingsDestinationTest {
         assertEquals(R.string.section_brain, SettingsDestination.MODEL.targetLabel(searchTerms("API key")))
     }
 
-    @Test fun avatarsLightsAndOptionalSplashAreSearchableBeforeTheyAreSelected() {
+    @Test fun canFindCardsAndLightsAndNeverSuggestRetiredSettings() {
         val examples = listOf(
-            Triple("日冕图标", SettingsDestination.THEME, R.string.launcher_title),
-            Triple("桌面图标", SettingsDestination.THEME, R.string.launcher_title),
-            Triple("白底黑标", SettingsDestination.THEME, R.string.launcher_title),
             Triple("头像", SettingsDestination.AVATAR, R.string.portrait_select),
             Triple("大肥鱼头像", SettingsDestination.AVATAR, R.string.portrait_select),
             Triple("默认 AI 头像", SettingsDestination.AVATAR, R.string.portrait_select),
             Triple("自定义头像", SettingsDestination.AVATAR, R.string.portrait_select),
             Triple("还原头像", SettingsDestination.AVATAR, R.string.portrait_reset),
-            Triple("相逢开屏", SettingsDestination.SPLASH, R.string.splash_meet),
-            Triple("双圆", SettingsDestination.SPLASH, R.string.splash_orbs),
-            Triple("日冕开屏", SettingsDestination.SPLASH, R.string.splash_corona),
             Triple("开灯", SettingsDestination.WORLD, R.string.lamp_default_pick),
             Triple("默认灯", SettingsDestination.WORLD, R.string.lamp_default_pick),
             Triple("灯光", SettingsDestination.WORLD, R.string.lamp_default_pick)
@@ -49,8 +43,13 @@ class SettingsDestinationTest {
             assertEquals(query, listOf(destination), SettingsDestination.entries.filter { it.matches(terms, "") })
             assertEquals(query, label, destination.targetLabel(terms))
         }
-        assertTrue(SettingsDestination.SPLASH.matches("日冕", "相逢"))
-        assertTrue(SettingsDestination.AVATAR.matches("日冕", "晨雾"))
+        for (term in listOf("日冕", "开屏音乐", "桌面图标", "感知与权限", "电量")) {
+            assertTrue(term, SettingsDestination.entries.none { it.matches(term, "") })
+        }
+        assertTrue(SettingsDestination.AVATAR.matches("角色卡", ""))
+        assertTrue(SettingsDestination.THEME.matches("暖调黑白", ""))
+        assertEquals(R.string.toggle_meet_opening, SettingsDestination.THEME.targetLabel(searchTerms("开屏动画")))
+        assertTrue(SettingsDestination.WORLD.matches("智能家居", ""))
     }
 
     @Test
@@ -83,10 +82,10 @@ class SettingsDestinationTest {
         assertEquals(R.string.toggle_haptics_enabled, SettingsDestination.SYSTEM.targetLabel(searchTerms("轻触反馈")))
         assertEquals(R.string.voice_quick_reply, SettingsDestination.VOICE.targetLabel(searchTerms("快速接话")))
         assertEquals(R.string.history_open, SettingsDestination.MEMORY.targetLabel(searchTerms("历史画面")))
-        assertEquals(R.string.section_evolution, SettingsDestination.MEMORY.targetLabel(searchTerms("护眼阈值")))
+        assertEquals(R.string.section_evolution, SettingsDestination.MEMORY.targetLabel(searchTerms("规则提案")))
         assertEquals(R.string.toggle_global_overlay, SettingsDestination.COMFORT.targetLabel(searchTerms("护眼蒙版")))
-        assertTrue(SettingsDestination.MEMORY.matches("护眼阈值", "记忆与规则"))
-        assertFalse(SettingsDestination.COMFORT.matches("护眼阈值", "护眼与显示"))
+        assertTrue(SettingsDestination.MEMORY.matches("规则提案", "记忆与规则"))
+        assertFalse(SettingsDestination.COMFORT.matches("规则提案", "护眼与显示"))
     }
 
     @Test fun whitespaceResetsSearchWhilePunctuationAndUnrelatedTermsDoNotMatchEverything() {

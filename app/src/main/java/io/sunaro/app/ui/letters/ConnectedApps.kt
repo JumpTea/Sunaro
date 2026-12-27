@@ -47,7 +47,7 @@ private data class MailLinkStatus(val label: String, val detail: String, val ton
 @Composable
 internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -> Unit,
     start: (String) -> Unit, edit: (String) -> Unit, more: () -> Unit, settings: () -> Unit,
-    hub: NimConnectorHub? = null) {
+    hub: NimConnectorHub? = null, homeDevices: Int = 0) {
     var links by remember(chat) { mutableStateOf(AppsAccounts()) }
     var refresh by remember(chat) { mutableIntStateOf(0) }
     var resumed by remember(chat) { mutableStateOf(false) }
@@ -170,7 +170,9 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
             AppRow(PreferenceIcons.Clock, "日历", "明天下午有哪些空档？", canStart) { start("明天下午有哪些空档？") }
             AppRow(SunaroIcons.Check, "待办", "还有什么没完成？", canStart) { start("还剩什么") }
         }
-        if (hub != null) key(hub) { ConnectorGroups(hub) }
+        if (hub != null) key(hub) {
+            ConnectorGroups(hub, homeDevices) { start("管理智能家居") }
+        }
         PreferenceGroup("手机上的应用") {
             AppRow(SunaroIcons.Photo, "相册", "选择照片", canStart) { start("选择照片") }
             AppRow(SunaroIcons.Note, "文件", "预览文档、PDF 或文本", canStart) { start("选择文件") }
@@ -178,7 +180,6 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
             AppRow(PreferenceIcons.Clock, "时钟", "倒计时 15 分钟", canStart) { edit("倒计时 15 分钟") }
             AppRow(SunaroIcons.Chat, "短信", "填写号码和内容，在短信应用发送", canStart) { edit("发短信给 ") }
             AppRow(SunaroIcons.Handset, "电话", "填写号码后打开拨号盘", canStart) { edit("拨号 ") }
-            AppRow(SunaroIcons.Home, "家居", "查看已发现的设备", canStart) { start("查看家居设备") }
             AppRow(SunaroIcons.Link, "更多工具", "任务与监测 · 本机授权，不是账号连接", true, click = more)
         }
         Text("状态来自本机已保存的账号与系统授权，不代表在线或消息已送达。",
@@ -197,11 +198,13 @@ private sealed interface ConnectorPage {
 }
 
 @Composable
-private fun ConnectorGroups(hub: NimConnectorHub) {
+private fun ConnectorGroups(hub: NimConnectorHub, homeDevices: Int, home: () -> Unit) {
     val overview by hub.overview.collectAsStateWithLifecycle()
     var page by remember { mutableStateOf<ConnectorPage?>(null) }
     val close = { page = null }
-    PreferenceGroup("协作与应用连接器") {
+    PreferenceGroup("应用连接器") {
+        AppRow(SunaroIcons.Home, "智能家居",
+            if (homeDevices == 0) "连接与管理设备" else "已发现 $homeDevices 台 · 管理连接", true, click = home)
         overview.oauthApps.forEach { app ->
             val icon = when (app.id) {
                 ConnectorCatalog.FEISHU, ConnectorCatalog.SLACK -> SunaroIcons.Meet

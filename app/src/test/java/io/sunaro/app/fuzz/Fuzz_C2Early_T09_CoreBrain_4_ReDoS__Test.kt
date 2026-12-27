@@ -11,12 +11,8 @@ import io.sunaro.app.core.brain.HomePersona
 import io.sunaro.app.core.brain.ImageAttachment
 import io.sunaro.app.core.brain.Mood
 import io.sunaro.app.core.brain.ReasoningEffort
-import io.sunaro.app.core.brain.Refolo
-import io.sunaro.app.core.brain.Ring
-import io.sunaro.app.core.brain.SpiritTrace
 import io.sunaro.app.core.brain.VisionTarget
 import io.sunaro.app.core.brain.WhaleMemory
-import io.sunaro.app.core.brain.WindSpirit
 import io.sunaro.app.core.brain.anthropicImageContent
 import io.sunaro.app.core.brain.authorName
 import io.sunaro.app.core.brain.isRefoloGuest
@@ -108,133 +104,6 @@ class Fuzz_C2Early_T09_CoreBrain_4_ReDoS__Test {
     private fun wireDecode(value: String): String =
         value.toByteArray(Charsets.UTF_8).toString(Charsets.UTF_8)
 
-    // ---------------------------------------------------------------------
-    // 1. Refolo explicit-call regex: ReDoS / long repeats / surrogate + bidi + NUL
-    // ---------------------------------------------------------------------
-    @Test(timeout = 30_000)
-    fun fuzz_Refolo_calledBy_ReDoS_LongRepeat_UnicodeControlBoundaries() {
-        val rand = Random(0x01D00 + 1)
-        val failures = ArrayList<String>()
-        fun record(message: String) {
-            if (failures.size < 24) failures += message
-        }
-
-        val bases = listOf(
-            "refolo", "你好refolo", "你好，refolo", "你好, refolo", "你好   refolo",
-            "refolo你好", "refolo，你好", "refolo,在吗", "refolo 出来吧",
-            "你认识refolo吗", "你认识  refolo  吗"
-        )
-        val suffixes = listOf("", "?", "？", "!", "！", "。", "?!", "！？。")
-        val outers = listOf("", " ", "\t", "\n", "\r\n", "\u3000", " \t\n ")
-        val fragments = arrayOf(
-            " ", "\t", "\n", "\u0000", "\u0001", "\u001B", "\u007F", "\u0085",
-            "\u202E", "\u2069", "😀", "\uD83D", "\uDE00", "refolo", "你好",
-            "你认识", "吗", "？", "，", "\u3000"
-        )
-
-        for (base in bases) {
-            val input = " " + base + "？ "
-            if (!Refolo.calledBy(input)) record("positive rejected: [${preview(input)}]")
-            if (Refolo.calledBy(input, HomePersona.NATIVE)) {
-                record("NATIVE must never trigger: [${preview(input)}]")
-            }
-            if (Refolo.calledBy(input, HomePersona.WHALE)) {
-                record("WHALE must never trigger: [${preview(input)}]")
-            }
-        }
-
-        val negatives = listOf(
-            "", " ", "refolo refolo", "x-refolo", "refolo-x", "refolorefolo",
-            "你好，refolo，出来吧", "你认识refolo", "你认识 reflo 吗", "你认识refolo吗x",
-            "refolo\u0000", "refolo\uDC00", "\uD800refolo", "\u202Erefolo\u2069",
-            "你好\nrefolo", "你认识\u0000refolo吗", "你认识\u3000refolo\u3000吗",
-            "refolo吗", "\uD83Drefolo", "refolo\uD83D", "帮我翻译 Refolo 这个词"
-        )
-        for (negative in negatives) {
-            if (Refolo.calledBy(negative)) {
-                record("negative matched: [${preview(negative)}]")
-            }
-        }
-
-        repeat(400) { round ->
-            val rawBase = bases[rand.nextInt(bases.size)]
-            val base = if (rand.nextBoolean()) rawBase.uppercase() else rawBase
-            val input = outers[rand.nextInt(outers.size)] + base +
-                suffixes[rand.nextInt(suffixes.size)] + outers[rand.nextInt(outers.size)]
-            try {
-                if (!Refolo.calledBy(input)) {
-                    record("round=$round explicit call rejected: [${preview(input)}]")
-                }
-                if (Refolo.calledBy(input, HomePersona.NATIVE)) {
-                    record("round=$round NATIVE triggered: [${preview(input)}]")
-                }
-                if (Refolo.calledBy(input, HomePersona.WHALE)) {
-                    record("round=$round WHALE triggered: [${preview(input)}]")
-                }
-            } catch (t: Throwable) {
-                record(
-                    "round=$round calledBy threw ${t.javaClass.name}: ${t.message} " +
-                        "input=[${preview(input)}]"
-                )
-            }
-
-            val wrapped = buildString {
-                append("前缀")
-                repeat(rand.nextInt(0, 12)) {
-                    append(fragments[rand.nextInt(fragments.size)])
-                }
-                append("后缀")
-            }
-            try {
-                if (Refolo.calledBy(wrapped)) {
-                    record("round=$round wrapped substring matched: [${preview(wrapped)}]")
-                }
-                if (Refolo.calledBy(wrapped, HomePersona.NATIVE) ||
-                    Refolo.calledBy(wrapped, HomePersona.WHALE)
-                ) {
-                    record("round=$round wrapped non-SOLANO matched: [${preview(wrapped)}]")
-                }
-            } catch (t: Throwable) {
-                record(
-                    "round=$round wrapped calledBy threw ${t.javaClass.name}: ${t.message} " +
-                        "input=[${preview(wrapped)}]"
-                )
-            }
-        }
-
-        // Deterministic super-long repeat probes: linear expected, catastrophic backtracking hangs.
-        val started = System.nanoTime()
-        try {
-            if (!Refolo.calledBy("refolo" + "？".repeat(200_000))) {
-                record("long punctuation suffix rejected")
-            }
-            if (Refolo.calledBy("refolo" + "，".repeat(200_000) + "x")) {
-                record("long comma+space branch false positive")
-            }
-            if (Refolo.calledBy("你好" + " ".repeat(200_000) + "x")) {
-                record("long 你好+space branch false positive")
-            }
-            if (Refolo.calledBy("你认识" + " ".repeat(200_000) + "x")) {
-                record("long 你认识+space branch false positive")
-            }
-            if (Refolo.calledBy("refolo" + "？".repeat(200_000) + "\uD800")) {
-                record("long punctuation + lone surrogate false positive")
-            }
-        } catch (t: Throwable) {
-            record("long-repeat probe threw ${t.javaClass.name}: ${t.message}")
-        }
-        val elapsedMs = (System.nanoTime() - started) / 1_000_000L
-        if (elapsedMs > 5_000L) {
-            record("Refolo regex long-repeat probes took ${elapsedMs}ms (possible ReDoS)")
-        }
-
-        assertTrue(
-            "Refolo ReDoS/Unicode/control boundary failures:\n" + failures.joinToString("\n"),
-            failures.isEmpty()
-        )
-    }
-
-    // ---------------------------------------------------------------------
     // 2. VisionPayloads: lone surrogate becomes raw code unit in JSON String;
     //    UTF-8 wire encoding silently corrupts it to '?'.
     // ---------------------------------------------------------------------
@@ -575,145 +444,6 @@ class Fuzz_C2Early_T09_CoreBrain_4_ReDoS__Test {
     }
 
     // ---------------------------------------------------------------------
-    // 4. SpiritGrowth: extreme Longs, negative-turn boundary, saturation,
-    //    growth/tilt finite bounds and serializer round-trip.
-    // ---------------------------------------------------------------------
-    @Test(timeout = 30_000)
-    fun fuzz_SpiritGrowth_ExtremeLongs_NegativeBoundary_Serialization() {
-        val rand = Random(0x01D00 + 4)
-        val failures = ArrayList<String>()
-        fun record(message: String) {
-            if (failures.size < 24) failures += message
-        }
-
-        // Known deterministic edge: turns = -3 / -2 / -1 leave (turns + 4.0) > 0.
-        for (turns in longArrayOf(-3L, -2L, -1L)) {
-            val trace = SpiritTrace(turns = turns, bright = 10L, gentle = 0L)
-            if (trace.growth != 0f) {
-                record("SpiritTrace(turns=$turns, bright=10, gentle=0).growth=${trace.growth} expected 0f")
-            }
-            if (trace.stage != 0) {
-                record("SpiritTrace(turns=$turns).stage=${trace.stage} expected 0")
-            }
-            if (trace.tilt != 0f) {
-                record(
-                    "SpiritGrowth.kt:23-28 negative-turn tilt leak: " +
-                        "SpiritTrace(turns=$turns, bright=10, gentle=0).tilt=${trace.tilt} " +
-                        "while growth=${trace.growth} and stage=${trace.stage}; turns<=0 should yield tilt=0f"
-                )
-            }
-        }
-
-        val extremeLongs = longArrayOf(
-            Long.MIN_VALUE, Long.MIN_VALUE + 1L, -5L, -4L, -3L, -2L, -1L, 0L,
-            1L, 4L, 5L, 24L, 25L, 99L, 100L, Long.MAX_VALUE - 2L,
-            Long.MAX_VALUE - 1L, Long.MAX_VALUE
-        )
-        fun pickLong(index: Int): Long = when {
-            index < extremeLongs.size -> extremeLongs[index]
-            rand.nextInt(6) == 0 -> Long.MIN_VALUE
-            rand.nextInt(6) == 0 -> Long.MAX_VALUE
-            rand.nextInt(4) == 0 -> -rand.nextLong(1L, Long.MAX_VALUE)
-            rand.nextInt(4) == 0 -> rand.nextLong(Long.MIN_VALUE, 0L)
-            else -> rand.nextLong(-10_000L, 10_001L)
-        }
-
-        repeat(400) { round ->
-            val turns = pickLong(round)
-            val bright = pickLong(round + 3)
-            val gentle = pickLong(round + 7)
-            val trace = SpiritTrace(turns, bright, gentle)
-            val growth = trace.growth
-            val tilt = trace.tilt
-            val stage = trace.stage
-
-            if (!growth.isFinite() || growth < 0f || growth > 1f) {
-                record("round=$round growth=$growth turns=$turns bright=$bright gentle=$gentle")
-            }
-            if (!tilt.isFinite() || tilt < -1f || tilt > 1f) {
-                record("round=$round tilt=$tilt turns=$turns bright=$bright gentle=$gentle")
-            }
-            val expectedStage = when {
-                turns >= 100L -> 3
-                turns >= 25L -> 2
-                turns >= 5L -> 1
-                else -> 0
-            }
-            if (stage != expectedStage) {
-                record("round=$round stage=$stage expected=$expectedStage turns=$turns")
-            }
-            if (turns <= 0L && growth != 0f) {
-                record("round=$round turns=$turns growth=$growth expected 0f")
-            }
-            if (turns <= 0L && tilt != 0f) {
-                record(
-                    "round=$round SpiritGrowth.kt:24 negative-turn tilt leak: turns=$turns " +
-                        "bright=$bright gentle=$gentle tilt=$tilt"
-                )
-            }
-            if (turns > 0L && bright > gentle && tilt <= 0f) {
-                record(
-                    "round=$round positive turns but tilt sign wrong: turns=$turns " +
-                        "bright=$bright gentle=$gentle tilt=$tilt"
-                )
-            }
-            if (turns > 0L && bright < gentle && tilt >= 0f) {
-                record(
-                    "round=$round negative turns but tilt sign wrong: turns=$turns " +
-                        "bright=$bright gentle=$gentle tilt=$tilt"
-                )
-            }
-
-            val mood = Mood.entries[rand.nextInt(Mood.entries.size)]
-            val after = trace.next(mood)
-            val expectedTurns = if (turns == Long.MAX_VALUE) Long.MAX_VALUE else turns + 1L
-            val brightDelta = if (mood == Mood.CURIOUS || mood == Mood.PLAYFUL) 1L else 0L
-            val gentleDelta = if (mood == Mood.WARM || mood == Mood.CONCERNED) 1L else 0L
-            val expectedBright = if (brightDelta > 0L && bright > Long.MAX_VALUE - brightDelta) {
-                Long.MAX_VALUE
-            } else {
-                bright + brightDelta
-            }
-            val expectedGentle = if (gentleDelta > 0L && gentle > Long.MAX_VALUE - gentleDelta) {
-                Long.MAX_VALUE
-            } else {
-                gentle + gentleDelta
-            }
-            if (after.turns != expectedTurns) {
-                record("round=$round next turns=${after.turns} expected=$expectedTurns")
-            }
-            if (after.bright != expectedBright) {
-                record("round=$round next bright=${after.bright} expected=$expectedBright")
-            }
-            if (after.gentle != expectedGentle) {
-                record("round=$round next gentle=${after.gentle} expected=$expectedGentle")
-            }
-            if (after.stage < trace.stage) {
-                record("round=$round stage regressed ${trace.stage} -> ${after.stage}")
-            }
-
-            try {
-                val encoded = CoreJson.encodeToString(SpiritTrace.serializer(), trace)
-                val decoded = CoreJson.decodeFromString(SpiritTrace.serializer(), encoded)
-                if (decoded != trace) {
-                    record("round=$round serializer round-trip mismatch trace=$trace decoded=$decoded")
-                }
-            } catch (t: Throwable) {
-                record(
-                    "round=$round SpiritTrace serializer threw ${t.javaClass.name}: ${t.message} " +
-                        "trace=$trace"
-                )
-            }
-        }
-
-        assertTrue(
-            "SpiritGrowth 边界不变量失败（详见 C2Early_T09_CoreBrain_4_ReDoS_.md）：\n" +
-                failures.joinToString("\n"),
-            failures.isEmpty()
-        )
-    }
-
-    // ---------------------------------------------------------------------
     // 5. VisionTarget: Unicode/RTL/NUL/surrogate/long endpoint parsing,
     //    origin canonicalization and DeepSeek model allowlist.
     // ---------------------------------------------------------------------
@@ -978,7 +708,7 @@ class Fuzz_C2Early_T09_CoreBrain_4_ReDoS__Test {
                 tags["companion"] != null -> tags.getValue("companion").ifBlank { "伙伴" }
                 tags["spirit"] == "SOLANO" -> "Solano"
                 tags["spirit"] == "REFOLO" -> "Refolo"
-                else -> Ring.entries.firstOrNull { it.name == tags["ring"] }?.displayName ?: "助手"
+                else -> if ("ring" in tags) "Solano" else "助手"
             }
             val actualAuthor = try {
                 line.authorName
@@ -1000,19 +730,6 @@ class Fuzz_C2Early_T09_CoreBrain_4_ReDoS__Test {
             }
         }
 
-        for (ring in Ring.entries) {
-            if (ring.displayName.isBlank()) record("Ring.${ring.name} displayName blank")
-            if (!ring.introduction.contains(ring.displayName)) {
-                record("Ring.${ring.name} introduction missing displayName")
-            }
-        }
-        for (spirit in WindSpirit.entries) {
-            if (spirit.displayName.isBlank()) record("WindSpirit.${spirit.name} displayName blank")
-            if (spirit.tone.isBlank()) record("WindSpirit.${spirit.name} tone blank")
-            if (!spirit.introduction.contains(spirit.displayName)) {
-                record("WindSpirit.${spirit.name} introduction missing displayName")
-            }
-        }
 
         assertTrue(
             "WindSpirit/ChatLine byline surrogate/RTL/NUL boundary failures:\n" +

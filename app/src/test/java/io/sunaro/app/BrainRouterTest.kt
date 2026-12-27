@@ -70,15 +70,15 @@ class BrainRouterTest {
     }
 
     @Test
-    fun mimicSeparatesNameAndForm() = runBlocking {
+    fun offlineGreetingHasNoInventedNameOrCharacter() = runBlocking {
         val request = BrainRequest(
             turns = listOf(ChatTurn(ChatRole.USER, "你叫什么？")),
             purpose = BrainPurpose.CHAT
         )
         val reply = MimicBrain().stream(request).toList()
             .filterIsInstance<BrainChunk.Token>().joinToString("") { it.text }
-        assertTrue(reply.contains("我是【伙伴名】"))
-        assertTrue(reply.contains("「日冕」形态"))
+        assertTrue(reply.isNotBlank())
+        assertFalse(listOf("【伙伴名】", "Solano", "形态", "日冕").any { it in reply })
     }
 
     @Test

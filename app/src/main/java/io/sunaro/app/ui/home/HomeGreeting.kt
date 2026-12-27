@@ -22,13 +22,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import io.sunaro.app.R
-import io.sunaro.app.core.brain.Mood
-import io.sunaro.app.core.brain.RefoloVisits
 import io.sunaro.app.ui.fx.pressScale
 import io.sunaro.app.ui.theme.*
 import kotlinx.coroutines.delay
@@ -52,6 +52,17 @@ private fun timeGreeting(): String {
     })
 }
 
+/** Keep the title centered above the shortcuts while a temporary notice occupies the top margin. */
+internal object GreetingArrangement : Arrangement.Vertical {
+    override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
+        val (notice, title, shortcuts) = sizes
+        val bottom = totalSize - shortcuts
+        outPositions[0] = 0
+        outPositions[1] = maxOf(notice, (bottom - title + SunaroSpace.xs.roundToPx()) / 2)
+        outPositions[2] = bottom
+    }
+}
+
 @Composable
 internal fun EmptyGreeting(
     onHome: () -> Unit,
@@ -60,12 +71,11 @@ internal fun EmptyGreeting(
     onOpenInfo: () -> Unit,
     agendaCount: Int,
     onAgenda: () -> Unit,
-    mood: Mood,
     onOpenSpirits: () -> Unit,
-    visits: RefoloVisits,
-    idle: Boolean,
+    cardGreeting: String,
     temporary: Boolean,
-    keyboard: Boolean
+    keyboard: Boolean,
+    notice: (@Composable () -> Unit)? = null
 ) {
     val visuals = LocalSunaroVisuals.current
     val scroll = rememberScrollState()
@@ -75,24 +85,25 @@ internal fun EmptyGreeting(
         val font = LocalDensity.current.fontScale
         val layout = GreetingLayout.forSpace(maxWidth.value, maxHeight.value, font)
         val compact = layout != GreetingLayout.EXPANDED
-        val paired = GreetingLayout.sideBySide(maxWidth.value, font)
+        val roomy = GreetingLayout.roomForCardPadding(maxWidth.value, font)
         val halo = GreetingLayout.haloDp(maxHeight.value, keyboard, compact).dp
-            .coerceAtMost(if (paired || temporary) maxHeight else 84.dp)
-        val showAvatar = layout.avatar || keyboard && maxHeight >= 170.dp
-        val viewport = maxWidth
+            .coerceAtMost(if (roomy || temporary) maxHeight else 84.dp)
+        val showAvatar = visuals.persona.isolated && (layout.avatar || keyboard && maxHeight >= 170.dp)
         val actions = !temporary && !keyboard
         val gutter = if (maxWidth < 350.dp) SunaroSpace.lg else SunaroSpace.gutter
-        // Center the companion in the space above the shortcuts. Overflow scrolls independently
+        // Short landscape windows already have a gap below the header.
+        val topInset = if (actions && !layout.fullHint) 0.dp else SunaroSpace.sm
+        // Center the greeting above the shortcuts. Overflow scrolls independently
         // of the composer so long nicknames and large type cannot push it behind the keyboard.
         Column(
             Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight)
-                .padding(horizontal = gutter, vertical = SunaroSpace.sm),
+                .padding(top = topInset, bottom = SunaroSpace.sm),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = GreetingArrangement
         ) {
-            Spacer(Modifier.height(SunaroSpace.xs))
+            Box(Modifier.fillMaxWidth().heightIn(min = SunaroSpace.xs)) { notice?.invoke() }
             Column(
-                Modifier.widthIn(max = 400.dp),
+                Modifier.padding(horizontal = gutter).widthIn(max = 400.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(SunaroSpace.sm)
             ) {
@@ -101,13 +112,9 @@ internal fun EmptyGreeting(
                         CompanionAvatar(
                             Modifier.size(halo).pressScale(avatarInteraction, .95f).clickable(
                                 interactionSource = avatarInteraction, indication = null, role = Role.Button,
-                                onClickLabel = stringResource(R.string.switch_spirit, visuals.formName),
+                                onClickLabel = stringResource(R.string.switch_spirit, visuals.chatLabel),
                                 onClick = onOpenSpirits
-                            ), mood
-                        )
-                        RefoloFlyby(
-                            Modifier.matchParentSize(), visits, viewport,
-                            idle && !scroll.isScrollInProgress && scroll.value == 0
+                            )
                         )
                     }
                 }
@@ -115,6 +122,7 @@ internal fun EmptyGreeting(
                     val title = if (temporary) stringResource(R.string.history_temporary) else timeGreeting()
                     val sub = when {
                         temporary -> stringResource(R.string.history_temporary_help)
+                        cardGreeting.isNotBlank() -> cardGreeting
                         infoCount > 0 -> stringResource(R.string.life_quiet, infoCount)
                         else -> stringResource(R.string.life_talk)
                     }
@@ -144,10 +152,10 @@ internal fun EmptyGreeting(
                     }
                 }
             }
-            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = gutter).widthIn(max = 520.dp).fillMaxWidth()) {
                 if (actions) {
                     if (layout.fullHint) Spacer(Modifier.height(SunaroSpace.lg))
-                    GreetingActions(paired, compact, connected, infoCount, onHome, onOpenInfo)
+                    GreetingActions(roomy, compact, connected, infoCount, onHome, onOpenInfo)
                 }
             }
         }
@@ -156,37 +164,31 @@ internal fun EmptyGreeting(
 
 @Composable
 private fun GreetingActions(
-    paired: Boolean,
+    roomy: Boolean,
     compact: Boolean,
     connected: Boolean,
     infoCount: Int,
     onHome: () -> Unit,
     onOpenInfo: () -> Unit
 ) {
-    val summary: @Composable (Modifier) -> Unit = { modifier ->
+    val padding = when {
+        !roomy -> SunaroSpace.sm
+        compact -> SunaroSpace.md
+        else -> SunaroSpace.lg
+    }
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(if (roomy) SunaroSpace.md else SunaroSpace.sm)) {
+        val card = Modifier.weight(1f).fillMaxHeight()
         GreetingAction(
-            modifier, SunaroIcons.Note, stringResource(R.string.life_digest),
+            card, SunaroIcons.Note, stringResource(R.string.life_digest),
             if (infoCount > 0) stringResource(R.string.home_pending_detail, infoCount)
-            else stringResource(R.string.life_digest_hint), paired, compact, onOpenInfo
+            else stringResource(R.string.life_digest_hint), padding, compact, onOpenInfo
         )
-    }
-    val lights: @Composable (Modifier) -> Unit = { modifier ->
         GreetingAction(
-            modifier, SunaroIcons.Home, stringResource(R.string.item_world),
+            card, SunaroIcons.Home, stringResource(R.string.item_world),
             stringResource(if (connected) R.string.home_devices_compact else R.string.life_home_hint),
-            paired, compact, onHome
+            padding, compact, onHome
         )
-    }
-    if (paired) {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(SunaroSpace.md)) {
-            summary(Modifier.weight(1f).fillMaxHeight())
-            lights(Modifier.weight(1f).fillMaxHeight())
-        }
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
-            summary(Modifier.fillMaxWidth())
-            lights(Modifier.fillMaxWidth())
-        }
     }
 }
 
@@ -196,7 +198,7 @@ private fun GreetingAction(
     icon: ImageVector,
     label: String,
     detail: String,
-    paired: Boolean,
+    padding: Dp,
     compact: Boolean,
     onClick: () -> Unit
 ) {
@@ -204,28 +206,16 @@ private fun GreetingAction(
     val secondary = lensSecondary()
     val button = modifier.pressScale(interaction, .975f).lensSurface(SunaroRadius.Xl)
         .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-        .padding(if (compact) SunaroSpace.md else SunaroSpace.lg)
-    val caption: @Composable (Modifier) -> Unit = { base ->
-        Column(base, verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
+        .padding(padding)
+    Column(button, verticalArrangement = Arrangement.spacedBy(if (compact) SunaroSpace.sm else SunaroSpace.md)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            LifeGlyph(icon)
+            SunaroIcon(SunaroIcons.ChevronRight, null, tint = secondary, size = SunaroSpace.lg)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
             Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = secondary)
-        }
-    }
-    if (paired) {
-        Column(button, verticalArrangement = Arrangement.spacedBy(if (compact) SunaroSpace.sm else SunaroSpace.md)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                LifeGlyph(icon)
-                SunaroIcon(SunaroIcons.ChevronRight, null, tint = secondary, size = SunaroSpace.lg)
-            }
-            caption(Modifier)
-        }
-    } else {
-        Row(button, verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(SunaroSpace.md)) {
-            LifeGlyph(icon)
-            caption(Modifier.weight(1f))
-            SunaroIcon(SunaroIcons.ChevronRight, null, tint = secondary, size = SunaroSpace.lg)
         }
     }
 }

@@ -52,7 +52,8 @@ fun FullScreenHubDrawer(
     onDeleteSession: (SessionMeta) -> Unit,
     onOpenSettings: () -> Unit,
     onNewSession: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    profileOnly: Boolean = false
 ) {
     val focus = LocalFocusManager.current
     val query = searchQuery.trim()
@@ -106,7 +107,7 @@ fun FullScreenHubDrawer(
         verticalArrangement = Arrangement.spacedBy(if (compact) SunaroSpace.xs else SunaroSpace.md)
     ) {
         if (!searching) DrawerHeader(brandLabel, onOpenGuide, onClose)
-        DrawerSearch(
+        if (!profileOnly) DrawerSearch(
             value = searchQuery,
             active = searching,
             start = { searching = true },
@@ -146,7 +147,12 @@ fun FullScreenHubDrawer(
                 }
             }
 
-            if (sessions.isEmpty() && tools.isEmpty() && (!searching || query.isNotEmpty())) {
+            if (profileOnly) {
+                item("isolated") {
+                    Text("独立 AI 的最近 20 轮对话保留在当前聊天里。切回默认 AI 可查看它的历史。", Modifier.padding(SunaroSpace.sm),
+                        style = MaterialTheme.typography.bodySmall, color = lensSecondary())
+                }
+            } else if (sessions.isEmpty() && tools.isEmpty() && (!searching || query.isNotEmpty())) {
                 item("empty") { DrawerEmpty(searching && query.isNotEmpty()) }
             }
             groups.forEach { (group, conversations) ->
@@ -167,7 +173,7 @@ fun FullScreenHubDrawer(
                 }
             }
         }
-        if (!searching) DrawerDock(onOpenSettings, onNewSession)
+        if (!searching) DrawerDock(onOpenSettings, onNewSession.takeUnless { profileOnly })
     }
 }
 

@@ -4,7 +4,6 @@ package io.sunaro.app.fuzz
 import io.sunaro.app.core.AccessOptions
 import io.sunaro.app.core.CoreSettings
 import io.sunaro.app.core.CoreSettingsRepository
-import io.sunaro.app.core.DeferralPermission
 import io.sunaro.app.core.NotificationFilterConfig
 import io.sunaro.app.core.TranscriptConfig
 import io.sunaro.app.core.resetAccountUses
@@ -254,7 +253,6 @@ class Fuzz_C2Early_T01_CoreRoot_ReDoS__Test {
             reasoningEffort = ReasoningEffort.values()[rnd.nextInt(ReasoningEffort.values().size)]
         ),
         dreamingEnabled = rnd.nextBoolean(),
-        memoryDeferral = DeferralPermission.values()[rnd.nextInt(DeferralPermission.values().size)],
         dreamIntervalHours = when (rnd.nextInt(6)) {
             0 -> Int.MIN_VALUE
             1 -> -1

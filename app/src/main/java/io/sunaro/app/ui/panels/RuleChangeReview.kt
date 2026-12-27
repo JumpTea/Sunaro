@@ -63,14 +63,7 @@ internal fun RuleChangeReview(
                         CompareOp.GE -> "≥"
                         CompareOp.EQ -> "="
                     }
-                    val label = when (condition.key) {
-                        "lux" -> R.string.rule_lux
-                        "level" -> R.string.rule_level
-                        "tempC" -> R.string.rule_temp
-                        "faceDown" -> R.string.rule_flip
-                        else -> null
-                    }
-                    val key = if (label == null) condition.key else stringResource(label)
+                    val key = condition.key
                     val expression = if (key.isBlank()) rule.topic else "$key $op $threshold"
                     Text(listOf(sanitizeReviewText(expression), condition.requireTag.reviewEntries())
                         .filter(String::isNotEmpty).joinToString(" · "))

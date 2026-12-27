@@ -1,17 +1,34 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app
 
+import androidx.compose.ui.unit.Density
+import io.sunaro.app.ui.home.GreetingArrangement
 import io.sunaro.app.ui.home.GreetingLayout
 import org.junit.Assert.*
 import org.junit.Test
 
 class HomeLayoutTest {
-    @Test fun pairedActionsFitSmallPhonesButStackAtVeryLargeTextSizes() {
-        assertTrue(GreetingLayout.sideBySide(320f, 1.3f))
-        assertTrue(GreetingLayout.sideBySide(393f, 1f))
-        assertFalse(GreetingLayout.sideBySide(280f, 1.3f))
-        assertFalse(GreetingLayout.sideBySide(320f, 2f))
-        assertTrue(GreetingLayout.sideBySide(600f, 2f))
+    @Test fun slidingNoticeUsesFreeSpaceBeforeMovingTheGreetingAndNeverCoversActions() {
+        val density = Density(1f)
+        fun positions(height: Int, notice: Int): IntArray = IntArray(3).also {
+            with(GreetingArrangement) { density.arrange(height, intArrayOf(notice, 94, 168), it) }
+        }
+        for (notice in 4..78) {
+            assertArrayEquals(positions(540, 4), positions(540, notice))
+            val (top, title, cards) = positions(340, notice)
+            assertEquals(0, top)
+            assertTrue(title >= notice && title + 94 <= cards)
+            assertEquals(172, cards)
+        }
+    }
+
+    @Test fun pairedActionsReduceInsetsOnSmallPhonesAndAtLargeFontScales() {
+        assertTrue(GreetingLayout.roomForCardPadding(320f, 1.3f))
+        assertTrue(GreetingLayout.roomForCardPadding(393f, 1f))
+        assertFalse(GreetingLayout.roomForCardPadding(280f, 1.3f))
+        assertFalse(GreetingLayout.roomForCardPadding(320f, 2f))
+        assertFalse(GreetingLayout.roomForCardPadding(325f, 1.45f))
+        assertTrue(GreetingLayout.roomForCardPadding(600f, 2f))
     }
 
     @Test fun haloShrinksForTypingAndStaysBoundedInWideWindows() {

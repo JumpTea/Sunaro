@@ -7,8 +7,6 @@ import io.sunaro.app.ui.drawer.DrawerTool
 import io.sunaro.app.ui.drawer.ConversationGroup
 import io.sunaro.app.ui.drawer.groupConversations
 import io.sunaro.app.ui.drawer.shortcutColumns
-import io.sunaro.app.ui.home.WindActivity
-import io.sunaro.app.ui.home.windActivity
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
@@ -44,13 +42,5 @@ class HomeNavigationTest {
         assertEquals(listOf(DrawerTool.HOME), find("home assistant"))
         assertEquals(listOf(DrawerTool.GUIDE), find("加号"))
         assertEquals(emptyList<DrawerTool>(), find("  "))
-    }
-
-    @Test fun readingTakesPriorityOverNewReplies() {
-        assertEquals(WindActivity.READING, windActivity(true, true, true, true))
-        assertEquals(WindActivity.RESPONDING, windActivity(false, true, true, true))
-        assertEquals(WindActivity.WAITING, windActivity(false, true, true, false))
-        assertEquals(WindActivity.WRITING, windActivity(false, true, false, false))
-        assertEquals(WindActivity.IDLE, windActivity(false, false, false, false))
     }
 }

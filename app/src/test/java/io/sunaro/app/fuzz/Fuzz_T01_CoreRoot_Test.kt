@@ -3,7 +3,6 @@ package io.sunaro.app.fuzz
 
 import io.sunaro.app.core.AccessOptions
 import io.sunaro.app.core.CoreSettings
-import io.sunaro.app.core.DeferralPermission
 import io.sunaro.app.core.NotificationFilterConfig
 import io.sunaro.app.core.TranscriptConfig
 import io.sunaro.app.core.resetAccountUses
@@ -197,7 +196,6 @@ class Fuzz_T01_CoreRoot_Test {
             reasoningEffort = ReasoningEffort.values()[rnd.nextInt(ReasoningEffort.values().size)]
         ),
         dreamingEnabled = rnd.nextBoolean(),
-        memoryDeferral = DeferralPermission.values()[rnd.nextInt(DeferralPermission.values().size)],
         dreamIntervalHours = when (rnd.nextInt(5)) {
             0 -> Int.MIN_VALUE
             1 -> -1
@@ -599,7 +597,7 @@ class Fuzz_T01_CoreRoot_Test {
         val defaults = CoreSettings()
         assertEquals(30, defaults.digestIntervalMin)
         assertEquals(12, defaults.dreamIntervalHours)
-        assertEquals(DeferralPermission.UNDECIDED, defaults.memoryDeferral)
+        assertFalse(AccessOptions().shares("CARD"))
         assertTrue(AccessOptions().shares("MAIN"))
         assertFalse(AccessOptions().shares("WHALE"))
     }

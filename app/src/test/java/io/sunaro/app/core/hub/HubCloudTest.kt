@@ -43,7 +43,7 @@ class HubCloudTest {
         listOf("动态口令", "安全码", "验 证 码", "支付金额", "口令 abc", "PIN: 24", "PAssWord",
             "１ ２ ３ ４ ５ ６", "Bearer x", "https://example.invalid/", "cvv", "credit card",
             "私钥", "验。证。码", "备份令牌", "ＰＡＳＳＫＥＹ", "CVV2", "2FA", "动态口令",
-            "bank wire", "api-key", "s".repeat(30), "314159", "One-time", "sk-test-fake-123456").forEach {
+            "bank wire", "api-key", "s".repeat(30), "314159", "One-time", "sk-" + "test-fake-123456").forEach {
             assertFalse(it, NoticePrivacy.safe("demo", it))
             assertFalse(it, NoticePrivacy.safe(it, "demo"))
         }
@@ -154,7 +154,7 @@ class HubCloudTest {
     @Test fun cannotPersistBudgetOrUndoMeansNoSideEffects() = runTest {
         with(HubHarness(this, folder.root)) {
             grant()
-            hub.configure(Scene.AUDIO, true)
+            assertFalse(hub.configure(Scene.AUDIO, true))
             check(folder.root.resolve("mobile_hub_v1.json.tmp").mkdir())
             notice("本机保留")
             tick(HubQueue.MERGE_MS)
@@ -162,7 +162,7 @@ class HubCloudTest {
             assertTrue(state.writeFailed)
             assertEquals(0, state.used)
             folder.root.resolve("mobile_hub_v1.json.tmp").mkdir()
-            audio(true); audio(false)
+            assertFalse(hub.locked { hub.save(hub.config.copy(muted = AudioUndo(7, 15, now))) })
             assertTrue(device.applied.isEmpty())
             assertTrue(state.writeFailed)
         }

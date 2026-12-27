@@ -52,7 +52,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
     private fun find(label: String): Node? {
         val all = nodes().toList()
         if (label == "input") {
-            val editable = all.filter { it.isEditable }
+            val editable = all.filter { !it.isPassword && (it.isEditable || it.actionList.any { a -> a.id == Node.ACTION_SET_TEXT }) }
             val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
             return editable.firstOrNull { it.contentDescription?.toString() in prompts } ?: editable.firstOrNull()
         }
@@ -241,7 +241,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         node("还没有连接聊天模型。仍可查邮件、写信或查看日历。")
         shot("chat-restored")
         say("查看家居设备")
-        check(chat.message.contains("没有已发现"))
+        node("还没有发现设备。可在「应用 → 智能家居」连接或刷新。")
         say("本地搜索 不存在的条目")
         check(chat.message.contains("没有匹配"))
         say("选择照片")
@@ -283,6 +283,51 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         trace.writeText(mode + "\n")
         try {
             when (mode) {
+                "modelIcons" -> {
+                    node("模型头像")
+                    shot("model-icons")
+                }
+                "openingDismiss", "openingDisable" -> {
+                    val label = activity.getString(R.string.opening_disable)
+                    val dismiss = activity.getString(R.string.opening_dismiss)
+                    // Wait for the full left inset, so the close button cannot move under the tap.
+                    waitFor("opening hint at rest") { (find(label)?.rect()?.left ?: 0) > 0 }
+                    val body = node(label).rect()
+                    val close = node(dismiss).rect()
+                    val digest = node(activity.getString(R.string.life_digest)).rect()
+                    val devices = node(activity.getString(R.string.item_world)).rect()
+                    val editor = node("input").rect()
+                    check(body.right < close.left && close.right <= activity.window.decorView.width)
+                    check(body.bottom < digest.top && digest.top == devices.top)
+                    shot("opening-hint")
+                    tap(if (mode == "openingDisable") label else dismiss)
+                    waitFor("opening hint retracted") { find(label) == null && find(dismiss) == null }
+                    automation.waitForIdle(300, 4000)
+                    check(node(activity.getString(R.string.life_digest)).rect() == digest)
+                    check(node(activity.getString(R.string.item_world)).rect() == devices)
+                    check(node("input").rect() == editor && sent.isEmpty())
+                }
+                "homeCards" -> {
+                    val digest = node(activity.getString(R.string.life_digest)).rect()
+                    val devices = node(activity.getString(R.string.item_world)).rect()
+                    check(digest.right < devices.left)
+                    check(kotlin.math.abs(digest.top - devices.top) <= 1)
+                    check(sent.isEmpty())
+                    shot("home-cards")
+                }
+                "smartHome" -> {
+                    say("查看家居设备")
+                    node("还没有发现设备。可在「应用 → 智能家居」连接或刷新。")
+                    say("开灯")
+                    node("没找到可用的灯。可以在「应用 → 智能家居」连接或刷新设备。")
+                    shot("no-lights")
+                    type("管理智能家居")
+                    tap(activity.getString(R.string.action_send))
+                    node("智能家居")
+                    node("Home Assistant")
+                    shot("open-home")
+                    check(sent.isEmpty())
+                }
                 "brief" -> {
                     node("今天有什么要处理？")
                     shot("landing")
@@ -394,11 +439,15 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                         log("local chat accepted")
                     }
                     tap("主页语音输入")
-                    node("查看本机状态")
+                    node("开灯")
                     tap("发送转写文字")
-                    node("本机状态")
+                    val demoTitle = activity.getString(R.string.lamp_demo_title)
+                    node(demoTitle)
+                    node(activity.getString(R.string.lamp_demo_body))
+                    node(activity.getString(R.string.house_sample_on))
                     shot("home-sent")
-                    tap(activity.getString(R.string.action_close))
+                    tap(activity.getString(R.string.lamp_close))
+                    waitFor("demo dismissed") { find(demoTitle) == null }
                     node("主页语音输入")
                     check(sent.isEmpty())
                 }
@@ -438,11 +487,12 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     tap("全部功能")
                     node("摘录分析")
                     shot("features")
-                    if (find("本机状态") == null) bottom()
-                    node("本机状态")
-                    tap("本机状态")
+                    val home = activity.getString(R.string.item_world)
+                    if (find(home) == null) bottom()
+                    tap(home)
                     node(activity.getString(R.string.action_close))
-                    node("本机状态")
+                    node(home)
+                    node(activity.getString(R.string.house_connect))
                     tap(activity.getString(R.string.action_close))
                     tap("收起导航")
                     node("展开导航")

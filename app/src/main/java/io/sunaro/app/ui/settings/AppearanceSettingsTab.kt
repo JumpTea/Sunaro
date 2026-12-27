@@ -52,7 +52,14 @@ internal fun ThemeSettings(vm: SunaroViewModel, onOpenThemeGallery: () -> Unit) 
             modifier = Modifier.fillMaxWidth()
         )
     }
-    LauncherIconSettings()
+    SettingsGroupCard {
+        ToggleRow(
+            label = stringResource(R.string.toggle_meet_opening),
+            subtitle = stringResource(R.string.toggle_meet_opening_note),
+            checked = config.playMeetOnLaunch,
+            onCheckedChange = { enabled -> vm.updateAppearance { it.copy(playMeetOnLaunch = enabled) } }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

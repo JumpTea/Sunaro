@@ -24,9 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
-import io.sunaro.app.core.brain.Ring
 import io.sunaro.app.ui.fx.pressScale
-import io.sunaro.app.ui.home.SunaroHalo
+import io.sunaro.app.ui.home.SunaroMark
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.theme.*
 
@@ -46,6 +45,7 @@ internal fun FirstRun(vm: SunaroViewModel, level: Int, chooseLevel: (Int) -> Uni
             .safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter
     ) {
         val compact = maxHeight < 680.dp || large
+        val markSize = if (compact) 56.dp else 80.dp
         val edge = if (maxWidth < 350.dp) SunaroSpace.lg else SunaroSpace.xxl
         Column(
             Modifier.widthIn(max = 510.dp).fillMaxWidth().verticalScroll(rememberScrollState())
@@ -66,14 +66,11 @@ internal fun FirstRun(vm: SunaroViewModel, level: Int, chooseLevel: (Int) -> Uni
             }
             Column(Modifier.padding(vertical = SunaroSpace.md),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                SunaroHalo(Modifier.size(if (compact) 64.dp else 104.dp), Ring.CORONA)
+                SunaroMark(Modifier.size(markSize))
                 Spacer(Modifier.height(SunaroSpace.sm))
                 Text(stringResource(R.string.welcome_hi), Modifier.semantics { heading() },
                     style = if (compact) type.headlineMedium else type.displaySmall,
                     textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(SunaroSpace.sm))
-                Text(stringResource(R.string.welcome_hint), color = lensSecondary(),
-                    textAlign = TextAlign.Center, style = type.bodyMedium)
             }
             InitiativeSlider(level, chooseLevel)
             Column(Modifier.fillMaxWidth().lensSurface(SunaroRadius.Xl).padding(SunaroSpace.sm)) {

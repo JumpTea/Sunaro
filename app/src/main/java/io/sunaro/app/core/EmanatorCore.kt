@@ -2,7 +2,6 @@
 package io.sunaro.app.core
 
 import android.content.Context
-import io.sunaro.app.core.device.readDeviceState
 import io.sunaro.app.core.device.MemorySchedule
 import android.util.Log
 import io.sunaro.app.core.actuator.Actuator
@@ -106,6 +105,7 @@ class EmanatorCore(
     }
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + coreExceptionHandler)
     val secrets: SecretStore = SecretStore(appContext)
+    internal val aiName = io.sunaro.app.core.brain.AiDisplayName(store)
     internal val nativeProfiles by lazy {
         io.sunaro.app.core.brain.NativeProfiles(store, secrets)
     }
@@ -162,21 +162,22 @@ class EmanatorCore(
     )
     val titleGenerator: SessionTitleGenerator = SessionTitleGenerator(brain, sessions)
     val dreamer: MemoryDreamer = MemoryDreamer(memory, sessions, habitLog, brain, bus) { settings.current().access }
-    internal val memorySchedule = MemorySchedule(
-        JsonStore(appContext.noBackupFilesDir), settings::current,
-        { readDeviceState(appContext) }, dreamer::dream
-    )
+    internal val memorySchedule = MemorySchedule(settings::current, dreamer::dream)
     val controlDispatcher: UnifiedControlDispatcher = UnifiedControlDispatcher(world, actuators, comfort, tuner, habitLog) {
         appContext.getString(it)
     }
     private fun notificationAccess(): Boolean = InboxAccess.notificationsAllowed(appContext)
 
-    val liveContextBuilder = LiveContextBuilder(infoBuffer, bus, {
+    val liveContextBuilder = LiveContextBuilder(infoBuffer, {
         settings.current().access.cloudNotifications && notificationAccess()
     }, include = notifFilter::includes)
-    val refoloVisits = io.sunaro.app.core.brain.RefoloVisits(JsonStore(appContext.noBackupFilesDir))
-    val companionName = io.sunaro.app.core.brain.CompanionName(store)
-    val spirits = io.sunaro.app.core.brain.SpiritHistory(store)
+    internal val cards = io.sunaro.app.core.brain.CharacterCards(store)
+    init {
+        val current = settings.current()
+        if (current.persona == io.sunaro.app.core.brain.HomePersona.CARD && cards.find(current.cardId) == null) {
+            settings.update { it.copy(persona = io.sunaro.app.core.brain.HomePersona.DEFAULT, cardId = "") }
+        }
+    }
     internal val whaleMemory = io.sunaro.app.core.brain.WhaleMemory(store)
     val conversation: ConversationEngine = ConversationEngine(
         router = brain,
@@ -187,11 +188,19 @@ class EmanatorCore(
         scope = scope,
         controlDispatcher = controlDispatcher,
         liveContextBuilder = liveContextBuilder,
-        spiritHistory = spirits,
+        cards = cards,
+        initialCardId = settings.current().cardId,
         initialPersona = settings.current().persona,
         whaleMemory = whaleMemory,
-        currentName = { companionName.name.value },
-        guestGreeting = { appContext.getString(io.sunaro.app.R.string.refolo_visit) },
+        identity = { account, vision ->
+            val config = if (vision) settings.current().visionBrain else settings.current().brain
+            io.sunaro.app.core.brain.ModelIdentity(
+                io.sunaro.app.core.brain.ModelBrand.resolve(config, account), aiName.name.value
+            )
+        },
+        profileMemory = {
+            if (settings.current().access.shares("MAIN")) nativeProfiles.book.value?.mainMemory.orEmpty() else ""
+        },
         isStreamingEnabled = { settings.current().streamReply }
     )
     init {
@@ -318,7 +327,6 @@ class EmanatorCore(
             // 4. Start desk snapshot pipeline -> Glance widget publisher
             desk.start(
                 scope = scope,
-                latestSignals = bus.latest,
                 moodFlow = conversation.mood,
                 brainModeFlow = brain.mode,
                 digestFlow = digest.digest,

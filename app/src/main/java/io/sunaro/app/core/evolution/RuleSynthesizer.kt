@@ -43,10 +43,7 @@ class RuleSynthesizer(
 
         val prompt = buildString {
             appendLine("可用信号 Topic 与核心指标：")
-            appendLine("- ${Topics.HW_BATTERY}: level (0..100), tempC (°C), charging (0|1)")
-            appendLine("- ${Topics.HW_SENSOR}: lux (环境光), near (0|1), faceDown (0|1)")
-            appendLine("- ${Topics.HW_AUDIO_ROUTE}: connected (0|1) [requireTag: kind=bt_audio]")
-            appendLine("- ${Topics.WORLD_NFC_TAG}: tags.tagId (NFC 标签ID)")
+            appendLine("- ${Topics.WORLD_NFC_TAG}: touched (1, 轻触 NFC 贴纸)。不要猜测标签 ID。")
             appendLine()
             appendLine("可用 L1 公开执行器（禁止引用未列出的执行器）：")
             actuators.list(includeL2 = false).forEach { info ->

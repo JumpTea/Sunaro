@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import io.sunaro.app.ui.shell.adjustComfortThreshold
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +50,7 @@ fun EvolutionSection(vm: SunaroViewModel) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionTitle(stringResource(R.string.section_evolution))
 
-        ToggleRow(
+        if (book.rules.any { it.condition.tunedParam?.let(tunerState.params::containsKey) == true }) ToggleRow(
             stringResource(R.string.rule_tune_title), tunerState.automaticAdjustment, vm::setAutomaticAdjustment,
             subtitle = stringResource(R.string.rule_tune_help)
         )
@@ -135,8 +134,6 @@ fun EvolutionSection(vm: SunaroViewModel) {
         )
         book.rules.forEach { rule ->
             val tuned = rule.condition.tunedParam?.let { tunerState.params[it] }
-            val comfort = rule.id == "sensor.dark.comfort" && rule.condition.key == "lux" &&
-                rule.condition.op == CompareOp.LT && tuned?.key == "sensor.dark_lux"
             val liveThreshold = tuned?.value ?: rule.condition.threshold
             val formattedThreshold = formatThreshold(liveThreshold)
             Row(
@@ -159,7 +156,7 @@ fun EvolutionSection(vm: SunaroViewModel) {
                         style = MaterialTheme.typography.labelSmall,
                         color = visuals.muted
                     )
-                    if (!comfort && tuned != null && tuned.samples > 0) {
+                    if (tuned != null && tuned.samples > 0) {
                         Text(
                             text = stringResource(R.string.label_tuned_live_fmt, formattedThreshold, tuned.samples),
                             style = MaterialTheme.typography.labelSmall,
@@ -167,7 +164,7 @@ fun EvolutionSection(vm: SunaroViewModel) {
                         )
                     }
                 }
-                if (!comfort && tuned != null && tuned.samples > 0) {
+                if (tuned != null && tuned.samples > 0) {
                     PillButton(
                         text = stringResource(R.string.action_reset_param),
                         onClick = { vm.resetTunedParam(tuned.key) }
@@ -183,20 +180,6 @@ fun EvolutionSection(vm: SunaroViewModel) {
                     haptic = true,
                     onClick = { vm.toggleRule(rule.id, rule.state) }
                 )
-            }
-            if (comfort) {
-                Text(stringResource(R.string.comfort_threshold_help, safeInt(tuned.step), safeInt(tuned.defaultValue)),
-                    style = MaterialTheme.typography.bodySmall, color = visuals.muted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PillButton(stringResource(R.string.comfort_earlier), haptic = true,
-                        onClick = { vm.adjustComfortThreshold(tuned.key, true) }, enabled = tuned.value < tuned.max)
-                    PillButton(stringResource(R.string.comfort_later), haptic = true,
-                        onClick = { vm.adjustComfortThreshold(tuned.key, false) }, enabled = tuned.value > tuned.min)
-                    PillButton(stringResource(R.string.comfort_restore),
-                        onClick = { vm.resetTunedParam(tuned.key) },
-                        enabled = tuned.samples > 0 || tuned.value != tuned.defaultValue)
-                }
             }
         }
 
@@ -243,33 +226,6 @@ fun EvolutionSection(vm: SunaroViewModel) {
 private fun formatRuleConditionHuman(rule: ReflexRule, formattedThreshold: String): String {
     val cond = rule.condition
     return when (rule.topic) {
-        Topics.HW_BATTERY -> when (cond.key) {
-            "level" -> when (cond.op) {
-                CompareOp.LT, CompareOp.LE -> "电量低于 ${formattedThreshold}%"
-                CompareOp.GT, CompareOp.GE -> "电量高于 ${formattedThreshold}%"
-                CompareOp.EQ -> "电量等于 ${formattedThreshold}%"
-            }
-            "tempC" -> when (cond.op) {
-                CompareOp.GT, CompareOp.GE -> "机身温度高于 ${formattedThreshold}°C"
-                CompareOp.LT, CompareOp.LE -> "机身温度低于 ${formattedThreshold}°C"
-                CompareOp.EQ -> "机身温度等于 ${formattedThreshold}°C"
-            }
-            else -> "电池 ${cond.key} ${opSymbol(cond.op)} $formattedThreshold"
-        }
-        Topics.HW_SENSOR -> when (cond.key) {
-            "lux" -> when (cond.op) {
-                CompareOp.LT, CompareOp.LE -> "环境光暗于 ${formattedThreshold} lx"
-                CompareOp.GT, CompareOp.GE -> "环境光亮于 ${formattedThreshold} lx"
-                CompareOp.EQ -> "环境光等于 ${formattedThreshold} lx"
-            }
-            "faceDown" -> "检测到扣屏静音姿态"
-            else -> "环境传感 ${cond.key} ${opSymbol(cond.op)} $formattedThreshold"
-        }
-        Topics.HW_AUDIO_ROUTE -> when {
-            !cond.threshold.isFinite() -> "蓝牙音频状态未知"
-            cond.threshold < 0.5 -> "蓝牙音频断开"
-            else -> "蓝牙音频已连接"
-        }
         Topics.WORLD_NFC_TAG -> "轻触 NFC 场景贴纸"
         else -> "${cond.key} ${opSymbol(cond.op)} $formattedThreshold"
     }
@@ -281,9 +237,6 @@ private fun formatThreshold(value: Double): String = when {
         value.toInt().toString()
     else -> String.format(Locale.US, "%.1f", value)
 }
-
-private fun safeInt(value: Double): Int =
-    if (value.isFinite()) value.coerceIn(Int.MIN_VALUE.toDouble(), Int.MAX_VALUE.toDouble()).roundToInt() else 0
 
 private fun opSymbol(op: CompareOp): String = when (op) {
     CompareOp.LT -> "<"

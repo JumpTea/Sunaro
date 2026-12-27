@@ -286,8 +286,8 @@ class Fuzz_T06_CoreBrain_1_Test {
                 addViolation(violations, "AgentIntent.parse allowed home-forbidden tool ${parsed.tool}")
             }
             if (!home && parsed.tool in setOf(
-                    AgentTool.STATUS, AgentTool.BRIEF, AgentTool.CONTROL,
-                    AgentTool.VISIT, AgentTool.CODE, AgentTool.TERMINAL, AgentTool.DEVOPS
+                    AgentTool.BRIEF, AgentTool.CONTROL,
+                    AgentTool.CODE, AgentTool.TERMINAL, AgentTool.DEVOPS
                 )) {
                 addViolation(violations, "AgentIntent.parse allowed non-home-forbidden tool ${parsed.tool}")
             }

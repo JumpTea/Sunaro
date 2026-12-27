@@ -23,7 +23,6 @@ class DigestSyncWorker(
             if (!core.settings.current().backgroundDigestEnabled) return Result.success()
             val refreshed = core.digest.refresh()
             core.desk.publishCurrent(
-                signals = core.bus.latest.value,
                 mood = core.conversation.mood.value,
                 brainMode = core.brain.mode.value,
                 digest = refreshed,

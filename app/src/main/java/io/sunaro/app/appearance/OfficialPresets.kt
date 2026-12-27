@@ -5,6 +5,7 @@ package io.sunaro.app.appearance
  * Built-in Official Presets for Sunaro's decoupled theme engine.
  */
 object OfficialPresets {
+    const val ID_INK = "official.warm_ink"
     const val ID_DUSK = "official.dusk"
     const val ID_DUSK_DAYLIGHT = "official.dusk_daylight"
     const val ID_HOLO_RAIN = "official.holo_rain"
@@ -81,6 +82,34 @@ object OfficialPresets {
             ),
             glow = 1.0f
         )
+    )
+
+    /** Same paper, graphite and soft light as Dusk/Daylight. Reserve ink for actions. */
+    val ink: ThemePreset = duskDaylight.copy(
+        id = ID_INK,
+        name = "暖调黑白",
+        palette = duskDaylight.palette.copy(
+            primary = "#EFEDE9", secondary = "#C8C2BC", accent = "#E4D7CD",
+            muted = "#BEBAC3", surface = "#252428", surfaceVariant = "#302F32"
+        ),
+        aurora = listOf("#BC7453", "#83739C", "#B78973"),
+        edgeA = "#C4BCB5", edgeB = "#D5B29B",
+        moodTints = mapOf("calm" to "#A7A3AA", "warm" to "#C58F74", "curious" to "#A59BB4",
+            "concerned" to "#AE8582", "playful" to "#BE9D79", "focused" to "#85939E"),
+        glow = .46f,
+        light = requireNotNull(duskDaylight.light).let { day ->
+            day.copy(
+                palette = day.palette.copy(
+                    primary = "#252523", secondary = "#55504A", accent = "#554D47",
+                    muted = "#69635E", error = "#AF332C"
+                ),
+                aurora = listOf("#FFD6BE", "#DCD2FF", "#F2DACC"),
+                edgeA = "#AB9A93", edgeB = "#D0A990",
+                moodTints = mapOf("calm" to "#F1E1CC", "warm" to "#FFCEA9", "curious" to "#DBD2EA",
+                    "concerned" to "#F2C9BC", "playful" to "#F7D8A6", "focused" to "#C7D4E1"),
+                glow = .60f
+            )
+        }
     )
 
     val dusk = duskDaylight.copy(
@@ -239,6 +268,7 @@ object OfficialPresets {
     )
 
     val all: List<ThemePreset> = listOf(
+        ink,
         dusk,
         duskDaylight,
         holoRain,

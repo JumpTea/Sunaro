@@ -1,7 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.appearance
 
-import io.sunaro.app.core.brain.Ring
 import io.sunaro.app.core.store.CoreJson
 import io.sunaro.app.core.store.CorePrettyJson
 import io.sunaro.app.core.store.JsonStore
@@ -15,6 +14,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+// Read the old on/off switch only during migration. Retired artwork, music and URIs stay out of the new file.
+@kotlinx.serialization.Serializable
+private data class PriorLaunchPreference(val splash: Switch? = null) {
+    @kotlinx.serialization.Serializable
+    data class Switch(val enabled: Boolean = true)
+}
 
 interface AppearanceHost {
     val appearance: AppearanceRepository
@@ -59,25 +65,7 @@ class AppearanceRepository(
         var migrated = loaded
         var changed = false
 
-        // Only migrate stock labels, preserving user-defined names.
-        val currentBrand = migrated.intro.labels.brand
-        val label = currentBrand.trim().removePrefix("|||").trim()
-        if (currentBrand != "Sunaro" && isAsciiStockSunaro(label)) {
-            migrated = migrated.copy(
-                intro = migrated.intro.copy(
-                    labels = migrated.intro.labels.copy(brand = "Sunaro")
-                )
-            )
-            changed = true
-        }
-
         if (loaded.schemaVersion < AppearanceConfig.CURRENT_SCHEMA_VERSION) {
-            // Upgrade v1 default Chinese splash lines to new official English classic default
-            if (loaded.schemaVersion < 3 && loaded.splash.lines == OfficialSplashCaptions.COMPANION_ZH) {
-                migrated = migrated.copy(
-                    splash = migrated.splash.copy(lines = OfficialSplashCaptions.CLASSIC_EN)
-                )
-            }
             // v4: the new "Dusk · Daylight" look replaces the old Holo Rain default.
             // Users still on the untouched old default move over; Holo Rain stays selectable.
             if (loaded.schemaVersion < 4 &&
@@ -94,23 +82,13 @@ class AppearanceRepository(
             }
             if (loaded.schemaVersion < 5) {
                 // Old installations could inherit global scanlines. Reset once, then respect opt-ins.
-                val oldDefault = SplashConfig(style = SplashStyle.SILHOUETTE_NEON)
-                migrated = migrated.copy(
-                    microFx = migrated.microFx.copy(scanlines = false),
-                    splash = if (migrated.splash == oldDefault) SplashConfig() else migrated.splash
-                )
+                migrated = migrated.copy(microFx = migrated.microFx.copy(scanlines = false))
             }
-            if (loaded.schemaVersion == 5) {
-                val ring = when {
-                    loaded.spiritStyles[loaded.spirit]?.look != SpiritLook.HALO -> null
-                    loaded.spirit == io.sunaro.app.core.brain.WindSpirit.REFOLO -> Ring.TIDE
-                    else -> Ring.CORONA
-                }
-                migrated = migrated.copy(ring = ring, spiritStyles = loaded.spiritStyles.mapValues { (_, style) ->
-                    if (style.look == SpiritLook.HALO) style.copy(look = SpiritLook.INK) else style
-                })
+            if (loaded.schemaVersion < 8) {
+                val prior = store.read(STORE_NAME, PriorLaunchPreference.serializer())
+                if (prior?.splash?.enabled == false) migrated = migrated.copy(playMeetOnLaunch = false)
             }
-            // The Meet name is stable across releases. Keep explicit choices and custom media.
+            // Old presentation-only fields are ignored on read and dropped on the next save.
             migrated = migrated.copy(schemaVersion = AppearanceConfig.CURRENT_SCHEMA_VERSION)
             changed = true
         }
@@ -129,7 +107,7 @@ class AppearanceRepository(
 
     private fun activePreset(current: AppearanceConfig): ThemePreset {
         val base = (OfficialPresets.all + current.customPresets).firstOrNull { it.id == current.activePresetId }
-            ?: OfficialPresets.duskDaylight
+            ?: OfficialPresets.ink
         val ov = current.paletteOverride
         val mergedPalette = base.palette.copy(
             primary = ov.primary?.takeIf { ColorMath.isValidHex(it) } ?: base.palette.primary,
@@ -181,6 +159,19 @@ class AppearanceRepository(
         if (pending !== next) return
         if (saved) pending = null
         _saveState.value = if (saved) AppearanceSaveState.SAVED else AppearanceSaveState.FAILED
+    }
+
+    /** Called once per explicit launcher entry. Recomposition and completing onboarding never count. */
+    internal fun beginLauncherVisit(): Boolean {
+        var offer = false
+        update { current ->
+            if (current.meetHintShown || current.meetLaunchCount !in 0..1) current
+            else {
+                offer = current.meetLaunchCount == 1 && current.playMeetOnLaunch
+                current.copy(meetLaunchCount = current.meetLaunchCount + 1)
+            }
+        }
+        return offer
     }
 
     fun selectPreset(presetId: String) {
@@ -247,13 +238,6 @@ class AppearanceRepository(
                 activePresetId = nextActive,
                 customPresets = mergedMap.values.toList(),
                 paletteOverride = importedCfg?.paletteOverride?.let(::sanitizeOverride) ?: existing.paletteOverride,
-                splash = importedCfg?.splash?.withLocalAssets(existing.splash) ?: existing.splash,
-                intro = importedCfg?.intro?.let {
-                    it.copy(
-                        holdMs = it.holdMs.coerceIn(0L, 60_000L),
-                        labels = existing.intro.labels
-                    )
-                } ?: existing.intro,
                 background = importedCfg?.background?.let {
                     existing.background.copy(dim = sanitizeFloat(it.dim, 0.42f, 0f, 0.85f))
                 } ?: existing.background,
@@ -275,23 +259,6 @@ class AppearanceRepository(
         activePresetId = config.activePresetId.withValidSurrogates(),
         customPresets = config.customPresets.map { it.withValidSurrogates() },
         paletteOverride = sanitizeOverride(config.paletteOverride),
-        splash = config.splash.copy(
-            lines = config.splash.lines.map { it.withValidSurrogates() },
-            customAssetUri = config.splash.customAssetUri?.withValidSurrogates(),
-            customAudioUri = config.splash.customAudioUri?.withValidSurrogates(),
-            soundVolume = sanitizeFloat(config.splash.soundVolume, 0.36f, 0f, 1f),
-            durationMs = config.splash.durationMs.coerceIn(1_800L, 9_000L),
-            silhouetteHex = config.splash.silhouetteHex.takeIf { ColorMath.isValidHex(it) } ?: "#000000"
-        ),
-        intro = config.intro.copy(
-            holdMs = config.intro.holdMs.coerceIn(0L, 60_000L),
-            labels = config.intro.labels.copy(
-                brand = config.intro.labels.brand.withValidSurrogates(),
-                status = config.intro.labels.status.withValidSurrogates(),
-                action = config.intro.labels.action.withValidSurrogates(),
-                sequence = config.intro.labels.sequence.map { it.withValidSurrogates() }
-            )
-        ),
         background = config.background.copy(
             imageUri = config.background.imageUri?.withValidSurrogates(),
             dim = sanitizeFloat(config.background.dim, 0.42f, 0f, 0.85f)
@@ -310,14 +277,6 @@ class AppearanceRepository(
         )
     }
 
-    private fun isAsciiStockSunaro(value: String): Boolean {
-        if (value.length != 6) return false
-        val target = "sunaro"
-        return value.indices.all { i ->
-            val c = value[i]
-            c.code <= 0x7F && c.lowercaseChar() == target[i]
-        }
-    }
 
     private fun String.withValidSurrogates(): String {
         var i = 0

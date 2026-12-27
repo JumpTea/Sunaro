@@ -8,10 +8,8 @@
 
     <!-- Widget -->
     <string name="widget_label">Sunaro 桌面视窗</string>
-    <string name="widget_description">实时展示设备状态、情绪氛围与近期消息摘要</string>
+    <string name="widget_description">查看近期消息摘要，快捷打开常用功能</string>
     <string name="widget_brand">Sunaro</string>
-    <string name="widget_battery_fmt">电量 %1$d%% · %2$s°C</string>
-    <string name="widget_battery_pending">电量检测中…</string>
     <string name="widget_updated_fmt">更新 %1$s</string>
 
     <!-- Splash -->
@@ -48,11 +46,8 @@
     <!-- Top-Left Home DSH-GO Usage Recommendation -->
 
     <!-- Settings & Appearance -->
-    <string name="panel_appearance_title">外观与氛围</string>
-    <string name="section_presets">主题风格</string>
     <string name="section_breathing_aurora">流光呼吸氛围</string>
     <string name="section_mood">当前情绪色温</string>
-    <string name="section_ceremony">开屏与音乐</string>
     <string name="section_microfx">画面效果 · 所有主题</string>
     <string name="section_customize">进阶配色与壁纸</string>
     <string name="section_package">主题配置备份</string>
@@ -70,25 +65,6 @@
     <string name="speed_balanced">均衡</string>
     <string name="speed_lively">灵动</string>
 
-    <string name="splash_meet">相逢</string>
-    <string name="splash_classic">剪影</string>
-    <string name="splash_minimal">极简</string>
-    <string name="splash_preview">预览开屏</string>
-    <string name="splash_meet_description">两束光轻轻相遇，约 1.2 秒，静音播放</string>
-    <string name="toggle_splash">启动欢迎动画</string>
-    <string name="toggle_splash_subtitle">打开应用时播放所选画面和台词</string>
-    <string name="toggle_rim">剪影微光轮廓</string>
-    <string name="toggle_rim_subtitle">默认纯粹黑影留白，开启后边缘浮现克制反光</string>
-    <string name="toggle_splash_sound">启动背景音乐</string>
-    <string name="toggle_splash_sound_subtitle">启动时伴随一段轻柔克制的氛围音乐</string>
-    <string name="label_splash_volume">启动音乐音量</string>
-    <string name="action_pick_startup_audio">自定义本地音乐</string>
-    <string name="action_reset_startup_audio">恢复官方音乐</string>
-    <string name="msg_custom_audio_saved">已设为你的自定义启动音乐</string>
-    <string name="msg_custom_audio_reset">已恢复官方启动音乐</string>
-
-    <string name="toggle_intro">主页全息玻璃背景</string>
-    <string name="toggle_intro_subtitle">进入主页时在背景轻盈浮现光学投影，不遮挡操作</string>
     <string name="toggle_scanlines">横向扫描纹</string>
     <string name="toggle_scanlines_subtitle">给所有主题的首页叠加细横线</string>
     <string name="toggle_chromatic">边缘双色微光</string>
@@ -109,30 +85,17 @@
     <string name="msg_animated_bg_saved">已启用动态背景壁纸</string>
     <string name="action_export_theme">导出配置</string>
     <string name="action_import_theme">导入配置</string>
-    <string name="badge_official">官方精选</string>
-    <string name="badge_custom">自定义</string>
     <string name="badge_dynamic">跟随系统</string>
     <string name="msg_export_ok">主题配置已导出</string>
     <string name="msg_import_ok">已导入 %1$d 套主题配置</string>
 
     <!-- Capabilities -->
-    <string name="panel_capability_title">对话与设备能力</string>
-    <string name="section_hardware">护眼暖光与设备状态</string>
-    <string name="section_plugins">后台感知模块</string>
-    <string name="section_actuators">快捷设备联动</string>
     <string name="section_info_sources">摘要定时与信息来源</string>
     <string name="section_brain">AI 模型接入</string>
     <string name="section_evolution">智能场景规则</string>
-    <string name="section_partner">生态搭档</string>
     <string name="section_world">连接设备</string>
     <string name="section_advanced">搭档对接与高阶扩展</string>
 
-    <string name="tier_l1">标准</string>
-    <string name="tier_l2">扩展</string>
-    <string name="status_running">运行中</string>
-    <string name="status_idle">待机</string>
-    <string name="status_ready">可用</string>
-    <string name="status_need_perm">需授权</string>
     <string name="action_open_notif_settings">开启通知摘要权限</string>
     <string name="action_request_call_log">授权未接来电提醒</string>
     <string name="hint_call_log_granted">已开启通话摘要提醒（仅本机脱敏统计）</string>
@@ -248,9 +211,6 @@
     <string name="settings_try">试试「语音」「通知」或「壁纸」</string>
     <string name="settings_title">设置</string>
     <string name="action_open_theme_gallery">预览主题与深浅模式</string>
-    <string name="label_splash_caption_preset">开屏台词选择</string>
-    <string name="caption_preset_en_title">经典英文（默认）</string>
-    <string name="caption_preset_zh_title">深夜中文陪伴</string>
     <string name="action_close">关闭</string>
 
     <!-- First-Launch Theme Onboarding -->
@@ -390,7 +350,7 @@
     <string name="info_tab_calls">未接来电</string>
     <string name="info_tab_notifs">通知</string>
     <string name="info_tab_by_app">按应用</string>
-    <string name="info_perm_card_title">完善信息感知权限</string>
+    <string name="info_perm_card_title">选择摘要来源</string>
     <string name="info_perm_privacy_note">通知与通话记录保存在应用本地。允许云端通知摘要或对话查询后，相关通知内容会发给所选模型。验证码默认过滤。</string>
     <string name="info_perm_app_details">权限异常或被拒？前往应用详情开启</string>
     <string name="info_otp_filter_title">验证码敏感保护</string>
@@ -420,8 +380,8 @@
     <string name="media_prev">上一首</string>
     <string name="media_play_pause">播放 / 暂停</string>
     <string name="media_next">下一首</string>
-    <string name="toggle_haptics_enabled">轻触反馈</string>
-    <string name="toggle_haptics_subtitle">切换设置、点击关键按钮或执行系统联动时提供轻微触感</string>
+    <string name="toggle_haptics_enabled">触感反馈</string>
+    <string name="toggle_haptics_subtitle">按钮和系统操作轻振，按住智能程度档位时持续振动，松手即停。</string>
 
     <!-- Phase C: Self-Evolution 3-Layer Closure -->
     <string name="home_proposal_badge">Sunaro 自进化建议</string>
@@ -433,15 +393,6 @@
     <string name="label_override_count_fmt">已记录 %1$d 次隐式反向覆盖调优</string>
 
     <!-- Phase D1: Deep Appearance, Material You, Reasoning Effort & Voice Live -->
-    <string name="label_splash_visual">开屏画面素材</string>
-    <string name="action_pick_splash_asset">自定义开屏图片/动图</string>
-    <string name="action_reset_splash_asset">恢复内置开屏</string>
-    <string name="msg_custom_splash_asset_saved">已启用自定义开屏画面</string>
-    <string name="msg_custom_splash_asset_reset">已恢复内置开屏</string>
-    <string name="hint_splash_line_1">自定义开屏台词（第一行）</string>
-    <string name="hint_splash_line_2">自定义开屏台词（第二行，可选）</string>
-    <string name="action_apply_custom_captions">应用自定义台词</string>
-    <string name="msg_custom_captions_saved">开屏台词已更新</string>
     <string name="label_bg_override">背景底色微调</string>
     <string name="bg_swatch_oled">纯黑</string>
     <string name="bg_swatch_obsidian">曜夜</string>
@@ -482,8 +433,8 @@
     <string name="voice_live_phase_thinking">正在思考回应…</string>
     <string name="voice_live_phase_speaking">%1$s 正在回应…</string>
     <string name="voice_live_need_mic_perm">开启语音需要麦克风权限</string>
-    <string name="voice_live_grant_mic">轻触光环，允许使用麦克风</string>
-    <string name="voice_live_tap_orb_hint">直接开口交谈，随时轻触中央光环打断或发送</string>
+    <string name="voice_live_grant_mic">轻触中间的波形，允许使用麦克风</string>
+    <string name="voice_live_tap_orb_hint">直接开口交谈，轻触波形即可打断或发送</string>
 
     <!-- Phase D2: Smart Gallery v2 & Pluggable Notebook Skills -->
     <string name="gallery_date_today">今天</string>

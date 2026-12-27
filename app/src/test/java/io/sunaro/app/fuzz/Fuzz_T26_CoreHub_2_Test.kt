@@ -1,7 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.fuzz
 
-import io.sunaro.app.core.actuator.ComfortState
 import io.sunaro.app.core.brain.BrainConfig
 import io.sunaro.app.core.digest.InfoItem
 import io.sunaro.app.core.digest.InfoSourceKind
@@ -44,13 +43,6 @@ class Fuzz_T26_CoreHub_2_Test {
     }
 
     private class FuzzDevice : DevicePort {
-        override var comfort = ComfortState()
-        override fun swap(before: ComfortState, after: ComfortState): Boolean {
-            if (comfort != before) return false
-            comfort = after
-            return true
-        }
-        override fun bluetoothPresent() = false
         override fun speaker(): Speaker? = null
         override fun change(expected: Speaker, level: Int) = false
         override fun manual(target: String) = false
@@ -654,18 +646,18 @@ class Fuzz_T26_CoreHub_2_Test {
             val hub = MobileHub(
                 this, JsonStore(dir), FuzzDevice(), { true }, { target }, { visible.toList() }, { emptyMap() },
                 NoticeModel { _, rows, valid -> if (valid()) rows.map { Cue(Hint.TASK, 7) } else emptyList() },
-                { null }, now, { 0L }, dispatcher
+                now, { 0L }, dispatcher
             )
             hub.load()
             assertTrue(hub.configure(Scene.INBOX, true))
             assertTrue(hub.configure(Scene.CONTENT, true))
             assertTrue(hub.configure(Scene.PRIORITY, true))
             assertTrue(hub.configure(Scene.LEARNING, true))
-            assertTrue(hub.configure(Scene.READING, true))
+        assertFalse(hub.configure(Scene.READING, true))
 
             repeat(300) {
-                val which = if (rand.nextBoolean()) Decision.READING else Decision.PRIORITY
-                val before = hub.config.study(which)
+            val which = Decision.PRIORITY
+                val before = hub.config.priority
                 val action = Review.entries[rand.nextInt(Review.entries.size)]
                 val round = when (rand.nextInt(6)) {
                     0 -> before.round
@@ -681,7 +673,7 @@ class Fuzz_T26_CoreHub_2_Test {
                     reviewRes.isSuccess
                 )
                 val ok = reviewRes.getOrThrow()
-                val after = hub.config.study(which)
+                val after = hub.config.priority
                 assertTrue("config must stay valid after review", hub.config.valid())
                 if (ok) {
                     assertEquals("successful review must increment round", before.round + 1, after.round)
@@ -689,10 +681,6 @@ class Fuzz_T26_CoreHub_2_Test {
                 } else if (round != before.round) {
                     assertEquals("wrong round must not mutate study", before, after)
                 }
-                val sample = LightSample(rand.nextLong(), rand.nextInt(-100, 100), rand.nextLong())
-                val sampleRes = runCatching { hub.feedback(sample, rand.nextBoolean()) }
-                assertTrue("feedback(LightSample) threw ${sampleRes.exceptionOrNull()}", sampleRes.isSuccess)
-                assertFalse("unknown light sample must be rejected", sampleRes.getOrThrow())
             }
 
             // Card feedback flow: valid local card labels once, replay rejects.
@@ -745,7 +733,7 @@ class Fuzz_T26_CoreHub_2_Test {
                         else -> emptyList()
                     }
                 },
-                { null }, now, { 0L }, dispatcher
+                now, { 0L }, dispatcher
             )
             hub.load()
             assertTrue(hub.configure(Scene.INBOX, true))

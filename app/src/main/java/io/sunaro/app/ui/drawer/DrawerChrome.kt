@@ -214,7 +214,7 @@ internal fun DrawerPartner(installed: Boolean, showDetails: () -> Unit) {
 }
 
 @Composable
-internal fun DrawerDock(settings: () -> Unit, newSession: () -> Unit) {
+internal fun DrawerDock(settings: () -> Unit, newSession: (() -> Unit)?) {
     val material = LocalSunaroVisuals.current.materials
     val tap = rememberActionHaptic()
     val settingsPress = remember { MutableInteractionSource() }
@@ -232,7 +232,7 @@ internal fun DrawerDock(settings: () -> Unit, newSession: () -> Unit) {
             Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.SemiBold)
         }
-        Button({ tap(); newSession() }, button.pressScale(newPress, .97f),
+        if (newSession != null) Button({ tap(); newSession() }, button.pressScale(newPress, .97f),
             interactionSource = newPress, shape = CircleShape, contentPadding = inset,
             colors = ButtonDefaults.buttonColors(containerColor = material.ink, contentColor = material.onInk)) {
             SunaroIcon(SunaroIcons.Plus, null, size = 20.dp)

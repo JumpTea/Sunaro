@@ -154,7 +154,7 @@ internal fun NimPlan.localResult(box: Mailbox, deviceNames: () -> List<String>):
     }
     NimPlan.Photo -> "仅预览你选中的一张照片。"
     NimPlan.Devices -> deviceNames().let { nodes ->
-        if (nodes.isEmpty()) "没有已发现的设备，请先在家居中连接和发现。"
+        if (nodes.isEmpty()) "还没有发现设备。可在「应用 → 智能家居」连接或刷新。"
         else "上次发现 · 非实时状态\n" + nodes.take(12).joinToString("\n") { "• " + it }
     }
     is NimPlan.Search -> if (action.query.isBlank()) "请输入关键词，例如“本地搜索 会议”。"
