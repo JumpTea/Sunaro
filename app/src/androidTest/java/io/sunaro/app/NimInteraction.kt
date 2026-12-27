@@ -790,21 +790,53 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                 "openingDismiss", "openingDisable" -> {
                     val label = activity.getString(R.string.opening_disable)
                     val dismiss = activity.getString(R.string.opening_dismiss)
-                    // Wait for the full left inset, so the close button cannot move under the tap.
-                    waitFor("opening hint at rest") { (find(label)?.rect()?.left ?: 0) > 0 }
-                    val body = node(label).rect()
-                    val close = node(dismiss).rect()
-                    val digest = node(activity.getString(R.string.life_digest)).rect()
-                    val devices = node(activity.getString(R.string.item_world)).rect()
-                    val editor = node("input").rect()
+                    val digestLabel = activity.getString(R.string.life_digest)
+                    val devicesLabel = activity.getString(R.string.item_world)
+                    val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
+                    var prevBody: Rect? = null
+                    var prevClose: Rect? = null
+                    var body = Rect()
+                    var close = Rect()
+                    var digest = Rect()
+                    var devices = Rect()
+                    var editor = Rect()
+                    // Single-snapshot wait so we capture and tap well inside the 7s auto-retract window.
+                    waitFor("opening hint at rest") {
+                        val all = nodes().toList()
+                        val bNode = all.firstOrNull { it.text?.toString() == label || it.contentDescription?.toString() == label }
+                        val cNode = all.firstOrNull { it.text?.toString() == dismiss || it.contentDescription?.toString() == dismiss }
+                        val dgNode = all.firstOrNull { it.text?.toString() == digestLabel || it.contentDescription?.toString() == digestLabel }
+                        val dvNode = all.firstOrNull { it.text?.toString() == devicesLabel || it.contentDescription?.toString() == devicesLabel }
+                        val editable = all.filter { !it.isPassword && (it.isEditable || it.actionList.any { a -> a.id == Node.ACTION_SET_TEXT }) }
+                        val eNode = editable.firstOrNull { it.contentDescription?.toString() in prompts } ?: editable.firstOrNull()
+                        if (bNode == null || cNode == null || dgNode == null || dvNode == null || eNode == null) {
+                            prevBody = null; prevClose = null; return@waitFor false
+                        }
+                        val b = bNode.rect(); val c = cNode.rect()
+                        val stable = b.left > 0 && b == prevBody && c == prevClose
+                        prevBody = b; prevClose = c
+                        if (!stable) return@waitFor false
+                        body = b; close = c; digest = dgNode.rect(); devices = dvNode.rect(); editor = eNode.rect()
+                        true
+                    }
                     check(body.right < close.left && close.right <= activity.window.decorView.width)
                     check(body.bottom < digest.top && digest.top == devices.top)
-                    shot("opening-hint")
-                    tap(if (mode == "openingDisable") label else dismiss)
-                    waitFor("opening hint retracted") { find(label) == null && find(dismiss) == null }
+                    val hintBitmap = checkNotNull(automation.takeScreenshot())
+                    val target = if (mode == "openingDisable") body else close
+                    log("tap ${if (mode == "openingDisable") label else dismiss} $target")
+                    gesture(target.centerX(), target.centerY(), target.centerY())
+                    try {
+                        File(output, "opening-hint.png").outputStream().use {
+                            hintBitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                        }
+                        log("opening-hint")
+                    } finally {
+                        hintBitmap.recycle()
+                    }
+                    waitFor("opening hint retracted", timeoutMs = 3_000) { find(label) == null && find(dismiss) == null }
                     automation.waitForIdle(300, 4000)
-                    check(node(activity.getString(R.string.life_digest)).rect() == digest)
-                    check(node(activity.getString(R.string.item_world)).rect() == devices)
+                    check(node(digestLabel).rect() == digest)
+                    check(node(devicesLabel).rect() == devices)
                     check(node("input").rect() == editor && sent.isEmpty())
                 }
                 "homeCards" -> {
