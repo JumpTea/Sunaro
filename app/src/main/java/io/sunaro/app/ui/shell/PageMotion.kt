@@ -1,12 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.shell
 
-import android.content.ContentResolver
-import android.database.ContentObserver
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
 import android.animation.ValueAnimator
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -20,38 +17,36 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.sqrt
 
-/** System "remove animations" (animator duration scale 0) disables decorative motion. */
+/** Observe the same duration scale as the Compose animations on this screen. */
 @Composable
 internal fun rememberReduceMotion(): Boolean {
-    val resolver = LocalContext.current.applicationContext.contentResolver
-    var reduced by remember(resolver) { mutableStateOf(animationScaleIsZero(resolver)) }
-    DisposableEffect(resolver) {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                reduced = animationScaleIsZero(resolver)
-            }
-        }
-        runCatching {
-            resolver.registerContentObserver(
-                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer
-            )
-        }
-        onDispose { runCatching { resolver.unregisterContentObserver(observer) } }
+    val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]
+    val platformDisabled = when {
+        Build.VERSION.SDK_INT >= 33 -> platformAnimationsOff()
+        scale == null -> !ValueAnimator.areAnimatorsEnabled()
+        else -> false
     }
-    return reduced
+    return platformDisabled || scale?.scaleFactor == 0f
 }
 
-private fun animationScaleIsZero(resolver: ContentResolver): Boolean {
-    val scale = runCatching {
-        Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-    }.getOrDefault(1f)
-    return scale == 0f || !ValueAnimator.areAnimatorsEnabled()
+// Android may deliver the settings notification before ValueAnimator has adopted its new
+// value. Observe the animator itself so a stale zero cannot leave a live screen frozen.
+@RequiresApi(33)
+@Composable
+private fun platformAnimationsOff(): Boolean {
+    var disabled by remember { mutableStateOf(!ValueAnimator.areAnimatorsEnabled()) }
+    DisposableEffect(Unit) {
+        val listener = ValueAnimator.DurationScaleChangeListener { disabled = it == 0f }
+        ValueAnimator.registerDurationScaleChangeListener(listener)
+        disabled = !ValueAnimator.areAnimatorsEnabled()
+        onDispose { ValueAnimator.unregisterDurationScaleChangeListener(listener) }
+    }
+    return disabled
 }
 
 /** Touch events write a layer property synchronously. Only settling needs an animation job. */

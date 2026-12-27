@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -396,8 +395,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
                 old.allowModel(target.id, System.currentTimeMillis()) else old
         }
     }
-    val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]
-    val reduceMotion = rememberReduceMotion() || motionScale?.scaleFactor == 0f
+    val reduceMotion = rememberReduceMotion()
     val palette = rememberCallPalette()
     val fontScale = LocalDensity.current.fontScale
     BackHandler {

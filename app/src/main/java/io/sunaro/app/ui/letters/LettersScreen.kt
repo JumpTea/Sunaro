@@ -7,7 +7,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
@@ -42,6 +41,7 @@ import io.sunaro.app.core.letters.*
 import io.sunaro.app.ui.components.ChromeIconButton
 import io.sunaro.app.ui.panels.*
 import io.sunaro.app.ui.shell.SunaroViewModel
+import io.sunaro.app.ui.shell.rememberReduceMotion
 import io.sunaro.app.ui.theme.*
 
 @Composable
@@ -223,13 +223,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var homeRequest by remember { mutableStateOf<Pair<String, NimHome>?>(null) }
     var manageHome by rememberSaveable { mutableStateOf(false) }
     var homeWorking by remember { mutableStateOf<Job?>(null) }
-    var systemMotionOff by remember { mutableStateOf(animatorsDisabled(context)) }
-    var composeMotionOff by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        val scale = coroutineContext[MotionDurationScale] ?: return@LaunchedEffect
-        snapshotFlow { scale.scaleFactor == 0f }.collect { composeMotionOff = it }
-    }
-    val reduceMotion = systemMotionOff || composeMotionOff
+    val reduceMotion = rememberReduceMotion()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         if (connector.active || protectedInput || interpreting != null) draft = ""
         voiceMenu = false
@@ -248,7 +242,6 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         connector.stopForBackground()
     }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-        systemMotionOff = animatorsDisabled(context)
         connector.resumeFromBackground()
     }
     var tools by remember { mutableStateOf(false) }
@@ -905,12 +898,6 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         }
     }
 }
-
-private fun animatorsDisabled(context: android.content.Context): Boolean = runCatching {
-    !android.animation.ValueAnimator.areAnimatorsEnabled() ||
-        android.provider.Settings.Global.getFloat(context.contentResolver,
-            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-}.getOrDefault(false)
 
 /** Meta Muse style compact single-row status: 28dp mark + one title/status block with a 48dp hit target. */
 @Composable
