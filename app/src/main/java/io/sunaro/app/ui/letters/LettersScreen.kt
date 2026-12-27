@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import io.sunaro.app.core.mail.localResult
 import io.sunaro.app.core.connectors.NimHome
+import io.sunaro.app.core.connectors.NimConnectorCommands
 import io.sunaro.app.core.mail.HomeMailRequest
 import io.sunaro.app.core.brain.AgentIntent
 import io.sunaro.app.core.brain.AgentTool
@@ -372,10 +373,23 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             else -> Unit
         }
     }
+    fun taskQuery(text: String) {
+        val followup = NimConnectorCommands.parse(text) == NimConnectorCommands.ConnectorCommand.ProactiveCheck
+        val status = vm.core.connectorHub.overview.value
+        val report = when {
+            followup -> ""
+            box.paused -> "Nim 已暂停。"
+            box.meeting != null -> "有一场会议在等你核对。确认日历已保存后，我才能添加提醒。"
+            status.activeWorkflowCount > 0 -> "有 ${status.activeWorkflowCount} 个流程进行中，${status.pendingApprovalCount} 步等你确认。"
+            else -> "没有正在进行的跨应用操作。"
+        }
+        feedback = ConnectorChat.Turn(text, report, System.currentTimeMillis(), followup = followup)
+    }
     LaunchedEffect(initialQuery) {
         if (initialQuery != null) {
             val home = NimHome.parse(initialQuery, vm.worldNodes.value)
-            if (home != null) handleHome(initialQuery, home)
+            if (NimConnectorCommands.isTaskQuery(initialQuery)) taskQuery(initialQuery)
+            else if (home != null) handleHome(initialQuery, home)
             else connector.accept(initialQuery, HomeMailRequest.nim(initialQuery), initialIntent) { action ->
                 action.localResult(box) { vm.worldNodes.value.map { it.name } }
             }
@@ -615,13 +629,19 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         MeetingReturn(ticket, meetingWorkflow, shown, service.tasks, config.shape, config.notify)
                     }
                 }
+                val followup = automaticFollowup(service, box, config, canStart && !embedded && !typing &&
+                    !connector.active && feedback == null && !conversation && !options && !agenda && !discover &&
+                    !manageMail && project == null && activity == null && !voiceMenu && !dictate && pending == null,
+                    open = { agenda = true })
                 val entries = connectorItems(connector, service, config.shape, { agenda = true }, {
                     photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(
                         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }, manage = { connector.armAccountHandoff(); manageMail = true }) + extractedCards + listOfNotNull(meetingReview, feedback?.let { turn ->
+                }, manage = { connector.armAccountHandoff(); manageMail = true }) + extractedCards + listOfNotNull(meetingReview, followup, feedback?.let { turn ->
                     InlineTurn("feedback", turn.at) {
                         NimBubble(turn.ask, true, config.shape)
-                        NimBubble(turn.answer, false, config.shape)
+                        if (turn.followup) FollowupAnswer(turn, connector, connectorHub.proactive,
+                            service, box, config, open = { agenda = true })
+                        else NimBubble(turn.answer, false, config.shape)
                     }
                 }) + records + voices.clips.map { clip ->
                         InlineTurn("audio-" + clip.at, clip.at) { VoiceMessageRow(voices, clip, !conversation) }
@@ -658,6 +678,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             anchor = when {
                                 pending != null -> "pending"
                                 live != null && !embedded -> null
+                                followup != null -> followup.key
                                 meeting != null && meeting.at >= maxOf(connector.at, feedback?.at ?: 0L,
                                     callRecords.lastOrNull()?.time ?: 0L, voices.clips.lastOrNull()?.at ?: 0L) -> meeting.workflowId
                                 !connector.active && connector.handoffReceipt?.at?.let {
@@ -750,10 +771,11 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                                     ?: "尚未配置代理邮箱（nim+<alias>@<domain>），可在右上角「应用」中设置。")
                             io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.DeviceSyncStatus ->
                                 respondHere("跨设备端到端加密同步（AES-GCM-256）：${if (ov.syncEnabled) "已开启" else "未开启"} · 待同步 ${ov.syncPendingCount} 条。隐私硬红线：仅同步任务板与摘要，不上传明文邮件正文与密钥。")
-                            io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.WorkflowStatus ->
-                                respondHere("并发工作流：运行中 ${ov.activeWorkflowCount} 个，待审批 ${ov.pendingApprovalCount} 步。")
-                            io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.ProactiveCheck ->
-                                respondHere("空档主动跟进引擎已就绪（免打扰保护 + 去重 + 最多 3 条待确认建议）。请先查看今日简报或日程空档。")
+                            NimConnectorCommands.ConnectorCommand.WorkflowStatus,
+                            NimConnectorCommands.ConnectorCommand.ProactiveCheck -> {
+                                taskQuery(text)
+                                consume()
+                            }
                             io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.ExtractForm ->
                                 respondHere(mailFormPreview?.let { "已在本机提取表单预览「${it.title}」（共 ${it.fields.size} 项字段，仅预览不自动提交），见上方卡片。" }
                                     ?: "当前未打开包含表单或回执的邮件。打开邮件后会自动展示本机表单预览卡。")
@@ -871,7 +893,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             }, { words, intent ->
                 val task = intent?.errand(words)
                 val home = NimHome.parse(words, vm.worldNodes.value)
-                if (home != null) handleHome(words, home)
+                if (NimConnectorCommands.isTaskQuery(words)) taskQuery(words)
+                else if (home != null) handleHome(words, home)
                 else if (task != null) quick(task)
                 else connector.accept(words, HomeMailRequest.nim(words), intent) { action ->
                     action.localResult(box) { vm.worldNodes.value.map { it.name } }

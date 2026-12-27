@@ -180,6 +180,15 @@ internal class TaskBoard(
         true
     }
 
+    suspend fun dismissFollowup(task: AgentTaskState): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            if (box.paused || task !in box.tasks || task.followupDismissed || !task.awaitsUser ||
+                task.version == Long.MAX_VALUE) return@withLock false
+            save(box.replace(task.copy(followupDismissed = true, version = task.version + 1)))
+        }
+    }
+
     suspend fun act(task: AgentTaskState, action: ErrandAction): Boolean = withContext(Dispatchers.IO) {
         lock.withLock {
             val box = load()

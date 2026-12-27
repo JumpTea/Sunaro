@@ -59,7 +59,9 @@ internal data class AgentTaskState(
     val watch: SourceWatch? = null,
     val handled: Boolean = false,
     val checked: Set<Int> = emptySet(),
-    val checklistCheckAt: Long = 0L
+    val checklistCheckAt: Long = 0L,
+    // Dismissing a suggestion never marks the underlying errand as done.
+    val followupDismissed: Boolean = false
 ) {
     val runnable get() = phase == TaskPhase.QUEUED || phase == TaskPhase.BUDGET
     val cloud get() = kind == TaskKind.DRAFT

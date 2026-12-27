@@ -194,6 +194,40 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
             lab.removeMonitor(monitor)
         }
     }
+
+    private fun followups() {
+        val core = (activity.application as io.sunaro.app.core.CoreHost).core
+        val state = core.letters.state
+        val board = core.letters.tasks
+        check(!core.deepSeekChat.isReady() && core.brain.mode.value == io.sunaro.app.core.brain.BrainMode.MIMIC)
+        check(state.value.tasks.isEmpty() && !state.value.paused)
+        var reads = 0
+        chat.readSlots = { _, _ -> reads++; emptyList() }
+        say("有什么要跟进的")
+        node("目前没有未处理的提醒、清单或七天内到期的提醒。")
+        val task = kotlinx.coroutines.runBlocking {
+            checkNotNull(board.saveChecklist(io.sunaro.app.core.letters.NimErrand(
+                io.sunaro.app.core.letters.TaskKind.CHECKLIST, "检查投影、带上转接头"), false))
+        }
+        waitFor("show local checklist") { find("10 分钟后提醒") != null }
+        check(reads == 0)
+        shot("follow-up")
+        tap("10 分钟后提醒")
+        waitFor("schedule remaining items") { state.value.tasks.singleOrNull()?.checklistCheckAt?.let { it > 0 } == true }
+        check(state.value.tasks.single().id == task.id)
+        check(kotlinx.coroutines.runBlocking { board.remove(state.value.tasks.single()) })
+        check(kotlinx.coroutines.runBlocking {
+            board.createErrand(io.sunaro.app.core.letters.NimErrand(io.sunaro.app.core.letters.TaskKind.REMINDER,
+                "准备项目评审材料", System.currentTimeMillis() + 24 * 60 * 60_000L))
+        })
+        say("空档建议")
+        node("查看待办")
+        waitFor("single requested calendar read") { reads == 1 }
+        shot("follow-gap")
+        if (java.time.LocalTime.now().hour < 20) node("核对日历草稿")
+        check(kotlinx.coroutines.runBlocking { board.remove(state.value.tasks.single()) })
+        check(sent.isEmpty())
+    }
     private fun conversation() {
         say("帮我查一下今天的邮件")
         check(chat.rows.size == 3)
@@ -328,6 +362,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         try {
             when (mode) {
                 "meeting" -> meeting()
+                "followups" -> followups()
                 "modelIcons" -> {
                     node("模型头像")
                     shot("model-icons")
@@ -440,6 +475,10 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     tap("收起邮件")
                     node("添加附件")
                     check(find("请确认设计稿") == null && sent.isEmpty())
+                    say("我还有什么要跟进的？")
+                    node("发起语音通话")
+                    node("目前没有未处理的提醒、清单或七天内到期的提醒。")
+                    check(sent.isEmpty())
                 }
                 "receipt" -> {
                     node("明天下午三点有一场项目会议。")

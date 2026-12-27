@@ -232,7 +232,8 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
                 status = R.string.nim_dictation_processing
                 val local = io.sunaro.app.core.mail.HomeMailRequest.nim(words)
                 val direct = io.sunaro.app.core.mail.NimRegistry.direct(words.trim())
-                if ((direct != null || io.sunaro.app.core.connectors.NimHome.parse(words, vm.worldNodes.value) != null) &&
+                if ((direct != null || io.sunaro.app.core.connectors.NimConnectorCommands.isTaskQuery(words) ||
+                    io.sunaro.app.core.connectors.NimHome.parse(words, vm.worldNodes.value) != null) &&
                     !connector.editing) {
                     finishCall("已转到聊天中处理")
                     onTool(words, null)

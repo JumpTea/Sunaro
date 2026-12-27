@@ -42,6 +42,19 @@ class NimErrandTest {
 
     private fun parse(input: String) = NimErrand.from(input, now, zone)
 
+    @Test fun dismissingAHintSurvivesReopeningAndLeavesTheReminderActionable() = runBlocking {
+        val task = AgentTaskState("取衣服", TaskKind.REMINDER, now - 12 * LetterPolicy.MINUTE,
+            phase = TaskPhase.DONE, latestReportAt = now - 12 * LetterPolicy.MINUTE)
+        box = box.copy(tasks = listOf(task))
+        assertTrue(open().dismissFollowup(task))
+        assertNull(NimFollowups.automatic(box, 2, now, zone))
+        assertTrue(box.tasks.single().awaitsUser)
+        assertFalse(open().dismissFollowup(task))
+        assertTrue(open().act(box.tasks.single(), ErrandAction.Later))
+        assertEquals(mapOf(task.id to now + 10 * LetterPolicy.MINUTE), jobs)
+        assertFalse(open().act(task, ErrandAction.Later))
+    }
+
     @Test fun advanceReminderUsesOnlyOneLocalJobAndSurvivesReopening() = runBlocking {
         val plan = requireNotNull(parse("明天 9 点出发，提前 40 分钟提醒我拿行李"))
         val due = morning.plusDays(1).withHour(8).withMinute(20).atZone(zone).toInstant().toEpochMilli()

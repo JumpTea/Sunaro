@@ -36,9 +36,18 @@ class NimConnectorCommandsTest {
     }
 
     @Test fun followupAndExtraction() {
-        matches(ConnectorCommand.ProactiveCheck, "主动跟进", "空档建议", "有什么要跟进")
+        matches(ConnectorCommand.ProactiveCheck, "主动跟进", "空档建议", "有什么要跟进", "我还有什么要跟进的？")
         matches(ConnectorCommand.ExtractForm, "预览表单", "提取表单", "分析报名表")
         matches(ConnectorCommand.ExtractTrip, "提取行程", "行程摘要", "查看行程单")
+    }
+
+    @Test fun onlyDirectReadOnlyTaskQueriesAreRoutedFromHomeAndVoice() {
+        fun route(input: String) = io.sunaro.app.core.connectors.NimConnectorCommands.isTaskQuery(input)
+        for (query in listOf("我还有什么要跟进的？", "请查看日历空档建议。", "看看工作流状态"))
+            assertEquals(query, true, route(query))
+        for (query in listOf("写邮件 标题：工作流状态", "帮我回复有什么要跟进的", "别主动跟进",
+            "查看家居设备", "空档建议和发邮件", "请".repeat(90) + "工作流状态"))
+            assertEquals(query, false, route(query))
     }
 
     @Test fun caseSpacingAndRequestPhrasing() {

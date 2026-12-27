@@ -151,6 +151,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                     } else if (openingCase || interaction in listOf("navigation", "wave", "homeVoice", "homeMail", "motion", "homeCards") || media != null) {
                         var tab by remember { mutableStateOf(if (interaction in listOf("wave", "file")) MainTab.NIM else MainTab.HOME) }
                         var folded by remember { mutableStateOf(true) }
+                        var nimQuery by remember { mutableStateOf<String?>(null) }
                         val fixture = remember { LabSpeech(interaction == "homeVoice") }
                         PageDeck(if (tab == MainTab.NIM) ShellPhase.LETTERS else ShellPhase.HOME,
                             tab == MainTab.TOOLS, homeNotice = {
@@ -162,10 +163,11 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                             androidx.activity.compose.LocalActivityResultRegistryOwner provides (media ?: activity),
                             LocalSpeechInput provides fixture,
                             io.sunaro.app.ui.letters.LocalMailConversation provides chat) {
-                            if (active == MainTab.NIM) LettersScreen(vm, connector = chat) { tab = MainTab.HOME }
+                            if (active == MainTab.NIM) LettersScreen(vm, connector = chat, initialQuery = nimQuery,
+                                consumed = { nimQuery = null }) { tab = MainTab.HOME }
                             else HomeDrawerContainer(showToolGuide = false, onToolGuide = {}, vm = vm,
                                 onOpenSettings = {}, onOpenWorld = {}, onLetters = { tab = MainTab.NIM },
-                                onNimQuery = { _, _ -> })
+                                onNimQuery = { text, _ -> nimQuery = text; tab = MainTab.NIM })
                         }
                         }
                     } else LettersScreen(vm, connector = chat, modelIntent = if (interaction != "agent") null else { input, state ->
@@ -194,7 +196,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         }
         val letters = interaction == null || interaction in setOf(
             "compact", "brief", "agent", "natural", "quick", "dot", "chat", "stop", "tools",
-            "compose", "long", "arrival", "wave", "file", "smartHome", "meeting"
+            "compose", "long", "arrival", "wave", "file", "smartHome", "meeting", "followups"
         )
         val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
         val decor = activity.window.decorView

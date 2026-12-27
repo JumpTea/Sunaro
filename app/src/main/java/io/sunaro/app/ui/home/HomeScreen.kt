@@ -417,11 +417,12 @@ internal fun HomeScreen(
                             return@InputBar vm.sendDraft(session, text)
                         val localMail = io.sunaro.app.core.mail.HomeMailRequest.nim(text)
                         val connectMail = text.trim().takeIf { it in connectMailCommands }
+                        val taskQuery = io.sunaro.app.core.connectors.NimConnectorCommands.isTaskQuery(text)
                         val excerpt = MessageBrief.fromHome(text)
                         val personal = excerpt == null && canViewAgenda && !vm.core.conversation.isolated
                         val online = vm.core.brain.usesAccountForChat() || vm.brainMode.value == BrainMode.CLOUD
                         val original = vm.homeDrafts[session]
-                        val safe = if (online && !temporary && connectMail == null && excerpt.isNullOrEmpty())
+                        val safe = if (online && !temporary && connectMail == null && !taskQuery && excerpt.isNullOrEmpty())
                             AgentIntent.modelText(text, localMail) else null
                         if (interpreting != null || vm.activeSessionId.value != session || vm.busy.value) false
                         else if (safe != null) {
@@ -478,13 +479,13 @@ internal fun HomeScreen(
                                     ?: NimErrand.from(text, System.currentTimeMillis())
                             when {
                                 vm.activeSessionId.value != session || vm.busy.value -> false
-                                connectMail != null -> {
+                                connectMail != null || taskQuery -> {
                                     // Local mailbox shortcut: never inferred by a model, and blocked for
                                     // temporary chats or Whale persona conversations.
                                     if (!personal) vm.showBanner(context.getString(R.string.home_mail_personal))
                                     else {
                                         focus.clearFocus()
-                                        onNimQuery(connectMail, null)
+                                        onNimQuery(connectMail ?: text.trim(), null)
                                     }
                                     true
                                 }

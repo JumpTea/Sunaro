@@ -437,7 +437,8 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     var sender by mutableStateOf<MailAccount?>(null)
         private set
     private var restoring = false
-    data class Turn(val ask: String, val answer: String, val at: Long, val brief: BriefSnapshot? = null)
+    data class Turn(val ask: String, val answer: String, val at: Long, val brief: BriefSnapshot? = null,
+        val followup: Boolean = false)
     var at by mutableLongStateOf(0L)
         private set
     var history by mutableStateOf(emptyList<Turn>())
@@ -889,6 +890,17 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     }
 
     var readSlots: (Long, Long) -> List<io.sunaro.app.core.hub.BusySlot>? = { _, _ -> null }
+
+    suspend fun followupCalendar(start: Long, end: Long): List<io.sunaro.app.core.hub.BusySlot>? {
+        if (!permitted() || end <= start) return null
+        return try {
+            withContext(Dispatchers.IO) { readSlots(start, end) }?.takeIf { permitted() }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun handoffFeedback(text: String) {
         val receipt = handoffReceipt?.takeIf { it.kind == HandoffKind.ACCOUNT && !active }
