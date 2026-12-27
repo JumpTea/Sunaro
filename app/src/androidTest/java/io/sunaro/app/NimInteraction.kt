@@ -99,6 +99,40 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         val h = activity.window.decorView.height
         gesture(w / 2, h * 7 / 10, h * 3 / 10, 350)
     }
+    private fun scrollView(forward: Boolean): Boolean {
+        val scrollable = nodes().firstOrNull { it.isScrollable } ?: return false
+        val ok = scrollable.performAction(if (forward) Node.ACTION_SCROLL_FORWARD else Node.ACTION_SCROLL_BACKWARD)
+        if (ok) Thread.sleep(300)
+        return ok
+    }
+    private fun visibleText(): String = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+    private fun waitForWithScroll(
+        label: String,
+        maxScrolls: Int,
+        forward: Boolean = true,
+        collect: Boolean = false,
+        predicate: (String) -> Boolean
+    ) {
+        val seen = StringBuilder()
+        fun checkText(): Boolean {
+            val current = visibleText()
+            val text = if (collect) {
+                if (seen.isNotEmpty()) seen.append('\n')
+                seen.append(current)
+                seen.toString()
+            } else {
+                current
+            }
+            return predicate(text)
+        }
+        repeat(maxScrolls + 1) { step ->
+            if (checkText()) return
+            if (step < maxScrolls && !scrollView(forward)) {
+                Thread.sleep(150)
+            }
+        }
+        waitFor(label) { checkText() }
+    }
     private fun type(text: String) {
         tap("input")
         automation.waitForIdle(250, 5000)
@@ -286,6 +320,22 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         waitFor("checklist saved") { chat.capture == null && !chat.busy && state.value.tasks.size == 1 }
 
         // Open agenda sheet and check off the first item.
+        if (find("处理待办") == null) {
+            repeat(6) {
+                if (find("处理待办") == null) {
+                    if (!scrollView(forward = false)) {
+                        val w = activity.window.decorView.width
+                        val h = activity.window.decorView.height
+                        gesture(w / 2, h * 3 / 10, h * 7 / 10, 300)
+                    }
+                }
+            }
+            repeat(6) {
+                if (find("处理待办") == null && !scrollView(forward = true)) {
+                    bottom()
+                }
+            }
+        }
         tap("处理待办")
         node("核对文案，保留原链接")
         tap("核对文案，保留原链接")
@@ -929,19 +979,28 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     shot("home-failure")
 
                     tap("应用")
-                    waitFor("connector scopes") {
-                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                    waitFor("connector sheet open") {
+                        nodes().any { it.isScrollable } || visibleText().contains("能读：")
+                    }
+                    waitForWithScroll("connector scopes", maxScrolls = 10, forward = true, collect = true) { all ->
                         all.contains("能读：") && all.contains("能写：") &&
                             all.contains("日历") && all.contains("智能家居") && all.contains("部分离线")
                     }
                     shot("connector-scopes")
 
-                    repeat(6) {
-                        if (find("飞书 / Lark") == null) bottom()
+                    fun findFeishu(): Node? =
+                        nodes().firstOrNull { it.text?.toString()?.contains("飞书 / Lark") == true }
+                    repeat(16) {
+                        if (findFeishu() == null) scrollView(forward = true)
+                    }
+                    if (findFeishu() == null) {
+                        repeat(16) {
+                            if (findFeishu() == null) scrollView(forward = false)
+                        }
                     }
                     var feishu: Node? = null
                     waitFor("feishu row") {
-                        feishu = nodes().firstOrNull { it.text?.toString()?.contains("飞书 / Lark") == true }
+                        feishu = findFeishu()
                         feishu != null
                     }
                     val feishuRect = checkNotNull(feishu).rect()
@@ -967,36 +1026,27 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
 
                     type("管理记忆")
                     tap(activity.getString(R.string.action_send))
-                    waitFor("memory panel") {
-                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
-                        all.contains("来源：来自手动添加") && all.contains("用于：邮件与拟稿") &&
-                            all.contains("记忆边界")
+                    waitFor("memory boundary") { visibleText().contains("记忆边界") }
+                    waitForWithScroll("memory panel", maxScrolls = 6, forward = true) { all ->
+                        all.contains("来源：来自手动添加") && all.contains("用于：邮件与拟稿")
                     }
                     shot("memory-panel")
 
                     fun scrollSheetUp() {
-                        val scrollable = nodes().firstOrNull { it.isScrollable }
-                        if (scrollable != null) {
-                            scrollable.performAction(Node.ACTION_SCROLL_BACKWARD)
-                            Thread.sleep(300)
-                        }
+                        scrollView(forward = false)
                     }
                     fun scrollSheetDown() {
-                        val scrollable = nodes().firstOrNull { it.isScrollable }
-                        if (scrollable != null) {
-                            scrollable.performAction(Node.ACTION_SCROLL_FORWARD)
-                            Thread.sleep(300)
-                        }
+                        scrollView(forward = true)
                     }
 
-                    repeat(4) {
+                    repeat(10) {
                         if (find("撤销全部共享") == null) scrollSheetDown()
                     }
                     tap("撤销全部共享")
                     waitFor("sharing removed") {
                         find("撤销全部共享") == null && find("选择已有记忆") != null
                     }
-                    repeat(4) {
+                    repeat(10) {
                         if (find("撤销上一次记忆改动") == null) scrollSheetUp()
                     }
                     waitFor("memory sharing revoked") {
@@ -1005,7 +1055,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     shot("memory-revoked")
 
                     // Scroll back to locate edit button.
-                    repeat(4) {
+                    repeat(10) {
                         if (find(activity.getString(R.string.nim_memory_edit)) == null) scrollSheetDown()
                     }
                     tap(activity.getString(R.string.nim_memory_edit))
@@ -1019,7 +1069,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
 
                     // Forget and undo restore.
                     tap(activity.getString(R.string.nim_memory_forget))
-                    repeat(4) {
+                    repeat(10) {
                         if (find(activity.getString(R.string.nim_memory_undo)) == null) scrollSheetUp()
                     }
                     waitFor("undo visible after forget") { find(activity.getString(R.string.nim_memory_undo)) != null }
@@ -1041,10 +1091,16 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                 }
                 "routines" -> {
                     fun scrollSheetDown() {
-                        val scrollable = nodes().firstOrNull { it.isScrollable }
-                        if (scrollable != null) {
-                            scrollable.performAction(Node.ACTION_SCROLL_FORWARD)
-                            Thread.sleep(300)
+                        scrollView(forward = true)
+                    }
+                    fun scrollSheetTo(label: String) {
+                        repeat(8) {
+                            if (find(label) == null) scrollView(forward = true)
+                        }
+                        if (find(label) == null) {
+                            repeat(8) {
+                                if (find(label) == null) scrollView(forward = false)
+                            }
                         }
                     }
 
@@ -1066,32 +1122,38 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
 
                     type("管理例行任务")
                     tap(activity.getString(R.string.action_send))
-                    waitFor("routine panel") {
-                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                    waitFor("routine sheet open") {
+                        nodes().any { it.isScrollable } || visibleText().contains("工作日早晨汇总会议和待办")
+                    }
+                    waitForWithScroll("routine panel", maxScrolls = 6, forward = true, collect = true) { all ->
                         all.contains("工作日早晨汇总会议和待办") && all.contains("运行中") &&
                             all.contains("允许自动执行（只读）") && all.contains("需逐次确认（写入/外部操作）")
                     }
-                    repeat(4) {
+                    repeat(8) {
                         if (find("记录 (1)") == null) scrollSheetDown()
                     }
                     node("记录 (1)")
                     shot("routine-panel")
 
+                    scrollSheetTo("试跑")
                     tap("试跑")
                     waitFor("routine dry run in panel") {
                         val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
                         all.contains("记录 (2)") && all.contains("试跑结果")
                     }
+                    scrollSheetTo("记录 (2)")
                     tap("记录 (2)")
                     waitFor("routine history shown") {
                         nodes().any { it.text?.toString()?.contains("试跑 · 自动只读") == true }
                     }
                     shot("routine-history")
 
+                    scrollSheetTo("暂停")
                     tap("暂停")
                     waitFor("routine paused") {
                         find("已暂停") != null && find("恢复") != null
                     }
+                    scrollSheetTo("恢复")
                     tap("恢复")
                     waitFor("routine resumed") {
                         find("运行中") != null && find("暂停") != null
@@ -1101,11 +1163,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                 }
                 "continuity" -> {
                     fun scrollSheetDown() {
-                        val scrollable = nodes().firstOrNull { it.isScrollable }
-                        if (scrollable != null) {
-                            scrollable.performAction(Node.ACTION_SCROLL_FORWARD)
-                            Thread.sleep(300)
-                        }
+                        scrollView(forward = true)
                     }
 
                     say("项目有什么变化？")
@@ -1138,12 +1196,14 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     }
 
                     tap("应用")
-                    repeat(6) {
+                    waitFor("connector sheet open") {
+                        nodes().any { it.isScrollable } || visibleText().contains("能读：")
+                    }
+                    repeat(16) {
                         if (find("跨设备加密同步") == null) scrollSheetDown()
                     }
                     tap("跨设备加密同步")
-                    waitFor("sync sheet policy") {
-                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                    waitForWithScroll("sync sheet policy", maxScrolls = 6, forward = true, collect = true) { all ->
                         all.contains("跨设备接续策略") && all.contains("核对跨设备进度")
                     }
                     shot("sync-sheet")
