@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.sunaro.app.core.connectors.proactive.CalendarGap
+import io.sunaro.app.core.letters.AgentTaskState
 import io.sunaro.app.core.letters.AgendaSnapshot
 import io.sunaro.app.core.letters.AppStep
 import io.sunaro.app.core.letters.LetterPolicy
@@ -19,6 +20,8 @@ import io.sunaro.app.core.mail.FollowUpSlotPlan
 import io.sunaro.app.core.mail.MailAccounts
 import io.sunaro.app.core.mail.MailBody
 import io.sunaro.app.core.mail.MailCheck
+import io.sunaro.app.core.mail.MeetingChange
+import io.sunaro.app.core.mail.MeetingMatch
 import java.time.ZoneId
 
 internal enum class CaptureSource { CURRENT, RETRY, INVALID }
@@ -33,6 +36,23 @@ internal sealed interface CaptureCommit {
     data object StaleAgenda : CaptureCommit
     data object Paused : CaptureCommit
     data object Failed : CaptureCommit
+}
+
+/** Pending reviewed reschedule or cancellation notice for an existing local reminder. */
+internal data class PendingMeetingChange(
+    val row: AccountHeader,
+    val original: MailBody,
+    val openedAt: Long,
+    val zone: ZoneId,
+    val change: MeetingChange,
+    val match: MeetingMatch,
+    val selectedTask: AgentTaskState? = (match as? MeetingMatch.Unique)?.task,
+    val leadMinutes: Int? = null,
+    val newDue: Long? = null,
+    val applied: Boolean = false,
+    val status: String = ""
+) {
+    fun expired(now: Long) = now < openedAt || now - openedAt !in 0L until 900_000L
 }
 
 /** Step 2 state for a chained mail-todo -> calendar slot flow. Never auto-writes calendar. */

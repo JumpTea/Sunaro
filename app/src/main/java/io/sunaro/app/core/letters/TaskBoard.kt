@@ -133,6 +133,44 @@ internal class TaskBoard(
         createTask(ticket.reminder(), null, receipt = true, meeting = ticket)
     }
 
+    /** Update an existing reminder in place for a confirmed reschedule email. Never duplicates. */
+    suspend fun rescheduleMeetingReminder(expected: AgentTaskState, newDue: Long): Boolean =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                val box = load()
+                val now = clock()
+                if (box.paused || expected !in box.tasks || expected.kind != TaskKind.REMINDER ||
+                    expected.handled || expected.offline || expected.repeatDays != 0 || newDue <= now
+                ) return@withLock false
+                val updated = expected.transition(now, TaskPhase.QUEUED, TaskEvent.RESUMED)
+                    .copy(scheduled = newDue, due = newDue, latestReportAt = 0L, handled = false, followupDismissed = false)
+                val next = box.replace(updated).withReceipt(updated, now)
+                if (!save(next)) return@withLock false
+                schedule(updated, replace = true)
+                true
+            }
+        }
+
+    /** Cancel an existing reminder in place for a confirmed cancellation email. */
+    suspend fun cancelMeetingReminder(expected: AgentTaskState): Boolean =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                val box = load()
+                val now = clock()
+                if (box.paused || expected !in box.tasks || expected.kind != TaskKind.REMINDER ||
+                    expected.handled || expected.offline || expected.repeatDays != 0
+                ) return@withLock false
+                val cancelled = expected.transition(now, TaskPhase.DONE, TaskEvent.COMPLETED)
+                    .copy(handled = true, due = 0L, scheduled = 0L)
+                val next = box.replace(cancelled).append(
+                    listOf(Letter("已取消会议提醒：${expected.goal}", now, taskId = expected.id))
+                )
+                if (!save(next)) return@withLock false
+                delivery.task(expected.id, 0L, false)
+                true
+            }
+        }
+
     suspend fun saveChecklist(errand: NimErrand, follow: Boolean): AgentTaskState? = withContext(Dispatchers.IO) {
         val task = errand.proposal(clock())?.takeIf { it.kind == TaskKind.CHECKLIST } ?: return@withContext null
         if (!createTask(task, null, true, follow)) return@withContext null

@@ -155,6 +155,65 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         shot("unknown")
     }
 
+    private fun meetingChange() {
+        val core = (activity.application as io.sunaro.app.core.CoreHost).core
+        val state = core.letters.state
+        val board = core.letters.tasks
+        val zone = java.time.ZoneId.systemDefault()
+        val d1 = java.time.LocalDate.now(zone).plusDays(1)
+        val d2 = java.time.LocalDate.now(zone).plusDays(2)
+        val due1 = d1.atTime(14, 15).atZone(zone).toInstant().toEpochMilli()
+        val due2 = d1.atTime(14, 0).atZone(zone).toInstant().toEpochMilli()
+        val expectedNewDue = d2.atTime(15, 45).atZone(zone).toInstant().toEpochMilli()
+
+        // Part 1: Reschedule a unique existing reminder in place (no duplicate created).
+        check(kotlinx.coroutines.runBlocking {
+            board.createErrand(io.sunaro.app.core.letters.NimErrand(
+                io.sunaro.app.core.letters.TaskKind.REMINDER, "项目评审会", due1))
+        })
+        check(state.value.tasks.size == 1)
+        say("查看最近邮件")
+        say("把第一封邮件里的会议改期")
+        waitFor("reschedule diff shown") {
+            nodes().any { it.text?.contains("会议改期") == true && it.text?.contains("原提醒") == true && it.text?.contains("新提醒") == true }
+        }
+        shot("meeting-reschedule-diff")
+        tap("确认更新原提醒")
+        waitFor("rescheduled in place") {
+            !chat.busy && chat.meetingChange?.applied == true && state.value.tasks.size == 1 &&
+                state.value.tasks.single().due == expectedNewDue
+        }
+        shot("meeting-reschedule-done")
+
+        // Part 2: Cancel with 2 matching reminders -> user must disambiguate.
+        check(kotlinx.coroutines.runBlocking {
+            board.createErrand(io.sunaro.app.core.letters.NimErrand(
+                io.sunaro.app.core.letters.TaskKind.REMINDER, "项目评审会", due2))
+        })
+        check(state.value.tasks.size == 2)
+        say("按第二封邮件取消会议提醒")
+        waitFor("ambiguous cancel shown") {
+            nodes().any { it.text?.contains("找到 2 条同名提醒") == true }
+        }
+        repeat(4) {
+            if (nodes().none { it.text?.contains("项目评审会") == true && it.text?.contains("14:00") == true }) bottom()
+        }
+        shot("meeting-cancel-ambiguous")
+        val firstCandidate = nodes().first { it.text?.contains("项目评审会") == true && it.text?.contains("14:00") == true }
+        val r = firstCandidate.rect()
+        gesture(r.centerX(), r.centerY(), r.centerY())
+        if (find("确认取消原提醒") == null) bottom()
+        node("确认取消原提醒")
+        tap("确认取消原提醒")
+        waitFor("only picked reminder cancelled") {
+            !chat.busy && chat.meetingChange?.applied == true &&
+                state.value.tasks.count { it.handled } == 1 &&
+                state.value.tasks.count { !it.handled } == 1
+        }
+        shot("meeting-cancel-done")
+        check(sent.isEmpty())
+    }
+
     private fun chainSlot() {
         val core = (activity.application as io.sunaro.app.core.CoreHost).core
         val state = core.letters.state
@@ -717,6 +776,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         try {
             when (mode) {
                 "initiative" -> initiative()
+                "meetingChange" -> meetingChange()
                 "chainSlot" -> chainSlot()
                 "agendaNote" -> agendaNote()
                 "homeNote", "capture" -> capture(mode == "homeNote")

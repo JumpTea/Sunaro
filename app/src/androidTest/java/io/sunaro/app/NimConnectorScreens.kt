@@ -48,8 +48,14 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
     val key = InboxKey(account.id, account.version, 10)
     val now = ZonedDateTime.now().withHour(10).withMinute(30)
     val meeting = interaction == "meeting"
+    val meetingChange = interaction == "meetingChange"
     val calendar = if (meeting) MeetingCalendarLab() else null
-    val headers = listOf((if (meeting) "项目评审会" else "明天的项目会议") to "林夏", "请确认设计稿" to "设计组", "新书已发货" to "书店")
+    val headers = if (meetingChange) {
+        listOf("【改期】项目评审会" to "林夏", "【取消】项目评审会" to "林夏")
+            .mapIndexed { i, (subject, sender) ->
+                InboxHeader(key, 2L - i, subject, sender, now.minusMinutes(i * 20L).format(DateTimeFormatter.RFC_1123_DATE_TIME))
+            }
+    } else listOf((if (meeting) "项目评审会" else "明天的项目会议") to "林夏", "请确认设计稿" to "设计组", "新书已发货" to "书店")
         .mapIndexed { i, (subject, sender) ->
             InboxHeader(key, 3L - i, subject, sender, now.minusMinutes(i * 20L).format(DateTimeFormatter.RFC_1123_DATE_TIME))
         }
@@ -69,7 +75,12 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         override suspend fun body(account: MailAccount, code: String, header: InboxHeader): MailBody {
             // The first approval loses connectivity. A retry must keep the edited note intact.
             if (interaction == "capture" && captureReads.incrementAndGet() == 2) return MailBody(MailCheck.NETWORK)
-            return MailBody(MailCheck.OK, if (interaction in setOf("capture", "agendaNote", "chainSlot")) {
+            return MailBody(MailCheck.OK, if (meetingChange) {
+                val d1 = now.toLocalDate().plusDays(1)
+                val d2 = now.toLocalDate().plusDays(2)
+                if (header.uid == 2L) "项目评审会原定 $d1 14:30 改为 $d2 16:00。"
+                else "通知：项目评审会已取消，不再召开。"
+            } else if (interaction in setOf("capture", "agendaNote", "chainSlot")) {
                 if (header.uid == 2L) "周五评审，带上更新后的方案。\n\n待办事项：\n- [ ] 核对文案，保留原链接\n- [x] 预约会议室\n- [ ] 确认排期\n> □ 旧版要求"
                 else "明天下午三点开项目会。"
             } else if (meeting) "会议日期 ${now.toLocalDate().plusDays(1)} 14:30"
@@ -184,8 +195,8 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                                 }
                             }
                         }
-                    } else if (openingCase || interaction in listOf("navigation", "wave", "homeVoice", "homeMail", "homeNote", "agendaNote", "chainSlot", "motion", "homeCards") || media != null) {
-                        var tab by remember { mutableStateOf(if (interaction in listOf("wave", "file", "agendaNote", "chainSlot")) MainTab.NIM else MainTab.HOME) }
+                    } else if (openingCase || interaction in listOf("navigation", "wave", "homeVoice", "homeMail", "homeNote", "agendaNote", "chainSlot", "meetingChange", "motion", "homeCards") || media != null) {
+                        var tab by remember { mutableStateOf(if (interaction in listOf("wave", "file", "agendaNote", "chainSlot", "meetingChange")) MainTab.NIM else MainTab.HOME) }
                         var folded by remember { mutableStateOf(true) }
                         var nimQuery by remember { mutableStateOf<String?>(null) }
                         var noteOpen by remember { mutableStateOf(false) }
@@ -238,7 +249,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         }
         val letters = interaction == null || interaction in setOf(
             "compact", "brief", "agent", "natural", "quick", "dot", "chat", "stop", "tools",
-            "compose", "long", "arrival", "wave", "file", "smartHome", "meeting", "followups", "capture", "agendaNote", "chainSlot"
+            "compose", "long", "arrival", "wave", "file", "smartHome", "meeting", "meetingChange", "followups", "capture", "agendaNote", "chainSlot"
         )
         val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
         val decor = activity.window.decorView

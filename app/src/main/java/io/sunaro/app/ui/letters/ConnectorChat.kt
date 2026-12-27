@@ -216,6 +216,8 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         private set
     var meeting by mutableStateOf<PhoneAction.Draft?>(null)
         private set
+    var meetingChange by mutableStateOf<PendingMeetingChange?>(null)
+        private set
     var capture by mutableStateOf<CaptureReview?>(null)
         private set
     var captureAllowed: () -> Boolean = { true }
@@ -248,6 +250,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         captureReceipt = null
         pendingSlot = null
         meeting = null
+        meetingChange = null
         meetingGuard = null
         photo = null
         history = emptyList()
@@ -519,6 +522,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         appLaunch = null
         armedHandoff = null
         meeting = null
+        meetingChange = null
         meetingGuard = null
         handoffReceipt = null
         if (active) {
@@ -772,9 +776,13 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             tool = null
             when {
                 command == null || command.unclear ->
-                    message = "想提前多久？可以说“把这封邮件加入日历，提前 15 分钟提醒我”。"
-                row == null -> message = if (rows.isEmpty()) "请先查信，再选择一封会议邀请。"
-                    else "是哪封邀请？可以说“把第一封邮件里的会议加入日历”。"
+                    message = when (command?.mode) {
+                        MeetingCommandMode.CANCEL -> "请说明要取消哪封邮件里的会议提醒，如“按第二封邮件取消会议提醒”。"
+                        MeetingCommandMode.UPDATE -> "请说明要更新哪封邮件里的会议提醒，如“把第一封邮件里的会议改期”。"
+                        else -> "想提前多久？可以说“把这封邮件加入日历，提前 15 分钟提醒我”。"
+                    }
+                row == null -> message = if (rows.isEmpty()) "请先查信，再选择一封会议邮件。"
+                    else "是哪封邮件？可以说“把第一封邮件里的会议加入日历”或“把第一封邮件里的会议改期”。"
                 selected == row && body != null -> prepareMeeting(row, command)
                 else -> run {
                     open(row, null)
@@ -1395,9 +1403,46 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     }
 
     private fun prepareMeeting(row: AccountHeader, command: MeetingCommand) {
-        val original = body?.takeIf { !it.expired && it.check == MailCheck.OK && !it.firstPartOnly }?.text
+        val originalBody = body?.takeIf { !it.expired && it.check == MailCheck.OK && !it.firstPartOnly }
+        val original = originalBody?.text
         val now = clock()
         val zone = localZone()
+        val change = if (row == selected && original != null && !row.account.paused && row.header.key.belongsTo(row.account)) {
+            MeetingChangeParser.parse(row.header, original, now, zone)
+        } else null
+        if (change != null && originalBody != null) {
+            val match = MeetingChangeParser.match(change, pendingTasks())
+            val lead = if (change.kind == MeetingChangeKind.RESCHEDULE) {
+                command.lead ?: (match as? MeetingMatch.Unique)?.inferredLeadMinutes ?: 15
+            } else null
+            val newDue = if (change.kind == MeetingChangeKind.RESCHEDULE && change.newStart != null && lead != null) {
+                change.newStart - lead * 60_000L
+            } else null
+            if (newDue != null && newDue <= now) {
+                message = "新会议的提前提醒时间已过，请缩短提前量或手动核对。"
+                return
+            }
+            tool = NimPlan.Meeting
+            meeting = null
+            meetingGuard = null
+            meetingChange = PendingMeetingChange(
+                row = row,
+                original = originalBody,
+                openedAt = now,
+                zone = zone,
+                change = change,
+                match = match,
+                selectedTask = (match as? MeetingMatch.Unique)?.task,
+                leadMinutes = lead,
+                newDue = newDue
+            )
+            message = ""
+            return
+        }
+        if (command.mode != MeetingCommandMode.ADD) {
+            message = "这封邮件里没有明确的会议改期或取消信息，请核对原信。"
+            return
+        }
         val step = if (row == selected && original != null && !row.account.paused && row.header.key.belongsTo(row.account))
             MailMeetings().preview(row.header, original, now, zone) else null
         val start = step?.start
@@ -1420,6 +1465,92 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         meeting = PhoneAction.Draft(step, "日历", detail)
         message = detail + "，预计一小时。" + if (lead == null) "" else
             "\n提前 ${lead} 分钟，${date(due)} 提醒。请在日历里保存，回来后确认提醒。"
+    }
+
+    fun chooseMeetingCandidate(task: io.sunaro.app.core.letters.AgentTaskState) {
+        val current = meetingChange ?: return
+        if (busy || current.applied) return
+        val match = current.match as? MeetingMatch.Ambiguous ?: return
+        if (task !in match.candidates) return
+        val lead = if (current.change.kind == MeetingChangeKind.RESCHEDULE) {
+            current.change.oldStart?.let { old ->
+                ((old - task.scheduled) / 60_000L).toInt().takeIf { it in 1..1440 }
+            } ?: current.leadMinutes ?: 15
+        } else null
+        val newDue = if (current.change.kind == MeetingChangeKind.RESCHEDULE && current.change.newStart != null && lead != null) {
+            current.change.newStart - lead * 60_000L
+        } else null
+        meetingChange = current.copy(
+            selectedTask = task,
+            leadMinutes = lead,
+            newDue = newDue,
+            status = ""
+        )
+    }
+
+    fun dismissMeetingChange() {
+        if (busy || meetingChange == null) return
+        meetingChange = null
+        message = "已忽略本次会议变更，原提醒未修改。"
+    }
+
+    fun applyMeetingChange(
+        expected: PendingMeetingChange,
+        commit: suspend (PendingMeetingChange) -> Boolean
+    ) {
+        if (busy || meetingChange !== expected || expected.applied || expected.selectedTask == null) return
+        run {
+            stage = "核对原信"
+            val now = clock()
+            if (!captureAllowed() || expected.expired(now) || localZone() != expected.zone) {
+                meetingChange = null
+                body = null
+                message = if (!captureAllowed()) "Nim 已暂停，未修改提醒。" else "会议变更核对已过期，未修改提醒。"
+                return@run
+            }
+            val directory = accounts.directory(retry = true)
+            ensureActiveJob()
+            if (meetingChange !== expected) return@run
+            if (directory.accounts.none { it == expected.row.account }) {
+                meetingChange = null
+                body = null
+                message = "原信或邮箱状态已变化，未修改提醒。"
+                return@run
+            }
+            val fresh = accounts.body(expected.row.account, expected.row.header)
+            ensureActiveJob()
+            if (meetingChange !== expected) return@run
+            if (fresh == null || fresh.check == MailCheck.NETWORK || fresh.check == MailCheck.TLS) {
+                meetingChange = expected.copy(status = "暂时无法核对原信，请稍后重试。")
+                return@run
+            }
+            if (fresh.expired || fresh.check != MailCheck.OK || fresh.firstPartOnly ||
+                fresh.text != expected.original.text || !captureAllowed() ||
+                expected.expired(clock()) || localZone() != expected.zone ||
+                accounts.directory().accounts.none { it == expected.row.account }
+            ) {
+                meetingChange = null
+                body = null
+                message = "原信或邮箱状态已变化，未修改提醒。"
+                return@run
+            }
+            stage = "更新提醒"
+            val ok = commit(expected)
+            ensureActiveJob()
+            if (meetingChange !== expected) return@run
+            meetingChange = if (ok) {
+                expected.copy(
+                    applied = true,
+                    status = if (expected.change.kind == MeetingChangeKind.CANCEL) {
+                        "已取消原提醒，请同时在系统日历中删除原日程。"
+                    } else {
+                        "已按新时间更新原提醒（未重复创建）。"
+                    }
+                )
+            } else {
+                expected.copy(status = "原提醒状态已变化，未更新。请重新查看待办。")
+            }
+        }
     }
 
     /** Recheck the calendar handoff against the current account, pause state and source version. */
@@ -1484,6 +1615,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         captureReceipt = null
         pendingSlot = null
         meeting = null
+        meetingChange = null
         meetingGuard = null
         selected = null
         body = null
@@ -1674,6 +1806,9 @@ internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.let
             }, label = "question") { NimBubble(it, it != "有新邮件", shape) }
             if (draft == null || chat.busy || chat.incomplete) NimStatus(chat, shape)
             chat.meeting?.let { MeetingLink(chat, it, service, calendar) }
+            chat.meetingChange?.let { change ->
+                MeetingChangeCard(chat, change, service, shape)
+            }
             val receipt = chat.captureReceipt
             if (chat.tool == NimPlan.Agenda || receipt == CaptureReceipt.Checklist)
                 OutlinedButton(agenda) { Text("处理待办") }
@@ -1775,6 +1910,133 @@ private fun manageLabel(chat: ConnectorChat): String =
     if (chat.summary.startsWith("还没有") || chat.message.startsWith("还没有") ||
         chat.message.contains("未绑定") || chat.handoffReceipt?.status?.contains("未绑定") == true) "连接邮箱"
     else "邮箱与草稿"
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MeetingChangeCard(
+    chat: ConnectorChat,
+    pending: PendingMeetingChange,
+    service: io.sunaro.app.core.letters.LetterBox,
+    shape: Int
+) {
+    val context = LocalContext.current
+    val fmt = remember(pending.zone) {
+        java.time.format.DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm")
+    }
+    fun formatTime(at: Long) = java.time.Instant.ofEpochMilli(at).atZone(pending.zone).format(fmt)
+    val change = pending.change
+    val isReschedule = change.kind == MeetingChangeKind.RESCHEDULE
+    val text = buildString {
+        append(if (isReschedule) "会议改期 · ${change.title}" else "会议取消 · ${change.title}")
+        pending.selectedTask?.let { task ->
+            val oldAt = task.scheduled.takeIf { it > 0L } ?: task.due
+            if (oldAt > 0L) append("\n原提醒：${formatTime(oldAt)}")
+        }
+        change.oldStart?.let { append("\n原会议：${formatTime(it)}") }
+        change.newStart?.let { append("\n新会议：${formatTime(it)}") }
+        if (isReschedule && pending.newDue != null) {
+            append("\n新提醒：${formatTime(pending.newDue)}（提前 ${pending.leadMinutes ?: 15} 分钟）")
+        }
+        when {
+            pending.status.isNotEmpty() -> append("\n${pending.status}")
+            pending.match is MeetingMatch.None -> append("\n未找到匹配的已有本机提醒。")
+            pending.match is MeetingMatch.Ambiguous && pending.selectedTask == null ->
+                append("\n找到 ${pending.match.candidates.size} 条同名提醒，请先选择要${if (isReschedule) "更新" else "取消"}哪一条：")
+        }
+    }
+    NimBubble(text, false, shape)
+    val match = pending.match
+    if (match is MeetingMatch.Ambiguous && pending.selectedTask == null && !pending.applied) {
+        Column(
+            Modifier.fillMaxWidth().padding(start = 44.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            match.candidates.forEach { candidate ->
+                val whenAt = candidate.scheduled.takeIf { it > 0L } ?: candidate.due
+                val label = if (whenAt > 0L) "${formatTime(whenAt)} · ${candidate.goal}" else candidate.goal
+                OutlinedButton(
+                    onClick = { chat.chooseMeetingCandidate(candidate) },
+                    enabled = !chat.busy
+                ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            TextButton({ chat.dismissMeetingChange() }, enabled = !chat.busy) { Text("忽略变更") }
+        }
+        return
+    }
+    FlowRow(
+        Modifier.fillMaxWidth().padding(start = 44.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        val selected = pending.selectedTask
+        if (selected != null && !pending.applied) {
+            Button(
+                onClick = {
+                    chat.applyMeetingChange(pending) { approved ->
+                        val target = approved.selectedTask ?: return@applyMeetingChange false
+                        if (isReschedule) {
+                            val due = approved.newDue ?: return@applyMeetingChange false
+                            service.tasks.rescheduleMeetingReminder(target, due)
+                        } else {
+                            service.tasks.cancelMeetingReminder(target)
+                        }
+                    }
+                },
+                enabled = !chat.busy
+            ) {
+                Text(if (isReschedule) "确认更新原提醒" else "确认取消原提醒")
+            }
+            if (isReschedule && change.newStart != null) {
+                OutlinedButton(
+                    onClick = {
+                        val step = io.sunaro.app.core.letters.AppStep(
+                            io.sunaro.app.core.letters.NimTool.CALENDAR,
+                            "",
+                            change.title,
+                            change.newStart
+                        )
+                        if (step.valid()) {
+                            val draft = PhoneAction.Draft(step, "日历", step.text)
+                            chat.armExternalHandoff(draft)
+                            try {
+                                context.startActivity(draft.intent())
+                            } catch (_: RuntimeException) {
+                                chat.disarmHandoff()
+                            }
+                        }
+                    },
+                    enabled = !chat.busy
+                ) { Text("核对新日历草稿") }
+            }
+            TextButton({ chat.dismissMeetingChange() }, enabled = !chat.busy) {
+                Text(if (isReschedule) "保留原提醒" else "忽略变更")
+            }
+        } else if (match is MeetingMatch.None && !pending.applied) {
+            if (isReschedule && change.newStart != null) {
+                OutlinedButton(
+                    onClick = {
+                        val step = io.sunaro.app.core.letters.AppStep(
+                            io.sunaro.app.core.letters.NimTool.CALENDAR,
+                            "",
+                            change.title,
+                            change.newStart
+                        )
+                        if (step.valid()) {
+                            val draft = PhoneAction.Draft(step, "日历", step.text)
+                            chat.armExternalHandoff(draft)
+                            try {
+                                context.startActivity(draft.intent())
+                            } catch (_: RuntimeException) {
+                                chat.disarmHandoff()
+                            }
+                        }
+                    },
+                    enabled = !chat.busy
+                ) { Text("在日历中核对新时间") }
+            }
+            TextButton({ chat.dismissMeetingChange() }, enabled = !chat.busy) { Text("关闭") }
+        }
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
