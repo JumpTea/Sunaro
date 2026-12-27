@@ -58,8 +58,24 @@ internal fun CaptureSheet(chat: ConnectorChat, review: CaptureReview, notes: Not
                 tap()
                 keyboard?.hide()
                 chat.saveCapture(review, draft) { approved ->
-                    if (approved.checklist) CaptureReceipt.Checklist.takeIf { board.saveChecklistLines(approved.lines) }
-                    else board.saveLocalNote { notes.importReviewed(approved.title, approved.text) }?.let(CaptureReceipt::Note)
+                    when {
+                        approved.checklist ->
+                            if (board.saveChecklistLines(approved.lines)) CaptureCommit.Saved(CaptureReceipt.Checklist)
+                            else CaptureCommit.Failed
+                        review.agenda != null ->
+                            when (val saved = board.saveAgendaNote(review.agenda.stamps) {
+                                notes.importReviewed(approved.title, approved.text)
+                            }) {
+                                is TaskBoard.AgendaNoteSave.Saved -> CaptureCommit.Saved(CaptureReceipt.Note(saved.id))
+                                TaskBoard.AgendaNoteSave.Stale -> CaptureCommit.StaleAgenda
+                                TaskBoard.AgendaNoteSave.Paused -> CaptureCommit.Paused
+                                TaskBoard.AgendaNoteSave.Failed -> CaptureCommit.Failed
+                            }
+                        else ->
+                            board.saveLocalNote { notes.importReviewed(approved.title, approved.text) }
+                                ?.let { CaptureCommit.Saved(CaptureReceipt.Note(it)) }
+                                ?: CaptureCommit.Failed
+                    }
                 }
             }, enabled = !busy && problem == null, colors = ButtonDefaults.buttonColors(
                 containerColor = materials.ink, contentColor = materials.onInk)) {
@@ -72,6 +88,13 @@ internal fun CaptureSheet(chat: ConnectorChat, review: CaptureReview, notes: Not
             }
         }
     }) {
+        review.agenda?.let { snap ->
+            Text(
+                "来自当前未完成待办（共 ${snap.itemCount} 项），保存前会自动核对勾选状态。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurface
+            )
+        }
         review.row?.let { source ->
             val index = chat.rows.indexOf(source) + 1
             val sender = source.header.from.ifBlank { "未知发件人" }

@@ -155,6 +155,71 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         shot("unknown")
     }
 
+    private fun agendaNote() {
+        val core = (activity.application as io.sunaro.app.core.CoreHost).core
+        val notes = core.notes
+        val state = core.letters.state
+        val board = core.letters.tasks
+        val initial = notes.index.value
+        val open = notes.activeDoc.value
+        check(state.value.tasks.isEmpty() && !state.value.paused)
+
+        say("查看最近邮件")
+        sendInput("把第二封邮件里的待办整理成清单")
+        node("保存清单")
+        tap("保存清单")
+        waitFor("checklist saved") { chat.capture == null && !chat.busy && state.value.tasks.size == 1 }
+
+        // Open agenda sheet and check off the first item.
+        tap("处理待办")
+        node("核对文案，保留原链接")
+        tap("核对文案，保留原链接")
+        waitFor("first item checked") { state.value.tasks.singleOrNull()?.checked == setOf(0) }
+        shot("agenda-checked")
+        tap(activity.getString(R.string.action_close))
+        automation.waitForIdle(250, 4000)
+
+        // Capture remaining pending item into a note.
+        sendInput("把没完成的事存成笔记")
+        node("保存笔记")
+        val preview = checkNotNull(chat.capture)
+        check(preview.agenda?.itemCount == 1)
+        check(preview.initial.text.contains("确认排期"))
+        check(!preview.initial.text.contains("核对文案，保留原链接"))
+        shot("agenda-preview")
+
+        tap("保存笔记")
+        waitFor("agenda note saved") { !chat.busy && chat.capture == null && notes.index.value.notes.size == initial.notes.size + 1 }
+        val note = notes.index.value.notes.single { meta -> initial.notes.none { it.id == meta.id } }
+        check(notes.previewNote(note.id)?.content?.contains("确认排期") == true)
+        check(notes.activeDoc.value == open)
+
+        // Same-title decoy note must not hijack the receipt link.
+        check(notes.importDraft(note.title, "另一篇同名笔记"))
+        check(notes.activeDoc.value == open)
+        tap("查看笔记")
+        waitFor("exact agenda note opened") {
+            notes.activeDoc.value.id == note.id && nodes().any { it.isEditable && it.text?.toString()?.contains("确认排期") == true }
+        }
+        shot("agenda-open")
+        lab.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        node("语音输入")
+
+        // Completing the last remaining item during preview must refuse saving stale content.
+        val countBeforeStale = notes.index.value.notes.size
+        sendInput("把没完成的事存成笔记")
+        node("保存笔记")
+        val currentTask = state.value.tasks.single()
+        check(kotlinx.coroutines.runBlocking { board.act(currentTask, io.sunaro.app.core.letters.ErrandAction.Toggle(1)) })
+        waitFor("all checked") { state.value.tasks.singleOrNull()?.handled == true }
+        tap("保存笔记")
+        waitFor("stale agenda rejected") { !chat.busy && chat.capture == null }
+        check(notes.index.value.notes.size == countBeforeStale)
+        node("待办已全部完成或已清空，未保存过期笔记。")
+        shot("agenda-stale")
+        check(sent.isEmpty())
+    }
+
     private fun capture(home: Boolean) {
         val core = (activity.application as io.sunaro.app.core.CoreHost).core
         val notes = core.notes
@@ -596,6 +661,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         try {
             when (mode) {
                 "initiative" -> initiative()
+                "agendaNote" -> agendaNote()
                 "homeNote", "capture" -> capture(mode == "homeNote")
                 "meeting" -> meeting()
                 "followups" -> followups()

@@ -100,7 +100,35 @@ class TaskRecoveryTest {
         val board = board()
         assertNull(board.saveLocalNote { error("paused") })
         assertFalse(board.saveChecklistLines(listOf("带资料")))
+        assertEquals(TaskBoard.AgendaNoteSave.Paused, board.saveAgendaNote(emptyList()) { error("paused") })
         assertTrue(mail.tasks.isEmpty() && mail.messages.isEmpty())
+    }
+
+    @Test fun agendaNoteChecksStampsBeforeWritingAndRejectsStaleChanges() = runBlocking {
+        val board = board()
+        assertTrue(board.saveChecklistLines(listOf("核对文案", "确认排期")))
+        val savedTask = mail.tasks.single()
+        val stamps = AgendaSnapshot.stampsOf(mail.tasks)
+        assertTrue(stamps.isNotEmpty())
+        val writes = mutableListOf<String>()
+        val ok = board.saveAgendaNote(stamps) {
+            writes += "agenda"
+            "note-1"
+        }
+        assertEquals(TaskBoard.AgendaNoteSave.Saved("note-1"), ok)
+        assertEquals(listOf("agenda"), writes)
+
+        // Toggle one item -> previous stamps are now stale and must not write.
+        assertTrue(board.act(savedTask, ErrandAction.Toggle(0)))
+        val stale = board.saveAgendaNote(stamps) {
+            writes += "stale"
+            "note-2"
+        }
+        assertEquals(TaskBoard.AgendaNoteSave.Stale, stale)
+        assertEquals(listOf("agenda"), writes)
+
+        // Empty stamps are always stale.
+        assertEquals(TaskBoard.AgendaNoteSave.Stale, board.saveAgendaNote(emptyList()) { error("empty") })
     }
 
     @Test fun reviewedScreenshotTextBecomesOneLocalChecklistAcrossRestart() = runBlocking {

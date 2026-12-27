@@ -4,6 +4,7 @@ package io.sunaro.app.ui.letters
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.sunaro.app.core.letters.AgendaSnapshot
 import io.sunaro.app.core.mail.AccountHeader
 import io.sunaro.app.core.mail.CaptureDraft
 import io.sunaro.app.core.mail.MailAccounts
@@ -17,14 +18,23 @@ internal sealed interface CaptureReceipt {
     data object Checklist : CaptureReceipt
 }
 
+internal sealed interface CaptureCommit {
+    class Saved(val receipt: CaptureReceipt) : CaptureCommit
+    data object StaleAgenda : CaptureCommit
+    data object Paused : CaptureCommit
+    data object Failed : CaptureCommit
+}
+
 /** Held only while the editor is on screen. The source stays separate from the editable copy. */
 internal class CaptureReview(
     val initial: CaptureDraft,
     val row: AccountHeader? = null,
     val original: MailBody? = null,
-    val openedAt: Long = 0L
+    val openedAt: Long = 0L,
+    val agenda: AgendaSnapshot? = null,
+    initialError: String = ""
 ) {
-    var error by mutableStateOf("")
+    var error by mutableStateOf(initialError)
     var writing by mutableStateOf(false)
     fun expired(now: Long) = row != null && (now < openedAt || now - openedAt !in 0 until 900_000L)
 

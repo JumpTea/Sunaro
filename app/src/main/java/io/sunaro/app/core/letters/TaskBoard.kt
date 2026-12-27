@@ -151,6 +151,28 @@ internal class TaskBoard(
         lock.withLock { if (load().paused) null else write() }
     }
 
+    internal sealed interface AgendaNoteSave {
+        data class Saved(val id: String) : AgendaNoteSave
+        data object Stale : AgendaNoteSave
+        data object Paused : AgendaNoteSave
+        data object Failed : AgendaNoteSave
+    }
+
+    /** Commit only when the pending agenda stamps still match the encrypted mailbox state. */
+    suspend fun saveAgendaNote(
+        stamps: List<AgendaTaskStamp>,
+        write: () -> String?
+    ): AgendaNoteSave = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            when {
+                box.paused -> AgendaNoteSave.Paused
+                stamps.isEmpty() || AgendaSnapshot.stampsOf(box.tasks) != stamps -> AgendaNoteSave.Stale
+                else -> write()?.let(AgendaNoteSave::Saved) ?: AgendaNoteSave.Failed
+            }
+        }
+    }
+
     private suspend fun createTask(task: AgentTaskState, offer: ResearchOffer?, receipt: Boolean,
         follow: Boolean = false, meeting: PendingMeeting? = null): Boolean = lock.withLock {
         restoreLocked()

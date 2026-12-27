@@ -147,7 +147,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     val context = LocalContext.current
     val service = vm.core.letters
     val box by service.state.collectAsStateWithLifecycle()
-    SideEffect { connector.captureAllowed = { !service.state.value.paused } }
+    SideEffect {
+        connector.captureAllowed = { !service.state.value.paused }
+        connector.pendingTasks = { service.state.value.tasks }
+    }
     connector.capture?.let { review ->
         if (box.paused) LaunchedEffect(review, connector.busy) { connector.cancelCapture(review) }
         else CaptureSheet(connector, review, vm.core.notes, service.tasks, full = box.tasks.size >= 24)

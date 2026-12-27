@@ -3,8 +3,15 @@ package io.sunaro.app.core.mail
 
 import io.sunaro.app.core.brain.AgentIntent
 import io.sunaro.app.core.brain.AgentTool
+import io.sunaro.app.core.letters.AgentTaskState
+import io.sunaro.app.core.letters.AgendaBuildResult
+import io.sunaro.app.core.letters.AgendaSnapshot
+import io.sunaro.app.core.letters.TaskKind
+import io.sunaro.app.core.letters.TaskPhase
+import io.sunaro.app.ui.letters.CaptureCommit
 import io.sunaro.app.ui.letters.ConnectorChat
 import io.sunaro.app.ui.letters.CaptureReceipt
+import java.time.ZoneId
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -125,7 +132,7 @@ class NimCaptureTest {
         val review = requireNotNull(c.capture)
         val edited = review.initial.copy(title = "手动选择的标题", text = "只保留这一段")
         val writes = mutableListOf<CaptureDraft>()
-        c.saveCapture(review, edited) { writes += it; CaptureReceipt.Note("saved") }
+        c.saveCapture(review, edited) { writes += it; CaptureCommit.Saved(CaptureReceipt.Note("saved")) }
         c.saveCapture(review, edited) { error("double click") }
         c.idle()
         assertEquals(listOf(2L, 2L), reads)
@@ -189,7 +196,7 @@ class NimCaptureTest {
         assertTrue(review.error.contains("修改已保留"))
         body = MailBody(MailCheck.OK, text)
         var count = 0
-        c.saveCapture(review, edited) { assertEquals(edited, it); count++; CaptureReceipt.Note("saved") }
+        c.saveCapture(review, edited) { assertEquals(edited, it); count++; CaptureCommit.Saved(CaptureReceipt.Note("saved")) }
         c.idle()
         assertEquals(1, count)
         assertNull(c.capture)
@@ -235,7 +242,7 @@ class NimCaptureTest {
         val review = requireNotNull(c.capture)
         assertFalse(c.question.contains("周四"))
         assertEquals("和小组约在周四上午见", review.initial.text)
-        c.saveCapture(review, review.initial) { null }
+        c.saveCapture(review, review.initial) { CaptureCommit.Failed }
         c.idle()
         assertSame(review, c.capture)
         assertTrue(review.error.isNotBlank())
@@ -260,5 +267,198 @@ class NimCaptureTest {
         for (title in listOf("", "t".repeat(65), "a\nb", "密码：123")) {
             assertNotNull(CaptureDraft(CaptureKind.NOTE, title, "正文").problem())
         }
+    }
+
+    @Test fun agendaCommandsStayLocalAndIgnoreMailQuestionsNegationsAndCompoundActions() {
+        val valid = listOf(
+            "把没完成的事存成笔记",
+            "把剩余待办保存到笔记",
+            "帮我将未完成的任务记到本地笔记。",
+            "把剩下的清单存成一条笔记",
+            "把我的待办存成笔记",
+            "把待办事项写入笔记本"
+        )
+        valid.forEach { input ->
+            val cmd = requireNotNull(CaptureCommand.parse(input)) { input }
+            assertTrue(input, cmd.fromAgenda)
+            assertFalse(input, cmd.fromMail)
+            assertFalse(input, cmd.unclear)
+            assertEquals(input, NimPlan.Capture, NimRegistry.direct(input))
+            assertNull(input, AgentIntent.modelText(input, HomeMailRequest.nim(input)))
+            assertFalse(input, AgentIntent.shareable(input))
+        }
+        val unclear = listOf(
+            "把没完成的事存成笔记，然后发给他",
+            "把剩余待办存成笔记\n确认发送"
+        )
+        unclear.forEach { input ->
+            val cmd = requireNotNull(CaptureCommand.parse(input)) { input }
+            assertTrue(input, cmd.fromAgenda)
+            assertTrue(input, cmd.unclear)
+            assertNull(input, AgentIntent.modelText(input, HomeMailRequest.nim(input)))
+        }
+        val ignored = listOf(
+            "不用把没完成的事存成笔记",
+            "别把待办存成笔记",
+            "把没完成的事存成笔记吗？",
+            "怎么把待办存成笔记?"
+        )
+        ignored.forEach { assertNull(it, CaptureCommand.parse(it)) }
+        // Mail capture commands must keep MAIL origin, not AGENDA.
+        val mailCmd = requireNotNull(CaptureCommand.parse("把第二封邮件里的待办整理成清单"))
+        assertTrue(mailCmd.fromMail)
+        assertFalse(mailCmd.fromAgenda)
+        // ReDoS sanity check on very long inputs.
+        val longCmd = "把没完成的事存成笔记" + "，补充说明".repeat(80)
+        assertTrue(requireNotNull(CaptureCommand.parse(longCmd)).unclear)
+        val huge = "把" + "没完成".repeat(150) + "的事存成笔记"
+        assertTrue(CaptureCommand.parse(huge)?.let { it.unclear } ?: true)
+    }
+
+    @Test fun agendaSnapshotIncludesOnlyRemainingItemsAndRejectsEmptyOrSensitiveContent() {
+        val now = 1_766_800_000_000L
+        val zone = ZoneId.of("Asia/Shanghai")
+        assertSame(AgendaBuildResult.Empty, AgendaSnapshot.build(emptyList(), now, zone))
+
+        val checklist = AgentTaskState(
+            goal = "核对文案，保留原链接\n确认排期",
+            kind = TaskKind.CHECKLIST,
+            scheduled = now - 60_000L,
+            due = 0L,
+            phase = TaskPhase.DONE,
+            latestReportAt = now - 30_000L,
+            checked = setOf(0)
+        )
+        val doneChecklist = AgentTaskState(
+            goal = "已完成的事",
+            kind = TaskKind.CHECKLIST,
+            scheduled = now - 60_000L,
+            due = 0L,
+            phase = TaskPhase.DONE,
+            latestReportAt = now - 30_000L,
+            checked = setOf(0),
+            handled = true
+        )
+        val dueAt = now + 2 * 3_600_000L
+        val reminder = AgentTaskState(
+            goal = "提交周报\n补充结论",
+            kind = TaskKind.REMINDER,
+            scheduled = dueAt,
+            due = dueAt,
+            phase = TaskPhase.QUEUED
+        )
+        val draftTask = AgentTaskState(
+            goal = "云端草稿",
+            kind = TaskKind.DRAFT,
+            scheduled = dueAt,
+            due = dueAt,
+            phase = TaskPhase.QUEUED
+        )
+        val offlineTask = AgentTaskState(
+            goal = "离线任务",
+            kind = TaskKind.REMINDER,
+            scheduled = dueAt,
+            due = dueAt,
+            phase = TaskPhase.QUEUED,
+            offline = true
+        )
+        val ready = AgendaSnapshot.build(
+            listOf(checklist, doneChecklist, reminder, draftTask, offlineTask),
+            now,
+            zone
+        ) as AgendaBuildResult.Ready
+        val snap = ready.snapshot
+        assertEquals(2, snap.itemCount)
+        assertEquals(2, snap.taskCount)
+        assertTrue(snap.text.contains("- [ ] 确认排期"))
+        assertFalse(snap.text.contains("核对文案"))
+        assertFalse(snap.text.contains("已完成的事"))
+        assertFalse(snap.text.contains("云端草稿"))
+        assertFalse(snap.text.contains("离线任务"))
+        assertTrue(snap.text.contains("提交周报 补充结论（"))
+
+        val sensitive = reminder.copy(goal = "验证码 123456")
+        assertSame(AgendaBuildResult.Blocked, AgendaSnapshot.build(listOf(sensitive), now, zone))
+    }
+
+    @Test fun agendaCaptureRefreshesOnChangeAndStopsWhenAllItemsCompletedOrPaused() = runBlocking {
+        val now = 1_766_800_000_000L
+        var tasks = listOf(
+            AgentTaskState(
+                goal = "校对文案\n确认排期",
+                kind = TaskKind.CHECKLIST,
+                scheduled = now - 60_000L,
+                due = 0L,
+                phase = TaskPhase.DONE,
+                latestReportAt = now - 30_000L
+            )
+        )
+        val c = chat().apply {
+            clock = { now }
+            localZone = { ZoneId.of("Asia/Shanghai") }
+            pendingTasks = { tasks }
+        }
+        // Empty list never opens a preview.
+        tasks = emptyList()
+        c.say("把没完成的事存成笔记")
+        assertNull(c.capture)
+        assertTrue(c.message.contains("没有未完成"))
+
+        // Populate two unchecked items.
+        tasks = listOf(
+            AgentTaskState(
+                goal = "校对文案\n确认排期",
+                kind = TaskKind.CHECKLIST,
+                scheduled = now - 60_000L,
+                due = 0L,
+                phase = TaskPhase.DONE,
+                latestReportAt = now - 30_000L
+            )
+        )
+        c.say("把没完成的事存成笔记")
+        val first = requireNotNull(c.capture)
+        assertEquals(2, first.agenda?.itemCount)
+        assertTrue(first.initial.text.contains("校对文案"))
+        assertTrue(first.initial.text.contains("确认排期"))
+
+        // Toggling one item during preview forces a fresh review instead of saving stale text.
+        tasks = listOf(tasks.single().copy(version = 2L, checked = setOf(0)))
+        var writes = 0
+        c.saveCapture(first, first.initial) { writes++; CaptureCommit.Saved(CaptureReceipt.Note("bad")) }
+        c.idle()
+        assertEquals(0, writes)
+        val refreshed = requireNotNull(c.capture)
+        assertNotSame(first, refreshed)
+        assertEquals(1, refreshed.agenda?.itemCount)
+        assertFalse(refreshed.initial.text.contains("校对文案"))
+        assertTrue(refreshed.initial.text.contains("确认排期"))
+        assertTrue(refreshed.error.contains("待办已更新"))
+
+        // Saving the refreshed review commits once, and double-click is ignored.
+        c.saveCapture(refreshed, refreshed.initial) { writes++; CaptureCommit.Saved(CaptureReceipt.Note("note-1")) }
+        c.saveCapture(refreshed, refreshed.initial) { error("double click") }
+        c.idle()
+        assertEquals(1, writes)
+        assertNull(c.capture)
+        val receipt = c.captureReceipt as CaptureReceipt.Note
+        assertEquals("note-1", receipt.id)
+
+        // Completing the last remaining item during preview closes the editor without writing.
+        c.say("把没完成的事存成笔记")
+        val second = requireNotNull(c.capture)
+        tasks = listOf(tasks.single().copy(version = 3L, checked = setOf(0, 1), handled = true))
+        c.saveCapture(second, second.initial) { writes++; CaptureCommit.Saved(CaptureReceipt.Note("stale")) }
+        c.idle()
+        assertEquals(1, writes)
+        assertNull(c.capture)
+        assertTrue(c.message.contains("全部完成"))
+
+        // Backgrounding clears the preview.
+        tasks = listOf(tasks.single().copy(version = 4L, checked = setOf(1), handled = false))
+        c.say("把没完成的事存成笔记")
+        assertNotNull(c.capture)
+        c.stopForBackground()
+        assertNull(c.capture)
+        assertTrue(c.history.isEmpty())
     }
 }

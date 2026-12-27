@@ -219,6 +219,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     var capture by mutableStateOf<CaptureReview?>(null)
         private set
     var captureAllowed: () -> Boolean = { true }
+    var pendingTasks: () -> List<io.sunaro.app.core.letters.AgentTaskState> = { emptyList() }
     var captureReceipt by mutableStateOf<CaptureReceipt?>(null)
         private set
     var manage by mutableStateOf(false)
@@ -1085,7 +1086,23 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         tool = NimPlan.Capture
         when {
             !captureAllowed() -> message = "Nim 已暂停，恢复后再试。"
-            command.unclear -> message = "请一次选择一种操作，比如“把这封邮件存为笔记”或“提取这封邮件里的待办”。"
+            command.unclear -> message = if (command.fromAgenda) {
+                "请一次选择一种操作，比如“把没完成的事存成笔记”。"
+            } else {
+                "请一次选择一种操作，比如“把这封邮件存为笔记”或“提取这封邮件里的待办”。"
+            }
+            command.fromAgenda -> when (val result = io.sunaro.app.core.letters.AgendaSnapshot.build(
+                pendingTasks(), clock(), localZone()
+            )) {
+                io.sunaro.app.core.letters.AgendaBuildResult.Empty ->
+                    message = "当前没有未完成的待办或提醒，未创建笔记。"
+                io.sunaro.app.core.letters.AgendaBuildResult.Blocked ->
+                    message = "待办包含敏感信息或内容过长，无法直接存入笔记。"
+                is io.sunaro.app.core.letters.AgendaBuildResult.Ready -> {
+                    val snap = result.snapshot
+                    capture = CaptureReview(CaptureDraft(CaptureKind.NOTE, snap.title, snap.text), agenda = snap)
+                }
+            }
             !command.fromMail -> {
                 command.inputProblem?.let {
                     message = it
@@ -1129,13 +1146,47 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         message = if (captureAllowed()) "已取消，没有保存。" else "Nim 已暂停，未保存。"
     }
 
-    fun saveCapture(review: CaptureReview, draft: CaptureDraft, write: suspend (CaptureDraft) -> CaptureReceipt?) {
+    private fun refreshAgendaReview() {
+        when (val result = io.sunaro.app.core.letters.AgendaSnapshot.build(pendingTasks(), clock(), localZone())) {
+            is io.sunaro.app.core.letters.AgendaBuildResult.Ready -> {
+                val fresh = result.snapshot
+                capture = CaptureReview(
+                    CaptureDraft(CaptureKind.NOTE, fresh.title, fresh.text),
+                    agenda = fresh,
+                    initialError = "待办已更新，请核对最新内容后再保存。"
+                )
+            }
+            io.sunaro.app.core.letters.AgendaBuildResult.Empty -> {
+                capture = null
+                message = "待办已全部完成或已清空，未保存过期笔记。"
+            }
+            io.sunaro.app.core.letters.AgendaBuildResult.Blocked -> {
+                capture = null
+                message = "待办已更新，但包含敏感信息或内容过长，未保存。"
+            }
+        }
+    }
+
+    fun saveCapture(review: CaptureReview, draft: CaptureDraft, write: suspend (CaptureDraft) -> CaptureCommit) {
         if (busy || capture !== review || draft.kind != review.initial.kind || draft.problem() != null) return
         review.error = ""
         run {
-            stage = if (review.row == null) "保存笔记" else "核对原信"
-            val source = if (captureAllowed() && !review.expired(clock())) review.checkSource(accounts)
-                else CaptureSource.INVALID
+            stage = when {
+                review.row != null -> "核对原信"
+                review.agenda != null -> "核对待办"
+                else -> "保存笔记"
+            }
+            if (!captureAllowed()) {
+                capture = null
+                if (review.row != null) body = null
+                message = "Nim 已暂停，未保存。"
+                return@run
+            }
+            if (review.agenda != null && !review.agenda.matches(pendingTasks())) {
+                refreshAgendaReview()
+                return@run
+            }
+            val source = if (!review.expired(clock())) review.checkSource(accounts) else CaptureSource.INVALID
             ensureActiveJob()
             if (capture !== review) return@run
             if (source == CaptureSource.INVALID || !captureAllowed() || review.expired(clock()) ||
@@ -1152,17 +1203,25 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             }
             stage = if (draft.checklist) "保存清单" else "保存笔记"
             review.writing = true
-            val written = try { write(draft) } finally { review.writing = false }
+            val result = try { write(draft) } finally { review.writing = false }
             ensureActiveJob()
             if (capture !== review) return@run
-            if (written == null) {
-                review.error = if (draft.checklist) "清单未保存，请检查是否重复或待办已满。"
-                    else "笔记未保存，请检查笔记本后重试。"
-                return@run
+            when (result) {
+                CaptureCommit.Paused -> {
+                    capture = null
+                    message = "Nim 已暂停，未保存。"
+                }
+                CaptureCommit.StaleAgenda -> refreshAgendaReview()
+                CaptureCommit.Failed -> {
+                    review.error = if (draft.checklist) "清单未保存，请检查是否重复或待办已满。"
+                        else "笔记未保存，请检查笔记本后重试。"
+                }
+                is CaptureCommit.Saved -> {
+                    capture = null
+                    captureReceipt = result.receipt
+                    message = if (draft.checklist) "已将 ${draft.lines.size} 件事存入待办清单。" else "已存入本机笔记本。"
+                }
             }
-            capture = null
-            captureReceipt = written
-            message = if (draft.checklist) "已将 ${draft.lines.size} 件事存入待办清单。" else "已存入本机笔记本。"
         }
     }
 
