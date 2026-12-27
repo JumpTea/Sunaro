@@ -11,6 +11,9 @@ import io.sunaro.app.core.evolution.MemoryStore
 import io.sunaro.app.core.letters.LocalInitiative
 import io.sunaro.app.core.letters.NimAgenda
 import io.sunaro.app.core.letters.NimErrand
+import io.sunaro.app.core.profile.ProfileRequestSnapshot
+import io.sunaro.app.core.profile.ProfileSurface
+import io.sunaro.app.core.profile.UserProfileBase
 import io.sunaro.app.core.session.SessionRepository
 import io.sunaro.app.core.session.SessionScope
 import io.sunaro.app.core.session.SessionTitleGenerator
@@ -77,7 +80,8 @@ class ConversationEngine internal constructor(
     private val whaleMemory: WhaleMemory? = null,
     private val identity: (account: Boolean, vision: Boolean) -> ModelIdentity = { _, _ -> ModelIdentity() },
     private val profileMemory: () -> String = { "" },
-    private val isStreamingEnabled: () -> Boolean = { false }
+    private val isStreamingEnabled: () -> Boolean = { false },
+    private val profileBase: () -> UserProfileBase = { UserProfileBase() }
 ) {
     private val activeCard = MutableStateFlow(
         initialCardId.takeIf { initialPersona == HomePersona.CARD && cards?.find(it) != null }.orEmpty()
@@ -452,7 +456,9 @@ class ConversationEngine internal constructor(
         )
 
         val liveCtx = if (temporary || dedicated) "" else liveContextBuilder?.buildContext(text).orEmpty()
-        val turns = buildPromptTurns(text, signature(), liveCtx, persona, history)
+        val profileSnap = profileSnapshotFor(persona, temporary)
+        fun profileStillValid() = profileSnap.block.isEmpty() || profileBase().generation == profileSnap.generation
+        val turns = buildPromptTurns(text, signature(), liveCtx, persona, history, profileSnap.block)
         val submitted = (history + userLine + assistantPlaceholder).window()
         _lines.value = submitted
         if (!current()) {
@@ -496,7 +502,7 @@ class ConversationEngine internal constructor(
                     completed = true
                 } else router.stream(BrainRequest(turns = turns, purpose = BrainPurpose.CHAT,
                     homeText = viaAccount, deepSeekOnly = persona == HomePersona.WHALE), onOfflineReply = { offlineReply = true }).collect { chunk ->
-                    if (!current()) return@collect
+                    if (!current() || !profileStillValid()) return@collect
                     when (chunk) {
                         is BrainChunk.Token -> {
                             acc.append(chunk.text)
@@ -553,8 +559,18 @@ class ConversationEngine internal constructor(
                     acc.append("连接出现波动：${t.message ?: "网络异常"}")
                 }
             } finally {
-                if (cancelled || !current()) {
-                    synchronized(this@ConversationEngine) { if (current()) _busy.value = false }
+                if (cancelled || !current() || !profileStillValid()) {
+                    val staleProfile = current() && !profileStillValid()
+                    if (staleProfile) {
+                        synchronized(this@ConversationEngine) {
+                            if (current()) {
+                                _lines.update { list -> list.filterNot { it.id == replyId } }
+                                _busy.value = false
+                            }
+                        }
+                    } else {
+                        synchronized(this@ConversationEngine) { if (current()) _busy.value = false }
+                    }
                     completion?.complete(null)
                 } else {
                     val rawFinal = acc.toString().ifBlank { "我在这里。" }
@@ -761,16 +777,35 @@ class ConversationEngine internal constructor(
         }
     }
 
+    private fun profileSnapshotFor(persona: HomePersona, temporary: Boolean): ProfileRequestSnapshot {
+        val profile = profileBase()
+        if (temporary) return ProfileRequestSnapshot(profile.generation, "")
+        val block = when (persona) {
+            HomePersona.DEFAULT -> profile.renderFor(ProfileSurface.HOME_DEFAULT)
+            HomePersona.WHALE -> profile.renderFor(ProfileSurface.WHALE)
+            HomePersona.CARD -> {
+                val selected = card
+                if (selected == null) "" else {
+                    val fingerprint = (selected.name + "\n" + selected.character).hashCode().toString(16)
+                    profile.renderFor(ProfileSurface.CHARACTER_CARD, selected.id, fingerprint)
+                }
+            }
+            HomePersona.NATIVE -> ""
+        }
+        return ProfileRequestSnapshot(profile.generation, block)
+    }
+
     private fun buildPromptTurns(
         latestUser: String,
         name: String,
         liveCtx: String,
         persona: HomePersona,
-        lines: List<ChatLine>
+        lines: List<ChatLine>,
+        profileBaseBlock: String = ""
     ): List<ChatTurn> {
         val systemContent = buildString {
             if (persona == HomePersona.CARD) {
-                append(requireNotNull(card).prompt(_activeSessionId.value.isTemporaryChat))
+                append(requireNotNull(card).prompt(_activeSessionId.value.isTemporaryChat, profileBaseBlock))
             } else append(persona.prompt())
             val memCtx = when {
                 _activeSessionId.value.isTemporaryChat -> ""
@@ -780,6 +815,9 @@ class ConversationEngine internal constructor(
             }
             if (memCtx.isNotBlank()) {
                 append("\n\n").append(memCtx)
+            }
+            if (persona != HomePersona.CARD && profileBaseBlock.isNotBlank() && !_activeSessionId.value.isTemporaryChat) {
+                append("\n\n").append(profileBaseBlock)
             }
             if (persona == HomePersona.DEFAULT && !_activeSessionId.value.isTemporaryChat) {
                 val note = profileMemory()

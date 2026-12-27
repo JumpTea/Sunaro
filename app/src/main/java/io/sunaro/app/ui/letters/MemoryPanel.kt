@@ -9,6 +9,8 @@ import androidx.compose.ui.res.stringResource
 import io.sunaro.app.R
 import io.sunaro.app.core.evolution.LongTermFact
 import io.sunaro.app.core.letters.*
+import io.sunaro.app.core.profile.ProfileSurface
+import io.sunaro.app.core.profile.UserProfileBase
 import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.panels.ToggleRow
 import io.sunaro.app.ui.theme.SunaroSpace
@@ -16,8 +18,18 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun MemoryPanel(service: LetterBox, actual: PartnerMemory, grant: LetterAccess,
-    target: LetterTarget?, facts: List<LongTermFact>, sharing: Boolean, settings: () -> Unit, close: () -> Unit) {
+internal fun MemoryPanel(
+    service: LetterBox,
+    actual: PartnerMemory,
+    grant: LetterAccess,
+    target: LetterTarget?,
+    facts: List<LongTermFact>,
+    sharing: Boolean,
+    settings: () -> Unit,
+    profileBase: UserProfileBase = UserProfileBase(),
+    onEditProfileBase: (() -> Unit)? = null,
+    close: () -> Unit
+) {
     val book = actual.takeIf { it.active(grant) } ?: PartnerMemory()
     val scope = rememberCoroutineScope()
     val tap = io.sunaro.app.ui.theme.rememberActionHaptic()
@@ -50,6 +62,11 @@ internal fun MemoryPanel(service: LetterBox, actual: PartnerMemory, grant: Lette
         }
     }
     SunaroSheet(stringResource(R.string.nim_memories), close, stableHeight = true) {
+        if (onEditProfileBase != null) {
+            ProfileBaseProvenanceCard(profileBase = profileBase, onEditProfileBase = onEditProfileBase)
+            HorizontalDivider()
+            Text("Nim 专属隔离记忆", style = MaterialTheme.typography.titleMedium)
+        }
         if (!grant.enabled || target == null || target.id != grant.destination || grant.cloudSince <= 0) {
             Text(stringResource(R.string.nim_memory_setup))
             Text(NimMemoryAudit.BOUNDARY_NOTE, style = MaterialTheme.typography.bodySmall,
@@ -201,6 +218,48 @@ internal fun MemoryPanel(service: LetterBox, actual: PartnerMemory, grant: Lette
             change { PartnerMemory(it.since, it.destination, enabled = false) }
         }) { Text(stringResource(R.string.setup_confirm)) } },
         dismissButton = { TextButton({ clearing = false }) { Text(stringResource(R.string.setup_cancel)) } })
+}
+
+@Composable
+private fun ProfileBaseProvenanceCard(profileBase: UserProfileBase, onEditProfileBase: () -> Unit) {
+    val activeForNim = profileBase.enabled && profileBase.hasContent() &&
+        profileBase.renderFor(ProfileSurface.NIM).isNotBlank()
+    val fields = profileBase.populatedFields()
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(
+            Modifier.padding(SunaroSpace.md),
+            verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
+        ) {
+            Text(
+                "全局用户画像底座（跨助手基础设定）",
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                when {
+                    !profileBase.enabled -> "当前未启用；仅在你主动开启后才会提供个人基础设定，不含对话或任务记忆。"
+                    !profileBase.hasContent() -> "已启用但尚未填写基础设定。"
+                    !activeForNim -> "已启用，但当前未向 Nim 共享。"
+                    else -> fields.joinToString(" · ") { (k, v) -> "$k：$v" }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (activeForNim && profileBase.activeSurfaceLabels().isNotEmpty()) {
+                Text(
+                    "共享范围：${profileBase.activeSurfaceLabels().joinToString("、")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            OutlinedButton(onClick = onEditProfileBase) {
+                Text("编辑 / 清空画像底座")
+            }
+        }
+    }
 }
 
 @Composable

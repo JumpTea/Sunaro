@@ -51,7 +51,11 @@ class JsonStore internal constructor(
     private fun protects(name: String) = historyCipher != null && (name.startsWith("session_") ||
         name.startsWith("avatar_") ||
         name == "letters.json" || name == "sessions_index.json" || name == "memory_profile.json" ||
-        name == "ai_display.json" || name == "native_profiles.json" || name == "character_cards.json" || name == "whale_memory.json" || name == "gallery_vision_index.json")
+        name == "ai_display.json" || name == "native_profiles.json" || name == "character_cards.json" ||
+        name == "whale_memory.json" || name == "gallery_vision_index.json" || name == "user_profile_base.json")
+
+    // New encrypted stores must never accept plaintext JSON migration (prevents tampering injection).
+    private fun forbidsLegacyPlaintext(name: String) = name == "user_profile_base.json"
 
     internal fun clearHistoryWarning() { _historyProblem.value = false }
 
@@ -107,7 +111,7 @@ class JsonStore internal constructor(
             val bytes = source.readBytes()
             val guarded = protects(file.name)
             // Pre-v1 stores contained JSON objects. Migrate only successfully decoded legacy records.
-            val legacy = guarded && bytes.firstOrNull { it > 32 } == '{'.code.toByte()
+            val legacy = guarded && !forbidsLegacyPlaintext(file.name) && bytes.firstOrNull { it > 32 } == '{'.code.toByte()
             val decoded = if (guarded && !legacy) historyCipher!!.open(file.name, bytes) else bytes
             CoreJson.decodeFromString(serializer, decoded.toString(Charsets.UTF_8)).also {
                 unreadable.remove(file.name)

@@ -2,6 +2,15 @@
 package io.sunaro.app.core.letters
 
 import io.sunaro.app.core.evolution.LongTermFact
+import io.sunaro.app.core.profile.ProfileSurface
+import io.sunaro.app.core.profile.UserProfileBase
+
+internal data class ProfileBaseAuditView(
+    val enabled: Boolean,
+    val activeForNim: Boolean,
+    val fields: List<Pair<String, String>>,
+    val activeSurfaceLabels: List<String>
+)
 
 internal data class MemoryAuditItem(
     val id: String,
@@ -24,7 +33,8 @@ internal data class MemoryAudit(
     val guidanceDraftOnly: Boolean,
     val items: List<MemoryAuditItem>,
     val pendingSuggestions: List<MemoryAuditItem>,
-    val boundaryNote: String
+    val boundaryNote: String,
+    val profileBase: ProfileBaseAuditView? = null
 )
 
 internal object NimMemoryAudit {
@@ -42,8 +52,17 @@ internal object NimMemoryAudit {
         facts: List<LongTermFact>,
         sharingAllowed: Boolean,
         workGuidance: WorkGuidance = WorkGuidance(),
-        context: String = ""
+        context: String = "",
+        profileBase: UserProfileBase = UserProfileBase()
     ): MemoryAudit {
+        val profileView = if (profileBase.enabled && profileBase.hasContent()) {
+            ProfileBaseAuditView(
+                enabled = true,
+                activeForNim = profileBase.renderFor(ProfileSurface.NIM).isNotBlank(),
+                fields = profileBase.populatedFields(),
+                activeSurfaceLabels = profileBase.activeSurfaceLabels()
+            )
+        } else null
         val eligibleFacts = if (sharingAllowed) facts.filter(PartnerMemory::eligible) else emptyList()
         if (!memory.active(grant)) {
             val draftText = workGuidance.text.takeIf { it.isNotBlank() && workGuidance.draft }
@@ -57,7 +76,8 @@ internal object NimMemoryAudit {
                 guidanceDraftOnly = draftText != null,
                 items = emptyList(),
                 pendingSuggestions = emptyList(),
-                boundaryNote = BOUNDARY_NOTE
+                boundaryNote = BOUNDARY_NOTE,
+                profileBase = profileView
             )
         }
         val selected = if (context.isNotBlank()) memory.select(context, eligibleFacts).toSet() else emptySet()
@@ -112,13 +132,29 @@ internal object NimMemoryAudit {
             guidanceDraftOnly = false,
             items = ownItems + sharedItems,
             pendingSuggestions = pending,
-            boundaryNote = BOUNDARY_NOTE
+            boundaryNote = BOUNDARY_NOTE,
+            profileBase = profileView
         )
     }
 
     fun formatExplanation(audit: MemoryAudit): String {
+        val basePrefix = audit.profileBase?.takeIf { it.enabled && it.fields.isNotEmpty() }?.let { view ->
+            buildString {
+                append("全局用户画像底座（仅个人基础设定 · 仅由你手动维护，不含对话或任务记忆）")
+                if (!view.activeForNim) {
+                    append("\n• 当前未向 Nim 共享")
+                }
+                view.fields.forEach { (label, value) ->
+                    append("\n• $label：$value")
+                }
+                if (view.activeSurfaceLabels.isNotEmpty()) {
+                    append("\n共享范围：${view.activeSurfaceLabels.joinToString("、")}")
+                }
+                append("\n\nNim 专属隔离记忆\n")
+            }
+        }.orEmpty()
         if (!audit.active) {
-            return buildString {
+            return basePrefix + buildString {
                 append("Nim 专属长期记忆尚未启用（需在设置中授权模型）。")
                 if (audit.guidanceDraftOnly && audit.guidanceText != null) {
                     append("\n• 本地草稿指令：${audit.guidanceText}（尚未授权发送）")
@@ -127,11 +163,11 @@ internal object NimMemoryAudit {
             }
         }
         if (!audit.enabled) {
-            return "Nim 长期记忆已暂停使用（已存 ${audit.items.size} 条，当前不参与回复）。\n" +
+            return basePrefix + "Nim 长期记忆已暂停使用（已存 ${audit.items.size} 条，当前不参与回复）。\n" +
                 "${audit.boundaryNote}\n你可以说「管理记忆」重新开启、修改或忘记。"
         }
         if (audit.items.isEmpty() && audit.guidanceText == null && audit.pendingSuggestions.isEmpty()) {
-            return "Nim 当前还没有保存长期记忆。\n${audit.boundaryNote}\n" +
+            return basePrefix + "Nim 当前还没有保存长期记忆。\n${audit.boundaryNote}\n" +
                 "你可以说「管理记忆」手动添加，或开启自动学习偏好。"
         }
         val sharingTag = when {
@@ -139,7 +175,7 @@ internal object NimMemoryAudit {
             audit.items.any { it.shared } -> " · 含手动共享项"
             else -> ""
         }
-        return buildString {
+        return basePrefix + buildString {
             append("Nim 当前记住的内容（共 ${audit.items.size} 条$sharingTag）")
             if (audit.guidanceText != null) {
                 append("\n• 工作指令：${audit.guidanceText}")
