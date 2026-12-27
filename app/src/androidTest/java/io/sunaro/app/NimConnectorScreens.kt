@@ -47,7 +47,8 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         alerts = interaction == "arrival", watchId = if (interaction == "arrival") "watch" else "")
     val key = InboxKey(account.id, account.version, 10)
     val now = ZonedDateTime.now().withHour(10).withMinute(30)
-    val headers = listOf("明天的项目会议" to "林夏", "请确认设计稿" to "设计组", "新书已发货" to "书店")
+    val meeting = interaction == "meeting"
+    val headers = listOf((if (meeting) "项目评审会" else "明天的项目会议") to "林夏", "请确认设计稿" to "设计组", "新书已发货" to "书店")
         .mapIndexed { i, (subject, sender) ->
             InboxHeader(key, 3L - i, subject, sender, now.minusMinutes(i * 20L).format(DateTimeFormatter.RFC_1123_DATE_TIME))
         }
@@ -64,7 +65,8 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         override suspend fun check(channel: MailChannel, address: String, code: String) = MailCheck.OK
         override suspend fun page(account: MailAccount, code: String, cursor: InboxCursor?) = InboxPage(MailCheck.OK, headers)
         override suspend fun body(account: MailAccount, code: String, header: InboxHeader) =
-            MailBody(MailCheck.OK, "明天下午三点开项目会，你方便参加吗？",
+            MailBody(MailCheck.OK, if (meeting) "会议日期 ${now.toLocalDate().plusDays(1)} 14:30"
+                else "明天下午三点开项目会，你方便参加吗？",
                 reply = ReplyOrigin(account.id, account.version, key.validity, header.uid, "lin@example.org", "<demo@example.org>"))
         override suspend fun send(message: MailSubmission, code: String): Delivery {
             check(interaction != null)
@@ -192,7 +194,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         }
         val letters = interaction == null || interaction in setOf(
             "compact", "brief", "agent", "natural", "quick", "dot", "chat", "stop", "tools",
-            "compose", "long", "arrival", "wave", "file", "smartHome"
+            "compose", "long", "arrival", "wave", "file", "smartHome", "meeting"
         )
         val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
         val decor = activity.window.decorView

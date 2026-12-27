@@ -150,6 +150,50 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         check(sent.single().body == body)
         shot("unknown")
     }
+
+    /** Intercept calendar insertion locally. A cancelled Activity result must never schedule a job. */
+    private fun meeting() {
+        val core = (activity.application as io.sunaro.app.core.CoreHost).core
+        val state = core.letters.state
+        check(state.value.meeting == null && state.value.tasks.isEmpty() && !state.value.paused)
+        check(!core.deepSeekChat.isReady() && core.brain.mode.value == io.sunaro.app.core.brain.BrainMode.MIMIC)
+        say("查看最近邮件")
+        val command = "把第一封邮件里的会议加入日历，提前15分钟提醒我"
+        say(command)
+        node("在日历中核对")
+        check(chat.meetingLead == 15 && chat.message.contains("14:15") && sent.isEmpty())
+        shot("meeting-preview")
+        val filter = android.content.IntentFilter(android.content.Intent.ACTION_INSERT).apply {
+            addDataScheme("content")
+            addDataAuthority("com.android.calendar", null)
+            addDataPath("/events", android.os.PatternMatcher.PATTERN_LITERAL)
+            addDataType("*/*")
+        }
+        val monitor = lab.addMonitor(filter, Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null), true)
+        try {
+            tap("在日历中核对")
+            waitFor("intercept calendar") { monitor.hits == 1 && chat.meeting == null }
+            node("不提醒")
+            check(state.value.tasks.isEmpty())
+            shot("meeting-review")
+            tap("不提醒")
+            waitFor("dismiss without creating") { state.value.meeting == null && state.value.tasks.isEmpty() }
+            say(command)
+            tap("在日历中核对")
+            waitFor("second review") { monitor.hits == 2 && chat.meeting == null }
+            val confirm = "已按原时间保存，添加提醒"
+            node(confirm)
+            val ticket = checkNotNull(state.value.meeting)
+            tap(confirm)
+            waitFor("one reminder") { state.value.tasks.size == 1 && state.value.meeting == null }
+            val task = state.value.tasks.single()
+            check(task.scheduled == ticket.due && task.goal == "项目评审会" && !task.cloud && sent.isEmpty())
+            shot("meeting-created")
+            check(kotlinx.coroutines.runBlocking { core.letters.tasks.remove(task) })
+        } finally {
+            lab.removeMonitor(monitor)
+        }
+    }
     private fun conversation() {
         say("帮我查一下今天的邮件")
         check(chat.rows.size == 3)
@@ -283,6 +327,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         trace.writeText(mode + "\n")
         try {
             when (mode) {
+                "meeting" -> meeting()
                 "modelIcons" -> {
                     node("模型头像")
                     shot("model-icons")

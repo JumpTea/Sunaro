@@ -16,8 +16,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import io.sunaro.app.core.letters.LetterBox
+import io.sunaro.app.core.letters.PendingMeeting
+import io.sunaro.app.core.letters.calendarTitle
 import io.sunaro.app.core.mail.*
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class LaunchOutcome(val started: Boolean, val message: String)
 
@@ -71,26 +76,42 @@ internal fun PhoneLaunch(chat: ConnectorChat, manage: () -> Unit) {
 }
 
 @Composable
-internal fun MeetingLink(chat: ConnectorChat, action: PhoneAction.Draft) {
+internal fun MeetingLink(chat: ConnectorChat, action: PhoneAction.Draft, service: LetterBox) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var checking by remember(action) { mutableStateOf(false) }
     OutlinedButton(onClick = {
         if (chat.meeting === action && !chat.busy && !checking) {
             checking = true
             scope.launch {
+                var ticket: PendingMeeting? = null
+                var opened = false
                 try {
-                    if (chat.verifyMeeting(action)) {
-                        chat.armExternalHandoff(action)
-                        val launched = action.open(context)
-                        if (launched.started) {
-                            chat.consumeMeeting(action)
-                        } else {
-                            chat.disarmHandoff()
-                        }
-                        chat.message = launched.message
+                    if (service.state.value.paused) {
+                        chat.message = "Nim 已暂停，未打开日历。"
+                        return@launch
                     }
+                    if (!chat.verifyMeeting(action)) return@launch
+                    val lead = chat.meetingLead
+                    if (lead != null) {
+                        val pending = PendingMeeting(calendarTitle(action.step.text),
+                            requireNotNull(action.step.start), lead, chat.clock())
+                        ticket = pending
+                        if (!service.tasks.holdMeeting(pending)) {
+                            if (chat.meeting === action) chat.message = "未打开日历。请先检查待确认的日程、已有提醒或任务数量。"
+                            return@launch
+                        }
+                        if (!chat.verifyMeeting(action) || service.state.value.meeting != pending) return@launch
+                    }
+                    if (lifecycle.currentState != Lifecycle.State.RESUMED || service.state.value.paused) return@launch
+                    if (lead == null) chat.armExternalHandoff(action)
+                    val launched = action.open(context)
+                    opened = launched.started
+                    if (opened) chat.consumeMeeting(action) else chat.disarmHandoff()
+                    chat.message = if (opened && lead != null) "已打开日历草稿。" else launched.message
                 } finally {
+                    if (!opened) ticket?.let { withContext(NonCancellable) { service.tasks.dropMeeting(it) } }
                     checking = false
                 }
             }
@@ -99,6 +120,8 @@ internal fun MeetingLink(chat: ConnectorChat, action: PhoneAction.Draft) {
         enabled = chat.meeting === action && !chat.busy && !checking) {
         Text("在日历中核对")
     }
-    Text("仅交接草稿，需在日历中保存", Modifier.padding(start = 44.dp, end = 8.dp),
+    Text(if (chat.meetingLead == null) "仅交接草稿，需在日历中保存"
+        else "本机会加密暂存会议标题和时间，最长 15 分钟。如已授权，返回时会核对日历。",
+        Modifier.padding(start = 44.dp, end = 8.dp),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

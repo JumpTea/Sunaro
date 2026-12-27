@@ -112,6 +112,27 @@ internal class TaskBoard(
         createTask(task, null, true)
     }
 
+    /** Reserve at most one reviewed handoff. Never replace an unanswered question on return. */
+    suspend fun holdMeeting(ticket: PendingMeeting): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            val now = clock()
+            !box.paused && ticket.valid(now) && box.meeting?.valid(now) != true &&
+                box.tasks.size < 24 && box.tasks.none { ticket.duplicates(it) } && save(box.copy(meeting = ticket))
+        }
+    }
+
+    suspend fun dropMeeting(ticket: PendingMeeting): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            box.meeting == ticket && save(box.copy(meeting = null))
+        }
+    }
+
+    suspend fun confirmMeeting(ticket: PendingMeeting): Boolean = withContext(Dispatchers.IO) {
+        createTask(ticket.reminder(), null, receipt = true, meeting = ticket)
+    }
+
     suspend fun saveChecklist(errand: NimErrand, follow: Boolean): AgentTaskState? = withContext(Dispatchers.IO) {
         val task = errand.proposal(clock())?.takeIf { it.kind == TaskKind.CHECKLIST } ?: return@withContext null
         if (!createTask(task, null, true, follow)) return@withContext null
@@ -119,7 +140,7 @@ internal class TaskBoard(
     }
 
     private suspend fun createTask(task: AgentTaskState, offer: ResearchOffer?, receipt: Boolean,
-        follow: Boolean = false): Boolean = lock.withLock {
+        follow: Boolean = false, meeting: PendingMeeting? = null): Boolean = lock.withLock {
         restoreLocked()
         if (!recovered) return false
         val box = load()
@@ -134,6 +155,8 @@ internal class TaskBoard(
         if (!Research.valid(task.evidence) || (!task.cloud && task.evidence.isNotEmpty())) return false
         if (task.cloud && task.repeatDays != 0 && task.maxSteps == 1) return false
         val now = clock()
+        if (meeting != null && (box.meeting != meeting || !meeting.valid(now) ||
+                task != meeting.reminder() || box.tasks.any(meeting::duplicates))) return false
         val created = task.transition(now, TaskPhase.QUEUED, TaskEvent.CREATED)
         val next = if (receipt && task.kind == TaskKind.CHECKLIST && task.due <= now) {
             created.finish(now, task.checklistText()).copy(latestReportAt = now,
@@ -145,7 +168,9 @@ internal class TaskBoard(
         val messages = if (origin == null) box.messages else box.messages.map {
             if (it == origin) it.copy(offer = null, projectRef = task.id, offerClosed = true) else it
         }
-        val saved = box.copy(tasks = listOf(next) + box.tasks, messages = messages)
+        // Consume the approval and insert the reminder in the same encrypted write.
+        val saved = box.copy(tasks = listOf(next) + box.tasks, messages = messages,
+            meeting = if (meeting == null) box.meeting else null)
         if (receipt && (task.cloud || box.tasks.any {
                 it.goal == task.goal && it.kind == task.kind && (it.runnable && it.scheduled == task.scheduled ||
                     task.kind == TaskKind.CHECKLIST && !it.handled && now - it.latestReportAt in 0..3000)

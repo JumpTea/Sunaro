@@ -112,7 +112,9 @@ internal data class Mailbox(
     val monitor: PageMonitor? = null,
     val additionalMonitors: List<PageMonitor> = emptyList(),
     // Local call records render in the timeline but never re-enter the model transcript.
-    val calls: List<NimCallRecord> = emptyList()
+    val calls: List<NimCallRecord> = emptyList(),
+    // A local calendar handoff is not a chat turn and is never sent to a model.
+    val meeting: PendingMeeting? = null
 ) {
     fun permits(tool: NimTool, now: Long = System.currentTimeMillis()) =
         tool.name in grants && now < (grantEnds[tool.name] ?: Long.MAX_VALUE)

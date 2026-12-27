@@ -158,7 +158,7 @@ internal class LetterBox(
             val active = if (value && box.due == 0L && box.received > 0L) box.cleared() else box
             val next = active.withMonitors(active.monitors.map {
                 it.copy(generation = java.util.UUID.randomUUID().toString())
-            }).copy(paused = value, pending = null,
+            }).copy(paused = value, pending = null, meeting = null,
                 workflow = box.workflow.copy(revision = box.workflow.revision + 1), tasks = box.tasks.map {
                 when {
                     it.watch?.checking == true || it.phase == TaskPhase.RUNNING -> it.interrupted(now)
@@ -206,7 +206,8 @@ internal class LetterBox(
                     now > LocalInitiative.expiresAt(box.excerpt, box.received) -> box.cleared()
                     else -> box
                 }
-                val clean = active.copy(ticket = active.ticket?.takeIf { it.valid(now) }).reconcileProjects(access, now)
+                val clean = active.copy(ticket = active.ticket?.takeIf { it.valid(now) },
+                    meeting = active.meeting?.takeIf { !active.paused && it.valid(now) }).reconcileProjects(access, now)
                 val valid = dispatch.reconcile(box, clean)
                 if (valid != box && save(valid) && valid.tasks != box.tasks) tasks.syncLocked(valid)
                 if (load().monitor != null) delivery.monitor(load().monitoring(now))

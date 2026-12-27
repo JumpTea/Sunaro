@@ -89,7 +89,10 @@ internal data class MeetingGuard(
     val version: String,
     val headerKey: InboxKey,
     val mailVersion: String?,
-    val paused: Boolean
+    val paused: Boolean,
+    val previewedAt: Long,
+    val zone: ZoneId,
+    val leadMinutes: Int?
 )
 
 /** Transient local turns. Mail, drafts and calendar results never enter model history. */
@@ -104,6 +107,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     var handoffReceipt by mutableStateOf<HandoffEnvelope?>(null)
         private set
     private var meetingGuard: MeetingGuard? = null
+    val meetingLead: Int? get() = meetingGuard?.leadMinutes
     var question by mutableStateOf("")
         private set
     var rows by mutableStateOf(emptyList<AccountHeader>())
@@ -722,24 +726,23 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             turn(text)
             pending = null
             time = ""
-            val row = selected
-            val original = body?.takeIf { !it.expired && it.check == MailCheck.OK && !it.firstPartOnly }?.text
-            val now = clock()
-            val step = if (row != null && original != null && !row.account.paused && row.header.key.belongsTo(row.account))
-                io.sunaro.app.core.mail.MailMeetings().preview(row.header, original, now) else null
-            if (row == null || step == null || step.start == null) {
-                message = "请先打开原信，或告诉我具体安排，例如“添加日程 明天下午三点项目会”。"
-            } else {
-                val date = java.time.Instant.ofEpochMilli(step.start).atZone(ZoneId.systemDefault())
-                    .format(java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm"))
-                meeting = PhoneAction.Draft(step, "日历", "$date · " + step.text)
-                meetingGuard = MeetingGuard(row.account.id, row.account.version, row.header.key,
-                    step.mailVersion, row.account.paused)
-                message = "$date · " + step.text + "，预计一小时。"
+            val command = MeetingCommand.parse(text)
+            val row = command?.index(rows.indexOf(selected), rows.size)?.let(rows::getOrNull)
+            tool = null
+            when {
+                command == null || command.unclear ->
+                    message = "想提前多久？可以说“把这封邮件加入日历，提前 15 分钟提醒我”。"
+                row == null -> message = if (rows.isEmpty()) "请先查信，再选择一封会议邀请。"
+                    else "是哪封邀请？可以说“把第一封邮件里的会议加入日历”。"
+                selected == row && body != null -> prepareMeeting(row, command)
+                else -> run {
+                    open(row, null)
+                    if (body != null) prepareMeeting(row, command)
+                }
             }
             return true
         }
-        if (plan !is NimPlan.Read || tool != null && tool != NimPlan.Brief) {
+        if (plan !is NimPlan.Read || tool != null && tool != NimPlan.Brief && tool != NimPlan.Meeting) {
             val brief = briefSnapshot()
             val prior = if (active) (history + Turn(question,
                 brief?.text() ?: clipText(listOf(message, time, summary).filter { it.isNotBlank() }.joinToString("\n"), 180),
@@ -1041,6 +1044,34 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         }
     }
 
+    private fun prepareMeeting(row: AccountHeader, command: MeetingCommand) {
+        val original = body?.takeIf { !it.expired && it.check == MailCheck.OK && !it.firstPartOnly }?.text
+        val now = clock()
+        val zone = localZone()
+        val step = if (row == selected && original != null && !row.account.paused && row.header.key.belongsTo(row.account))
+            MailMeetings().preview(row.header, original, now, zone) else null
+        val start = step?.start
+        if (step == null || start == null || !step.valid()) {
+            message = "没能从原信确定唯一的会议时间。可以直接告诉我，比如“添加日程 明天下午三点项目会”。"
+            return
+        }
+        val lead = command.lead
+        val due = start - (lead ?: 0) * 60_000L
+        if (due <= now) {
+            message = "提前提醒的时间已过。可以缩短提前量，或只说“加入日历”。"
+            return
+        }
+        fun date(at: Long) = java.time.Instant.ofEpochMilli(at).atZone(zone)
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm"))
+        val detail = date(start) + " · " + step.text
+        tool = NimPlan.Meeting
+        meetingGuard = MeetingGuard(row.account.id, row.account.version, row.header.key,
+            step.mailVersion, row.account.paused, now, zone, lead)
+        meeting = PhoneAction.Draft(step, "日历", detail)
+        message = detail + "，预计一小时。" + if (lead == null) "" else
+            "\n提前 ${lead} 分钟，${date(due)} 提醒。请在日历里保存，回来后确认提醒。"
+    }
+
     /** Recheck the calendar handoff against the current account, pause state and source version. */
     suspend fun verifyMeeting(action: PhoneAction.Draft): Boolean {
         if (busy || meeting !== action) return false
@@ -1070,11 +1101,15 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         // The user may have moved to another request while the vault was being re-read.
         if (meeting !== action || meetingGuard !== guard || selected !== row || body !== original) return false
         val account = guard?.let { g -> directory.accounts.firstOrNull { it.id == g.accountId } }
-        val valid = guard != null && account != null && row != null && row.header.key == guard.headerKey &&
+        val checked = clock()
+        val valid = guard != null && checked - guard.previewedAt in 0 until 900_000L &&
+            localZone() == guard.zone && start - (guard.leadMinutes ?: 0) * 60_000L > checked &&
+            account != null && row != null && row.header.key == guard.headerKey &&
             original != null && !original.expired && original.check == MailCheck.OK && !original.firstPartOnly &&
             !guard.paused && !account.paused && account.incoming == MailCheck.OK &&
             account.version == guard.version && guard.headerKey.belongsTo(account) &&
-            action.step.mailVersion != null && action.step.mailVersion == guard.mailVersion && action.step.valid()
+            action.step.mailVersion != null && action.step.mailVersion == guard.mailVersion && action.step.valid() &&
+            original.text?.let { MailMeetings().preview(row.header, it, checked, guard.zone) } == action.step
         if (!valid) {
             meeting = null
             meetingGuard = null
@@ -1094,6 +1129,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
 
     fun listMail() {
         if (busy || editing) return
+        if (tool == NimPlan.Meeting) tool = null
         meeting = null
         meetingGuard = null
         selected = null
@@ -1234,7 +1270,8 @@ internal fun rememberConnectorChat(accounts: MailAccounts): ConnectorChat {
 internal class InlineTurn(val key: String, val at: Long, val content: @Composable () -> Unit)
 
 @Composable
-internal fun connectorItems(chat: ConnectorChat, shape: Int, agenda: () -> Unit, pickPhoto: () -> Unit,
+internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.letters.LetterBox,
+    shape: Int, agenda: () -> Unit, pickPhoto: () -> Unit,
     manage: () -> Unit): List<InlineTurn> {
     var calendarRequest by remember { mutableStateOf<CalendarWindow?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -1282,7 +1319,7 @@ internal fun connectorItems(chat: ConnectorChat, shape: Int, agenda: () -> Unit,
                     (slideOutVertically(spring(stiffness = 600f)) { -it / 2 } + fadeOut())
             }, label = "question") { NimBubble(it, it != "有新邮件", shape) }
             if (draft == null || chat.busy || chat.incomplete) NimStatus(chat, shape)
-            chat.meeting?.let { MeetingLink(chat, it) }
+            chat.meeting?.let { MeetingLink(chat, it, service) }
             if (chat.tool == NimPlan.Agenda) OutlinedButton(agenda) { Text("处理待办") }
             if (chat.tool == NimPlan.Photo) Button(pickPhoto) { Text("从系统相册选择") }
             chat.photo?.let { uri ->
@@ -1319,7 +1356,15 @@ internal fun connectorItems(chat: ConnectorChat, shape: Int, agenda: () -> Unit,
         }
     }
     if (draft != null && !chat.incomplete) item("draft") { DraftCard(chat, draft, shape) }
-    if (chat.summary.isNotEmpty() && draft == null) {
+    if (chat.tool == NimPlan.Meeting && draft == null && row != null && chat.body != null) {
+        item("meeting-original") {
+            var expanded by remember(row) { mutableStateOf(false) }
+            TextButton({ expanded = !expanded }, Modifier.padding(start = 44.dp)) {
+                Text(if (expanded) "收起原信" else "核对原信")
+            }
+            if (expanded) OriginalLetter(row, chat.body, showTitle = true)
+        }
+    } else if (chat.summary.isNotEmpty() && draft == null) {
         if (chat.tool != NimPlan.Brief) item("summary") { NimBubble(if (chat.question == "有新邮件") "有新邮件 · " + chat.summary else chat.summary, false, shape) }
         val multiple = chat.rows.any { it.account.id != chat.rows.first().account.id }
         var expanded by remember(chat.rows) { mutableStateOf(false) }

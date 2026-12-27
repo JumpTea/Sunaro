@@ -239,6 +239,53 @@ class NimContinuityFixTest {
         assertEquals(0, sends)
     }
 
+    @Test fun aNumberedMailCanBecomeAMeetingWithAnExplicitLeadInOneLocalTurn() = runBlocking {
+        bind()
+        bodyText = "会议日期 2099年12月18日 14:30"
+        val chat = ConnectorChat(MailAccounts(vault, provider), this, { false }) { _, _ -> null }
+        chat.say("查信")
+        val command = "把第一封邮件里的会议加入日历，提前 15 分钟提醒我"
+        assertNull(chat.modelInput(command, HomeMailRequest.nim(command)))
+        chat.say(command)
+        assertEquals(row.header, chat.selected?.header)
+        val draft = requireNotNull(chat.meeting)
+        assertEquals(15, chat.meetingLead)
+        assertTrue(chat.message.contains("14:15"))
+        assertTrue(chat.verifyMeeting(draft))
+        chat.say("把这封邮件加入日历并提前半小时提醒我")
+        assertFalse(chat.verifyMeeting(draft))
+        assertEquals(30, chat.meetingLead)
+        assertTrue(chat.message.contains("14:00"))
+        chat.say("加入日历")
+        assertNull(chat.meetingLead)
+        assertNotNull(chat.meeting)
+        chat.say("把第二封邮件里的会议加入日历，提前半小时提醒我")
+        assertNull(chat.meeting)
+        assertTrue(chat.message.contains("哪封"))
+        assertEquals(0, sends)
+    }
+
+    @Test fun expiredCompoundMeetingCannotRollForwardOrLoseTheRequestedReminder() = runBlocking {
+        bind()
+        bodyText = "会议日期 2099年12月18日 14:30"
+        var time = java.time.LocalDateTime.of(2099, 12, 18, 14, 0)
+            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val chat = ConnectorChat(MailAccounts(vault, provider), this, { false }) { _, _ -> null }
+        chat.clock = { time }
+        chat.say("查信")
+        chat.say("把第一封加入日历，提前半小时提醒我")
+        assertNull(chat.meeting)
+        assertTrue(chat.message.contains("时间已过"))
+        chat.say("把这封加到日历，提前几分钟提醒我")
+        assertNull(chat.meeting)
+        chat.say("把这封加到日历，提前十分钟提醒我")
+        val action = requireNotNull(chat.meeting)
+        time += 15 * 60_000
+        assertFalse(chat.verifyMeeting(action))
+        assertNull(chat.meeting)
+        assertEquals(0, sends)
+    }
+
     @Test fun meetingLinkRevalidatesAccountAndVersionBeforeHandoff() = runBlocking {
         bind()
         bodyText = "会议日期 2099年12月18日 14:30"

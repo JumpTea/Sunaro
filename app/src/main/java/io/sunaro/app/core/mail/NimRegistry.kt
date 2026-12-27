@@ -86,7 +86,7 @@ internal class NimRegistry(val tools: List<NimConnectorTool>) {
             DayBrief.requested(input) -> NimPlan.Brief
             input in setOf("连接邮箱", "添加邮箱", "管理邮箱", "绑定邮箱", "连接我的邮箱") -> NimPlan.ConnectMail
             input in setOf("选择文件", "打开文件", "读取文件", "导入文档", "选择文档", "打开文档") -> NimPlan.Document
-            input in setOf("添加到日历", "加入日历", "把这封邮件加入日历", "把这封邮件加到日历", "把这个会议加到日历") -> NimPlan.Meeting
+            MeetingCommand.parse(input) != null -> NimPlan.Meeting
             else -> PhoneAction.parse(input, System.currentTimeMillis(), zone)?.let(NimPlan::External)
         }
 

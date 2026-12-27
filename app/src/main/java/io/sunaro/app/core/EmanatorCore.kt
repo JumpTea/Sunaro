@@ -160,6 +160,13 @@ class EmanatorCore(
         { appContext.resources.getStringArray(io.sunaro.app.R.array.mail_names) },
         settings, store, brain, sessions, scope, profile = memory.profile
     )
+    internal val meetingWorkflow by lazy {
+        io.sunaro.app.core.letters.MeetingWorkflow(letters.tasks, letters.state, connectorHub.workflows, scope) { flow ->
+            if (io.sunaro.app.core.hub.AndroidContextPort(appContext).calendarPermission)
+                io.sunaro.app.core.letters.checkCalendar(appContext, flow)
+            else io.sunaro.app.core.letters.CalendarMatch.DENIED
+        }
+    }
     val titleGenerator: SessionTitleGenerator = SessionTitleGenerator(brain, sessions)
     val dreamer: MemoryDreamer = MemoryDreamer(memory, sessions, habitLog, brain, bus) { settings.current().access }
     internal val memorySchedule = MemorySchedule(settings::current, dreamer::dream)

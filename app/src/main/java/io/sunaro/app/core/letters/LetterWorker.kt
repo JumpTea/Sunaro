@@ -91,8 +91,9 @@ internal class LetterDelivery(private val context: Context) : MailDelivery {
             manager.cancelUniqueWork(key)
             return
         }
-        val constraints = Constraints.Builder().setRequiresBatteryNotLow(true)
-        if (cloud) constraints.setRequiredNetworkType(NetworkType.CONNECTED)
+        // A local reminder needs neither a network nor a battery-level gate.
+        val constraints = Constraints.Builder()
+        if (cloud) constraints.setRequiresBatteryNotLow(true).setRequiredNetworkType(NetworkType.CONNECTED)
         val work = OneTimeWorkRequestBuilder<LetterWorker>()
             .setInputData(workDataOf("project" to id))
             .setInitialDelay(delay(at), TimeUnit.MILLISECONDS)

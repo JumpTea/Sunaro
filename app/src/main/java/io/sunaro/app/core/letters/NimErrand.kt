@@ -116,7 +116,7 @@ internal data class NimErrand(
             return NimErrand(TaskKind.REMINDER, goal, due)
         }
 
-        private fun leadMinutes(duration: String): Int? {
+        internal fun leadMinutes(duration: String): Int? {
             val match = leadTime.matchEntire(duration) ?: return null
             val (hours, half, extra, minutes) = match.destructured
             return when {

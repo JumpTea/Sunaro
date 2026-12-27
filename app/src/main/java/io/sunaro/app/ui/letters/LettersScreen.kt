@@ -548,6 +548,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 }
                 if (box.paused && !typing) Text(stringResource(R.string.task_pause_hint), style = MaterialTheme.typography.bodySmall)
                 val connectorHub = vm.core.connectorHub
+                val meetingWorkflow = vm.core.meetingWorkflow
                 val activeWorkflows by connectorHub.workflows.snapshots.collectAsStateWithLifecycle()
                 val mailFormPreview = remember(connector.selected?.header?.subject, connector.body?.text) {
                     val subject = connector.selected?.header?.subject.orEmpty()
@@ -562,7 +563,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     else io.sunaro.app.core.connectors.extract.TripItineraryExtractor.extract(subject, bodyText)
                 }
                 val extractedCards = buildList {
-                    val at = maxOf(connector.at, System.currentTimeMillis())
+                    if (connector.tool == io.sunaro.app.core.mail.NimPlan.Meeting) return@buildList
+                    val at = connector.at
                     mailFormPreview?.let { form ->
                         add(InlineTurn("mail-form-${connector.at}", at) {
                             MailFormPreviewCard(
@@ -604,10 +606,19 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         })
                     }
                 }
-                val entries = connectorItems(connector, config.shape, { agenda = true }, {
+                val meeting = box.meeting?.takeIf { !box.paused && connector.meeting == null && (!embedded ||
+                    connector.tool == io.sunaro.app.core.mail.NimPlan.Meeting) }
+                val meetingReview = meeting?.let { ticket ->
+                    val shown = activeWorkflows[ticket.workflowId]
+                    ReviewOnReturn(ticket, meetingWorkflow)
+                    InlineTurn(ticket.workflowId, ticket.at) {
+                        MeetingReturn(ticket, meetingWorkflow, shown, service.tasks, config.shape, config.notify)
+                    }
+                }
+                val entries = connectorItems(connector, service, config.shape, { agenda = true }, {
                     photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(
                         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }, manage = { connector.armAccountHandoff(); manageMail = true }) + extractedCards + listOfNotNull(feedback?.let { turn ->
+                }, manage = { connector.armAccountHandoff(); manageMail = true }) + extractedCards + listOfNotNull(meetingReview, feedback?.let { turn ->
                     InlineTurn("feedback", turn.at) {
                         NimBubble(turn.ask, true, config.shape)
                         NimBubble(turn.answer, false, config.shape)
@@ -647,6 +658,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             anchor = when {
                                 pending != null -> "pending"
                                 live != null && !embedded -> null
+                                meeting != null && meeting.at >= maxOf(connector.at, feedback?.at ?: 0L,
+                                    callRecords.lastOrNull()?.time ?: 0L, voices.clips.lastOrNull()?.at ?: 0L) -> meeting.workflowId
                                 !connector.active && connector.handoffReceipt?.at?.let {
                                     it > maxOf(callRecords.lastOrNull()?.time ?: 0L, voices.clips.lastOrNull()?.at ?: 0L,
                                         feedback?.at ?: 0L)
@@ -672,8 +685,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 activeWorkflows.values.firstOrNull {
-                    it.state == io.sunaro.app.core.connectors.workflow.WorkflowState.RUNNING ||
-                        it.state == io.sunaro.app.core.connectors.workflow.WorkflowState.WAITING_APPROVAL
+                    it.workflowId != meeting?.workflowId && (it.state == io.sunaro.app.core.connectors.workflow.WorkflowState.RUNNING ||
+                        it.state == io.sunaro.app.core.connectors.workflow.WorkflowState.WAITING_APPROVAL)
                 }?.let { wf ->
                     WorkflowProgressCapsule(wf, onClick = { discover = true },
                         modifier = Modifier.padding(vertical = 4.dp))
