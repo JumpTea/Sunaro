@@ -120,6 +120,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         }
         // Exercise both responses without touching the installation's launcher preferences.
         val openingCase = interaction == "openingDismiss" || interaction == "openingDisable"
+        val selectedLevels = mutableListOf<Int>()
         var offer by mutableStateOf(openingCase)
         var shown = 0
         var disabled = false
@@ -130,7 +131,14 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
             activity.setContent {
                 SunaroTheme(if (interaction == "compact") OfficialPresets.midnightAmber else OfficialPresets.duskDaylight,
                     AppearanceConfig(), {}) {
-                    if (interaction == "preferences") {
+                    if (interaction == "initiative") {
+                        // Exercise the actual welcome page without applying a model or notification policy.
+                        var level by remember { mutableIntStateOf(0) }
+                        io.sunaro.app.ui.onboarding.FirstRun(vm, level, {
+                            selectedLevels += it
+                            level = it
+                        }, onTheme = {}, finish = {})
+                    } else if (interaction == "preferences") {
                         androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                             Column(Modifier.safeDrawingPadding().padding(16.dp)) {
                                 io.sunaro.app.ui.settings.AiOptions(vm, io.sunaro.app.core.brain.HomePersona.NATIVE)
@@ -266,6 +274,9 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         if (interaction != null) {
             try {
                 NimInteraction(this, activity, chat, sent, calendar).verify(interaction)
+                if (interaction == "initiative") runOnMainSync {
+                    check(selectedLevels == listOf(1, 2, 0, 2, 1, 0, 1, 0)) { "Unexpected level changes: $selectedLevels" }
+                }
                 if (openingCase) runOnMainSync {
                     check(shown == 1 && disabled == (interaction == "openingDisable"))
                 }

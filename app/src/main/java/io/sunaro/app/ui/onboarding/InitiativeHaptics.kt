@@ -12,7 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -25,6 +25,7 @@ import io.sunaro.app.core.actuator.playTouchEffect
 import io.sunaro.app.core.actuator.touchVibrator
 import io.sunaro.app.ui.theme.LocalActionHaptics
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** The star and the motor share these detents. The quiet space between adjacent stops is intentional. */
 internal fun initiativeStop(x: Float, width: Float, inset: Float, radius: Float, rtl: Boolean): Int? {
@@ -41,6 +42,7 @@ internal fun initiativeStop(x: Float, width: Float, inset: Float, radius: Float,
 
 internal data class InitiativePosition(val raw: Float, val stop: Int?) {
     val star: Float get() = stop?.div(2f) ?: raw
+    val level: Int get() = stop ?: (raw * 2).roundToInt()
 }
 
 /** Track the active pointer even if it drifts off the thin track during a horizontal drag. */
@@ -110,11 +112,12 @@ private fun View.touchEnabled(): Boolean = isHapticFeedbackEnabled && isShown &&
         context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1
     ) != 0)
 
-/** Observe the entire gesture without consuming Material's slider or accessibility events. */
+/** One pointer owns the preview, motor and final selection. A vertical scroll never selects a level. */
 @Composable
 internal fun Modifier.initiativeDrag(
     onPosition: (InitiativePosition?) -> Unit,
-    onTurn: ((Float?) -> Unit)?
+    onTurn: ((Float?) -> Unit)?,
+    onRelease: (Int) -> Unit
 ): Modifier {
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     if (!LocalWindowInfo.current.isWindowFocused ||
@@ -126,6 +129,7 @@ internal fun Modifier.initiativeDrag(
     }
     val showPosition by rememberUpdatedState(onPosition)
     val turn by rememberUpdatedState(onTurn)
+    val commit by rememberUpdatedState(onRelease)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     return pointerInput(motor, rtl, view) {
         val inset = (StarTrackHeight / 2).toPx()
@@ -139,19 +143,27 @@ internal fun Modifier.initiativeDrag(
             }
         }, cancel = { runCatching { motor?.cancel() } })
         awaitEachGesture {
-            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val first = awaitFirstDown()
             val feedback = motor != null && runCatching { view.touchEnabled() }.getOrDefault(false)
             val drag = InitiativeDrag(first.position.x, first.position.y, size.width.toFloat(), inset, slop, rtl)
             val start = drag.sample(first.position.x, first.position.y) ?: return@awaitEachGesture
+            var released: Int? = null
             try {
                 var finger = first
-                while (finger.pressed && finger.id == first.id) {
+                while (finger.id == first.id && !finger.isConsumed) {
                     val point = finger.position
                     val position = drag.sample(point.x, point.y) ?: break
+                    if (finger.changedToUp()) {
+                        released = position.level
+                        finger.consume()
+                        break
+                    }
+                    if (!finger.pressed) break
+                    if (drag.horizontal) finger.consume()
                     if (feedback) held.update(position.stop)
                     showPosition(position)
                     if (drag.horizontal) turn?.invoke(initiativeAngle(position.raw) - initiativeAngle(start.raw))
-                    finger = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull() ?: break
+                    finger = awaitPointerEvent().changes.singleOrNull() ?: break
                 }
             } finally {
                 // Also runs on ACTION_CANCEL, screen changes, loss of focus and app backgrounding.
@@ -159,6 +171,8 @@ internal fun Modifier.initiativeDrag(
                 showPosition(null)
                 if (drag.horizontal) turn?.invoke(null)
             }
+            // Never persist a preview on cancellation, multi-touch, focus loss or navigation.
+            if (released != null && view.isShown && view.hasWindowFocus()) commit(released)
         }
     }
 }

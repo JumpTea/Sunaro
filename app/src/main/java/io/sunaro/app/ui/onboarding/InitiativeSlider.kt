@@ -10,9 +10,19 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.ui.theme.LocalSunaroVisuals
@@ -32,26 +42,56 @@ import kotlin.math.roundToInt
 internal fun InitiativeSlider(level: Int, change: (Int) -> Unit, onTurn: ((Float?) -> Unit)? = null) {
     var selected by remember(level) { mutableIntStateOf(level.coerceIn(0, 2)) }
     var drag by remember { mutableStateOf<InitiativePosition?>(null) }
-    val previewLevel = drag?.stop ?: selected
+    var focused by remember { mutableStateOf(false) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // The ongoing pointer handler must see the current selection after every commit.
+    // References to a local function can compare equal across different captured levels.
+    val choose: (Int) -> Unit = { next ->
+        selected = next.coerceIn(0, 2)
+        if (level != selected) change(selected)
+    }
+    val previewLevel = drag?.level ?: selected
     val title = stringResource(R.string.nim_level)
     val labels = listOf(stringResource(R.string.nim_quiet), stringResource(R.string.nim_remind),
         stringResource(R.string.nim_level_active))
     Column(Modifier.fillMaxWidth().padding(vertical = SunaroSpace.sm)) {
         Text(title, style = MaterialTheme.typography.titleMedium)
         Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-            StarTrack(selected, drag?.star)
+            // Material supplies focus and range semantics. Only the star track
+            // handles touch, so vertical drift cannot make a second recognizer save a tap.
             val clear = Color.Transparent
-            Slider(value = selected.toFloat(), colors = SliderDefaults.colors(
-                thumbColor = clear, activeTrackColor = clear, inactiveTrackColor = clear,
-                activeTickColor = clear, inactiveTickColor = clear
-            ), onValueChange = {
-                selected = it.roundToInt()
-            }, steps = 1, valueRange = 0f..2f, onValueChangeFinished = {
-                if (level != selected) change(selected)
-            }, modifier = Modifier.fillMaxWidth().initiativeDrag({ drag = it }, onTurn).semantics {
-                contentDescription = title
-                stateDescription = labels[selected]
-            })
+            Slider(
+                value = selected.toFloat(),
+                colors = SliderDefaults.colors(
+                    thumbColor = clear, activeTrackColor = clear, inactiveTrackColor = clear,
+                    activeTickColor = clear, inactiveTickColor = clear
+                ),
+                onValueChange = { selected = it.roundToInt() },
+                steps = 1, valueRange = 0f..2f,
+                onValueChangeFinished = { choose(selected) },
+                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+                    .onPreviewKeyEvent { event ->
+                        val next = when (event.key) {
+                            Key.DirectionLeft -> selected + if (rtl) 1 else -1
+                            Key.DirectionRight -> selected + if (rtl) -1 else 1
+                            Key.DirectionUp -> selected + 1
+                            Key.DirectionDown -> selected - 1
+                            Key.MoveHome -> 0
+                            Key.MoveEnd -> 2
+                            else -> return@onPreviewKeyEvent false
+                        }
+                        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0 &&
+                            drag == null && next in 0..2 && next != selected) choose(next)
+                        true
+                    }.semantics {
+                        contentDescription = title
+                        stateDescription = labels[selected]
+                    }
+            )
+            Box(Modifier.matchParentSize().initiativeDrag({ drag = it }, onTurn, choose),
+                contentAlignment = androidx.compose.ui.Alignment.Center) {
+                StarTrack(selected, drag?.star, focused)
+            }
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val style = MaterialTheme.typography.labelLarge
@@ -94,7 +134,7 @@ private fun initiativeDetail(level: Int) = when (level) {
 internal val StarTrackHeight = 36.dp
 
 @Composable
-private fun StarTrack(level: Int, dragging: Float?) {
+private fun StarTrack(level: Int, dragging: Float?, focused: Boolean) {
     val fx = LocalSunaroVisuals.current
     val motion = fx.microFx.breathingGlow && fx.microFx.intensity > 0f
     // Ease the star over the edge of each detent. Haptics and logo rotation still follow
@@ -108,7 +148,14 @@ private fun StarTrack(level: Int, dragging: Float?) {
         Brush.horizontalGradient(listOf(lerp(Color.Black, fx.edgeA, .22f),
             lerp(Color.Black, fx.edgeB, .45f), lerp(Color.Black, fx.edgeA, .34f)))
     }
-    Canvas(Modifier.fillMaxWidth().height(StarTrackHeight).clip(CircleShape)) {
+    val outline = MaterialTheme.colorScheme.onSurface
+    Canvas(Modifier.fillMaxWidth().height(StarTrackHeight).drawBehind {
+        if (focused) {
+            val pad = 3.dp.toPx()
+            drawRoundRect(outline, Offset(-pad, -pad), Size(size.width + 2 * pad, size.height + 2 * pad),
+                CornerRadius(center.y + pad), style = Stroke(1.5.dp.toPx()))
+        }
+    }.clip(CircleShape)) {
         drawRect(sky)
         val p = if (layoutDirection == LayoutDirection.Rtl) 1f - phase else phase
         val x = center.y + (size.width - size.height) * p

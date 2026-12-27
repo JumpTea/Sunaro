@@ -49,6 +49,28 @@ class InitiativeHapticsTest {
         assertEquals(0, rtl.sample(310f, 70f)?.stop)
     }
 
+    @Test fun afterDriftAndOvershootTheReleasedLevelMatchesTheLastPreview() {
+        for (rtl in listOf(false, true)) {
+            val drag = InitiativeDrag(48f, 44f, 732f, 35f, 16f, rtl)
+            val levels = listOf(48f, 48f, 366f, 680f, 734f, 366f, 366f).mapIndexed { i, x ->
+                val pos = requireNotNull(drag.sample(x, if (i == 0) 44f else 60f))
+                assertEquals(pos.stop, pos.level)
+                pos.level
+            }
+            assertEquals(if (rtl) listOf(2, 2, 1, 0, 0, 1, 1) else listOf(0, 0, 1, 2, 2, 1, 1), levels)
+            assertTrue(drag.horizontal)
+        }
+    }
+
+    @Test fun releasingInAQuietGapSelectsTheNearestLevelWithoutStartingTheMotor() {
+        for ((x, nearest) in listOf(70f to 0, 100f to 1, 200f to 1, 230f to 2)) {
+            val drag = InitiativeDrag(x, 24f, 300f, 18f, 8f, false)
+            val pos = requireNotNull(drag.sample(x, 24f))
+            assertNull(pos.stop)
+            assertEquals(nearest, pos.level)
+        }
+    }
+
     @Test fun theMarkTurnsTwiceThenThreeTimesAndGainsSpeedContinuously() {
         assertEquals(0f, initiativeAngle(0f), 0f)
         assertEquals(720f, initiativeAngle(.5f), 0f)

@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo as Node
 import io.sunaro.app.core.mail.MailDraft
@@ -436,10 +437,71 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         Thread.sleep(650)
     }
 
+    private fun initiative() {
+        val label = activity.getString(R.string.nim_level)
+        // Text and the Material range have the same label. Only the latter is adjustable.
+        fun range() = nodes().firstOrNull { it.contentDescription?.toString() == label && it.rangeInfo != null }
+        fun expect(level: Int) = waitFor("slider at $level") { range()?.rangeInfo?.current == level.toFloat() }
+        fun drag(cancel: Boolean) {
+            val rect = checkNotNull(range()).rect()
+            val slop = android.view.ViewConfiguration.get(activity).scaledTouchSlop
+            val down = SystemClock.uptimeMillis()
+            fun send(action: Int, x: Int, dy: Int = slop) {
+                val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                    x.toFloat(), (rect.centerY() + dy).toFloat(), 0)
+                try {
+                    e.source = InputDevice.SOURCE_TOUCHSCREEN
+                    check(automation.injectInputEvent(e, true))
+                } finally { e.recycle() }
+                Thread.sleep(85)
+            }
+            val left = rect.left + rect.width() / 15
+            send(MotionEvent.ACTION_DOWN, left, 0)
+            send(MotionEvent.ACTION_MOVE, left)
+            send(MotionEvent.ACTION_MOVE, rect.centerX())
+            send(MotionEvent.ACTION_MOVE, rect.right + 2, slop * 3)
+            send(MotionEvent.ACTION_MOVE, rect.centerX())
+            // The preview never applies a policy, even when crossing the highest stop.
+            expect(0)
+            send(if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, rect.centerX())
+        }
+        expect(0)
+        drag(true)
+        expect(0)
+        drag(false)
+        expect(1)
+        // The welcome page moves the track to fit longer descriptions. Re-read its bounds.
+        // Returning to the initial value must work without leaving and re-entering the page.
+        for (target in listOf(2, 0, 2)) {
+            automation.waitForIdle(350, 3000)
+            val r = checkNotNull(range()).rect()
+            val x = if (target == 2) r.right - r.width() / 15 else r.left + r.width() / 15
+            gesture(x, r.centerY(), r.centerY())
+            expect(target)
+        }
+        check(checkNotNull(range()).performAction(Node.ACTION_SCROLL_BACKWARD))
+        expect(1)
+        check(checkNotNull(range()).performAction(Node.AccessibilityAction.ACTION_SET_PROGRESS.id, Bundle().apply {
+            putFloat(Node.ACTION_ARGUMENT_PROGRESS_VALUE, 0f)
+        }))
+        expect(0)
+        for (i in 1..8) {
+            if (range()?.isFocused == true) break
+            lab.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+            automation.waitForIdle(100, 2000)
+        }
+        check(range()?.isFocused == true)
+        lab.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+        expect(1)
+        lab.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
+        expect(0)
+    }
+
     fun verify(mode: String) {
         trace.writeText(mode + "\n")
         try {
             when (mode) {
+                "initiative" -> initiative()
                 "meeting" -> meeting()
                 "followups" -> followups()
                 "preferences" -> preferences()
