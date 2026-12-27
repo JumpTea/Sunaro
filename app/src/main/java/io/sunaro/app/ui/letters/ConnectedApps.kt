@@ -58,7 +58,8 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
     start: (String) -> Unit, edit: (String) -> Unit, more: () -> Unit, settings: () -> Unit,
     hub: NimConnectorHub? = null, homeDevices: Int = 0,
     homeEnabled: Boolean = false, homeNodes: List<PhysicalNode> = emptyList(),
-    homeDiscovery: DiscoveryState = DiscoveryState()) {
+    homeDiscovery: DiscoveryState = DiscoveryState(),
+    onReconcileSync: (suspend () -> String)? = null) {
     val context = LocalContext.current
     var links by remember(chat) { mutableStateOf(AppsAccounts()) }
     var refresh by remember(chat) { mutableIntStateOf(0) }
@@ -201,7 +202,7 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
             AppRow(SunaroIcons.History, "例行任务", "保存、试跑与管理重复流程", canStart) { start("管理例行任务") }
         }
         if (hub != null) key(hub) {
-            ConnectorGroups(hub, homeEnabled, homeNodes, homeDiscovery) { start("管理智能家居") }
+            ConnectorGroups(hub, homeEnabled, homeNodes, homeDiscovery, onReconcileSync) { start("管理智能家居") }
         }
         PreferenceGroup("手机上的应用") {
             AppRow(SunaroIcons.Photo, "相册", "选择照片", canStart) { start("选择照片") }
@@ -233,6 +234,7 @@ private fun ConnectorGroups(
     homeEnabled: Boolean,
     homeNodes: List<PhysicalNode>,
     homeDiscovery: DiscoveryState,
+    onReconcileSync: (suspend () -> String)? = null,
     home: () -> Unit
 ) {
     val overview by hub.overview.collectAsStateWithLifecycle()
@@ -312,7 +314,7 @@ private fun ConnectorGroups(
         ConnectorPage.Mcp -> McpManagerSheet(hub, overview.mcpServers, close)
         ConnectorPage.Remote -> RemotePcSheet(hub, overview, close)
         ConnectorPage.Proxy -> ProxyMailboxSheet(hub, overview, close)
-        ConnectorPage.Sync -> DeviceSyncSheet(hub, overview, close)
+        ConnectorPage.Sync -> DeviceSyncSheet(hub, overview, close, onReconcile = onReconcileSync)
         null -> Unit
     }
 }

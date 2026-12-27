@@ -239,6 +239,13 @@ class NimConnectorHub(
     }
 
     @Synchronized
+    fun isSyncReady(): Boolean = settings.syncEnabled && syncEngine != null
+
+    @Synchronized
+    fun syncTaskRecords(): List<io.sunaro.app.core.sync.SyncRecord> =
+        syncEngine?.records()?.filter { it.kind == io.sunaro.app.core.sync.SyncKind.TASK_BOARD }.orEmpty()
+
+    @Synchronized
     fun refresh(personalMailboxCount: Int = lastPersonalCount) {
         lastPersonalCount = personalMailboxCount.coerceAtLeast(0)
         current.value = snapshot()

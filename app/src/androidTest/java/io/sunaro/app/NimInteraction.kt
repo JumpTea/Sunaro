@@ -1067,6 +1067,56 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     shot("routine-resumed")
                     check(sent.isEmpty())
                 }
+                "continuity" -> {
+                    fun scrollSheetDown() {
+                        val scrollable = nodes().firstOrNull { it.isScrollable }
+                        if (scrollable != null) {
+                            scrollable.performAction(Node.ACTION_SCROLL_FORWARD)
+                            Thread.sleep(300)
+                        }
+                    }
+
+                    say("项目有什么变化？")
+                    waitFor("project meaningful changes") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("长期项目有意义的变化") && all.contains("光伏材料对比") &&
+                            all.contains("引用来源有新版本更新") && all.contains("初稿完成") &&
+                            all.contains("其余 1 个项目") && !all.contains("静默归档调研")
+                    }
+                    shot("project-changes")
+
+                    say("核对跨设备进度")
+                    waitFor("sync reconciled") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("断线重连核对完成") && all.contains("拦截重复创建 1 项") &&
+                            all.contains("新增接续 1 项") && all.contains("跳过已完成/已删除 1 项")
+                    }
+                    shot("sync-reconciled")
+
+                    say("还剩什么")
+                    waitFor("deduped pending tasks") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("待处理") && !all.contains("旧会议提醒")
+                    }
+                    shot("tasks-deduped")
+
+                    say("核对跨设备进度")
+                    waitFor("reconcile idempotent") {
+                        nodes().any { it.text?.toString()?.contains("新增接续 0 项") == true }
+                    }
+
+                    tap("应用")
+                    repeat(6) {
+                        if (find("跨设备加密同步") == null) scrollSheetDown()
+                    }
+                    tap("跨设备加密同步")
+                    waitFor("sync sheet policy") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("跨设备接续策略") && all.contains("核对跨设备进度")
+                    }
+                    shot("sync-sheet")
+                    check(sent.isEmpty())
+                }
                 "brief" -> {
                     node("今天有什么要处理？")
                     shot("landing")

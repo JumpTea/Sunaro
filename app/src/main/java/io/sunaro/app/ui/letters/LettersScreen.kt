@@ -510,6 +510,32 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             }
         }
     }
+    suspend fun runSyncReconcile(): String {
+        if (box.paused) return "Nim 已暂停，恢复后再核对跨设备进度。"
+        if (!vm.core.connectorHub.overview.value.syncEnabled) {
+            return "跨设备加密同步尚未开启，请在「应用 → 跨设备加密同步」开启后再核对。"
+        }
+        val records = vm.core.connectorHub.syncTaskRecords()
+        val report = service.tasks.reconcileFromSync(records, vm.core.connectorHub.overview.value.syncDeviceId)
+        return report.formatSummary()
+    }
+    fun handleContinuityCommand(words: String, cmd: ContinuityCommand) {
+        when (cmd) {
+            ContinuityCommand.ProjectUpdates -> {
+                feedback = ConnectorChat.Turn(
+                    words,
+                    ProjectContinuity.formatChangeDigest(box),
+                    System.currentTimeMillis()
+                )
+            }
+            ContinuityCommand.ReconcileSync -> {
+                turnScope.launch {
+                    val summary = runSyncReconcile()
+                    feedback = ConnectorChat.Turn(words, summary, System.currentTimeMillis())
+                }
+            }
+        }
+    }
     LaunchedEffect(initialQuery) {
         if (initialQuery != null) {
             val home = NimHome.parse(initialQuery, vm.worldNodes.value)
@@ -518,8 +544,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             } else null
             val memCmd = if (!connector.editing) NimMemoryCommand.parse(initialQuery) else null
             val routineCmd = if (!connector.editing) NimRoutines.parse(initialQuery) else null
+            val contCmd = if (!connector.editing) ProjectContinuity.parse(initialQuery) else null
             if (memCmd != null) handleMemoryCommand(initialQuery, memCmd)
             else if (routineCmd != null) handleRoutineCommand(initialQuery, routineCmd)
+            else if (contCmd != null) handleContinuityCommand(initialQuery, contCmd)
             else if (CaptureCommand.parse(initialQuery) != null) connector.accept(initialQuery, null)
             else if (NimConnectorCommands.isTaskQuery(initialQuery)) taskQuery(initialQuery)
             else if (home != null) handleHome(initialQuery, home)
@@ -567,7 +595,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     if (discover) ConnectedApps(connector, canStart, { discover = false }, ::startApp,
         { draft = it; discover = false }, { discover = false; center = true },
         { discover = false; options = true }, hub = vm.core.connectorHub, homeDevices = devices.size,
-        homeEnabled = worldCfg.homeAssistant.enabled, homeNodes = devices, homeDiscovery = discovery)
+        homeEnabled = worldCfg.homeAssistant.enabled, homeNodes = devices, homeDiscovery = discovery,
+        onReconcileSync = ::runSyncReconcile)
     var conversation by remember { mutableStateOf(false) }
     var collapsed by remember { mutableStateOf(false) }
     if (voiceMenu) VoiceMessageSheet({ voiceMenu = false }, {
@@ -918,6 +947,12 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         handleRoutineCommand(text, routineCmd)
                         return@LetterComposer
                     }
+                    val contCmd = if (!connector.editing) ProjectContinuity.parse(text) else null
+                    if (contCmd != null) {
+                        consume()
+                        handleContinuityCommand(text, contCmd)
+                        return@LetterComposer
+                    }
                     val home = NimHome.parse(text, vm.worldNodes.value)
                     if (home != null && !connector.editing) {
                         if (box.paused && home != NimHome.Manage) respondHere("Nim 已暂停，恢复后再操作设备。")
@@ -1089,8 +1124,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 } else null
                 val memCmd = if (!connector.editing) NimMemoryCommand.parse(words) else null
                 val routineCmd = if (!connector.editing) NimRoutines.parse(words) else null
+                val contCmd = if (!connector.editing) ProjectContinuity.parse(words) else null
                 if (memCmd != null) handleMemoryCommand(words, memCmd)
                 else if (routineCmd != null) handleRoutineCommand(words, routineCmd)
+                else if (contCmd != null) handleContinuityCommand(words, contCmd)
                 else if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
                     io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(words) != null
                 ) connector.accept(words, null)

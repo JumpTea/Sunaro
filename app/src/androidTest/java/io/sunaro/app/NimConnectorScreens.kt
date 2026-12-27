@@ -156,6 +156,118 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
             core.world.register(adapter)
             runBlocking { core.world.refreshNodes() }
         }
+        if (interaction == "continuity") {
+            val now = System.currentTimeMillis()
+            val changedProject = io.sunaro.app.core.letters.AgentTaskState(
+                goal = "光伏材料对比",
+                kind = io.sunaro.app.core.letters.TaskKind.DRAFT,
+                scheduled = now,
+                id = "proj-changed",
+                phase = io.sunaro.app.core.letters.TaskPhase.DONE,
+                steps = 2,
+                maxSteps = 3,
+                destination = "svc",
+                approvedAt = now,
+                plan = io.sunaro.app.core.letters.ProjectPlan(
+                    produced = listOf("初稿完成"),
+                    remaining = listOf("核对结论")
+                ),
+                evidence = listOf(io.sunaro.app.core.letters.Evidence("光伏基线报告", "https://example.org/pv-v1", "基线")),
+                reviewed = true,
+                watch = io.sunaro.app.core.letters.SourceWatch(
+                    citation = 1,
+                    days = 7,
+                    remaining = 2,
+                    due = now + 86_400_000L,
+                    expires = now + 7 * 86_400_000L,
+                    changed = io.sunaro.app.core.letters.Evidence("光伏寿命新研究", "https://example.org/pv-v2", "新版本数据"),
+                    seen = false
+                )
+            )
+            val quietProject = io.sunaro.app.core.letters.AgentTaskState(
+                goal = "静默归档调研",
+                kind = io.sunaro.app.core.letters.TaskKind.DRAFT,
+                scheduled = now,
+                id = "proj-quiet",
+                phase = io.sunaro.app.core.letters.TaskPhase.REVIEW,
+                steps = 1,
+                maxSteps = 2,
+                destination = "svc",
+                approvedAt = now,
+                reviewed = true
+            )
+            val localChecklist = io.sunaro.app.core.letters.AgentTaskState(
+                goal = "准备周会纪要",
+                kind = io.sunaro.app.core.letters.TaskKind.CHECKLIST,
+                scheduled = now,
+                id = "local-1",
+                due = now,
+                phase = io.sunaro.app.core.letters.TaskPhase.DONE,
+                output = "- [ ] 议题一\n- [ ] 议题二",
+                checked = setOf(0)
+            )
+            val seededBox = io.sunaro.app.core.letters.Mailbox(
+                tasks = listOf(changedProject, quietProject, localChecklist)
+            )
+            check(core.store.write("letters", io.sunaro.app.core.letters.Mailbox.serializer(), seededBox))
+            core.letters.javaClass.getDeclaredField("loaded").apply { isAccessible = true }.setBoolean(core.letters, false)
+            core.letters.javaClass.getDeclaredMethod("load").apply { isAccessible = true }.invoke(core.letters)
+            check(core.letters.state.value.tasks.size == 3)
+
+            val key = io.sunaro.app.core.sync.SyncCipher.generateKey()
+            val noopTransport = object : io.sunaro.app.core.sync.SyncTransport {
+                override suspend fun push(request: io.sunaro.app.core.sync.SyncPushRequest) =
+                    io.sunaro.app.core.sync.SyncPushResponse(request.envelopes.map { it.envelopeId })
+                override suspend fun pull(request: io.sunaro.app.core.sync.SyncPullRequest) =
+                    io.sunaro.app.core.sync.SyncPullResponse(emptyList())
+            }
+            val tablet = io.sunaro.app.core.sync.DeviceSyncEngine("paired-tablet-2", key, noopTransport)
+            val remoteDup = localChecklist.copy(goal = "准备周会纪要。", id = "remote-dup-1", checked = setOf(1))
+            val remoteDone = io.sunaro.app.core.letters.AgentTaskState(
+                goal = "旧会议提醒",
+                kind = io.sunaro.app.core.letters.TaskKind.REMINDER,
+                scheduled = now,
+                id = "remote-done-1",
+                due = now,
+                phase = io.sunaro.app.core.letters.TaskPhase.DONE,
+                handled = true
+            )
+            val remoteNew = io.sunaro.app.core.letters.AgentTaskState(
+                goal = "跟进供应商报价",
+                kind = io.sunaro.app.core.letters.TaskKind.CHECKLIST,
+                scheduled = now,
+                id = "remote-new-1",
+                due = now,
+                phase = io.sunaro.app.core.letters.TaskPhase.QUEUED,
+                output = "- [ ] 跟进供应商报价"
+            )
+            tablet.upsert(
+                io.sunaro.app.core.sync.SyncKind.TASK_BOARD,
+                remoteDup.id,
+                checkNotNull(io.sunaro.app.core.letters.TaskContinuityReconciler.toSyncPayload(remoteDup, "paired-tablet-2")),
+                now + 1
+            )
+            tablet.upsert(
+                io.sunaro.app.core.sync.SyncKind.TASK_BOARD,
+                remoteDone.id,
+                checkNotNull(io.sunaro.app.core.letters.TaskContinuityReconciler.toSyncPayload(remoteDone, "paired-tablet-2")),
+                now + 2
+            )
+            tablet.upsert(
+                io.sunaro.app.core.sync.SyncKind.TASK_BOARD,
+                remoteNew.id,
+                checkNotNull(io.sunaro.app.core.letters.TaskContinuityReconciler.toSyncPayload(remoteNew, "paired-tablet-2")),
+                now + 3
+            )
+            val phone = io.sunaro.app.core.sync.DeviceSyncEngine(
+                core.connectorHub.overview.value.syncDeviceId,
+                key,
+                noopTransport
+            )
+            phone.importEnvelopes(tablet.pendingEnvelopes())
+            core.connectorHub.attachSyncEngine(phone)
+            core.connectorHub.setSyncEnabled(true)
+        }
         if (interaction == "routines") {
             runBlocking {
                 check(
@@ -312,7 +424,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         }
         val letters = interaction == null || interaction in setOf(
             "compact", "brief", "agent", "natural", "quick", "dot", "chat", "stop", "tools",
-            "compose", "long", "arrival", "wave", "file", "smartHome", "homeConnector", "memoryAudit", "routines", "meeting", "meetingChange", "followups", "capture", "agendaNote", "chainSlot"
+            "compose", "long", "arrival", "wave", "file", "smartHome", "homeConnector", "memoryAudit", "routines", "continuity", "meeting", "meetingChange", "followups", "capture", "agendaNote", "chainSlot"
         )
         val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
         val decor = activity.window.decorView

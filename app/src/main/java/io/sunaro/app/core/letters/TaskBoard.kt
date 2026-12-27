@@ -103,6 +103,20 @@ internal class TaskBoard(
 
     suspend fun restore() = lock.withLock { restoreLocked() }
 
+    suspend fun reconcileFromSync(
+        remoteRecords: List<io.sunaro.app.core.sync.SyncRecord>,
+        localDeviceId: String
+    ): ReconnectReconcileReport = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            val result = TaskContinuityReconciler.reconcile(box.tasks, remoteRecords, localDeviceId, clock())
+            if (result.tasks != box.tasks) {
+                save(box.copy(tasks = result.tasks))
+            }
+            result.report
+        }
+    }
+
     suspend fun create(task: AgentTaskState, offer: ResearchOffer? = null): Boolean =
         createTask(task, offer, false)
 

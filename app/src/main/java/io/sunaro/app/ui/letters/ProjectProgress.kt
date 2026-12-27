@@ -22,6 +22,21 @@ internal fun ProjectProgress(task: AgentTaskState, enabled: Boolean, save: (List
         modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StepUsage(task)
+            val meaningfulDelta = remember(task) { ProjectContinuity.meaningfulChangeFor(task) }
+            val sources = remember(task) { ProjectContinuity.sourceLabels(task) }
+            Text(
+                meaningfulDelta ?: "暂无实质变化 · 已保留上次进度与来源",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (meaningfulDelta != null) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (sources.isNotEmpty()) {
+                Text(
+                    "来源（${sources.size}）：${sources.joinToString("、")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (plan.produced.isNotEmpty()) {
                 Text(stringResource(R.string.plan_history), style = MaterialTheme.typography.labelMedium)
                 plan.produced.forEach { label ->

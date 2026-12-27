@@ -281,8 +281,16 @@ internal fun ProxyMailboxSheet(hub: NimConnectorHub, overview: ConnectorHubOverv
 }
 
 @Composable
-internal fun DeviceSyncSheet(hub: NimConnectorHub, overview: ConnectorHubOverview, dismiss: () -> Unit) {
+internal fun DeviceSyncSheet(
+    hub: NimConnectorHub,
+    overview: ConnectorHubOverview,
+    dismiss: () -> Unit,
+    onReconcile: (suspend () -> String)? = null
+) {
+    val scope = rememberCoroutineScope()
     var failed by remember { mutableStateOf(false) }
+    var reconciling by remember { mutableStateOf(false) }
+    var reconcileResult by remember { mutableStateOf<String?>(null) }
     SunaroSheet("跨设备加密同步", dismiss) {
         PreferenceGroup("同步设置") {
             PreferenceToggle(PreferenceIcons.Cloud, "启用加密同步", overview.syncEnabled, {
@@ -292,6 +300,29 @@ internal fun DeviceSyncSheet(hub: NimConnectorHub, overview: ConnectorHubOvervie
             HorizontalDivider(color = LocalSunaroVisuals.current.materials.hairline)
             PreferenceDetail(SunaroIcons.Device, "本机设备 ID", overview.syncDeviceId)
             PreferenceDetail(PreferenceIcons.Clock, "待同步", "${overview.syncPendingCount} 条")
+        }
+        ConnectorSection("跨设备接续策略") {
+            ConnectorText("断线重连后先按任务指纹核对进度，相同任务自动合并进度、避免重复创建；已完成或已删除任务不会复活。")
+            reconcileResult?.let { ConnectorText(it) }
+            if (onReconcile != null) {
+                ConnectorButton(
+                    label = if (reconciling) "正在核对…" else "核对跨设备进度",
+                    enabled = overview.syncEnabled && !reconciling
+                ) {
+                    reconciling = true
+                    scope.launch {
+                        try {
+                            reconcileResult = onReconcile()
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            reconcileResult = "核对未完成，请稍后重试。"
+                        } finally {
+                            reconciling = false
+                        }
+                    }
+                }
+            }
         }
     }
 }
