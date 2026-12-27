@@ -14,6 +14,7 @@ import io.sunaro.app.ui.panels.ToggleRow
 import io.sunaro.app.ui.theme.SunaroSpace
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MemoryPanel(service: LetterBox, actual: PartnerMemory, grant: LetterAccess,
     target: LetterTarget?, facts: List<LongTermFact>, sharing: Boolean, settings: () -> Unit, close: () -> Unit) {
@@ -51,18 +52,39 @@ internal fun MemoryPanel(service: LetterBox, actual: PartnerMemory, grant: Lette
     SunaroSheet(stringResource(R.string.nim_memories), close, stableHeight = true) {
         if (!grant.enabled || target == null || target.id != grant.destination || grant.cloudSince <= 0) {
             Text(stringResource(R.string.nim_memory_setup))
+            Text(NimMemoryAudit.BOUNDARY_NOTE, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(settings) { Text(stringResource(R.string.mail_settings)) }
             return@SunaroSheet
         }
         Text(stringResource(R.string.nim_memory_info, target.label), style = MaterialTheme.typography.bodySmall)
+        Text(NimMemoryAudit.BOUNDARY_NOTE, style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (failed) Text(stringResource(R.string.nim_memory_failed), color = MaterialTheme.colorScheme.error)
         if (adding || editor != null) {
             val original = editor
             var text by remember(original) { mutableStateOf(original?.text.orEmpty()) }
+            var scopeChoice by remember(original) { mutableStateOf(original?.resolvedScope() ?: MemoryTaskScope.GENERAL) }
+            var scopeTouched by remember(original) { mutableStateOf(original != null) }
             val stale = original != null && original !in book.suggestions && original !in book.saved
             val replaced = remember(text, book, original) { book.conflicts(text, original) }
-            OutlinedTextField(text, { if (it.length <= 160) text = it }, Modifier.fillMaxWidth(),
+            OutlinedTextField(text, {
+                if (it.length <= 160) {
+                    text = it
+                    if (!scopeTouched) scopeChoice = MemoryTaskScope.infer(it)
+                }
+            }, Modifier.fillMaxWidth(),
                 minLines = 2, maxLines = 5, label = { Text(stringResource(R.string.nim_memory_text)) })
+            Text("用于哪个任务", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
+                MemoryTaskScope.entries.forEach { item ->
+                    FilterChip(
+                        selected = scopeChoice == item,
+                        onClick = { scopeChoice = item; scopeTouched = true },
+                        label = { Text(item.label) }
+                    )
+                }
+            }
             if (stale) Text(stringResource(R.string.nim_memory_stale), color = MaterialTheme.colorScheme.error)
             else if (replaced.isNotEmpty()) {
                 Text(stringResource(R.string.nim_memory_replace_info))
@@ -70,7 +92,9 @@ internal fun MemoryPanel(service: LetterBox, actual: PartnerMemory, grant: Lette
             }
             Button({
                 tap()
-                change(reversible = true) { it.store(text, System.currentTimeMillis(), original, replaced) }
+                change(reversible = true) {
+                    it.store(text, System.currentTimeMillis(), original, replaced, scopeChoice.key)
+                }
             }, enabled = text.isNotBlank() && !saving && !stale) {
                 Text(stringResource(if (replaced.isEmpty()) R.string.nim_memory_save else R.string.nim_memory_replace))
             }
@@ -91,8 +115,13 @@ internal fun MemoryPanel(service: LetterBox, actual: PartnerMemory, grant: Lette
         }, subtitle = stringResource(R.string.nim_memory_learn_info))
         if (book.suggestions.isNotEmpty()) {
             Text(stringResource(R.string.nim_memory_pending), style = MaterialTheme.typography.titleMedium)
-            for (entry in book.suggestions) MemoryRow(entry.text, R.string.nim_memory_check, { editor = entry },
-                R.string.nim_memory_ignore) { change(reversible = true) { it.copy(suggestions = it.suggestions - entry) } }
+            for (entry in book.suggestions) MemoryRow(
+                entry.text,
+                "来源：${entry.resolvedSource().label} · 用于：${entry.resolvedScope().label}",
+                R.string.nim_memory_check,
+                { editor = entry },
+                R.string.nim_memory_ignore
+            ) { change(reversible = true) { it.copy(suggestions = it.suggestions - entry) } }
         }
         Text(stringResource(R.string.nim_memory_count, book.saved.size + book.links.size),
             style = MaterialTheme.typography.titleMedium)
@@ -100,8 +129,13 @@ internal fun MemoryPanel(service: LetterBox, actual: PartnerMemory, grant: Lette
             Text(stringResource(R.string.nim_memory_add))
         }
         book.saved.forEach { entry ->
-            MemoryRow(if (entry.suggested) stringResource(R.string.nim_memory_learned, entry.text) else entry.text,
-                R.string.nim_memory_edit, { editor = entry }, R.string.nim_memory_forget) {
+            MemoryRow(
+                if (entry.suggested) stringResource(R.string.nim_memory_learned, entry.text) else entry.text,
+                "来源：${entry.resolvedSource().label} · 用于：${entry.resolvedScope().label}",
+                R.string.nim_memory_edit,
+                { editor = entry },
+                R.string.nim_memory_forget
+            ) {
                 change(reversible = true) { it.copy(saved = it.saved - entry) }
             }
         }
@@ -111,12 +145,30 @@ internal fun MemoryPanel(service: LetterBox, actual: PartnerMemory, grant: Lette
             ToggleRow(stringResource(R.string.nim_memory_auto_share), book.shareHome, { on ->
                 change { it.copy(shareHome = on) }
             }, subtitle = stringResource(R.string.nim_memory_link_info))
+            if (book.shareHome || book.links.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = { tap(); change(reversible = true) { it.revokeAllSharing() } },
+                    enabled = !saving
+                ) { Text("撤销全部共享") }
+            }
             if (book.shareHome) {
                 OutlinedButton({ choose = !choose }) { Text(stringResource(R.string.nim_memory_preview, facts.size)) }
-                if (choose) facts.forEach { Text(it.summary) }
+                if (choose) facts.forEach { fact ->
+                    Text(fact.summary)
+                    Text(
+                        "来源：${NimMemoryAudit.factOriginLabel(fact)} · 用于：${MemoryTaskScope.infer(fact.summary).label}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             } else {
                 book.linked(facts).forEach { (key, fact) ->
                     Text(fact.summary)
+                    Text(
+                        "来源：${NimMemoryAudit.factOriginLabel(fact)} · 用于：${MemoryTaskScope.infer(fact.summary).label}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     TextButton({ tap(); change { it.copy(links = it.links - key) } }) { Text(stringResource(R.string.nim_memory_unlink)) }
                 }
                 OutlinedButton({ choose = !choose }) { Text(stringResource(R.string.nim_memory_pick)) }
@@ -125,6 +177,11 @@ internal fun MemoryPanel(service: LetterBox, actual: PartnerMemory, grant: Lette
                     if (available.isEmpty()) Text(stringResource(R.string.nim_memory_no_facts))
                     available.forEach { fact ->
                         Text(fact.summary)
+                        Text(
+                            "来源：${NimMemoryAudit.factOriginLabel(fact)} · 用于：${MemoryTaskScope.infer(fact.summary).label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         TextButton({ tap(); change { it.copy(links = it.links + MemoryLink.of(fact)) } },
                             enabled = !saving && book.saved.size + book.links.size < 16) {
                             Text(stringResource(R.string.nim_memory_link))
@@ -147,11 +204,13 @@ internal fun MemoryPanel(service: LetterBox, actual: PartnerMemory, grant: Lette
 }
 
 @Composable
-private fun MemoryRow(text: String, first: Int, edit: () -> Unit, second: Int, remove: () -> Unit) {
+private fun MemoryRow(text: String, meta: String, first: Int, edit: () -> Unit, second: Int, remove: () -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceVariant) {
-        Column(Modifier.padding(SunaroSpace.md)) {
+        Column(Modifier.padding(SunaroSpace.md), verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
             Text(text)
+            Text(meta, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row {
                 TextButton(edit) { Text(stringResource(first)) }
                 val forgetTap = io.sunaro.app.ui.theme.rememberActionHaptic()

@@ -156,6 +156,28 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
             core.world.register(adapter)
             runBlocking { core.world.refreshNodes() }
         }
+        if (interaction == "memoryAudit") {
+            val now = System.currentTimeMillis()
+            val cfg = io.sunaro.app.core.brain.BrainConfig("https://fixture.invalid/v1", "demo")
+            check(core.settings.update { it.copy(brain = cfg) })
+            check(core.secrets.saveAccount(io.sunaro.app.core.store.SecretStore.KEY_BRAIN_API, "fixture-only-key"))
+            core.brain.refreshMode()
+            val targetId = checkNotNull(io.sunaro.app.core.letters.LetterTarget.api(cfg)).id
+            val grant = io.sunaro.app.core.letters.LetterAccess(
+                since = now, cloudSince = now, destination = targetId, independentChat = true
+            )
+            check(core.settings.update { it.copy(letters = grant) })
+            check(core.settings.current().access.shares("MAIN"))
+            check(core.memory.editFact(null, "周末上午不排会"))
+            runBlocking {
+                check(core.letters.updateMemory(core.letters.state.value.memory, grant) {
+                    requireNotNull(
+                        it.copy(learning = true, shareHome = true)
+                            .store("邮件回复先给结论", now + 1, taskScope = io.sunaro.app.core.letters.MemoryTaskScope.MAIL.key)
+                    ).learn("我偏好日程提醒提前十五分钟", now + 2)
+                })
+            }
+        }
         if (interaction == "homeVoice" || interaction == "smartHome") {
             // The fixture exercises only the offline demo, never a configured home or model.
             check(core.world.nodes.value.isEmpty() && !core.world.homeEnabled && core.world.defaultLamp == null)
@@ -277,7 +299,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         }
         val letters = interaction == null || interaction in setOf(
             "compact", "brief", "agent", "natural", "quick", "dot", "chat", "stop", "tools",
-            "compose", "long", "arrival", "wave", "file", "smartHome", "homeConnector", "meeting", "meetingChange", "followups", "capture", "agendaNote", "chainSlot"
+            "compose", "long", "arrival", "wave", "file", "smartHome", "homeConnector", "memoryAudit", "meeting", "meetingChange", "followups", "capture", "agendaNote", "chainSlot"
         )
         val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
         val decor = activity.window.decorView

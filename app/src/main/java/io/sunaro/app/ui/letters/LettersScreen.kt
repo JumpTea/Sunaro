@@ -402,13 +402,44 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         }
         feedback = ConnectorChat.Turn(text, report, System.currentTimeMillis(), followup = followup)
     }
+    fun handleMemoryCommand(words: String, cmd: NimMemoryCommand) {
+        when (cmd) {
+            NimMemoryCommand.MANAGE -> { memories = true; return }
+            NimMemoryCommand.EXPLAIN -> {
+                val facts = vm.core.memory.profile.value.facts
+                val audit = NimMemoryAudit.inspect(
+                    box.memory, config, facts, settings.access.shares("MAIN"), box.currentGuidance()
+                )
+                feedback = ConnectorChat.Turn(words, NimMemoryAudit.formatExplanation(audit), System.currentTimeMillis())
+            }
+            NimMemoryCommand.REVOKE_SHARING -> {
+                when {
+                    box.paused -> feedback = ConnectorChat.Turn(words, "Nim 已暂停，恢复后再修改记忆共享。", System.currentTimeMillis())
+                    !box.memory.active(config) -> feedback = ConnectorChat.Turn(words, "当前没有生效的共享记忆。", System.currentTimeMillis())
+                    !box.memory.shareHome && box.memory.links.isEmpty() ->
+                        feedback = ConnectorChat.Turn(words, "当前没有正在共享的主页记忆。", System.currentTimeMillis())
+                    else -> turnScope.launch {
+                        val ok = service.updateMemory(box.memory, config) { it.revokeAllSharing() }
+                        feedback = ConnectorChat.Turn(
+                            words,
+                            if (ok) "已撤销全部主页记忆共享，Nim 仅保留自身的本机记忆。"
+                            else "未能更新记忆共享，请打开「管理记忆」重试。",
+                            System.currentTimeMillis()
+                        )
+                    }
+                }
+            }
+        }
+    }
     LaunchedEffect(initialQuery) {
         if (initialQuery != null) {
             val home = NimHome.parse(initialQuery, vm.worldNodes.value)
             val homeIssue = if (home == null && !connector.editing) {
                 NimHome.issueNotice(initialQuery, vm.worldNodes.value, discovery)
             } else null
-            if (CaptureCommand.parse(initialQuery) != null) connector.accept(initialQuery, null)
+            val memCmd = if (!connector.editing) NimMemoryCommand.parse(initialQuery) else null
+            if (memCmd != null) handleMemoryCommand(initialQuery, memCmd)
+            else if (CaptureCommand.parse(initialQuery) != null) connector.accept(initialQuery, null)
             else if (NimConnectorCommands.isTaskQuery(initialQuery)) taskQuery(initialQuery)
             else if (home != null) handleHome(initialQuery, home)
             else if (homeIssue != null) {
@@ -789,6 +820,12 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     val context = connector.turnContext()
                     val revision = connector.reply
                     val stamp = connector.at
+                    val memCmd = if (!connector.editing) NimMemoryCommand.parse(text) else null
+                    if (memCmd != null) {
+                        consume()
+                        handleMemoryCommand(text, memCmd)
+                        return@LetterComposer
+                    }
                     val home = NimHome.parse(text, vm.worldNodes.value)
                     if (home != null && !connector.editing) {
                         if (box.paused && home != NimHome.Manage) respondHere("Nim 已暂停，恢复后再操作设备。")
@@ -958,7 +995,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 val homeIssue = if (home == null && !connector.editing) {
                     NimHome.issueNotice(words, vm.worldNodes.value, discovery)
                 } else null
-                if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
+                val memCmd = if (!connector.editing) NimMemoryCommand.parse(words) else null
+                if (memCmd != null) handleMemoryCommand(words, memCmd)
+                else if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
                     io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(words) != null
                 ) connector.accept(words, null)
                 else if (CaptureCommand.parse(words) != null) connector.accept(words, null)

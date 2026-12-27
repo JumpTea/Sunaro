@@ -921,6 +921,92 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     shot("oauth-scope-detail")
                     check(sent.isEmpty())
                 }
+                "memoryAudit" -> {
+                    say("你记住了什么？")
+                    waitFor("memory explain") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("邮件回复先给结论") && all.contains("来自手动添加") &&
+                            all.contains("邮件与拟稿") && all.contains("我偏好日程提醒提前十五分钟") &&
+                            all.contains("来自对话学习") && all.contains("日程与待办") &&
+                            all.contains("周末上午不排会") && all.contains("来自主页共享") &&
+                            all.contains("不会共享给独立新增 AI")
+                    }
+                    shot("memory-explain")
+
+                    type("管理记忆")
+                    tap(activity.getString(R.string.action_send))
+                    waitFor("memory panel") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("来源：来自手动添加") && all.contains("用于：邮件与拟稿") &&
+                            all.contains("记忆边界")
+                    }
+                    shot("memory-panel")
+
+                    fun scrollSheetUp() {
+                        val scrollable = nodes().firstOrNull { it.isScrollable }
+                        if (scrollable != null) {
+                            scrollable.performAction(Node.ACTION_SCROLL_BACKWARD)
+                            Thread.sleep(300)
+                        }
+                    }
+                    fun scrollSheetDown() {
+                        val scrollable = nodes().firstOrNull { it.isScrollable }
+                        if (scrollable != null) {
+                            scrollable.performAction(Node.ACTION_SCROLL_FORWARD)
+                            Thread.sleep(300)
+                        }
+                    }
+
+                    repeat(4) {
+                        if (find("撤销全部共享") == null) scrollSheetDown()
+                    }
+                    tap("撤销全部共享")
+                    waitFor("sharing removed") {
+                        find("撤销全部共享") == null && find("选择已有记忆") != null
+                    }
+                    repeat(4) {
+                        if (find("撤销上一次记忆改动") == null) scrollSheetUp()
+                    }
+                    waitFor("memory sharing revoked") {
+                        find("撤销上一次记忆改动") != null
+                    }
+                    shot("memory-revoked")
+
+                    // Scroll back to locate edit button.
+                    repeat(4) {
+                        if (find(activity.getString(R.string.nim_memory_edit)) == null) scrollSheetDown()
+                    }
+                    tap(activity.getString(R.string.nim_memory_edit))
+                    node("用于哪个任务")
+                    tap("日程与待办")
+                    tap(activity.getString(R.string.nim_memory_save))
+                    waitFor("memory edited scope") {
+                        nodes().any { it.text?.toString()?.contains("用于：日程与待办") == true }
+                    }
+                    shot("memory-edited")
+
+                    // Forget and undo restore.
+                    tap(activity.getString(R.string.nim_memory_forget))
+                    repeat(4) {
+                        if (find(activity.getString(R.string.nim_memory_undo)) == null) scrollSheetUp()
+                    }
+                    waitFor("undo visible after forget") { find(activity.getString(R.string.nim_memory_undo)) != null }
+                    tap(activity.getString(R.string.nim_memory_undo))
+                    waitFor("memory restored") {
+                        nodes().any { it.text?.toString()?.contains("邮件回复先给结论") == true }
+                    }
+
+                    automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                    Thread.sleep(500)
+
+                    say("你记住了什么？")
+                    waitFor("memory explain after revoke") {
+                        val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
+                        all.contains("邮件回复先给结论") && !all.contains("周末上午不排会")
+                    }
+                    shot("memory-after-revoke")
+                    check(sent.isEmpty())
+                }
                 "brief" -> {
                     node("今天有什么要处理？")
                     shot("landing")

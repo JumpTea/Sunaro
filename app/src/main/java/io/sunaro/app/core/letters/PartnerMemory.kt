@@ -57,12 +57,55 @@ internal data class WorkGuidance(
 internal fun Mailbox.currentGuidance() = if (workGuidance == WorkGuidance()) WorkGuidance(guidance) else workGuidance
 
 @Serializable
+internal enum class MemorySource(val key: String, val label: String) {
+    MANUAL("manual", "来自手动添加"),
+    LEARNED("learned", "来自对话学习"),
+    REVIEWED("reviewed", "来自对话学习（已确认）"),
+    EDITED_LEARNED("edited_learned", "来自对话学习（已修改）");
+
+    companion object {
+        fun fromKey(key: String): MemorySource? = entries.firstOrNull { it.key == key }
+    }
+}
+
+@Serializable
+internal enum class MemoryTaskScope(val key: String, val label: String) {
+    GENERAL("general", "对话与回复"),
+    MAIL("mail", "邮件与拟稿"),
+    AGENDA("agenda", "日程与待办"),
+    RESEARCH("research", "研究与项目");
+
+    companion object {
+        private val mailCue = Regex("邮件|发信|收件|回信|拟稿|抄送|主题|mail|email", RegexOption.IGNORE_CASE)
+        private val agendaCue = Regex("日程|日历|会议|提醒|待办|清单|空档|时间|calendar|schedule|todo", RegexOption.IGNORE_CASE)
+        private val researchCue = Regex("研究|项目|对比|调研|论文|监测|追踪|资料|research|project", RegexOption.IGNORE_CASE)
+
+        fun fromKey(key: String): MemoryTaskScope? = entries.firstOrNull { it.key == key }
+
+        fun infer(text: String): MemoryTaskScope = when {
+            mailCue.containsMatchIn(text) -> MAIL
+            agendaCue.containsMatchIn(text) -> AGENDA
+            researchCue.containsMatchIn(text) -> RESEARCH
+            else -> GENERAL
+        }
+    }
+}
+
+@Serializable
 internal data class NimMemory(
     val text: String,
     val savedAt: Long,
     val id: String = UUID.randomUUID().toString(),
-    val suggested: Boolean = false
-)
+    val suggested: Boolean = false,
+    val source: String = "",
+    val taskScope: String = ""
+) {
+    fun resolvedSource(): MemorySource = MemorySource.fromKey(source)
+        ?: if (suggested) MemorySource.LEARNED else MemorySource.MANUAL
+
+    fun resolvedScope(): MemoryTaskScope = MemoryTaskScope.fromKey(taskScope)
+        ?: MemoryTaskScope.infer(text)
+}
 
 @Serializable
 internal data class MemoryLink(val id: String, val revision: Long, val fingerprint: String) {
@@ -94,7 +137,13 @@ internal data class PartnerMemory(
             return copy(suggestions = suggestions.filterNot { time >= it.savedAt && sameTopic(candidate, it.text) })
         }
         if (suggestions.any { it.text == candidate }) return this
-        val entry = NimMemory(candidate, time, suggested = true)
+        val entry = NimMemory(
+            candidate,
+            time,
+            suggested = true,
+            source = MemorySource.LEARNED.key,
+            taskScope = MemoryTaskScope.infer(candidate).key
+        )
         val previous = conflicts(candidate)
         val pending = suggestions.filter { sameTopic(candidate, it.text) }
         if ((previous + pending).any { it.savedAt > time }) return this
@@ -110,7 +159,13 @@ internal data class PartnerMemory(
         it != original && it.text != text.trim() && sameTopic(text, it.text)
     }
 
-    fun store(text: String, now: Long, original: NimMemory? = null, replace: List<NimMemory> = emptyList()): PartnerMemory? {
+    fun store(
+        text: String,
+        now: Long,
+        original: NimMemory? = null,
+        replace: List<NimMemory> = emptyList(),
+        taskScope: String? = null
+    ): PartnerMemory? {
         val clean = text.trim()
         if (clean.length !in 1..160 || clean.any(Char::isISOControl) || clean.hasFormat() ||
             clean.hasSeparator() || !clean.validUtf16()) return null
@@ -118,11 +173,23 @@ internal data class PartnerMemory(
         if (replace != conflicts(clean, original)) return null
         val rest = saved.filterNot { it == original || it in replace }
         if (rest.size + links.size >= 16 || rest.any { it.text == clean }) return null
-        val entry = NimMemory(clean, now, original?.id ?: UUID.randomUUID().toString(), false)
+        val sourceKey = when {
+            original != null && original in suggestions -> MemorySource.REVIEWED.key
+            original != null && original in saved ->
+                if (original.resolvedSource() == MemorySource.MANUAL) MemorySource.MANUAL.key
+                else MemorySource.EDITED_LEARNED.key
+            else -> MemorySource.MANUAL.key
+        }
+        val scopeKey = taskScope?.let { MemoryTaskScope.fromKey(it)?.key }
+            ?: original?.taskScope?.takeIf { MemoryTaskScope.fromKey(it) != null }
+            ?: MemoryTaskScope.infer(clean).key
+        val entry = NimMemory(clean, now, original?.id ?: UUID.randomUUID().toString(), false, sourceKey, scopeKey)
         return copy(saved = listOf(entry) + rest, suggestions = suggestions.filterNot {
             it == original || it.text == clean || sameTopic(it.text, clean)
         })
     }
+
+    fun revokeAllSharing(): PartnerMemory = copy(shareHome = false, links = emptyList())
 
     fun linked(facts: List<LongTermFact>): List<Pair<MemoryLink, LongTermFact>> {
         if (links.isEmpty()) return emptyList()
