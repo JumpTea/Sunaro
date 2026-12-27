@@ -66,8 +66,8 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 
 ## Try a workflow
 
-1. **No account needed.** Create a checklist in Nim. Mark an item complete and delete the test list.
-2. **With a test mailbox and calendar.** Find a meeting invitation and check for a conflict. Read the proposed reply and cancel it without sending.
+1. Create a checklist in Nim, check off one item and ask “我还有什么要跟进的？” to see what remains. Try snoozing a follow-up for ten minutes. No account is needed.
+2. Connect a test mailbox and ask for recent mail. If the first email describes one meeting with a full date and time in plain text, try “把第一封邮件里的会议加入日历，提前 15 分钟提醒我”. Review and save the draft in your calendar. Back in Nim, confirm if you want a local reminder. Opening the draft alone won’t schedule one.
 3. **Before enabling automation.** Review the rule, recipients and connected account. Disable the rule after testing.
 
 ---
@@ -81,6 +81,7 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 - **Adjustable Initiative & Local Advance Reminders**: Tune proactivity levels; parse natural-language schedules and compute exact advance trigger times on-device.
 - **Multi-Round Research & Report Diffing**: Gather public sources with verifiable citations, inspect revision diffs, and export Markdown reports.
 - **Daily Briefs**: Consolidate pending items and follow-up proposals for quick one-tap approval or dismissal.
+- At the highest initiative level, Nim can suggest one unfinished item when the chat is idle during the day. Ask “空档建议” to look for an hour in today's calendar if read access is already granted. With notifications disabled, reminders appear only in Nim.
 
 ### 2. Mobile Information Hub · Cross-App Digest
 - **Share-to-Digest**: Share any chat snippet to extract schedule changes, tasks, and pending replies — local-first.
@@ -251,9 +252,11 @@ Please review our **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)** before participat
 ## AI profiles, character cards and appearance
 
 - **Choose an AI**. Tap the title on Home to rename an AI, change its picture, or add an OpenAI Chat Completions compatible HTTPS endpoint. The default AI has no assigned persona. Model marks and custom pictures appear in the picker. Home shows the AI’s name.
-- **Choose what to share**. Added profiles have separate text chats and credentials. Sharing, copying or moving a handwritten preference requires confirmation. Chat history, inferred memories, character cards and keys stay separate. Changing the model inside the default profile retains its history.
+- Each added AI has separate text chats and credentials. You can share, copy or move only the preferences you enter manually, after confirmation. Changing the model inside the default profile retains its history.
+- Each added AI can remember how you like it to reply. This option is off by default. Enable “自动记住表达偏好” in the profile’s memory settings. From then on, explicit requests such as “以后用中文回答，先说结论” in completed chats become local labels sent only to that AI’s model. Forget individual labels, or turn the option off and save to clear them all. The original chat remains separate and the last six exchanges may still be included in requests.
 - **Character cards**. Select the built-in Whale (大肥鱼, DeepSeek only) or [import a JSON or PNG card](docs/character-cards.md). Each card has its own conversation and preferences. Chat and voice use the same character description.
-- **Appearance**. New installations start with warm monochrome colors. Existing themes, wallpaper, soft light and theme transfers remain available. The initiative slider follows the theme and vibrates while you hold a stop. The opening animation plays by default. The first launch and welcome screen stay clear. The second time you open the app from its launcher icon, a small tab slides out from the left edge once Home is ready. Tap its text to turn off the animation or dismiss the tab to keep it. You can also change it in Settings → Theme.
+- New installations start with warm monochrome colors. Existing themes, wallpaper, soft light and theme transfers remain available. The initiative slider follows the theme. Drag it on the welcome screen to rotate the Sunaro mark faster toward the right. Holding a stop produces progressively stronger feedback at each level, subject to device capabilities and touch settings. Leaving the stop or lifting your finger ends it.
+- The opening animation plays by default. The first launch and welcome screen stay clear. The second time you open the app from its launcher icon, a small tab slides out from the left edge once Home is ready. Tap its text to turn off the animation or dismiss the tab to keep it. You can also change it in Settings → Theme.
 
 ---
 

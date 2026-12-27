@@ -84,7 +84,7 @@ private fun AddAiDialog(vm: SunaroViewModel, book: NativeBook, close: () -> Unit
     val brand = remember(config) { ModelBrand.resolve(config) }
     val label = name.trim().ifEmpty { brand.label }
     val duplicate = book.items.any { normalizedLabel(it.name) == normalizedLabel(label) }
-    AlertDialog(onDismissRequest = { if (!busy) close() },
+    AlertDialog(onDismissRequest = { if (!busy) close() }, modifier = Modifier.imePadding(),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
                 ModelPortrait(brand, Modifier.size(32.dp))

@@ -1,7 +1,7 @@
 <!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
 <resources>
     <string name="np_add">添加 AI</string>
-    <string name="np_new">每个 AI 默认独立，保留最近 20 轮文字对话。发送时，只将本次问题、最近 6 轮和你手填的偏好发给该服务。</string>
+    <string name="np_new">每个 AI 默认独立，保留最近 20 轮文字对话。发送时，将本次问题、最近 6 轮和手填偏好发给该服务。自动记忆默认关闭，可在档案里单独开启。</string>
     <string name="np_url">兼容 OpenAI 的 HTTPS 接口</string>
     <string name="np_model">模型名称</string>
     <string name="np_secret">此档案的 API 密钥</string>
@@ -10,18 +10,26 @@
     <string name="np_active">使用中</string>
     <string name="np_note">手填偏好（最多 3000 字）</string>
     <string name="np_local">记忆独立</string>
-    <string name="np_shared">共同使用这份记忆的档案：%1$s</string>
+    <string name="np_shared">这些档案共享手填偏好 · %1$s</string>
+    <string name="np_shared_detail">手填偏好会发给各自的模型。对话、自动记忆、角色卡和密钥始终分开。</string>
+    <string name="np_local_detail">手填偏好只发给这个 AI 的模型。共享前会请你确认。</string>
+    <string name="np_auto">自动记住表达偏好</string>
+    <string name="np_auto_detail">开启后，像「以后用中文回答，先说结论」这样的要求会在本机记为标签，只发给这个 AI 的模型。</string>
+    <string name="np_off_detail">保存后会停止学习并清除这个 AI 自动记住的表达偏好。手填偏好和聊天记录会保留。</string>
+    <string name="np_auto_history">忘记偏好不会删除聊天原文。最近 6 轮对话仍可能包含原话。</string>
+    <string name="np_forget">忘记偏好 · %1$s</string>
+    <string name="np_auto_clear">清空自动记忆</string>
     <string name="np_unlink">退出共享</string>
-    <string name="np_unlink_detail">退出后本档案的长期记忆从空白开始，其他档案保留原记忆。已有对话不会消失。</string>
+    <string name="np_unlink_detail">退出后清空本档案的手填偏好，其他档案保留原偏好。独立的自动记忆和对话会保留。</string>
     <string name="np_clear">清空对话</string>
     <string name="np_delete">删除档案及其密钥、记忆和对话</string>
     <string name="np_share">共享</string>
     <string name="np_copy">复制</string>
     <string name="np_move">迁移</string>
     <string name="np_transfer">%1$s → %2$s</string>
-    <string name="np_share_detail">合并两边的长期记忆，之后共同编辑。各自的聊天记录仍然独立。</string>
-    <string name="np_move_detail">合并到目标档案后清空来源记忆。不会迁移聊天记录。</string>
-    <string name="np_copy_detail">合并到目标档案，之后各自独立修改。不会复制对话。</string>
+    <string name="np_share_detail">合并两边的手填偏好，之后共同编辑。各自的聊天记录仍然独立。</string>
+    <string name="np_move_detail">合并到目标档案后清空来源的手填偏好。不会迁移聊天记录。</string>
+    <string name="np_copy_detail">把手填偏好合并到目标档案，之后各自独立修改。不会复制对话。</string>
     <string name="np_failed">没有完成。请检查显示名、接口和记忆长度，或重新打开后再试。</string>
     <string name="np_send">发送</string>
     <string name="np_error">回复未完成或未保存，请检查模型配置和网络。</string>

@@ -22,7 +22,7 @@ class ProfileAccessTest {
         var failDelete = false
         var ready = true
         var waiting: CompletableDeferred<Unit>? = null
-        val started = CompletableDeferred<Unit>()
+        var started = CompletableDeferred<Unit>()
 
         override fun slots() = keys.keys.toList()
         override fun replaceSlot(slot: String, value: String?): Boolean {
@@ -47,6 +47,37 @@ class ProfileAccessTest {
     }
 
     private fun NativeProfiles.now() = requireNotNull(book.value)
+
+    @Test fun automaticPreferencesNeverLeakThroughAGroupOrReappearAfterAnInFlightDeletion() = runBlocking {
+        withTimeout(8000L) {
+            val store = JsonStore(files.newFolder())
+            val keys = Access()
+            val profiles = NativeProfiles(store, keys)
+            profiles.load()
+            assertTrue(profiles.create(profiles.now(), "甲", config, "first"))
+            val a = profiles.now().active
+            assertTrue(profiles.update(profiles.now()) { it.editPreferences(a, ReplyPreferences(true)) })
+            assertTrue(profiles.reply(profiles.now(), "以后回答简短些"))
+            assertTrue(profiles.create(profiles.now(), "乙", config, "second"))
+            val b = profiles.now().active
+            assertTrue(profiles.update(profiles.now()) { it.transfer(a, b, MemoryAction.SHARE) })
+            assertTrue(profiles.reply(profiles.now(), "试试"))
+            assertFalse(keys.requests.last().second.turns.any { "简短" in it.content })
+            assertTrue(profiles.update(profiles.now()) { it.select(a) })
+            val again = NativeProfiles(store, keys).apply { load() }
+            assertEquals(listOf(ReplyPreference.SHORT), again.now().selected!!.preferences.learned)
+            keys.waiting = CompletableDeferred()
+            val before = again.now()
+            keys.started = CompletableDeferred()
+            val delayed = async { again.reply(before, "以后回答详细点") }
+            keys.started.await()
+            assertTrue(keys.requests.last().second.turns.first().content.contains("回答简短一些"))
+            assertTrue(again.update(before) { it.editPreferences(a, ReplyPreferences()) })
+            keys.waiting!!.complete(Unit)
+            assertFalse(delayed.await())
+            assertEquals(ReplyPreferences(), NativeProfiles(store, keys).apply { load() }.now().selected!!.preferences)
+        }
+    }
 
     @Test fun matchingModelOnlyAndNoOfflineImpersonation() = runBlocking {
         val store = JsonStore(files.newFolder())

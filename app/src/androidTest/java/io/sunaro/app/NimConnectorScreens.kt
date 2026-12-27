@@ -97,6 +97,18 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
     }
     try {
         val core = (activity.application as io.sunaro.app.core.CoreHost).core
+        if (interaction == "preferences") runBlocking {
+            // No credentials and no provider. Seed only the two local profiles being reviewed.
+            val service = core.nativeProfiles
+            service.load()
+            val empty = checkNotNull(service.book.value)
+            check(empty.items.isEmpty())
+            val config = io.sunaro.app.core.brain.BrainConfig("https://fixture.invalid/v1", "demo")
+            check(service.update(empty) {
+                it.add(io.sunaro.app.core.brain.NativeProfile("sample-a", "阅读", config))
+                    .add(io.sunaro.app.core.brain.NativeProfile("sample-b", "笔记", config))
+            })
+        }
         if (interaction == "homeVoice" || interaction == "smartHome") {
             // The fixture exercises only the offline demo, never a configured home or model.
             check(core.world.nodes.value.isEmpty() && !core.world.homeEnabled && core.world.defaultLamp == null)
@@ -117,7 +129,13 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
             activity.setContent {
                 SunaroTheme(if (interaction == "compact") OfficialPresets.midnightAmber else OfficialPresets.duskDaylight,
                     AppearanceConfig(), {}) {
-                    if (interaction == "modelIcons") {
+                    if (interaction == "preferences") {
+                        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                            Column(Modifier.safeDrawingPadding().padding(16.dp)) {
+                                io.sunaro.app.ui.settings.AiOptions(vm, io.sunaro.app.core.brain.HomePersona.NATIVE)
+                            }
+                        }
+                    } else if (interaction == "modelIcons") {
                         androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                             Column(Modifier.safeDrawingPadding().padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)) {

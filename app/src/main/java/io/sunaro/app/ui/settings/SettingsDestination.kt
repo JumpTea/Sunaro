@@ -16,7 +16,7 @@ internal enum class SettingsDestination(
     private val keywords: String, private vararg val targets: SearchTarget
 ) {
     AVATAR(SettingsGroup.LOOK, R.string.spirit_title, R.string.avatar_summary,
-        "角色卡 自定义导入 JSON PNG 模型档案 默认AI 大肥鱼 添加AI 改名字 显示名 昵称 记忆隔离 独立记忆 共享记忆",
+        "角色卡 自定义导入 JSON PNG 模型档案 默认AI 大肥鱼 添加AI 改名字 显示名 昵称 记忆隔离 独立记忆 共享记忆 手填偏好 自动记住表达偏好",
         SearchTarget(R.string.portrait_select,
             "自定义头像 更换头像 设置头像 换照片 选择照片 默认ai头像 大肥鱼头像"),
         SearchTarget(R.string.portrait_reset, "还原头像 恢复头像")),

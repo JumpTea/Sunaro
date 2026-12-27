@@ -3,11 +3,16 @@ package io.sunaro.app.ui.settings
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import io.sunaro.app.R
@@ -36,11 +41,15 @@ internal fun ProfileMemoryDialog(vm: SunaroViewModel, book: NativeBook, profile:
     val group = if (peers.size == 1) stringResource(R.string.np_local)
         else stringResource(R.string.np_shared, peers.joinToString { caption(it.id) })
     val original = book.slot(id).note
-    var draft by remember { mutableStateOf(original) }
+    var draft by remember(id, original, peers) { mutableStateOf(original) }
+    val initial = profile?.preferences ?: ReplyPreferences()
+    var rememberStyle by remember(id, initial) { mutableStateOf(initial.enabled) }
+    var tags by remember(id, initial) { mutableStateOf(initial.learned) }
+    val preferences = if (rememberStyle) ReplyPreferences(true, tags) else ReplyPreferences()
     var working by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var confirm by remember(book, mainTarget) { mutableStateOf<Pair<String, suspend () -> Boolean>?>(null) }
-    val saved = draft.trim() == original
+    val saved = draft.trim() == original && preferences == initial
     fun submit(action: suspend () -> Boolean) {
         if (working) return
         working = true
@@ -53,17 +62,48 @@ internal fun ProfileMemoryDialog(vm: SunaroViewModel, book: NativeBook, profile:
             } finally { working = false }
         }
     }
-    AlertDialog(onDismissRequest = { if (!working) close() }, title = { Text(caption(id)) }, text = {
+    AlertDialog(onDismissRequest = { if (!working) close() }, modifier = Modifier.imePadding(), title = { Text(caption(id)) },
+        textContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .82f), text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
             Text(group, style = MaterialTheme.typography.titleSmall)
             Text(target(id), style = MaterialTheme.typography.bodySmall)
-            Text("只共享这里手填的偏好。聊天记录、自动记忆、角色卡和密钥始终分开。发送时，相关 AI 会将这份偏好带给各自的模型。",
+            Text(stringResource(if (peers.size > 1) R.string.np_shared_detail else R.string.np_local_detail),
                 style = MaterialTheme.typography.bodySmall)
             if (peers.any { it.id == NativeBook.MAIN_ID } && !settings.access.shares("MAIN")) {
                 Text("主页记忆已关闭，默认 AI 当前不会使用此偏好。", style = MaterialTheme.typography.bodySmall)
             }
             OutlinedTextField(draft, { if (it.length <= NativeBook.LIMIT) draft = it; failed = false },
                 enabled = !working, minLines = 2, maxLines = 6, label = { Text(stringResource(R.string.np_note)) })
+            if (profile != null) {
+                Row(Modifier.fillMaxWidth().toggleable(preferences.enabled, enabled = !working, role = Role.Switch) {
+                    rememberStyle = it
+                }, verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
+                    val title = stringResource(R.string.np_auto)
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                    Switch(checked = preferences.enabled, onCheckedChange = null, enabled = !working)
+                }
+                Text(stringResource(if (initial.enabled && !preferences.enabled) R.string.np_off_detail
+                    else R.string.np_auto_detail), style = MaterialTheme.typography.bodySmall)
+                preferences.learned.forEach { item ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        val forget = stringResource(R.string.np_forget, item.label)
+                        TextButton({ tags = tags - item },
+                            enabled = !working, modifier = Modifier.semantics { contentDescription = forget }) {
+                            Text("忘记")
+                        }
+                    }
+                }
+                if (rememberStyle && (tags.isNotEmpty() || initial.learned.isNotEmpty())) {
+                    Text(stringResource(R.string.np_auto_history), style = MaterialTheme.typography.bodySmall)
+                }
+                if (rememberStyle && tags.isNotEmpty()) {
+                    TextButton({ tags = emptyList() }, enabled = !working) {
+                        Text(stringResource(R.string.np_auto_clear))
+                    }
+                }
+            }
             if (failed) Text("操作未完成，请检查合并后的长度和存储空间，重新打开再试。", color = MaterialTheme.colorScheme.error)
             if (!saved) Text("请先保存更改，再调整共享范围。", style = MaterialTheme.typography.bodySmall)
             if (peers.size > 1) {
@@ -100,7 +140,7 @@ internal fun ProfileMemoryDialog(vm: SunaroViewModel, book: NativeBook, profile:
                 val clear = stringResource(R.string.np_clear)
                 val delete = stringResource(R.string.np_delete)
                 TextButton({
-                    confirm = "$clear？将永久删除「${profile.name}」的本机聊天记录。" to {
+                    confirm = "$clear？将永久删除「${profile.name}」的本机聊天记录。手填偏好和自动记住的表达偏好会保留。" to {
                         service.update(book) { b ->
                             b.copy(items = b.items.map { if (it == profile) it.copy(history = emptyList(), authors = emptyList()) else it })
                         }
@@ -119,7 +159,20 @@ internal fun ProfileMemoryDialog(vm: SunaroViewModel, book: NativeBook, profile:
             }
         }
     }, confirmButton = {
-        TextButton({ submit { service.update(book) { it.editMemory(id, draft.trim()) } } }, enabled = !saved && !working) {
+        TextButton({
+            val note = draft.trim()
+            val edited = preferences
+            val update: suspend () -> Boolean = {
+                service.update(book) {
+                    val changed = it.editMemory(id, note)
+                    if (profile == null) changed else changed.editPreferences(id, edited)
+                }
+            }
+            if (peers.size > 1 && note != original) {
+                val targets = peers.joinToString("\n") { "${caption(it.id)} · ${target(it.id)}" }
+                confirm = "以下档案会共同使用修改后的手填偏好。自动记忆仍各自独立。\n\n$targets" to update
+            } else submit(update)
+        }, enabled = !saved && !working) {
             Text(stringResource(R.string.np_save))
         }
     }, dismissButton = { TextButton(close, enabled = !working) { Text("关闭") } })

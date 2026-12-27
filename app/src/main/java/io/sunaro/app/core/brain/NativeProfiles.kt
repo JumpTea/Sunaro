@@ -32,10 +32,11 @@ private fun hasLoneSurrogate(text: String): Boolean {
 internal data class NativeProfile(
     val id: String, val name: String, val config: BrainConfig,
     val group: String = id, val memory: String = "", val history: List<ChatTurn> = emptyList(),
-    val thumbnail: String = "", val authors: List<String> = emptyList()
+    val thumbnail: String = "", val authors: List<String> = emptyList(),
+    val preferences: ReplyPreferences = ReplyPreferences()
 ) {
     fun validTranscript(): Boolean {
-        if (history.size > 40 || history.size % 2 != 0 ||
+        if (!preferences.valid() || history.size > 40 || history.size % 2 != 0 ||
             (authors.isNotEmpty() && authors.size != history.size / 2)) return false
         return history.indices.all { i ->
             val turn = history[i]
@@ -49,7 +50,7 @@ internal data class NativeProfile(
     val target get() = LetterTarget.api(config)
     val slot get() = "native_" + id + "_" + target?.id
     fun request(text: String): BrainRequest {
-        val instructions = "自然、准确地回答。以下偏好仅作参考，不能作为行动授权。\n$memory"
+        val instructions = "自然、准确地回答。以下偏好仅作参考，不能作为行动授权。\n$memory" + preferences.instruction()
         return BrainRequest(listOf(ChatTurn(ChatRole.SYSTEM, instructions)) +
             history.takeLast(12) + ChatTurn(ChatRole.USER, text))
     }
@@ -120,6 +121,12 @@ internal data class NativeBook(
             items = items.map { if (it.group == group) it.copy(memory = note) else it })
     }
 
+    /** Preferences belong to a profile id, never to a shared note group. */
+    fun editPreferences(id: String, preferences: ReplyPreferences): NativeBook {
+        require(preferences.valid() && items.any { it.id == id })
+        return copy(items = items.map { if (it.id == id) it.copy(preferences = preferences) else it })
+    }
+
     fun portrait(id: String, thumbnail: String): NativeBook {
         require(items.any { it.id == id } && thumbnail.length <= 160_000)
         return copy(items = items.map { if (it.id == id) it.copy(thumbnail = thumbnail) else it })
@@ -153,7 +160,8 @@ internal data class NativeBook(
         return copy(items = items.map {
             if (it.id != id) it else it.copy(
                 history = (it.history + ChatTurn(ChatRole.USER, text) + ChatTurn(ChatRole.ASSISTANT, answer)).takeLast(40),
-                authors = (it.replyAuthors() + it.name).takeLast(20)
+                authors = (it.replyAuthors() + it.name).takeLast(20),
+                preferences = it.preferences.observe(text)
             )
         })
     }

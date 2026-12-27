@@ -195,6 +195,59 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         }
     }
 
+    private fun preferences() {
+        val core = (activity.application as io.sunaro.app.core.CoreHost).core
+        val service = core.nativeProfiles
+        fun current() = checkNotNull(service.book.value)
+        fun preferences() = checkNotNull(current().selected).preferences
+        check(!preferences().enabled)
+        tap("独立记忆")
+        tap("自动记住表达偏好")
+        tap("保存")
+        waitFor("opt in locally") { preferences().enabled }
+        check(kotlinx.coroutines.runBlocking {
+            service.update(current()) {
+                it.append("sample-b", "以后用中文回答，先说结论", "好的")
+                    .transfer("sample-b", "sample-a", io.sunaro.app.core.brain.MemoryAction.SHARE)
+            }
+        })
+        check(current().items.first().preferences.learned.isEmpty())
+        tap("共享记忆")
+        node("用中文回答")
+        node("先说结论")
+        shot("private-preferences")
+        tap("忘记偏好 · 先说结论")
+        tap("自动记住表达偏好")
+        tap("自动记住表达偏好")
+        node("用中文回答")
+        check(find("先说结论") == null)
+        tap("保存")
+        waitFor("forget one") { preferences().learned.size == 1 }
+        tap("共享记忆")
+        type("仅作共同偏好测试")
+        shot("preference-keyboard")
+        tap("保存")
+        node("确认")
+        check(nodes().any { it.text?.toString()?.let { s ->
+            "手填偏好" in s && "阅读" in s && "笔记" in s && "默认 AI" !in s
+        } == true })
+        tap("取消")
+        check(current().items.all { it.memory.isEmpty() })
+        tap("保存")
+        tap("确认")
+        waitFor("reviewed shared change") { current().items.all { it.memory == "仅作共同偏好测试" } }
+        check(current().mainMemory.isEmpty() && current().items.first().preferences.learned.isEmpty())
+        tap("共享记忆")
+        tap("自动记住表达偏好")
+        tap("保存")
+        waitFor("off and purged") { !preferences().enabled && preferences().learned.isEmpty() }
+        check(current().selected?.history?.size == 2 && current().items.first().history.isEmpty())
+        check(sent.isEmpty())
+        kotlinx.coroutines.runBlocking {
+            for (profile in current().items) check(service.remove(current(), profile))
+        }
+    }
+
     private fun followups() {
         val core = (activity.application as io.sunaro.app.core.CoreHost).core
         val state = core.letters.state
@@ -363,6 +416,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
             when (mode) {
                 "meeting" -> meeting()
                 "followups" -> followups()
+                "preferences" -> preferences()
                 "modelIcons" -> {
                     node("模型头像")
                     shot("model-icons")
