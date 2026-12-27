@@ -222,6 +222,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         private set
     var captureAllowed: () -> Boolean = { true }
     var pendingTasks: () -> List<io.sunaro.app.core.letters.AgentTaskState> = { emptyList() }
+    var briefSummary: ((List<String>) -> String)? = null
     var captureReceipt by mutableStateOf<CaptureReceipt?>(null)
         private set
     var pendingSlot by mutableStateOf<PendingSlotPlan?>(null)
@@ -1028,6 +1029,9 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             manage = true
         } else {
             load(query, available.take(3))
+            briefSummary?.let { formatter ->
+                message = formatter(rows.map { it.header.subject })
+            }
             if (available.size > 3 || directory.unavailable > 0) summary += "\n未覆盖所有邮箱。"
         }
     }

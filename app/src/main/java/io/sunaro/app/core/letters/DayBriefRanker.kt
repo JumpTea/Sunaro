@@ -1,0 +1,121 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.core.letters
+
+import io.sunaro.app.core.mail.MeetingChangeParser
+import java.time.ZoneId
+
+internal enum class BriefCategory { CHANGED, DECISION, URGENT, CHECKLIST, MAIL }
+
+internal data class BriefItem(
+    val category: BriefCategory,
+    val title: String,
+    val detail: String,
+    val taskId: String? = null
+)
+
+/**
+ * Prioritizes and deduplicates brief items across changed monitors, pending decisions,
+ * urgent reminders, checklists, and mail subjects so the same topic is not repeated.
+ */
+internal object DayBriefRanker {
+    private val stripPunct = Regex("""[\s\p{P}\p{S}]+""")
+
+    fun normalizedTopic(text: String): String =
+        MeetingChangeParser.cleanTitle(text)
+            .replace(stripPunct, "")
+            .lowercase()
+
+    private fun safeTake(text: String, limit: Int): String {
+        if (text.length <= limit) return text
+        if (limit <= 0) return ""
+        val cut = if (text[limit - 1].isHighSurrogate() && text[limit].isLowSurrogate()) limit - 1 else limit
+        return text.substring(0, cut)
+    }
+
+    fun rank(
+        box: Mailbox,
+        now: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+        mailSubjects: List<String> = emptyList()
+    ): List<BriefItem> {
+        if (box.paused) return emptyList()
+        val raw = mutableListOf<BriefItem>()
+
+        // 1. Items with detected changes.
+        for (monitor in box.monitors.filter { it.change.isNotEmpty() }) {
+            val title = monitor.keyword.ifBlank { monitor.change }.trim()
+            raw += BriefItem(BriefCategory.CHANGED, title, "[有变化] ${safeTake(title, 80)}")
+        }
+
+        // 2. Pending decisions (meeting confirmation or task decision).
+        box.meeting?.takeIf { it.valid(now) }?.let { meeting ->
+            raw += BriefItem(
+                BriefCategory.DECISION,
+                meeting.title,
+                "[待确认] 会议提醒：${safeTake(meeting.title, 70)}",
+                taskId = meeting.id
+            )
+        }
+        for (task in box.tasks.filter { !it.offline && !it.handled && it.needsDecision }) {
+            val title = task.goal.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { task.goal }
+            raw += BriefItem(
+                BriefCategory.DECISION,
+                title,
+                "[待确认] ${safeTake(title, 80)}",
+                taskId = task.id
+            )
+        }
+
+        // 3. Urgent / expiring reminders and remaining checklists.
+        val urgentCutoff = now + 6L * 3_600_000L
+        for (task in NimAgenda.pending(box.tasks)) {
+            val title = if (task.kind == TaskKind.CHECKLIST) {
+                DraftProtocol.pendingItems(task.goal)
+                    .filterIndexed { i, _ -> i !in task.checked }
+                    .joinToString("、")
+                    .ifBlank { task.goal }
+            } else {
+                task.goal.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { task.goal }
+            }
+            val isUrgent = task.kind == TaskKind.REMINDER && (task.awaitsUser || task.due in 1..urgentCutoff)
+            val category = if (isUrgent) BriefCategory.URGENT else BriefCategory.CHECKLIST
+            val prefix = when {
+                task.awaitsUser -> "[待处理]"
+                isUrgent -> "[快到期]"
+                task.kind == TaskKind.CHECKLIST -> "[清单]"
+                else -> "[待办]"
+            }
+            raw += BriefItem(category, title, "$prefix ${safeTake(title, 80)}", taskId = task.id)
+        }
+
+        // 4. Deduplicated mail subjects.
+        for (subject in mailSubjects) {
+            val clean = subject.trim()
+            if (clean.isEmpty()) continue
+            val title = MeetingChangeParser.cleanTitle(clean).ifBlank { clean }
+            raw += BriefItem(BriefCategory.MAIL, title, "[来信] ${safeTake(clean, 80)}")
+        }
+
+        val seen = mutableSetOf<String>()
+        val result = mutableListOf<BriefItem>()
+        for (item in raw.sortedBy { it.category.ordinal }) {
+            val topic = normalizedTopic(item.title)
+            if (topic.isNotEmpty() && !seen.add(topic)) continue
+            result += item
+            if (result.size >= 6) break
+        }
+        return result
+    }
+
+    fun formatTasksSummary(
+        box: Mailbox,
+        now: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+        mailSubjects: List<String> = emptyList()
+    ): String {
+        if (box.paused) return "待办已暂停，请检查设置。"
+        val items = rank(box, now, zone, mailSubjects).filter { it.category != BriefCategory.MAIL }
+        if (items.isEmpty()) return "当前没有待处理的提醒或清单。"
+        return "待处理 · ${items.size}\n" + items.joinToString("\n") { "• ${it.detail}" }
+    }
+}

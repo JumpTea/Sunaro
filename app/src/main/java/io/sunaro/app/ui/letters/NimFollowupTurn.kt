@@ -43,6 +43,13 @@ internal fun automaticFollowup(service: LetterBox, box: Mailbox, config: LetterA
         val detail = if (hint.task.kind == TaskKind.CHECKLIST) "清单上还剩$title。" else "「$title」还没标记完成。"
         NimBubble(if (notify) detail else "$detail\n通知未开启，提醒仅在 Nim 中显示。", false, config.shape)
         FlowRow(Modifier.padding(start = 44.dp), horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
+            if (hint.task.kind == TaskKind.REMINDER && !hint.task.handled) {
+                TextButton(onClick = {
+                    scope.launch {
+                        if (service.tasks.act(hint.task, ErrandAction.Done)) hidden = true
+                    }
+                }) { Text("已完成") }
+            }
             TextButton(onClick = {
                 scope.launch {
                     if (service.tasks.act(hint.task, if (hint.task.kind == TaskKind.CHECKLIST)
@@ -183,6 +190,19 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
                 }
             }, enabled = !working) { Text("核对日历草稿") }
         } else if (action != null) {
+            if (task.awaitsUser && task.kind == TaskKind.REMINDER && !task.handled) {
+                OutlinedButton(onClick = {
+                    if (working) return@OutlinedButton
+                    working = true
+                    scope.launch {
+                        try {
+                            if (!service.tasks.act(task, ErrandAction.Done)) status = "这项待办已变化，请重新核对。"
+                        } finally {
+                            working = false
+                        }
+                    }
+                }, enabled = !working) { Text("已完成") }
+            }
             OutlinedButton(onClick = {
                 if (working) return@OutlinedButton
                 working = true
@@ -194,6 +214,19 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
                     }
                 }
             }, enabled = !working) { Text(if (suggestions.size > 1) "首项 10 分钟后提醒" else "10 分钟后提醒") }
+        }
+        if (task.awaitsUser && !task.followupDismissed) {
+            TextButton(onClick = {
+                if (working) return@TextButton
+                working = true
+                scope.launch {
+                    try {
+                        if (!service.tasks.dismissFollowup(task)) status = "这项待办已变化，请重新核对。"
+                    } finally {
+                        working = false
+                    }
+                }
+            }, enabled = !working) { Text("不再提示") }
         }
         TextButton(onClick = open) { Text("查看待办") }
     }

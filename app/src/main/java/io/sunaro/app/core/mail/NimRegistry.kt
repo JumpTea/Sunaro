@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.mail
 
+import io.sunaro.app.core.letters.DayBriefRanker
 import io.sunaro.app.core.letters.NimAgenda
 import io.sunaro.app.core.letters.Mailbox
 import java.time.LocalDate
@@ -149,11 +150,7 @@ private fun String.safeTake(limit: Int): String {
 
 /** Read only the requested surface. No model access, discovery scan or device command. */
 internal fun NimPlan.localResult(box: Mailbox, deviceNames: () -> List<String>): String = when (val action = this) {
-    NimPlan.Agenda -> NimAgenda.pending(box.tasks).let { tasks ->
-        if (box.paused) "待办已暂停，请检查设置。"
-        else if (tasks.isEmpty()) "当前没有待处理的提醒或清单。"
-        else "待处理 · " + tasks.size + "\n" + tasks.take(6).joinToString("\n") { "• " + it.goal.safeTake(90) }
-    }
+    NimPlan.Agenda -> DayBriefRanker.formatTasksSummary(box, System.currentTimeMillis())
     NimPlan.Photo -> "仅预览你选中的一张照片。"
     NimPlan.Devices -> deviceNames().let { nodes ->
         if (nodes.isEmpty()) "还没有发现设备。可在「应用 → 智能家居」连接或刷新。"
