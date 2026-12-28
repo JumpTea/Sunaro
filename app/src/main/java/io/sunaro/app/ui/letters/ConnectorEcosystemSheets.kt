@@ -291,6 +291,7 @@ internal fun ProxyMailboxSheet(hub: NimConnectorHub, overview: ConnectorHubOverv
                 "与私人发信账户严格隔离 · 私人账户 ${overview.personalMailboxCount} 个")
         }
         ConnectorSection("设置代理地址") {
+            ConnectorText("代理身份仅用于独立收信与表单中继，无法直接发起新发信；身份切换须逐次确认并核验回执。")
             ConnectorText("填写已分配的地址，例如 nim+work@example.com。设置身份不会创建邮箱。")
             ConnectorField("代理邮箱", address, KeyboardType.Email) { address = it; error = null }
             ConnectorError(error)
