@@ -108,6 +108,30 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
                     else -> error = "配置未保存，请核对 Client ID 和回调地址后重试。"
                 }
             }
+            if (app.setupState == ConnectorSetupState.READY && (!app.connected || app.needsReauth)) {
+                val authLabel = if (app.needsReauth) "重新授权（PKCE）" else "发起官方 PKCE 授权"
+                ConnectorButton(authLabel) {
+                    val outcome = runCatching { hub.beginOAuthAuthorization(app.id) }.getOrNull()
+                    when (outcome) {
+                        is io.sunaro.app.core.connectors.oauth.OAuthStart.Ready -> {
+                            val opened = attempt { browser.openUri(outcome.request.authorizationUrl) }
+                            if (!opened) error = "无法打开授权页面，请检查浏览器设置。"
+                        }
+                        is io.sunaro.app.core.connectors.oauth.OAuthStart.NeedsSetup -> {
+                            error = outcome.setup.message
+                        }
+                        null -> error = "未能发起授权，请确认已配置可用 Client ID 并检查浏览器设置。"
+                    }
+                }
+            }
+            if (app.connected) {
+                val disconnectScope = rememberCoroutineScope()
+                ConfirmRemoval("断开授权", "断开后将清除本地会话令牌；写入权限立即失效。") {
+                    disconnectScope.launch(Dispatchers.IO) {
+                        runCatching { hub.disconnectOAuth(app.id) }
+                    }
+                }
+            }
         }
         ActionList("只读权限", connector.readOnlyActions)
         ActionList("需审批权限", connector.approvalActions)

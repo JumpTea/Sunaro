@@ -20,6 +20,11 @@ enum class ConnectorProvider(
     FEISHU("feishu", "飞书", "open.feishu.cn"),
     SLACK("slack", "Slack", "slack.com"),
     NOTION("notion", "Notion", "api.notion.com"),
+    GOOGLE_GMAIL("google-gmail", "Google Workspace · Gmail", "gmail.googleapis.com"),
+    GOOGLE_CALENDAR("google-calendar", "Google Workspace · 日历", "www.googleapis.com"),
+    GOOGLE_DRIVE("google-drive", "Google Workspace · 云端硬盘", "www.googleapis.com"),
+    WECHAT_OPEN("wechat-open", "微信开放平台", "api.weixin.qq.com"),
+    WECOM("wecom", "企业微信 WeCom", "qyapi.weixin.qq.com"),
 }
 
 enum class WorkspaceItemKind { MESSAGE, PAGE, CONVERSATION }
@@ -37,7 +42,7 @@ data class WorkspaceItem(
     val url: String? = null,
 )
 
-enum class WorkspaceWriteKind { SEND_MESSAGE, CREATE_PAGE }
+enum class WorkspaceWriteKind { SEND_MESSAGE, CREATE_PAGE, CREATE_DRAFT, CREATE_EVENT, CREATE_FILE }
 
 enum class NotionParentType { PAGE, DATABASE }
 
@@ -84,6 +89,40 @@ sealed class WorkspaceWriteAction {
         override val kind: WorkspaceWriteKind get() = WorkspaceWriteKind.CREATE_PAGE
         override val target: String get() = parentId
         override val content: String get() = if (body.isBlank()) title else "$title\n$body"
+    }
+
+    data class GoogleGmailDraft(
+        val to: String,
+        val subject: String,
+        val body: String,
+    ) : WorkspaceWriteAction() {
+        override val provider: ConnectorProvider get() = ConnectorProvider.GOOGLE_GMAIL
+        override val kind: WorkspaceWriteKind get() = WorkspaceWriteKind.CREATE_DRAFT
+        override val target: String get() = to
+        override val content: String get() = "$subject\n$body"
+    }
+
+    data class GoogleCalendarEvent(
+        val calendarId: String = "primary",
+        val summary: String,
+        val startIso: String,
+        val endIso: String,
+    ) : WorkspaceWriteAction() {
+        override val provider: ConnectorProvider get() = ConnectorProvider.GOOGLE_CALENDAR
+        override val kind: WorkspaceWriteKind get() = WorkspaceWriteKind.CREATE_EVENT
+        override val target: String get() = calendarId
+        override val content: String get() = "$summary ($startIso -> $endIso)"
+    }
+
+    data class GoogleDriveFile(
+        val name: String,
+        val mimeType: String = "text/plain",
+        val parentFolderId: String? = null,
+    ) : WorkspaceWriteAction() {
+        override val provider: ConnectorProvider get() = ConnectorProvider.GOOGLE_DRIVE
+        override val kind: WorkspaceWriteKind get() = WorkspaceWriteKind.CREATE_FILE
+        override val target: String get() = parentFolderId ?: "root"
+        override val content: String get() = name
     }
 }
 
@@ -156,6 +195,24 @@ data class WriteApproval(
                 "parent_id",
                 action.parentId,
             )
+            is WorkspaceWriteAction.GoogleGmailDraft -> listOf(
+                "google-gmail",
+                action.kind.name,
+                "to",
+                action.to.trim().lowercase(),
+            )
+            is WorkspaceWriteAction.GoogleCalendarEvent -> listOf(
+                "google-calendar",
+                action.kind.name,
+                "calendar_id",
+                action.calendarId,
+            )
+            is WorkspaceWriteAction.GoogleDriveFile -> listOf(
+                "google-drive",
+                action.kind.name,
+                "parent_folder_id",
+                action.parentFolderId ?: "root",
+            )
         }
 
         private fun canonicalContent(action: WorkspaceWriteAction): List<String> = when (action) {
@@ -168,6 +225,26 @@ data class WriteApproval(
                 action.title,
                 "body",
                 action.body,
+            )
+            is WorkspaceWriteAction.GoogleGmailDraft -> listOf(
+                "subject",
+                action.subject,
+                "body",
+                action.body,
+            )
+            is WorkspaceWriteAction.GoogleCalendarEvent -> listOf(
+                "summary",
+                action.summary,
+                "start",
+                action.startIso,
+                "end",
+                action.endIso,
+            )
+            is WorkspaceWriteAction.GoogleDriveFile -> listOf(
+                "name",
+                action.name,
+                "mime_type",
+                action.mimeType,
             )
         }
 

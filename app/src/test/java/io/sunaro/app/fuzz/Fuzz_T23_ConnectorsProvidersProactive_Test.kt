@@ -250,6 +250,12 @@ class Fuzz_T23_ConnectorsProvidersProactive_Test {
                     if (action.channel != "mutated-channel") action.copy(channel = "mutated-channel") else null
                 is WorkspaceWriteAction.NotionPage ->
                     if (action.parentId != "mutated-parent") action.copy(parentId = "mutated-parent") else null
+                is WorkspaceWriteAction.GoogleGmailDraft ->
+                    if (action.to != "mutated@example.com") action.copy(to = "mutated@example.com") else null
+                is WorkspaceWriteAction.GoogleCalendarEvent ->
+                    if (action.calendarId != "mutated-cal") action.copy(calendarId = "mutated-cal") else null
+                is WorkspaceWriteAction.GoogleDriveFile ->
+                    if (action.parentFolderId != "mutated-folder") action.copy(parentFolderId = "mutated-folder") else null
             }
             if (changedTarget != null) {
                 defects.check(
@@ -264,6 +270,12 @@ class Fuzz_T23_ConnectorsProvidersProactive_Test {
                     if (action.text != "mutated-text") action.copy(text = "mutated-text") else null
                 is WorkspaceWriteAction.NotionPage ->
                     if (action.title != "mutated-title") action.copy(title = "mutated-title") else null
+                is WorkspaceWriteAction.GoogleGmailDraft ->
+                    if (action.body != "mutated-body") action.copy(body = "mutated-body") else null
+                is WorkspaceWriteAction.GoogleCalendarEvent ->
+                    if (action.summary != "mutated-summary") action.copy(summary = "mutated-summary") else null
+                is WorkspaceWriteAction.GoogleDriveFile ->
+                    if (action.name != "mutated-name") action.copy(name = "mutated-name") else null
             }
             if (changedContent != null) {
                 defects.check(
@@ -734,6 +746,7 @@ class Fuzz_T23_ConnectorsProvidersProactive_Test {
             ConnectorProvider.FEISHU -> feishu
             ConnectorProvider.SLACK -> slack
             ConnectorProvider.NOTION -> notion
+            else -> error("unexpected provider in 3-client fixture: $provider")
         }
 
         repeat(300) { round ->
@@ -763,6 +776,7 @@ class Fuzz_T23_ConnectorsProvidersProactive_Test {
                         ConnectorProvider.FEISHU -> FeishuWorkspaceClient(OkHttpClient(), null, badBase) { clock }
                         ConnectorProvider.SLACK -> SlackWorkspaceClient(OkHttpClient(), null, badBase) { clock }
                         ConnectorProvider.NOTION -> NotionWorkspaceClient(OkHttpClient(), badBase) { clock }
+                        else -> error("unexpected provider in 3-client fixture: $provider")
                     }
                     expectFailureType(
                         defects, "list-bad-base", "round=$round provider=$provider base=$badBase",
@@ -811,6 +825,7 @@ class Fuzz_T23_ConnectorsProvidersProactive_Test {
                                 ConnectorProvider.FEISHU -> safeSlack()
                                 ConnectorProvider.SLACK -> safeNotion()
                                 ConnectorProvider.NOTION -> safeFeishu()
+                                else -> error("unexpected provider in 3-client fixture: $provider")
                             }
                             val otherApproval = WriteApproval.issue(otherAction.provider, otherAction, "tester", now, expires, "ap-x")
                             expectFailureType(
