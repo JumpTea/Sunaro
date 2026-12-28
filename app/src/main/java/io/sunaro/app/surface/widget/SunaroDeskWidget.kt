@@ -48,6 +48,9 @@ import io.sunaro.app.appearance.ThemeMode
 import io.sunaro.app.core.CoreHost
 import io.sunaro.app.core.desk.DeskLaunchContract
 import io.sunaro.app.core.desk.DeskSnapshot
+import io.sunaro.app.core.desk.NimWidgetStatus
+import io.sunaro.app.core.desk.NimWidgetStatusFormatter
+import io.sunaro.app.core.letters.NimAgenda
 import kotlinx.coroutines.CancellationException
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -89,22 +92,56 @@ class SunaroDeskWidget : GlanceAppWidget() {
             putExtra(DeskLaunchContract.EXTRA_OPEN_TARGET, DeskLaunchContract.TARGET_INFO_CENTER)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
+        val morningIntent = DeskLaunchContract.mainIntent(context).apply {
+            putExtra(DeskLaunchContract.EXTRA_OPEN_TARGET, DeskLaunchContract.TARGET_MORNING)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val lettersIntent = DeskLaunchContract.mainIntent(context).apply {
+            putExtra(DeskLaunchContract.EXTRA_OPEN_TARGET, DeskLaunchContract.TARGET_LETTERS)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val agendaIntent = DeskLaunchContract.mainIntent(context).apply {
+            putExtra(DeskLaunchContract.EXTRA_OPEN_TARGET, DeskLaunchContract.TARGET_AGENDA)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
         provideContent {
             // Glance may keep a live composition between updates. Do not capture a disk snapshot once.
             val digest = core?.digest?.digest?.collectAsState()?.value
             val snapshot = core?.desk?.snapshot?.collectAsState()?.value ?: DeskSnapshot()
             val palette = appearanceRepo?.config?.collectAsState()?.value?.paletteOverride
-            DeskContent(context, snapshot.copy(
-                digestHeadline = digest?.headline ?: context.getString(R.string.widget_unavailable),
-                digestBullets = digest?.bullets.orEmpty()
-            ), launchIntent, appearanceRepo?.activePreset() ?: OfficialPresets.duskDaylight, palette)
+            val lettersBox = core?.letters?.state?.collectAsState()?.value
+            val briefState = core?.letters?.briefings?.state?.collectAsState()?.value
+            val nimStatus = NimWidgetStatusFormatter.format(
+                paused = lettersBox?.paused == true,
+                morningPending = briefState?.pending(System.currentTimeMillis())?.size ?: 0,
+                agendaPending = lettersBox?.let { NimAgenda.pending(it.tasks).size } ?: 0
+            )
+            DeskContent(
+                context,
+                snapshot.copy(
+                    digestHeadline = digest?.headline ?: context.getString(R.string.widget_unavailable),
+                    digestBullets = digest?.bullets.orEmpty()
+                ),
+                launchIntent,
+                if (nimStatus.paused) lettersIntent else morningIntent,
+                agendaIntent,
+                nimStatus,
+                appearanceRepo?.activePreset() ?: OfficialPresets.duskDaylight,
+                palette
+            )
         }
     }
 
     @Composable
     private fun DeskContent(
-        context: Context, snapshot: DeskSnapshot, launchIntent: Intent?,
-        preset: io.sunaro.app.appearance.ThemePreset, paletteOv: io.sunaro.app.appearance.PaletteOverride?
+        context: Context,
+        snapshot: DeskSnapshot,
+        launchIntent: Intent?,
+        morningIntent: Intent,
+        agendaIntent: Intent,
+        nimStatus: NimWidgetStatus,
+        preset: io.sunaro.app.appearance.ThemePreset,
+        paletteOv: io.sunaro.app.appearance.PaletteOverride?
     ) {
 
         val useDynamic = preset.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -262,16 +299,32 @@ class SunaroDeskWidget : GlanceAppWidget() {
             Spacer(modifier = GlanceModifier.defaultWeight())
 
             Row(
-                modifier = GlanceModifier.fillMaxWidth(),
+                modifier = GlanceModifier.fillMaxWidth().padding(bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = context.getString(R.string.widget_open_inbox),
+                    text = nimStatus.morningLabel,
                     style = TextStyle(
-                        color = mutedColor,
-                        fontSize = 10.sp,
+                        color = if (nimStatus.paused) mutedColor else primaryColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.SansSerif
-                    )
+                    ),
+                    modifier = GlanceModifier
+                        .padding(end = 10.dp, top = 2.dp, bottom = 2.dp)
+                        .clickable(actionStartActivity(morningIntent))
+                )
+                Text(
+                    text = nimStatus.agendaLabel,
+                    style = TextStyle(
+                        color = primaryColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = FontFamily.SansSerif
+                    ),
+                    modifier = GlanceModifier
+                        .padding(end = 8.dp, top = 2.dp, bottom = 2.dp)
+                        .clickable(actionStartActivity(agendaIntent))
                 )
                 Spacer(modifier = GlanceModifier.defaultWeight())
                 Text(

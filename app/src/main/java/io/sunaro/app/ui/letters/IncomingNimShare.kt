@@ -14,6 +14,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.sunaro.app.R
 import io.sunaro.app.core.letters.*
+import io.sunaro.app.core.mail.CaptureDraft
+import io.sunaro.app.core.mail.CaptureKind
+import io.sunaro.app.core.plans.PlanCardTodos
 import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.theme.rememberActionHaptic
@@ -23,6 +26,7 @@ import kotlinx.coroutines.*
 internal class IncomingNimShare : ViewModel() {
     sealed interface Review {
         class Note(val text: String) : Review
+        class Checklist(val initialText: String) : Review
         class Project(val source: Evidence, val grant: LetterAccess, val service: LetterTarget) : Review
     }
 
@@ -91,7 +95,11 @@ internal class IncomingNimShare : ViewModel() {
                 if (withContext(Dispatchers.IO) { action() }) {
                     editor = null
                     review = null
-                    notice = if (choice is Review.Note) R.string.nim_share_note_ok else R.string.nim_share_project_ok
+                    notice = when (choice) {
+                        is Review.Note -> R.string.nim_share_note_ok
+                        is Review.Checklist -> R.string.nim_share_checklist_ok
+                        is Review.Project -> R.string.nim_share_project_ok
+                    }
                 } else failed = true
             } catch (e: CancellationException) {
                 throw e
@@ -136,6 +144,28 @@ internal fun IncomingShareSheet(
                     tap()
                     state.save(choice) { notes.importDraft(label, choice.text) }
                 }, enabled = !state.busy) { Text(stringResource(R.string.nim_share_save)) }
+            } else if (choice is IncomingNimShare.Review.Checklist) {
+                var edited by remember(choice) { mutableStateOf(choice.initialText) }
+                val draft = remember(edited) { CaptureDraft(CaptureKind.CHECKLIST, "", edited) }
+                val problem = draft.problem()
+                val paused = vm.core.letters.state.collectAsStateWithLifecycle().value.paused
+                Text("每行一件待办，确认后保存到 Nim 待办清单。")
+                OutlinedTextField(
+                    edited,
+                    { edited = it },
+                    Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 8,
+                    label = { Text("待办事项") }
+                )
+                if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error)
+                if (paused) Text(stringResource(R.string.task_pause_hint), color = MaterialTheme.colorScheme.error)
+                val tasks = vm.core.letters.tasks
+                Button({
+                    tap()
+                    val lines = draft.lines
+                    state.save(choice) { tasks.saveChecklistLines(lines) }
+                }, enabled = !state.busy && !paused && problem == null) { Text("确认保存清单") }
             } else {
                 ProjectOrPreview(vm, state, editor, label, choice as? IncomingNimShare.Review.Project, onBrief, onMail)
             }
@@ -216,4 +246,13 @@ private fun ProjectOrPreview(
         tap()
         if (excerpt != null) state.preview(editor, IncomingNimShare.Review.Note(excerpt))
     }, enabled = excerpt != null) { Text(stringResource(R.string.nim_share_note)) }
+    OutlinedButton({
+        tap()
+        if (excerpt != null) {
+            val lines = PlanCardTodos.extractLines(excerpt).joinToString("\n").take(600)
+            state.preview(editor, IncomingNimShare.Review.Checklist(lines))
+        }
+    }, enabled = excerpt != null && !box.paused && box.tasks.size < 24) {
+        Text(stringResource(R.string.nim_share_checklist))
+    }
 }

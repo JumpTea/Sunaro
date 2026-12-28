@@ -158,6 +158,7 @@ internal fun MailOptions(vm: SunaroViewModel) {
 @Composable
 internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     openMorning: Boolean = false, morningOpened: () -> Unit = {},
+    openAgenda: Boolean = false, agendaOpened: () -> Unit = {},
     initialQuery: String? = null, initialIntent: AgentIntent? = null,
     modelIntent: (suspend (String, String) -> AgentIntent?)? = null, consumed: () -> Unit = {},
     embedded: Boolean = false, onOpenNotebook: () -> Unit = {},
@@ -331,6 +332,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(), connector::picked)
     var agenda by remember { mutableStateOf(false) }
+    LaunchedEffect(openAgenda, ready, embedded) {
+        if (!embedded && openAgenda && ready) { agenda = true; agendaOpened() }
+    }
     if (agenda) NimAgendaSheet(vm) { agenda = false }
     val resources = LocalContext.current.resources
     var errand by remember(openReminder, ready) {

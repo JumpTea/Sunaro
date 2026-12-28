@@ -36,6 +36,7 @@ class SunaroApp : Application(), CoreHost, AppearanceHost {
         core = bundle.core
         appearance = AppearanceRepository(store, persistScope = core.scope)
         core.start()
+        io.sunaro.app.surface.SunaroShortcuts.sync(this)
 
         // Keep desktop Glance widget synchronized with live theme changes (debounced)
         core.scope.launch {

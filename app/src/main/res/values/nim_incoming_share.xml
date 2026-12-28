@@ -20,6 +20,8 @@
     <string name="nim_share_failed">未能保存，请检查设置和剩余空间后重试。</string>
     <string name="nim_share_unknown">保存结果未知。请先在笔记或 Nim 项目里核对，避免重复保存。</string>
     <string name="nim_share_note_ok">已保存到本机笔记。</string>
+    <string name="nim_share_checklist">整理为待办清单</string>
+    <string name="nim_share_checklist_ok">已保存到 Nim 待办清单。</string>
     <string name="nim_share_project_ok">已创建项目，可在 Nim 的「项目与成果」中查看进度。</string>
     <string name="nim_share_done">完成</string>
 </resources>
