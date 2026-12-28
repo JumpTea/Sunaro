@@ -319,11 +319,14 @@ object SyncPrivacyFilter {
                 add(PrivacyViolation.UNREDACTED_PRIVATE_FILE, path, "value references an unredacted private file")
             }
             val gatewayFindings = OutboundPrivacyGateway.inspect(value)
-            if (gatewayFindings.any { it != SensitiveKind.LOCAL_PATH }) {
+            if (gatewayFindings.any { it != SensitiveKind.LOCAL_PATH && it != SensitiveKind.CONTROL_CHARS }) {
                 add(PrivacyViolation.CREDENTIAL_OR_PRIVATE_KEY, path, "value contains sensitive data flagged by OutboundPrivacyGateway")
             }
             if (SensitiveKind.LOCAL_PATH in gatewayFindings) {
                 add(PrivacyViolation.UNREDACTED_PRIVATE_FILE, path, "value contains a local absolute path")
+            }
+            if (value.any { it.code in 0x202A..0x202E || it.code in 0x2066..0x2069 || it == '\u200E' || it == '\u200F' || it == '\u061C' }) {
+                add(PrivacyViolation.CREDENTIAL_OR_PRIVATE_KEY, path, "value contains hidden bidi control characters")
             }
         }
 

@@ -59,7 +59,8 @@ private data class RoutineWake(
     val schedule: RoutineSchedule,
     val zone: String,
     val createdAt: Long,
-    val grantEpoch: Long
+    val grantEpoch: Long,
+    val customMinute: Int? = null
 )
 
 @Serializable
@@ -170,12 +171,13 @@ internal class RoutineScheduler(
             val epoch = grant?.grantEpoch ?: 0L
             val old = before.pending[id]?.takeIf {
                 !replace && !blocked && it.schedule == routine.schedule && it.zone == local.id &&
-                    it.createdAt == routine.createdAt && it.grantEpoch == epoch && canonicalId(it.workId)
+                    it.createdAt == routine.createdAt && it.grantEpoch == epoch &&
+                    it.customMinute == routine.customMinute && canonicalId(it.workId)
             }
             val arrivingHere = arriving?.first == id
             val dueToday = old != null && old.due <= now && LetterPolicy.day(old.due, local) == today &&
                 today > (spent[id] ?: Long.MIN_VALUE) && LetterPolicy.daytime(now, local) == now &&
-                slot(routine.schedule, LocalDate.ofEpochDay(today), local) == old.due
+                slot(routine.schedule, LocalDate.ofEpochDay(today), local, routine.customMinute) == old.due
             if (arrivingHere && dueToday) {
                 spent[id] = today
                 claimed = true
@@ -185,9 +187,9 @@ internal class RoutineScheduler(
                 pending[id] = old
                 continue
             }
-            val due = nextDue(routine.schedule, now, local, spent[id]) ?: continue
+            val due = nextDue(routine.schedule, now, local, spent[id], routine.customMinute) ?: continue
             if (!reads && due >= (grant?.expiresAt ?: 0L)) continue
-            pending[id] = RoutineWake(UUID.randomUUID().toString(), due, routine.schedule, local.id, routine.createdAt, epoch)
+            pending[id] = RoutineWake(UUID.randomUUID().toString(), due, routine.schedule, local.id, routine.createdAt, epoch, routine.customMinute)
         }
 
         val after = RoutineAgenda(pending, spent)
@@ -227,26 +229,40 @@ internal class RoutineScheduler(
         private fun canonicalId(id: String) = id.length == 36 &&
             runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
 
-        private fun slot(schedule: RoutineSchedule, day: LocalDate, zone: ZoneId): Long? {
-            val hour = when (schedule) {
+        private fun slot(
+            schedule: RoutineSchedule,
+            day: LocalDate,
+            zone: ZoneId,
+            customMinute: Int? = null
+        ): Long? {
+            val useCustom = customMinute != null && customMinute in NimRoutines.FIRST_CUSTOM_MINUTE..NimRoutines.LAST_CUSTOM_MINUTE
+            val defaultHour = when (schedule) {
                 RoutineSchedule.MANUAL_ONLY -> return null
                 RoutineSchedule.WEEKDAY_MORNING -> if (day.dayOfWeek.value <= 5) 8 else return null
                 RoutineSchedule.DAILY_MORNING -> 8
                 RoutineSchedule.DAILY_EVENING -> 18
             }
-            val instant = day.atTime(hour, 30).atZone(zone).toInstant()
+            val hour = if (useCustom) customMinute!! / 60 else defaultHour
+            val minute = if (useCustom) customMinute!! % 60 else 30
+            val instant = day.atTime(hour, minute).atZone(zone).toInstant()
             if (instant >= Instant.ofEpochMilli(Long.MAX_VALUE)) return null
             return instant.toEpochMilli()
         }
 
-        internal fun nextDue(schedule: RoutineSchedule, now: Long, zone: ZoneId, consumedDay: Long? = null): Long? {
+        internal fun nextDue(
+            schedule: RoutineSchedule,
+            now: Long,
+            zone: ZoneId,
+            consumedDay: Long? = null,
+            customMinute: Int? = null
+        ): Long? {
             if (now <= 0L || schedule == RoutineSchedule.MANUAL_ONLY) return null
             val today = LetterPolicy.day(now, zone)
             if (consumedDay != null && consumedDay >= LetterPolicy.day(Long.MAX_VALUE, zone)) return null
             var day = LocalDate.ofEpochDay(if (consumedDay != null && consumedDay >= today) consumedDay + 1 else today)
             // Advance local dates, never 24-hour intervals. This also covers DST weekends.
             repeat(8) {
-                val at = slot(schedule, day, zone)
+                val at = slot(schedule, day, zone, customMinute)
                 if (at != null && at >= now && LetterPolicy.daytime(at, zone) == at) return at
                 day = day.plusDays(1)
             }

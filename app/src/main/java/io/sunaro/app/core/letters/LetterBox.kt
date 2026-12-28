@@ -37,6 +37,7 @@ internal class LetterBox(
     private val scheduler: RoutineScheduler? = null,
     briefReader: BriefReader? = null,
     briefDelivery: BriefDelivery? = null,
+    worldNodes: () -> List<io.sunaro.app.core.world.PhysicalNode> = { emptyList() },
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val lock = Mutex()
@@ -85,7 +86,8 @@ internal class LetterBox(
         briefReader, briefDelivery, { state.value }, { !unreadable.value }, clock).also { settings.briefings = it } else null
 
     val tools = NimTools(lock, ::load, ::save, delivery, { access.notify }, clock,
-        access = { access }, authority = authority, scheduler = scheduler, notes = notes, briefings = briefings)
+        access = { access }, authority = authority, scheduler = scheduler, notes = notes, briefings = briefings,
+        worldNodes = worldNodes)
 
     val tasks = TaskBoard(lock, ::load, ::save, delivery, clock, { access }, { target()?.id },
         TaskExecutor { task ->

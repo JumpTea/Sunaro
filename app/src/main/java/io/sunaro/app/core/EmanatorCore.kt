@@ -170,7 +170,8 @@ class EmanatorCore(
         settings, store, brain, sessions, scope, profile = memory.profile, profileBase = profileBase,
         notes = notes, scheduler = RoutineScheduler(appContext, store),
         briefReader = io.sunaro.app.core.letters.AndroidBriefReader(appContext, mailAccounts),
-        briefDelivery = io.sunaro.app.core.letters.AndroidBriefDelivery(appContext)
+        briefDelivery = io.sunaro.app.core.letters.AndroidBriefDelivery(appContext),
+        worldNodes = { world.nodes.value }
     ).also { box -> mailAccounts.onInboxRevoked = { id -> box.briefings?.revokeAccount(id) } }
     internal val meetingWorkflow by lazy {
         io.sunaro.app.core.letters.MeetingWorkflow(letters.tasks, letters.state, connectorHub.workflows, scope) { flow ->

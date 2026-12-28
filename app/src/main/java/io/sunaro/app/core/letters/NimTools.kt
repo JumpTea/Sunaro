@@ -83,7 +83,8 @@ internal class NimTools(
     private val authority: RoutineAuthority? = null,
     private val scheduler: RoutineScheduler? = null,
     private val notes: NoteRepository? = null,
-    private val briefings: LocalBriefings? = null
+    private val briefings: LocalBriefings? = null,
+    private val worldNodes: () -> List<io.sunaro.app.core.world.PhysicalNode> = { emptyList() }
 ) {
     /** Reads the live routine tier; fails closed to Tier 0 if reading settings throws. */
     fun currentRoutineTier(): Int = runCatching { effectiveRoutineTier(access()) }.getOrDefault(0)
@@ -286,6 +287,35 @@ internal class NimTools(
         }
     }
 
+    /**
+     * Edits an existing routine's title, schedule, custom trigger time (08:00–21:59), and steps.
+     * Any edit unconditionally revokes any existing 7-day trust grant in [RoutineAuthority].
+     */
+    suspend fun updateRoutine(
+        routineId: String,
+        title: String,
+        schedule: RoutineSchedule,
+        steps: List<RoutineStep>,
+        customMinute: Int? = null
+    ): Boolean = guarded { box, gate ->
+        if (box.paused) return@guarded false
+        val target = box.routine(routineId) ?: return@guarded false
+        val updated = target.copy(
+            title = title.trim(),
+            schedule = schedule,
+            steps = steps,
+            customMinute = if (schedule == RoutineSchedule.MANUAL_ONLY) null else customMinute,
+            trustGrant = null
+        ).normalized()
+        if (!updated.valid()) return@guarded false
+        if (box.routines.any { it.id != routineId && it.title.equals(updated.title, true) }) {
+            return@guarded false
+        }
+        clearRoutineConfirmations()
+        if (!gate.invalidate(routineId)) return@guarded false
+        box.replace(updated)
+    } == true
+
     /** Capture the exact plan at the first affirmative click. Never called by the command parser. */
     suspend fun beginRoutineTrust(
         routineId: String,
@@ -446,6 +476,13 @@ internal class NimTools(
                     }
                     RoutineStepKind.READ_CALENDAR -> counts[step.kind]?.let { lines += "已核对日历事项 $it 项" }
                     RoutineStepKind.READ_MAIL_SUMMARY -> counts[step.kind]?.let { lines += "来信待确认 $it 项" }
+                    RoutineStepKind.READ_SMART_HOME -> {
+                        val nodes = worldNodes()
+                        val online = nodes.count {
+                            it.state["state"]?.lowercase() !in setOf("offline", "unavailable", "unknown")
+                        }
+                        lines += "智能家居设备 ${nodes.size} 台（在线 $online 台）"
+                    }
                     RoutineStepKind.OPEN_CALENDAR_DRAFT, RoutineStepKind.SEND_MAIL_DRAFT,
                     RoutineStepKind.CONTROL_HOME_DEVICE -> Unit
                 }

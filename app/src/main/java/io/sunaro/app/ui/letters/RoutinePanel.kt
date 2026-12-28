@@ -64,8 +64,11 @@ import java.text.DateFormat
 import java.util.Date
 
 @Composable
-internal fun RoutinePanel(vm: SunaroViewModel, close: () -> Unit) =
-    RoutinePanel(vm.core.letters, vm.core.settings, vm.core.notes, System::currentTimeMillis, close)
+internal fun RoutinePanel(
+    vm: SunaroViewModel,
+    onHandoffStep: ((String) -> Unit)? = null,
+    close: () -> Unit
+) = RoutinePanel(vm.core.letters, vm.core.settings, vm.core.notes, System::currentTimeMillis, onHandoffStep, close)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -74,6 +77,7 @@ internal fun RoutinePanel(
     settings: CoreSettingsRepository,
     notes: NoteRepository,
     clock: () -> Long,
+    onHandoffStep: ((String) -> Unit)? = null,
     close: () -> Unit
 ) {
     val tools = service.tools
@@ -97,6 +101,8 @@ internal fun RoutinePanel(
     var preview by remember(access, box.paused) { mutableStateOf<RoutineDryRunReport?>(null) }
     var historyId by remember { mutableStateOf<String?>(null) }
     var trustId by remember(access, box.paused, box.routines) { mutableStateOf<String?>(null) }
+    var editingId by remember(box.paused) { mutableStateOf<String?>(null) }
+    var savingEdit by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var executing by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(clock()) }
@@ -105,6 +111,37 @@ internal fun RoutinePanel(
             now = clock()
             delay(1_000)
         }
+    }
+    val editingRoutine = box.routines.firstOrNull { it.id == editingId }
+    if (editingRoutine != null && !box.paused) {
+        val hadTrust = editingRoutine.trustGrant != null
+        RoutineEditorSheet(
+            routine = editingRoutine,
+            hasTrust = hadTrust,
+            saving = savingEdit,
+            onDismiss = { if (!savingEdit) editingId = null },
+            onSave = { title, schedule, steps, customMinute ->
+                if (savingEdit) return@RoutineEditorSheet
+                savingEdit = true
+                scope.launch {
+                    try {
+                        val ok = tools.updateRoutine(editingRoutine.id, title, schedule, steps, customMinute)
+                        notice = when {
+                            ok && hadTrust -> "已保存修改，原有 7 天信任授权已作废。"
+                            ok -> "已更新例行任务「$title」。"
+                            else -> "未能保存修改，请检查名称是否重复或时间是否有效。"
+                        }
+                        if (ok) {
+                            preview = null
+                            editingId = null
+                        }
+                    } finally {
+                        savingEdit = false
+                    }
+                }
+            }
+        )
+        return
     }
     SunaroSheet("例行任务", close, stableHeight = true) {
         Surface(shape = SunaroRadius.Md, color = colors.primaryContainer) {
@@ -156,7 +193,7 @@ internal fun RoutinePanel(
                         Text(if (paused) "已暂停" else "运行中", style = MaterialTheme.typography.labelMedium,
                             color = if (paused) colors.onSurfaceVariant else colors.primary)
                     }
-                    Text(routine.schedule.label, style = MaterialTheme.typography.bodySmall)
+                    Text(routine.scheduleDisplayLabel(), style = MaterialTheme.typography.bodySmall)
                     TrustBadge(routine, status, current, now)
                     routine.steps.forEach { step ->
                         val policy = when {
@@ -225,6 +262,10 @@ internal fun RoutinePanel(
                         }
                         TextButton(onClick = {
                             tap()
+                            editingId = routine.id
+                        }, enabled = !box.paused) { Text("编辑") }
+                        TextButton(onClick = {
+                            tap()
                             preview = null
                             scope.launch {
                                 if (!tools.setRoutinePaused(routine.id, !routine.paused)) notice = "未能更新暂停状态。"
@@ -255,10 +296,23 @@ internal fun RoutinePanel(
                     preview?.takeIf { it.routineId == routine.id }?.let {
                         HorizontalDivider()
                         Text(it.formatText(), Modifier.padding(SunaroSpace.sm), style = MaterialTheme.typography.bodySmall)
+                        val handoffCmd = routine.foregroundHandoffCommand()
+                        if (onHandoffStep != null && !box.paused && handoffCmd != null) {
+                            TextButton(onClick = { tap(); onHandoffStep(handoffCmd) }) {
+                                Text("转入前台逐项核对")
+                            }
+                        }
                     }
                     if (historyId == routine.id) {
                         HorizontalDivider()
-                        RoutineHistory(routine, !box.paused) { at, receiptId ->
+                        val handoffCmd = routine.foregroundHandoffCommand()
+                        RoutineHistory(
+                            routine = routine,
+                            canUndo = !box.paused,
+                            onHandoff = if (onHandoffStep != null && !box.paused && handoffCmd != null) {
+                                { tap(); onHandoffStep(handoffCmd) }
+                            } else null
+                        ) { at, receiptId ->
                             tap()
                             scope.launch {
                                 notice = if (tools.undoRoutineReceipt(routine.id, at, receiptId)) "已撤销创建的笔记。"
@@ -354,7 +408,7 @@ private fun TrustConfirmation(routine: NimRoutine, tools: NimTools, now: Long, f
                 }
             } else {
                 Text("第 2 步：高风险二次确认", style = MaterialTheme.typography.titleSmall)
-                Text("${routine.title}\n${routine.schedule.label}", style = MaterialTheme.typography.bodyMedium)
+                Text("${routine.title}\n${routine.scheduleDisplayLabel()}", style = MaterialTheme.typography.bodyMedium)
                 Text("允许自动执行的步骤", style = MaterialTheme.typography.labelMedium)
                 routine.steps.filter {
                     it.kind in selected || it.effectiveAutoRun
@@ -387,13 +441,32 @@ private fun TrustConfirmation(routine: NimRoutine, tools: NimTools, now: Long, f
     }
 }
 
+private fun NimRoutine.foregroundHandoffCommand(): String? =
+    confirmSteps.firstNotNullOfOrNull { step ->
+        when (step.kind) {
+            RoutineStepKind.CREATE_NOTE_DRAFT -> "把没完成的事存成笔记"
+            RoutineStepKind.OPEN_CALENDAR_DRAFT -> "给待办找个空档"
+            RoutineStepKind.SEND_MAIL_DRAFT -> "写邮件"
+            RoutineStepKind.CONTROL_HOME_DEVICE -> "查看智能家居设备"
+            else -> null
+        }
+    }
+
 @Composable
-private fun RoutineHistory(routine: NimRoutine, canUndo: Boolean, undo: (Long, String) -> Unit) {
+private fun RoutineHistory(
+    routine: NimRoutine,
+    canUndo: Boolean,
+    onHandoff: (() -> Unit)? = null,
+    undo: (Long, String) -> Unit
+) {
     val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
     if (routine.history.isEmpty()) Text("暂无运行记录。")
     routine.history.take(NimRoutines.HISTORY_LIMIT).forEach { record ->
         Text("${fmt.format(Date(record.at))} · ${record.mode.label} · ${record.summary}",
             style = MaterialTheme.typography.bodySmall)
+        if (onHandoff != null && record.confirmationSteps > 0) {
+            TextButton(onClick = onHandoff) { Text("转入前台逐项核对") }
+        }
         record.receipts.take(NimRoutines.RECEIPTS_LIMIT).forEach { receipt ->
             Text(receipt.normalized().summary, style = MaterialTheme.typography.labelMedium)
             when (receipt.rollbackState) {

@@ -142,15 +142,14 @@ internal class DeepSeekChat(
 
         fun messages(request: BrainRequest): String {
             require(request.eligibleForAccount())
-            val safeRequest = OutboundPrivacyGateway.redactRequest(request)
-            val turns = safeRequest.turns.filter { it.role != ChatRole.SYSTEM }.dropWhile { it.role != ChatRole.USER }
+            val turns = request.turns.filter { it.role != ChatRole.SYSTEM }.dropWhile { it.role != ChatRole.USER }
             require(turns.lastOrNull()?.role == ChatRole.USER)
             return buildJsonObject {
                 put("model", MODEL)
-                put("max_tokens", if (safeRequest.purpose == BrainPurpose.LIVE_VISION) 256 else 2048)
-                if (safeRequest.isVision) put("thinking", buildJsonObject { put("type", "disabled") })
+                put("max_tokens", if (request.purpose == BrainPurpose.LIVE_VISION) 256 else 2048)
+                if (request.isVision) put("thinking", buildJsonObject { put("type", "disabled") })
                 put("stream", true)
-                put("system", safeRequest.turns.filter { it.role == ChatRole.SYSTEM }.joinToString("\n") { it.content })
+                put("system", request.turns.filter { it.role == ChatRole.SYSTEM }.joinToString("\n") { it.content })
                 put("messages", buildJsonArray {
                     turns.forEach { turn -> add(buildJsonObject {
                         put("role", turn.role.name.lowercase())

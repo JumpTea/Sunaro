@@ -25,6 +25,7 @@ internal enum class RoutineStepKind(val label: String, val autoRunnable: Boolean
     READ_PENDING_TASKS("汇总未完成待办与提醒", true),
     READ_MAIL_SUMMARY("提取新来信的待办与会议变化", true),
     READ_MONITORS("检查已跟踪的变化", true),
+    READ_SMART_HOME("查看智能家居状态", true),
     CREATE_NOTE_DRAFT("整理为本地笔记草稿", false),
     OPEN_CALENDAR_DRAFT("安排空档并打开日历草稿", false),
     SEND_MAIL_DRAFT("生成邮件回复草稿", false),
@@ -32,14 +33,14 @@ internal enum class RoutineStepKind(val label: String, val autoRunnable: Boolean
 
     val risk: RoutineStepRisk
         get() = when (this) {
-            READ_CALENDAR, READ_PENDING_TASKS, READ_MAIL_SUMMARY, READ_MONITORS -> RoutineStepRisk.READ_ONLY
+            READ_CALENDAR, READ_PENDING_TASKS, READ_MAIL_SUMMARY, READ_MONITORS, READ_SMART_HOME -> RoutineStepRisk.READ_ONLY
             CREATE_NOTE_DRAFT -> RoutineStepRisk.LOCAL_WRITE
             OPEN_CALENDAR_DRAFT, SEND_MAIL_DRAFT, CONTROL_HOME_DEVICE -> RoutineStepRisk.EXTERNAL_EFFECT
         }
 
     val rollbackLabel: String
         get() = when (this) {
-            READ_CALENDAR, READ_PENDING_TASKS, READ_MAIL_SUMMARY, READ_MONITORS -> "只读操作，无写入"
+            READ_CALENDAR, READ_PENDING_TASKS, READ_MAIL_SUMMARY, READ_MONITORS, READ_SMART_HOME -> "只读操作，无写入"
             CREATE_NOTE_DRAFT -> "可一键撤销删除（若未修改）"
             CONTROL_HOME_DEVICE -> "需前台确认，无法保证恢复原状态"
             OPEN_CALENDAR_DRAFT, SEND_MAIL_DRAFT -> "跨应用/外部操作，可能无法自动撤回"
@@ -247,11 +248,25 @@ internal data class NimRoutine(
     val createdAt: Long = 0L,
     val lastRunAt: Long = 0L,
     val history: List<RoutineRunRecord> = emptyList(),
-    val trustGrant: RoutineTrustGrant? = null
+    val trustGrant: RoutineTrustGrant? = null,
+    val customMinute: Int? = null
 ) {
     val autoSteps: List<RoutineStep> get() = steps.filter { it.effectiveAutoRun }
     val confirmSteps: List<RoutineStep> get() = steps.filterNot { it.effectiveAutoRun }
     val writeOrExternalSteps: List<RoutineStep> get() = steps.filterNot { it.kind.autoRunnable }
+
+    fun scheduleDisplayLabel(): String {
+        val m = customMinute
+        if (m == null || schedule == RoutineSchedule.MANUAL_ONLY || m !in NimRoutines.FIRST_CUSTOM_MINUTE..NimRoutines.LAST_CUSTOM_MINUTE) {
+            return schedule.label
+        }
+        val hhmm = "%02d:%02d".format(m / 60, m % 60)
+        return when (schedule) {
+            RoutineSchedule.WEEKDAY_MORNING -> "工作日 $hhmm"
+            RoutineSchedule.DAILY_MORNING, RoutineSchedule.DAILY_EVENING -> "每天 $hhmm"
+            RoutineSchedule.MANUAL_ONLY -> schedule.label
+        }
+    }
 
     fun valid(): Boolean {
         val clean = title.trim()
@@ -260,6 +275,7 @@ internal data class NimRoutine(
             clean.none(LetterPolicy::unsafeChar) &&
             LetterPolicy.wellFormed(clean) &&
             !LetterPolicy.sensitive(clean) &&
+            (customMinute == null || customMinute in NimRoutines.FIRST_CUSTOM_MINUTE..NimRoutines.LAST_CUSTOM_MINUTE) &&
             steps.isNotEmpty() &&
             steps.size <= 6 &&
             steps.distinctBy { it.kind }.size == steps.size
@@ -359,6 +375,8 @@ internal object NimRoutines {
     const val LIMIT = 8
     const val HISTORY_LIMIT = 12
     const val RECEIPTS_LIMIT = 6
+    const val FIRST_CUSTOM_MINUTE = 8 * 60
+    const val LAST_CUSTOM_MINUTE = 21 * 60 + 59
     private const val TRUST_HASH_DOMAIN = "sunaro.nim.routine-trust.v1"
     private val uuidPattern = Regex("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
     fun validId(id: String): Boolean = id.matches(uuidPattern)
@@ -390,6 +408,7 @@ internal object NimRoutines {
         feed(routine.id)
         feed(routine.title.trim())
         feed(routine.schedule.name)
+        if (routine.customMinute != null) feed("customMinute:${routine.customMinute}")
         feed(normalizedSteps.size.toString())
         normalizedSteps.forEach { step ->
             feed("${step.kind.name}:${step.allowAutoRun}")
@@ -536,6 +555,7 @@ internal object NimRoutines {
         now: Long,
         calendarNote: String = "需读取已授权系统日历忙闲",
         mailNote: String = "需授权读取新来信，含已读邮件",
+        smartHomeNote: String = "查看本机已发现的智能家居状态（只读）",
         tier: Int = 1,
         boxPaused: Boolean = box.paused,
         cloudRevoked: Boolean = false,
@@ -565,6 +585,7 @@ internal object NimRoutines {
                     "已跟踪页面 ${box.monitors.size} 项（有变化 ${box.monitors.count { it.change.isNotEmpty() }} 项）"
                 RoutineStepKind.READ_CALENDAR -> count?.let { "按授权核对 $it 个日历" } ?: calendarNote
                 RoutineStepKind.READ_MAIL_SUMMARY -> count?.let { "按授权读取 $it 个邮箱，含已读新来信" } ?: mailNote
+                RoutineStepKind.READ_SMART_HOME -> smartHomeNote
                 RoutineStepKind.CREATE_NOTE_DRAFT -> "生成本地笔记草稿（${step.kind.rollbackLabel}）"
                 RoutineStepKind.OPEN_CALENDAR_DRAFT -> "打开系统日历草稿（需前台交互）"
                 RoutineStepKind.SEND_MAIL_DRAFT -> "生成邮件回复草稿（${step.kind.rollbackLabel}）"
@@ -581,7 +602,7 @@ internal object NimRoutines {
         return RoutineDryRunReport(
             routineId = normalized.id,
             title = normalized.title,
-            scheduleLabel = normalized.schedule.label,
+            scheduleLabel = normalized.scheduleDisplayLabel(),
             paused = paused,
             autoPreviewLines = autoLines,
             confirmStepLabels = confirmLines,
@@ -679,7 +700,9 @@ internal object NimRoutines {
         if (Regex("笔记|存成笔记|存笔记|记录到笔记").containsMatchIn(text)) add(RoutineStepKind.CREATE_NOTE_DRAFT)
         if (Regex("空档|排日程|加日历|安排时间").containsMatchIn(text)) add(RoutineStepKind.OPEN_CALENDAR_DRAFT)
         if (Regex("回复|发信|发邮件").containsMatchIn(text)) add(RoutineStepKind.SEND_MAIL_DRAFT)
-        if (Regex("家居|灯光|开灯|关灯|设备").containsMatchIn(text)) add(RoutineStepKind.CONTROL_HOME_DEVICE)
+        if (Regex("开灯|关灯|控制.*(?:家居|灯|开关|设备)").containsMatchIn(text)) add(RoutineStepKind.CONTROL_HOME_DEVICE)
+        else if (Regex("家居状态|智能家居|查看.*设备").containsMatchIn(text)) add(RoutineStepKind.READ_SMART_HOME)
+        else if (Regex("家居|灯光|设备").containsMatchIn(text)) add(RoutineStepKind.CONTROL_HOME_DEVICE)
         return steps
     }
 }

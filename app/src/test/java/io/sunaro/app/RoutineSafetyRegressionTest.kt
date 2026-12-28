@@ -331,4 +331,112 @@ class RoutineSafetyRegressionTest {
             assertEquals(restored, after.notes.previewNote(original.id))
         }
     }
+
+    @Test fun editingRoutineUnconditionallyInvalidatesExistingTrustGrant() = runBlocking {
+        val env = fixture()
+        env.approve()
+        val before = env.routine
+        assertNotNull(before.trustGrant)
+        assertTrue(env.settings.routineAuthority.isCurrent(before))
+
+        val updated = env.tools.updateRoutine(
+            routineId = before.id,
+            title = "工作日早晨汇总（已改）",
+            schedule = RoutineSchedule.WEEKDAY_MORNING,
+            steps = before.steps + RoutineStep(RoutineStepKind.READ_SMART_HOME),
+            customMinute = 9 * 60 + 15
+        )
+        assertTrue(updated)
+        val after = env.routine
+        assertNull(after.trustGrant)
+        assertEquals("工作日早晨汇总（已改）", after.title)
+        assertEquals(9 * 60 + 15, after.customMinute)
+        assertEquals("工作日 09:15", after.scheduleDisplayLabel())
+        assertFalse(env.settings.routineAuthority.isCurrent(before))
+        assertFalse(env.settings.routineAuthority.isCurrent(after))
+        env.assertNoWrite()
+    }
+
+    @Test fun customMinuteEnforcesDaytimeBoundsAndWeekdayScheduling() {
+        val base = NimRoutine(
+            title = "晨间检查",
+            schedule = RoutineSchedule.WEEKDAY_MORNING,
+            steps = listOf(RoutineStep(RoutineStepKind.READ_SMART_HOME))
+        )
+        assertTrue(base.copy(customMinute = 8 * 60).valid())
+        assertTrue(base.copy(customMinute = 21 * 60 + 59).valid())
+        assertFalse(base.copy(customMinute = 7 * 60 + 59).valid())
+        assertFalse(base.copy(customMinute = 22 * 60).valid())
+
+        val zone = ZoneId.of("UTC")
+        // Saturday 2026-12-19 10:00 UTC -> next weekday slot must land on Monday 2026-12-21 09:15 UTC.
+        val sat = LocalDateTime.of(2026, 12, 19, 10, 0).atZone(zone).toInstant().toEpochMilli()
+        val expectedMon = LocalDateTime.of(2026, 12, 21, 9, 15).atZone(zone).toInstant().toEpochMilli()
+        assertEquals(expectedMon, RoutineScheduler.nextDue(RoutineSchedule.WEEKDAY_MORNING, sat, zone, customMinute = 9 * 60 + 15))
+    }
+
+    @Test fun readSmartHomeIsReadOnlyAndNeverTrustsControlDevice() = runBlocking {
+        assertTrue(RoutineStepKind.READ_SMART_HOME.autoRunnable)
+        assertFalse(RoutineStepKind.READ_SMART_HOME.canTrust)
+        assertEquals(RoutineStepRisk.READ_ONLY, RoutineStepKind.READ_SMART_HOME.risk)
+        assertFalse(RoutineStepKind.CONTROL_HOME_DEVICE.autoRunnable)
+        assertFalse(RoutineStepKind.CONTROL_HOME_DEVICE.canTrust)
+
+        val parsed = NimRoutines.parse("保存例行任务：每天晚上查看智能家居状态") as? RoutineCommand.SaveRule
+        assertNotNull(parsed)
+        assertTrue(parsed!!.steps.any { it.kind == RoutineStepKind.READ_SMART_HOME })
+        assertTrue(parsed.steps.none { it.kind == RoutineStepKind.CONTROL_HOME_DEVICE })
+
+        val dir = temp.newFolder()
+        val cipher = HistoryCipher { KeyGenerator.getInstance("AES").generateKey() }
+        val store = JsonStore(dir, cipher)
+        val settings = CoreSettingsRepository(store)
+        val now = LocalDateTime.of(2026, 12, 14, 10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val nodes = listOf(
+            io.sunaro.app.core.world.PhysicalNode(
+                id = "n1", adapterId = "ha",
+                protocol = io.sunaro.app.core.world.WorldProtocol.HOME_ASSISTANT,
+                kind = io.sunaro.app.core.world.NodeKind.LIGHT, name = "客厅灯",
+                state = mapOf("state" to "on")
+            ),
+            io.sunaro.app.core.world.PhysicalNode(
+                id = "n2", adapterId = "ha",
+                protocol = io.sunaro.app.core.world.WorldProtocol.HOME_ASSISTANT,
+                kind = io.sunaro.app.core.world.NodeKind.LIGHT, name = "阳台灯",
+                state = mapOf("state" to "unavailable")
+            )
+        )
+        val delivery = object : MailDelivery {
+            override fun schedule(time: Long) {}
+            override fun part(time: Long) {}
+            override fun task(id: String, at: Long, cloud: Boolean, replace: Boolean) {}
+            override fun monitor(enabled: Boolean) {}
+            override fun dismiss() {}
+            override fun dismissMail() {}
+            override fun notifyUser() {}
+        }
+        store.write("letters", Mailbox.serializer(), Mailbox())
+        val tools = NimTools(
+            lock = Mutex(),
+            load = { store.read("letters", Mailbox.serializer()) ?: Mailbox() },
+            save = { store.write("letters", Mailbox.serializer(), it) },
+            delivery = delivery,
+            notify = { false },
+            clock = { now },
+            access = { settings.current().letters },
+            authority = settings.routineAuthority,
+            worldNodes = { nodes }
+        )
+        check(settings.update { it.copy(letters = LetterAccess(initiativeLevel = 1)) })
+        assertTrue(tools.saveRoutine(NimRoutine(
+            title = "家居巡检",
+            schedule = RoutineSchedule.MANUAL_ONLY,
+            steps = listOf(RoutineStep(RoutineStepKind.READ_SMART_HOME), RoutineStep(RoutineStepKind.CONTROL_HOME_DEVICE))
+        )))
+        val id = checkNotNull(store.read("letters", Mailbox.serializer())).routines.single().id
+        assertTrue(tools.executeRoutine(id))
+        val run = checkNotNull(store.read("letters", Mailbox.serializer())).routines.single().history.single()
+        assertTrue(run.summary.contains("智能家居设备 2 台（在线 1 台）"))
+        assertEquals(1, run.confirmationSteps)
+    }
 }

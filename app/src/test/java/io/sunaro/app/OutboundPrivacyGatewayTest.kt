@@ -116,7 +116,8 @@ class OutboundPrivacyGatewayTest {
             ),
             homeText = true
         )
-        val payload = DeepSeekChat.messages(req)
+        // DeepSeekChat.stream(...) enforces OutboundPrivacyGateway.redactRequest before messages(...)
+        val payload = DeepSeekChat.messages(OutboundPrivacyGateway.redactRequest(req))
         assertFalse("112233" in payload)
         assertFalse("4111 1111" in payload)
     }

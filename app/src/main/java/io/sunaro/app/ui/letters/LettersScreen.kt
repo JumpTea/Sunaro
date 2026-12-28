@@ -207,7 +207,6 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         if (!embedded && openMorning && ready) { showMorning = true; morningOpened() }
     }
     if (showMorning && briefs != null) MorningPanel(service, briefs, config, vm.core.mailAccounts) { showMorning = false }
-    if (showRoutines) RoutinePanel(vm) { showRoutines = false }
     var editingProfile by remember { mutableStateOf(false) }
     if (editingProfile) ProfileBaseEditor(vm.core.profileBase) { editingProfile = false }
     else if (memories) {
@@ -279,6 +278,12 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var feedback by remember(profileBase.generation, config.destination, config.cloudSince, target, box.paused) {
         mutableStateOf<ConnectorChat.Turn?>(null)
     }
+    if (showRoutines) RoutinePanel(vm, onHandoffStep = { cmd ->
+        showRoutines = false
+        draft = cmd
+        protectedInput = false
+        feedback = ConnectorChat.Turn("例行任务", "已将待确认步骤填入输入框，请核对后再发送。", System.currentTimeMillis())
+    }) { showRoutines = false }
     noteDialog?.let { currentNoteDialog ->
         NimNoteDialogHost(
             dialog = currentNoteDialog,
