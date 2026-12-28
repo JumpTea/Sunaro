@@ -110,6 +110,30 @@ class NoteRepository(
         true
     }
 
+    /**
+     * CAS-safe append by note id and reviewed [expectedUpdatedAt]. Rejects stale revisions,
+     * preserves the per-note Undo stack, and updates `_activeDoc` when the target is open.
+     */
+    internal fun appendReviewed(noteId: String, expectedUpdatedAt: Long, addition: String): NoteDocument? =
+        synchronized(lock) {
+            if (_loadIssue.value != null || addition.isBlank() || !flushPendingSaveLocked()) return null
+            val current = _activeDoc.value.takeIf { it.id == noteId }
+                ?: if (_index.value.notes.any { it.id == noteId }) store.readNote(noteId) else null
+            if (current == null || current.updatedAt != expectedUpdatedAt) return null
+            val newContent = NoteContinuity.appendContent(current, addition)
+            if (newContent == current.content) return null
+            val after = current.copy(content = newContent, updatedAt = nextUpdatedAt(current.updatedAt))
+            if (!saveRevisionLocked(after)) return null
+            pushUndoLocked(current.id, Snapshot(current.title, current.content))
+            redoStacks[current.id]?.clear()
+            if (_activeDoc.value.id == current.id) {
+                _activeDoc.value = after
+                lastEditUndoAtMs = 0
+                refreshUndoFlagsLocked(after.id)
+            }
+            after
+        }
+
     fun selectNote(noteId: String): NoteDocument? = synchronized(lock) {
         if (!flushPendingSaveLocked()) return null
         if (_activeDoc.value.id == noteId) return _activeDoc.value

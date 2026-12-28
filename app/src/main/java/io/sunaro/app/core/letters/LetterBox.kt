@@ -6,6 +6,8 @@ import io.sunaro.app.core.CoreSettingsRepository
 import io.sunaro.app.core.withIntelligence
 import io.sunaro.app.core.evolution.MemoryProfile
 import io.sunaro.app.core.brain.*
+import io.sunaro.app.core.notebook.NoteContinuity
+import io.sunaro.app.core.notebook.NoteExcerpt
 import io.sunaro.app.core.notebook.NoteRepository
 import io.sunaro.app.core.profile.ProfileRequestSnapshot
 import io.sunaro.app.core.profile.ProfileSurface
@@ -31,7 +33,7 @@ internal class LetterBox(
     search: suspend (Lookup, suspend () -> Boolean) -> List<Evidence> = PublicResearch::search,
     latest: suspend (RevisionSource, suspend () -> Boolean) -> Evidence? = PublicResearch::latest,
     private val profileBase: UserProfileStore? = null,
-    notes: NoteRepository? = null,
+    private val notes: NoteRepository? = null,
     private val scheduler: RoutineScheduler? = null,
     briefReader: BriefReader? = null,
     briefDelivery: BriefDelivery? = null,
@@ -50,7 +52,7 @@ internal class LetterBox(
     internal data class LiveReply(val at: Long, val text: String = "", val profileGeneration: Long? = null)
     // A model can repeat the entire profile. These replies never enter the mailbox, work queue or transcript.
     internal data class PersonalReply(val at: Long, val text: String, val generation: Long?, val grant: LetterAccess,
-        val excerpt: HomeExcerpt? = null)
+        val excerpt: HomeExcerpt? = null, val noteExcerpt: NoteExcerpt? = null)
     private val personal = MutableStateFlow<List<PersonalReply>>(emptyList())
     val personalReplies = personal.asStateFlow()
     private val _live = MutableStateFlow<LiveReply?>(null)
@@ -304,6 +306,13 @@ internal class LetterBox(
                 }
             }
         }
+        notes?.let { repo ->
+            scope.launch(Dispatchers.IO) {
+                repo.index.collect {
+                    personal.update { replies -> replies.filter { it.noteExcerpt?.current(repo) != false } }
+                }
+            }
+        }
         scope.launch(Dispatchers.IO) {
             lock.withLock {
                 val box = load()
@@ -329,7 +338,9 @@ internal class LetterBox(
                         var box = load()
                         val reconciled = dispatch.reconcile(box, box.reconcileProjects(access, now).checkedRoutines())
                         personal.update { replies -> replies.filter {
-                            it.grant.sameSources(access) && it.excerpt?.current(sessions) != false
+                            it.grant.sameSources(access) &&
+                                it.excerpt?.current(sessions) != false &&
+                                (notes == null || it.noteExcerpt?.current(notes) != false)
                         } }
                         reconcileSchedule(box, reconciled)
                         val book = reconciled.memory
@@ -551,10 +562,18 @@ internal class LetterBox(
                 }
                 val turn = currentCoroutineContext().job
                 val excerpt = if (voice || quote || paused) null else HomeContinuity.find(input, initial, sessions)
-                val personalTurn = !paused && (snapshot != null || excerpt != null)
+                val noteExcerpt = if (!voice && !quote && !paused && notes != null &&
+                    NoteContinuity.isCloudRetrievalEnabled(
+                        effectiveRoutineTier(initial),
+                        initial.destination.isNotBlank(),
+                        initial.noteSearchEnabled
+                    )
+                ) NoteContinuity.findContext(notes, input) else null
+                val personalTurn = !paused && (snapshot != null || excerpt != null || noteExcerpt != null)
                 val chatOnly = paused || quote || personalTurn
                 fun current() = turn.isActive && initial == access && initial.destination == target()?.id &&
                     state.value.paused == paused && excerpt?.current(sessions) != false &&
+                    (notes == null || noteExcerpt?.current(notes) != false) &&
                     (paused || snapshot == null || profileBase?.current?.generation == snapshot.generation)
                 val time = now
                 val pending = lock.withLock {
@@ -592,11 +611,15 @@ internal class LetterBox(
                 }
                 val result = if (!personalTurn && !chatOnly) generate(initial, pending, false, update, capabilities)
                 else {
-                    val block = if (paused) "" else listOfNotNull(snapshot?.block, excerpt?.block).joinToString("\n")
+                    val block = if (paused) "" else listOfNotNull(snapshot?.block, excerpt?.block, noteExcerpt?.block).joinToString("\n")
                     val revoke = launch(start = CoroutineStart.UNDISPATCHED) {
-                        combine(profileBase?.state ?: flowOf(null), settings.settings, router.mode, sessions.index) {
-                            _, _, _, _ -> current()
-                        }.first { !it }
+                        combine(
+                            profileBase?.state ?: flowOf(null),
+                            settings.settings,
+                            router.mode,
+                            sessions.index,
+                            notes?.index ?: flowOf(null)
+                        ) { _, _, _, _, _ -> current() }.first { !it }
                         _live.value = null
                         turn.cancel()
                     }
@@ -617,7 +640,9 @@ internal class LetterBox(
                     }
                     if (personalTurn) {
                         authorized {
-                            val reply = PersonalReply(time, result.lines.joinToString("\n"), snapshot?.generation, initial, excerpt)
+                            val reply = PersonalReply(
+                                time, result.lines.joinToString("\n"), snapshot?.generation, initial, excerpt, noteExcerpt
+                            )
                             _live.value = null
                             personal.update { old ->
                                 (old.filter { it.generation == reply.generation && it.at != reply.at &&

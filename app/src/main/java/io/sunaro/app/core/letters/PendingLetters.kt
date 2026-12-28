@@ -104,7 +104,8 @@ internal fun cleanLetterText(text: String): String = buildString(text.length) {
 internal fun LetterAccess.sameSources(other: LetterAccess) =
     independentChat == other.independentChat && since == other.since &&
         destination == other.destination && cloudSince == other.cloudSince &&
-        reflectSince == other.reflectSince && homeHistorySince == other.homeHistorySince
+        reflectSince == other.reflectSince && homeHistorySince == other.homeHistorySince &&
+        noteSearchEnabled == other.noteSearchEnabled
 
 internal fun Mailbox.receiveFirst(
     reply: PartnerReply,

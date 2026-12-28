@@ -19,6 +19,7 @@ import io.sunaro.app.core.connectors.NimConnectorCommands
 import io.sunaro.app.core.mail.HomeMailRequest
 import io.sunaro.app.core.mail.CaptureCommand
 import io.sunaro.app.core.mail.NimPlan
+import io.sunaro.app.core.notebook.NoteContinuity
 import io.sunaro.app.core.brain.AgentIntent
 import io.sunaro.app.core.brain.AgentTool
 import kotlinx.coroutines.Job
@@ -118,6 +119,17 @@ internal fun MailOptions(vm: SunaroViewModel) {
                         else old.copy(homeHistorySince = if (enabled) System.currentTimeMillis() else 0L)
                     }
                 }, "在本机检索过往与近期普通主页对话。只把相关片段发给 ${target.label}，包括其他模型的回答。临时对话、独立 AI 和角色对话除外。")
+                val noteSearchOn = NoteContinuity.isCloudRetrievalEnabled(
+                    effectiveRoutineTier(access),
+                    hasCloudModel = true,
+                    explicitOverride = access.noteSearchEnabled
+                )
+                PreferenceToggle(SunaroIcons.Note, "按需检索本机笔记", noteSearchOn, { enabled ->
+                    box.change { old ->
+                        if (old.destination != target.id || old.cloudSince != access.cloudSince || box.target()?.id != target.id) old
+                        else old.copy(noteSearchEnabled = enabled)
+                    }
+                }, "2 档连接模型时默认开启，0/1 档默认关闭。仅在本机选取相关片段并强制脱敏后供本次回答参考，不授予操作权限，也不会自动写入长期记忆。")
                 PreferenceToggle(SunaroIcons.Sparkle, stringResource(R.string.nim_thought), access.reflects, { enabled ->
                     box.change { old ->
                         if (old.destination != target.id || old.cloudSince != access.cloudSince) old
@@ -186,6 +198,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var memories by remember { mutableStateOf(false) }
     var showRoutines by remember { mutableStateOf(false) }
     var showMorning by remember { mutableStateOf(false) }
+    var noteDialog by remember { mutableStateOf<NimNoteDialog?>(null) }
     val briefs = service.briefings
     val morning = briefs?.state?.collectAsStateWithLifecycle()?.value
     val morningProblem = briefs?.problem?.collectAsStateWithLifecycle()?.value == true
@@ -264,6 +277,23 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var protectedInput by remember { mutableStateOf(false) }
     var feedback by remember(profileBase.generation, config.destination, config.cloudSince, target, box.paused) {
         mutableStateOf<ConnectorChat.Turn?>(null)
+    }
+    noteDialog?.let { currentNoteDialog ->
+        NimNoteDialogHost(
+            dialog = currentNoteDialog,
+            notes = vm.core.notes,
+            tasks = service.tasks,
+            paused = box.paused,
+            onDismiss = { noteDialog = null },
+            onReplace = { noteDialog = it },
+            onFeedback = { answer ->
+                feedback = ConnectorChat.Turn("笔记", answer, System.currentTimeMillis())
+            },
+            onOpenNotebook = onOpenNotebook,
+            onFindSlotAfterSave = if (!box.paused) {
+                { connector.accept("给待办找明天下午半小时的空档", null) }
+            } else null
+        )
     }
     val devices by vm.worldNodes.collectAsStateWithLifecycle()
     val discovery by vm.discovery.collectAsStateWithLifecycle()
@@ -907,7 +937,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     EmptyLetters(config.shape, connected, typing, edit = { if (draft.isBlank()) draft = it },
                         brief = if (canStart && !conversation) ({ startApp("今天有什么要处理？") }) else null)
                 } else {
-                    val covered = manageMail || center || conversation || options || confirm || memories || agenda || showMorning || showRoutines || editingProfile || project != null || activity != null || tools || errand != null
+                    val covered = manageMail || center || conversation || options || confirm || memories || agenda || showMorning || showRoutines || noteDialog != null || editingProfile || project != null || activity != null || tools || errand != null
                     CompositionLocalProvider(LocalMessageActions provides actions) {
                         LetterStream(timeline, config.shape, if (embedded || covered) null else service::read, { activity = it }, { project = it },
                             { ProjectReply(vm, service, it, config, target, box.paused) },
@@ -1018,6 +1048,18 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     if (contCmd != null) {
                         consume()
                         handleContinuityCommand(text, contCmd)
+                        return@LetterComposer
+                    }
+                    val noteCmd = if (!connector.editing) NoteContinuity.parseCommand(text) else null
+                    if (noteCmd != null) {
+                        consume()
+                        resolveNoteCommand(
+                            cmd = noteCmd,
+                            notes = vm.core.notes,
+                            paused = box.paused,
+                            onFeedback = { feedback = ConnectorChat.Turn(text, it, System.currentTimeMillis()) },
+                            onDialog = { noteDialog = it }
+                        )
                         return@LetterComposer
                     }
                     val home = NimHome.parse(text, vm.worldNodes.value)
@@ -1196,9 +1238,17 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 val memCmd = if (!connector.editing) NimMemoryCommand.parse(words) else null
                 val routineCmd = if (!connector.editing) NimRoutines.parse(words) else null
                 val contCmd = if (!connector.editing) ProjectContinuity.parse(words) else null
+                val noteCmd = if (!connector.editing) NoteContinuity.parseCommand(words) else null
                 if (memCmd != null) handleMemoryCommand(words, memCmd)
                 else if (routineCmd != null) handleRoutineCommand(words, routineCmd)
                 else if (contCmd != null) handleContinuityCommand(words, contCmd)
+                else if (noteCmd != null) resolveNoteCommand(
+                    cmd = noteCmd,
+                    notes = vm.core.notes,
+                    paused = box.paused,
+                    onFeedback = { feedback = ConnectorChat.Turn(words, it, System.currentTimeMillis()) },
+                    onDialog = { noteDialog = it }
+                )
                 else if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
                     io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(words) != null
                 ) connector.accept(words, null)

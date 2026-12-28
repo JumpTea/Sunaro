@@ -22,7 +22,9 @@ data class LetterAccess(
     val initiativeLevel: Int? = null,
     val useConnectedModel: Boolean = true,
     // Separate opt-in including prior discussions. The old 'since' grant is prospective only.
-    val homeHistorySince: Long = 0L
+    val homeHistorySince: Long = 0L,
+    // Nullable for backward compatibility: null defaults ON for Tier 2 cloud-connected, OFF for Tier 0/1.
+    val noteSearchEnabled: Boolean? = null
 ) {
     // Older installations keep their account-specific choices until the user moves the slider.
     val checksMail get() = initiativeLevel == null || initiativeLevel == 2
