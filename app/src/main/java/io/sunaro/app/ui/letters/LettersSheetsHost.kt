@@ -1,0 +1,303 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.ui.letters
+
+import io.sunaro.app.core.mail.localResult
+import io.sunaro.app.core.connectors.NimHome
+import io.sunaro.app.core.mail.HomeMailRequest
+import kotlinx.coroutines.Job
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.sunaro.app.R
+import io.sunaro.app.core.letters.*
+import io.sunaro.app.ui.panels.*
+import io.sunaro.app.ui.settings.ProfileBaseEditor
+import io.sunaro.app.ui.shell.SunaroViewModel
+import io.sunaro.app.ui.theme.*
+import io.sunaro.app.core.CoreSettings
+import io.sunaro.app.core.profile.UserProfileBase
+import io.sunaro.app.core.world.PhysicalNode
+import io.sunaro.app.core.world.DiscoveryState
+
+/** Unkeyed UI state shared by the composer and its panels. Keyed grants stay in LettersScreen. */
+internal class LettersPanels {
+    var options by mutableStateOf(false)
+    var memories by mutableStateOf(false)
+    var showRoutines by mutableStateOf(false)
+    var showMorning by mutableStateOf(false)
+    var noteDialog by mutableStateOf<NimNoteDialog?>(null)
+    var editingProfile by mutableStateOf(false)
+    var project by mutableStateOf<String?>(null)
+    var seed by mutableStateOf("")
+    var offer by mutableStateOf<ResearchOffer?>(null)
+    var activity by mutableStateOf<String?>(null)
+    var confirm by mutableStateOf(false)
+    var draft by mutableStateOf("")
+    var voiceMenu by mutableStateOf(false)
+    var dictate by mutableStateOf(false)
+    var protectedInput by mutableStateOf(false)
+    var homeWorking by mutableStateOf<Job?>(null)
+    var tools by mutableStateOf(false)
+    var agenda by mutableStateOf(false)
+    var sourceDraft by mutableStateOf<String?>(null)
+    var center by mutableStateOf(false)
+    var discover by mutableStateOf(false)
+    var conversation by mutableStateOf(false)
+    var collapsed by mutableStateOf(false)
+    var manageMail by mutableStateOf(false)
+
+    val coversTimeline: Boolean
+        get() = manageMail || center || conversation || options || confirm || memories || agenda ||
+            showMorning || showRoutines || noteDialog != null || editingProfile ||
+            project != null || activity != null || tools
+}
+
+@Composable
+internal fun LettersPanels.ProfileAndProjectPanels(
+    vm: SunaroViewModel, box: Mailbox, config: LetterAccess, target: LetterTarget?,
+    settings: CoreSettings, profileBase: UserProfileBase
+) {
+    val service = vm.core.letters
+    val briefs = service.briefings
+    if (showMorning && briefs != null) MorningPanel(service, briefs, config, vm.core.mailAccounts) { showMorning = false }
+    if (editingProfile) ProfileBaseEditor(vm.core.profileBase) { editingProfile = false }
+    else if (memories) {
+        val profile by vm.core.memory.profile.collectAsStateWithLifecycle()
+        MemoryPanel(service, box.memory, config, target,
+            if (settings.access.shares("MAIN")) profile.facts.filter(PartnerMemory::eligible) else emptyList(),
+            settings.access.shares("MAIN"), { memories = false; options = true },
+            profileBase = profileBase,
+            onEditProfileBase = { editingProfile = true },
+            onExportReport = { report -> vm.core.notes.importDraft("记忆隐私体检报告", report) }
+        ) { memories = false }
+    }
+    project?.let { TaskActivity(vm, it, seed, offer) { project = null; seed = ""; offer = null } }
+    activity?.let { id ->
+        ActivityPanel(service, box, id, { activity = null; options = true }, { activity = null }) {
+            activity = null
+            project = it
+        }
+    }
+}
+
+@Composable
+internal fun LettersPanels.RoutineAndNoteDialogs(
+    vm: SunaroViewModel, connector: ConnectorChat, box: Mailbox,
+    feedbackState: MutableState<ConnectorChat.Turn?>, onOpenNotebook: () -> Unit
+) {
+    val service = vm.core.letters
+    var feedback by feedbackState
+    if (showRoutines) RoutinePanel(vm, onHandoffStep = { cmd ->
+        showRoutines = false
+        draft = cmd
+        protectedInput = false
+        feedback = ConnectorChat.Turn("例行任务", "已将待确认步骤填入输入框，请核对后再发送。", System.currentTimeMillis())
+    }) { showRoutines = false }
+    noteDialog?.let { currentNoteDialog ->
+        NimNoteDialogHost(
+            dialog = currentNoteDialog,
+            notes = vm.core.notes,
+            tasks = service.tasks,
+            paused = box.paused,
+            onDismiss = { noteDialog = null },
+            onReplace = { noteDialog = it },
+            onFeedback = { answer ->
+                feedback = ConnectorChat.Turn("笔记", answer, System.currentTimeMillis())
+            },
+            onOpenNotebook = onOpenNotebook,
+            onFindSlotAfterSave = if (!box.paused) {
+                { connector.accept("给待办找明天下午半小时的空档", null) }
+            } else null
+        )
+    }
+}
+
+@Composable
+internal fun LettersPanels.ErrandDialog(
+    service: LetterBox, box: Mailbox, config: LetterAccess, errandState: MutableState<NimErrand?>
+) {
+    var errand by errandState
+    val unavailable = box.paused || box.tasks.size >= 24
+    errand?.let { pending ->
+        ErrandSheet(service.tasks, pending, config.notify, unavailable, dismiss = { errand = null }) {
+            if (draft == sourceDraft) draft = ""
+            errand = null
+        }
+    }
+}
+
+internal class LettersSheetActions(
+    val calendarHandoff: CalendarHandoff,
+    val startApp: (String) -> Unit,
+    private val startErrand: (NimErrand, Boolean) -> Unit
+) {
+    fun quick(value: NimErrand, fromDraft: Boolean = false) = startErrand(value, fromDraft)
+}
+
+@Composable
+internal fun LettersPanels.LettersSheetsHost(
+    vm: SunaroViewModel, connector: ConnectorChat, commands: LettersCommands,
+    boxState: State<Mailbox>, config: LetterAccess, target: LetterTarget?, connected: Boolean,
+    errandState: MutableState<NimErrand?>, feedbackState: MutableState<ConnectorChat.Turn?>,
+    manageHomeState: MutableState<Boolean>, devicesState: State<List<PhysicalNode>>,
+    discoveryState: State<DiscoveryState>, canRead: Boolean, canStart: Boolean,
+    tap: () -> Unit, voices: VoiceMessages, actions: NimMessageActions, pickPhoto: () -> Unit
+): LettersSheetActions {
+    val service = vm.core.letters
+    val briefs = service.briefings
+    val box by boxState
+    var errand by errandState
+    var feedback by feedbackState
+    var manageHome by manageHomeState
+    val devices by devicesState
+    val discovery by discoveryState
+    val unavailable = box.paused || box.tasks.size >= 24
+    val focus = LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    fun openProject(text: String?) {
+        tap()
+        focus.clearFocus()
+        tools = false
+        offer = null
+        val create = text != null && !box.paused && box.tasks.size < 24
+        seed = if (create) text.orEmpty() else ""
+        project = if (create) "new" else ""
+    }
+    fun quick(value: NimErrand, fromDraft: Boolean = false) {
+        focus.clearFocus()
+        tools = false
+        sourceDraft = draft.takeIf { fromDraft }
+        if (unavailable) project = "" else errand = value
+    }
+    fun startApp(text: String) {
+        if (text == "管理例行任务") {
+            discover = false
+            showRoutines = true
+            return
+        }
+        if (text == "管理智能家居") {
+            discover = false
+            manageHome = true
+            return
+        }
+        if (!canRead || connector.blockedByPause(text, HomeMailRequest.nim(text))) return
+        tap()
+        discover = false
+        focus.clearFocus()
+        keyboard?.hide()
+        feedback = null
+        if (text == "选择照片") {
+            pickPhoto()
+        } else connector.accept(text, HomeMailRequest.nim(text)) { action ->
+            action.localResult(service.state.value) { NimHome.describeDevices(vm.worldNodes.value) }
+        }
+    }
+    val worldCfg by vm.worldConfig.collectAsStateWithLifecycle()
+    if (discover) {
+        val noteIndex by vm.core.notes.index.collectAsStateWithLifecycle()
+        ConnectedApps(connector, canStart, { discover = false }, ::startApp,
+            { draft = it; discover = false }, { discover = false; center = true },
+            { discover = false; options = true }, hub = vm.core.connectorHub, homeDevices = devices.size,
+            homeEnabled = worldCfg.homeAssistant.enabled, homeNodes = devices, homeDiscovery = discovery,
+            noteCount = noteIndex.notes.size, pendingTaskCount = NimAgenda.pending(box.tasks).size,
+            paused = box.paused, canRead = canRead, onReconcileSync = commands::runSyncReconcile,
+            onMorning = if (briefs == null) null else { { discover = false; showMorning = true } })
+    }
+    if (voiceMenu) VoiceMessageSheet({ voiceMenu = false }, {
+        voiceMenu = false
+        dictate = true
+    }) { clip ->
+        voiceMenu = false
+        if (voices.clips.size >= 12) voices.remove(voices.clips.first())
+        voices.clips.add(clip)
+    }
+    if (dictate) NimDictationSheet(draft, { dictate = false }) { session, words ->
+        val amended = session.confirm(draft, words)
+        if (amended != null) {
+            draft = amended
+            protectedInput = true
+            dictate = false
+        }
+        amended != null
+    }
+    fun closeManageMail() {
+        if (!manageMail) return
+        manageMail = false
+        connector.disarmHandoff()
+        connector.resumeMailbox()
+    }
+    PhoneLaunch(connector) { manageMail = true }
+    val calendarHandoff = rememberCalendarHandoff()
+    if (manageMail) androidx.compose.ui.window.Dialog({ closeManageMail() },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        io.sunaro.app.ui.mail.MailAssistant(vm, accountsOnly = true) { closeManageMail() }
+    }
+    if (center) ToolCenter(vm, draft) { center = false }
+    if (tools) key(config.destination, config.cloudSince) {
+        ComposerProjects(draft, box.paused, box.tasks.size >= 24, connected, dismiss = { tools = false },
+            append = { session, text ->
+                val amended = session.confirm(draft, text)
+                if (amended != null) {
+                    draft = amended
+                    tools = false
+                }
+                amended != null
+            }, open = ::openProject, quick = { quick(it, draft.isNotBlank()) },
+            center = { tools = false; center = true }, conversation = { tools = false; collapsed = false; conversation = true },
+            options = { tools = false; options = true })
+    }
+    if (options) SunaroSheet(stringResource(R.string.mail_settings), { options = false }) {
+        NimToolRow(SunaroIcons.Link, stringResource(R.string.nt_center)) { options = false; center = true }
+        val materials = LocalSunaroVisuals.current.materials
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+            val colors = ButtonDefaults.textButtonColors(containerColor = materials.chrome,
+                contentColor = MaterialTheme.colorScheme.onSurface)
+            TextButton({ options = false; openProject(null) }, colors = colors) {
+                SunaroIcon(SunaroIcons.Note, null, size = 16.dp)
+                Spacer(Modifier.width(6.dp))
+                val active = remember(box.tasks) { box.tasks.count { it.inProgress } }
+                val label = stringResource(R.string.task_open, active)
+                Text(if (active == 0) stringResource(R.string.task_all) else stringResource(R.string.nim_project_count, active),
+                    Modifier.clearAndSetSemantics { contentDescription = label })
+            }
+            val count = box.memory.suggestions.size
+            if (connected) TextButton({ tap(); options = false; memories = true }, colors = colors) {
+                SunaroIcon(SunaroIcons.Sparkle, null, size = 16.dp)
+                Spacer(Modifier.width(6.dp))
+                val label = if (count == 0) stringResource(R.string.nim_memories)
+                    else stringResource(R.string.nim_suggested_count, count)
+                Text(if (count == 0) stringResource(R.string.nim_memory_short)
+                    else stringResource(R.string.nim_pending_chip, count),
+                    Modifier.clearAndSetSemantics { contentDescription = label })
+            }
+        }
+        NimLooks(service, config)
+        var advanced by remember { mutableStateOf(false) }
+        OutlinedButton({ advanced = !advanced }, Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.nim_advanced))
+            SunaroIcon(if (advanced) SunaroIcons.ChevronDown else SunaroIcons.ChevronRight, null)
+        }
+        if (advanced) {
+            MailOptions(vm)
+            NimPreference(service, box, config, target)
+            val used = if (box.day == LetterPolicy.day(System.currentTimeMillis())) box.attempts else 0
+            Text(stringResource(R.string.mail_today, used))
+            TextButton({ confirm = true }) { Text(stringResource(R.string.mail_clear),
+                color = MaterialTheme.colorScheme.error) }
+        }
+    }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+        title = { Text(stringResource(R.string.mail_clear)) },
+        text = { Text(stringResource(R.string.mail_clear_info)) },
+        confirmButton = { TextButton({ tap(); voices.clear(); actions.clear(); service.clear(); confirm = false; options = false }) {
+            Text(stringResource(R.string.setup_confirm))
+        } }, dismissButton = { TextButton({ confirm = false }) { Text(stringResource(R.string.setup_cancel)) } })
+    return LettersSheetActions(calendarHandoff, ::startApp, ::quick)
+}

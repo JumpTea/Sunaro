@@ -54,7 +54,7 @@ class ConnectorWorkflowEngine internal constructor(
     private val lock = Any()
     @Volatile
     private var closed = false
-    private val runtimes = LinkedHashMap<String, Runtime>()
+    private val runtimes = LinkedHashMap<String, WorkflowRuntime>()
     private val _snapshots = MutableStateFlow<Map<String, WorkflowSnapshot>>(emptyMap())
 
     /** Every workflow snapshot keyed by id, useful for a single screen-level observer. */
@@ -194,8 +194,7 @@ class ConnectorWorkflowEngine internal constructor(
             )
             val approvedStep = step.copy(state = WorkflowStepState.PENDING, approval = grant, error = "")
             var next = snap.copy(steps = snap.steps.replace(approvedStep))
-            next = emitLocked(
-                rt,
+            next = rt.emitLocked(
                 next,
                 DraftEvent(WorkflowEventType.APPROVAL_GRANTED, stepId, "Approved payload $payloadHash")
             )
@@ -224,8 +223,7 @@ class ConnectorWorkflowEngine internal constructor(
                 approvedHash = "",
                 error = ""
             )
-            val next = emitLocked(
-                rt,
+            val next = rt.emitLocked(
                 snap.copy(steps = snap.steps.replace(updated), error = ""),
                 DraftEvent(
                     WorkflowEventType.STEP_PARAMETERS_UPDATED,
@@ -259,8 +257,7 @@ class ConnectorWorkflowEngine internal constructor(
                 snap.state != WorkflowState.RUNNING &&
                 snap.state != WorkflowState.WAITING_APPROVAL
             ) return false
-            val next = emitLocked(
-                rt,
+            val next = rt.emitLocked(
                 snap.copy(state = WorkflowState.PAUSED),
                 DraftEvent(WorkflowEventType.WORKFLOW_PAUSED, null, "Paused")
             )
@@ -275,8 +272,7 @@ class ConnectorWorkflowEngine internal constructor(
             val rt = runtimes[workflowId] ?: return false
             val snap = rt.flow.value
             if (snap.state != WorkflowState.PAUSED) return false
-            val next = emitLocked(
-                rt,
+            val next = rt.emitLocked(
                 snap.copy(state = WorkflowState.RUNNING, error = ""),
                 DraftEvent(WorkflowEventType.WORKFLOW_RESUMED, null, "Resumed")
             )
@@ -335,7 +331,7 @@ class ConnectorWorkflowEngine internal constructor(
             }
             jobsToCancel = cancelJobs
             var next = snap.copy(state = WorkflowState.CANCELLED, steps = updatedSteps)
-            next = emitLocked(rt, next, *events.toTypedArray())
+            next = rt.emitLocked(next, *events.toTypedArray())
             publishLocked(rt, next)
             true
         }
@@ -382,59 +378,11 @@ class ConnectorWorkflowEngine internal constructor(
         scope.cancel()
     }
 
-    // ---------------------------------------------------------------------------------------------
-
-    private class Runtime(initial: WorkflowSnapshot) {
-        val flow = MutableStateFlow(initial)
-        val jobs = HashMap<String, Job>()
-        val tokens = HashMap<String, Long>()
-        var nextToken = 1L
-        var nextEvent = 0L
-    }
-
-    private data class StepLaunch(
-        val workflowId: String,
-        val stepId: String,
-        val token: Long,
-        val payloadHash: String,
-        val requiresApproval: Boolean,
-        val context: WorkflowStepContext
-    )
-
-    private data class DraftEvent(
-        val type: WorkflowEventType,
-        val stepId: String? = null,
-        val message: String = ""
-    )
-
-    private fun installDefinitionLocked(definition: WorkflowDefinition): Runtime? {
+    private fun installDefinitionLocked(definition: WorkflowDefinition): WorkflowRuntime? {
         if (definition.id in runtimes) return null
-        val now = clock()
-        val steps = definition.steps.map { step ->
-            WorkflowStep(
-                id = step.id,
-                connector = step.connector,
-                action = step.action,
-                title = step.title,
-                dependsOn = step.dependsOn.toSet(),
-                requiresApproval = step.requiresApproval,
-                parameters = step.parameters.toMap()
-            )
-        }
-        val initial = WorkflowSnapshot(
-            workflowId = definition.id,
-            title = definition.title,
-            state = WorkflowState.PENDING,
-            revision = 0L,
-            createdAt = now,
-            updatedAt = now,
-            steps = steps,
-            events = emptyList(),
-            error = ""
-        )
-        val rt = Runtime(initial)
-        val created = emitLocked(
-            rt,
+        val initial = initialWorkflowSnapshot(definition, clock())
+        val rt = WorkflowRuntime(initial, clock, MAX_EVENTS)
+        val created = rt.emitLocked(
             initial,
             DraftEvent(WorkflowEventType.WORKFLOW_CREATED, null, definition.title)
         )
@@ -444,11 +392,10 @@ class ConnectorWorkflowEngine internal constructor(
         return rt
     }
 
-    private fun startLocked(rt: Runtime): List<Job> {
+    private fun startLocked(rt: WorkflowRuntime): List<Job> {
         val snap = rt.flow.value
         if (snap.state != WorkflowState.PENDING) return emptyList()
-        val started = emitLocked(
-            rt,
+        val started = rt.emitLocked(
             snap.copy(state = WorkflowState.RUNNING),
             DraftEvent(WorkflowEventType.WORKFLOW_STARTED, null, snap.title.ifBlank { snap.workflowId })
         )
@@ -461,13 +408,12 @@ class ConnectorWorkflowEngine internal constructor(
      * Returned lazy jobs must be started by the caller after releasing the lock, so executors can
      * never run while the state mutex is held.
      */
-    private fun advanceLocked(rt: Runtime): List<Job> {
+    private fun advanceLocked(rt: WorkflowRuntime): List<Job> {
         val snap = rt.flow.value
         if (snap.state == WorkflowState.PAUSED || snap.state in TERMINAL_STATES) return emptyList()
 
         if (snap.steps.isNotEmpty() && snap.steps.all { it.state == WorkflowStepState.SUCCEEDED }) {
-            val completed = emitLocked(
-                rt,
+            val completed = rt.emitLocked(
                 snap.copy(state = WorkflowState.COMPLETED, error = ""),
                 DraftEvent(WorkflowEventType.WORKFLOW_COMPLETED, null, "All steps completed")
             )
@@ -515,7 +461,7 @@ class ConnectorWorkflowEngine internal constructor(
             }
             if (events.isEmpty()) return emptyList()
             var next = snap.copy(steps = updatedSteps, state = nextState, error = "")
-            next = emitLocked(rt, next, *events.toTypedArray())
+            next = rt.emitLocked(next, *events.toTypedArray())
             publishLocked(rt, next)
             return emptyList()
         }
@@ -523,8 +469,7 @@ class ConnectorWorkflowEngine internal constructor(
         if (ready.isEmpty()) {
             val anyRunning = snap.steps.any { it.state == WorkflowStepState.RUNNING }
             if (anyRunning && snap.state != WorkflowState.RUNNING) {
-                val running = emitLocked(
-                    rt,
+                val running = rt.emitLocked(
                     snap.copy(state = WorkflowState.RUNNING, error = ""),
                     DraftEvent(WorkflowEventType.WORKFLOW_RUNNING, null, "Running")
                 )
@@ -545,8 +490,7 @@ class ConnectorWorkflowEngine internal constructor(
             )
             val updatedSteps = snap.steps.map { if (it.id == missing.id) failedStep else it }
             var next = snap.copy(steps = updatedSteps, state = WorkflowState.FAILED, error = message)
-            next = emitLocked(
-                rt,
+            next = rt.emitLocked(
                 next,
                 DraftEvent(WorkflowEventType.STEP_FAILED, missing.id, message),
                 DraftEvent(WorkflowEventType.WORKFLOW_FAILED, null, message)
@@ -614,7 +558,7 @@ class ConnectorWorkflowEngine internal constructor(
             events += DraftEvent(WorkflowEventType.WORKFLOW_RUNNING, null, "Running")
         }
         var next = snap.copy(steps = updatedSteps, state = WorkflowState.RUNNING, error = "")
-        next = emitLocked(rt, next, *events.toTypedArray())
+        next = rt.emitLocked(next, *events.toTypedArray())
         publishLocked(rt, next)
         return jobs
     }
@@ -642,8 +586,7 @@ class ConnectorWorkflowEngine internal constructor(
                 rt.tokens.remove(launch.stepId)
                 rt.jobs.remove(launch.stepId)
                 var next = snap.copy(steps = snap.steps.replace(cancelledStep))
-                next = emitLocked(
-                    rt,
+                next = rt.emitLocked(
                     next,
                     DraftEvent(WorkflowEventType.STEP_CANCELLED, step.id, "Cancelled before execution")
                 )
@@ -682,61 +625,9 @@ class ConnectorWorkflowEngine internal constructor(
             }
             rt.tokens.remove(launch.stepId)
             rt.jobs.remove(launch.stepId)
-            val now = clock()
-            val events = ArrayList<DraftEvent>(3)
-            var nextState = snap.state
-            var nextError = snap.error
-            var shouldAdvance = false
-            val updated: WorkflowStep
-            when (result) {
-                is WorkflowStepResult.Success -> {
-                    updated = step.copy(
-                        state = WorkflowStepState.SUCCEEDED,
-                        output = result.output,
-                        error = "",
-                        finishedAt = now
-                    )
-                    events += DraftEvent(WorkflowEventType.STEP_SUCCEEDED, step.id, result.output)
-                    shouldAdvance = true
-                }
-                is WorkflowStepResult.Failure -> {
-                    val reason = result.reason.ifBlank { "Step failed" }
-                    updated = step.copy(
-                        state = WorkflowStepState.FAILED,
-                        error = reason,
-                        finishedAt = now
-                    )
-                    events += DraftEvent(WorkflowEventType.STEP_FAILED, step.id, reason)
-                    if (snap.state != WorkflowState.CANCELLED && snap.state !in TERMINAL_STATES) {
-                        nextState = WorkflowState.FAILED
-                        nextError = reason
-                        events += DraftEvent(WorkflowEventType.WORKFLOW_FAILED, null, reason)
-                    }
-                }
-                is WorkflowStepResult.Unknown -> {
-                    // UNKNOWN is never retried automatically, not even after resume or restore.
-                    val reason = result.reason.ifBlank { "Step outcome is UNKNOWN" }
-                    updated = step.copy(
-                        state = WorkflowStepState.UNKNOWN,
-                        error = reason,
-                        finishedAt = now
-                    )
-                    events += DraftEvent(WorkflowEventType.STEP_UNKNOWN, step.id, reason)
-                    if (snap.state != WorkflowState.CANCELLED && snap.state !in TERMINAL_STATES) {
-                        nextState = WorkflowState.BLOCKED
-                        nextError = reason
-                        events += DraftEvent(WorkflowEventType.WORKFLOW_BLOCKED, null, reason)
-                    }
-                }
-            }
-            var next = snap.copy(
-                steps = snap.steps.replace(updated),
-                state = nextState,
-                error = nextError
-            )
-            next = emitLocked(rt, next, *events.toTypedArray())
+            val next = rt.completedStepLocked(snap, step, result)
             publishLocked(rt, next)
-            if (shouldAdvance) starts = advanceLocked(rt)
+            if (result is WorkflowStepResult.Success) starts = advanceLocked(rt)
         }
         starts.forEach { it.start() }
     }
@@ -750,49 +641,12 @@ class ConnectorWorkflowEngine internal constructor(
             rt.tokens.remove(launch.stepId)
             rt.jobs.remove(launch.stepId)
             if (step.state != WorkflowStepState.RUNNING) return
-            val now = clock()
-            val events = ArrayList<DraftEvent>(2)
-            var nextState = snap.state
-            var nextError = snap.error
-            val updated: WorkflowStep
-            if (step.requiresApproval) {
-                val message = "External step was interrupted; outcome is UNKNOWN"
-                updated = step.copy(
-                    state = WorkflowStepState.UNKNOWN,
-                    error = message,
-                    finishedAt = now
-                )
-                events += DraftEvent(WorkflowEventType.STEP_UNKNOWN, step.id, message)
-                if (snap.state != WorkflowState.CANCELLED && snap.state !in TERMINAL_STATES) {
-                    nextState = WorkflowState.BLOCKED
-                    nextError = message
-                    events += DraftEvent(WorkflowEventType.WORKFLOW_BLOCKED, null, message)
-                }
-            } else if (snap.state == WorkflowState.CANCELLED) {
-                updated = step.copy(state = WorkflowStepState.CANCELLED, finishedAt = now)
-                events += DraftEvent(WorkflowEventType.STEP_CANCELLED, step.id, "Cancelled")
-            } else {
-                val message = "Read-only step was cancelled"
-                updated = step.copy(state = WorkflowStepState.FAILED, error = message, finishedAt = now)
-                events += DraftEvent(WorkflowEventType.STEP_FAILED, step.id, message)
-                if (snap.state !in TERMINAL_STATES) {
-                    nextState = WorkflowState.FAILED
-                    nextError = message
-                    events += DraftEvent(WorkflowEventType.WORKFLOW_FAILED, null, message)
-                }
-            }
-            var next = snap.copy(
-                steps = snap.steps.replace(updated),
-                state = nextState,
-                error = nextError
-            )
-            next = emitLocked(rt, next, *events.toTypedArray())
-            publishLocked(rt, next)
+            publishLocked(rt, rt.interruptedStepLocked(snap, step))
         }
     }
 
     private fun restoreSnapshot(original: WorkflowSnapshot): WorkflowSnapshot? {
-        if (closed || !validSnapshot(original)) return null
+        if (closed || !validSnapshot(original, MAX_EVENTS, MAX_SAFE_EVENT_SEQUENCE)) return null
         var starts: List<Job> = emptyList()
         val result: WorkflowSnapshot?
         synchronized(lock) {
@@ -800,74 +654,10 @@ class ConnectorWorkflowEngine internal constructor(
                 result = null
                 return@synchronized
             }
-            val now = clock()
-            val restoredSteps = original.steps.map { step ->
-                when (step.state) {
-                    WorkflowStepState.RUNNING -> when {
-                        step.requiresApproval -> step.copy(
-                            state = WorkflowStepState.UNKNOWN,
-                            approval = null,
-                            error = "External step was running when the checkpoint was taken; outcome is UNKNOWN after restore",
-                            finishedAt = now
-                        )
-                        original.state == WorkflowState.CANCELLED -> step.copy(
-                            state = WorkflowStepState.CANCELLED,
-                            approval = null,
-                            finishedAt = now
-                        )
-                        else -> step.copy(
-                            state = WorkflowStepState.PENDING,
-                            approval = null,
-                            approvedHash = "",
-                            startedAt = null,
-                            finishedAt = null,
-                            output = "",
-                            error = ""
-                        )
-                    }
-                    WorkflowStepState.PENDING, WorkflowStepState.WAITING_APPROVAL -> step.copy(
-                        approval = null,
-                        approvedHash = ""
-                    )
-                    else -> step.copy(approval = null)
-                }
-            }
-            val hasUnknown = restoredSteps.any { it.state == WorkflowStepState.UNKNOWN }
-            val hasFailed = restoredSteps.any { it.state == WorkflowStepState.FAILED }
-            val allSucceeded = restoredSteps.all { it.state == WorkflowStepState.SUCCEEDED }
-            val restoredState = when {
-                original.state == WorkflowState.CANCELLED -> WorkflowState.CANCELLED
-                hasUnknown -> WorkflowState.BLOCKED
-                hasFailed -> WorkflowState.FAILED
-                original.state == WorkflowState.BLOCKED -> WorkflowState.BLOCKED
-                original.state == WorkflowState.FAILED -> WorkflowState.FAILED
-                allSucceeded -> WorkflowState.COMPLETED
-                original.state == WorkflowState.PAUSED -> WorkflowState.PAUSED
-                original.state == WorkflowState.PENDING &&
-                    restoredSteps.all { it.state == WorkflowStepState.PENDING } -> WorkflowState.PENDING
-                else -> WorkflowState.RUNNING
-            }
-            val restoredError = when {
-                restoredState == WorkflowState.BLOCKED && hasUnknown ->
-                    restoredSteps.first { it.state == WorkflowStepState.UNKNOWN }.error
-                restoredState == WorkflowState.FAILED && hasFailed ->
-                    restoredSteps.first { it.state == WorkflowStepState.FAILED }.error
-                restoredState == WorkflowState.COMPLETED ||
-                    restoredState == WorkflowState.CANCELLED ||
-                    restoredState == WorkflowState.PAUSED ||
-                    restoredState == WorkflowState.PENDING -> ""
-                else -> original.error
-            }
-            val base = original.copy(
-                state = restoredState,
-                steps = restoredSteps,
-                error = restoredError,
-                updatedAt = now
-            )
-            val rt = Runtime(base)
+            val base = restoredWorkflowSnapshot(original, clock())
+            val rt = WorkflowRuntime(base, clock, MAX_EVENTS)
             rt.nextEvent = original.events.maxOfOrNull { it.sequence } ?: 0L
-            var next = emitLocked(
-                rt,
+            var next = rt.emitLocked(
                 base,
                 DraftEvent(WorkflowEventType.WORKFLOW_RESTORED, null, "Restored from checkpoint")
             )
@@ -885,97 +675,13 @@ class ConnectorWorkflowEngine internal constructor(
         return result
     }
 
-    private fun publishLocked(rt: Runtime, snapshot: WorkflowSnapshot) {
+    private fun publishLocked(rt: WorkflowRuntime, snapshot: WorkflowSnapshot) {
         rt.flow.value = snapshot
         _snapshots.value = _snapshots.value + (snapshot.workflowId to snapshot)
     }
 
-    private fun emitLocked(rt: Runtime, snapshot: WorkflowSnapshot, vararg events: DraftEvent): WorkflowSnapshot {
-        if (events.isEmpty()) return snapshot
-        val now = clock()
-        var revision = snapshot.revision
-        val appended = ArrayList<WorkflowEvent>(events.size)
-        for (event in events) {
-            if (revision < Long.MAX_VALUE) revision += 1
-            appended += WorkflowEvent(
-                sequence = ++rt.nextEvent,
-                at = now,
-                type = event.type,
-                stepId = event.stepId,
-                message = event.message
-            )
-        }
-        val merged = snapshot.events + appended
-        val bounded = if (merged.size > MAX_EVENTS) merged.takeLast(MAX_EVENTS) else merged
-        return snapshot.copy(revision = revision, updatedAt = now, events = bounded)
-    }
-
-    private fun List<WorkflowStep>.replace(step: WorkflowStep): List<WorkflowStep> =
-        map { existing -> if (existing.id == step.id) step else existing }
-
-    private fun validDefinition(definition: WorkflowDefinition): Boolean {
-        if (definition.id.isBlank()) return false
-        if (definition.steps.any { step ->
-                step.connector.isBlank() || step.action.isBlank() || step.parameters.keys.any { it.isBlank() }
-            }
-        ) return false
-        return validGraph(definition.steps.map { it.id to it.dependsOn })
-    }
-
-    private fun validSnapshot(snapshot: WorkflowSnapshot): Boolean {
-        if (snapshot.workflowId.isBlank()) return false
-        if (snapshot.revision < 0L) return false
-        if (snapshot.steps.any { step ->
-                step.connector.isBlank() || step.action.isBlank() ||
-                    step.parameters.keys.any { it.isBlank() } || step.attempts < 0
-            }
-        ) return false
-        if (snapshot.steps.any { it.state == WorkflowStepState.WAITING_APPROVAL && !it.requiresApproval }) return false
-        if (snapshot.events.size > MAX_EVENTS) return false
-        if (snapshot.events.any { it.sequence !in 1L..MAX_SAFE_EVENT_SEQUENCE }) return false
-        if (snapshot.events.zipWithNext().any { it.first.sequence >= it.second.sequence }) return false
-        return validGraph(snapshot.steps.map { it.id to it.dependsOn })
-    }
-
-    private fun validGraph(steps: List<Pair<String, Set<String>>>): Boolean {
-        if (steps.isEmpty()) return false
-        val ids = steps.map { it.first }
-        if (ids.any { it.isBlank() } || ids.toSet().size != ids.size) return false
-        val known = ids.toSet()
-        val dependencies = steps.toMap()
-        if (dependencies.entries.any { (id, deps) -> id in deps }) return false
-        if (dependencies.values.any { deps -> deps.any { it.isBlank() || it !in known } }) return false
-        val indegree = ids.associateWith { dependencies.getValue(it).size }.toMutableMap()
-        val dependents = ids.associateWith { ArrayList<String>() }
-        for (id in ids) {
-            for (dependency in dependencies.getValue(id)) dependents.getValue(dependency) += id
-        }
-        val queue = ArrayDeque<String>()
-        ids.filterTo(queue) { indegree.getValue(it) == 0 }
-        var visited = 0
-        while (queue.isNotEmpty()) {
-            val current = queue.removeFirst()
-            visited++
-            for (next in dependents.getValue(current)) {
-                val remaining = indegree.getValue(next) - 1
-                indegree[next] = remaining
-                if (remaining == 0) queue.addLast(next)
-            }
-        }
-        return visited == ids.size
-    }
-
-    private fun executorKey(connector: String, action: String): String = "$connector:$action"
-
     private companion object {
         const val MAX_EVENTS = 256
         const val MAX_SAFE_EVENT_SEQUENCE = Long.MAX_VALUE / 2
-
-        val TERMINAL_STATES = setOf(
-            WorkflowState.COMPLETED,
-            WorkflowState.FAILED,
-            WorkflowState.BLOCKED,
-            WorkflowState.CANCELLED
-        )
     }
 }
