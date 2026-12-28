@@ -28,6 +28,7 @@ internal fun MemoryPanel(
     settings: () -> Unit,
     profileBase: UserProfileBase = UserProfileBase(),
     onEditProfileBase: (() -> Unit)? = null,
+    onExportReport: ((String) -> Boolean)? = null,
     close: () -> Unit
 ) {
     val book = actual.takeIf { it.active(grant) } ?: PartnerMemory()
@@ -39,6 +40,8 @@ internal fun MemoryPanel(
     var adding by remember(grant.cloudSince, grant.destination) { mutableStateOf(false) }
     var choose by remember(grant, sharing) { mutableStateOf(false) }
     var clearing by remember(grant, actual) { mutableStateOf(false) }
+    var showAudit by remember(grant, actual) { mutableStateOf(false) }
+    var auditExportNote by remember { mutableStateOf<String?>(null) }
     var undo by remember(grant, sharing) { mutableStateOf<Pair<PartnerMemory, PartnerMemory>?>(null) }
     LaunchedEffect(actual) { if (undo?.second != actual) undo = null }
     fun change(reversible: Boolean = false, action: (PartnerMemory) -> PartnerMemory?) {
@@ -143,8 +146,13 @@ internal fun MemoryPanel(
         }
         Text(stringResource(R.string.nim_memory_count, book.saved.size + book.links.size),
             style = MaterialTheme.typography.titleMedium)
-        OutlinedButton({ adding = true }, enabled = book.saved.size + book.links.size < 16) {
-            Text(stringResource(R.string.nim_memory_add))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
+            OutlinedButton({ adding = true }, enabled = book.saved.size + book.links.size < 16) {
+                Text(stringResource(R.string.nim_memory_add))
+            }
+            OutlinedButton({ tap(); auditExportNote = null; showAudit = true }) {
+                Text("隐私体检与导出")
+            }
         }
         book.saved.forEach { entry ->
             MemoryRow(
@@ -222,6 +230,72 @@ internal fun MemoryPanel(
             change { PartnerMemory(it.since, it.destination, enabled = false) }
         }) { Text(stringResource(R.string.setup_confirm)) } },
         dismissButton = { TextButton({ clearing = false }) { Text(stringResource(R.string.setup_cancel)) } })
+    if (showAudit) {
+        val report = remember(book, grant, facts, sharing, profileBase) {
+            MemoryPrivacyAudit.diagnose(book, grant, facts, sharing, WorkGuidance(), profileBase)
+        }
+        val audit = remember(book, grant, facts, sharing, profileBase) {
+            NimMemoryAudit.inspect(book, grant, facts, sharing, WorkGuidance(), profileBase = profileBase)
+        }
+        AlertDialog(
+            onDismissRequest = { showAudit = false },
+            title = { Text("记忆隐私体检与导出") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
+                    Text(
+                        if (report.healthy) "体检健康 · 未发现敏感信息"
+                        else "发现 ${report.findings.size} 项待核查内容",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (report.healthy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        "手动 ${report.manualCount} · 学习/确认 ${report.learnedCount} · 主页共享 ${report.sharedCount}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    report.findings.take(4).forEach { finding ->
+                        Text("• ${finding.location}：${finding.detail}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error)
+                    }
+                    val nonEmptyScopes = MemoryTaskScope.entries.filter { (report.scopeCounts[it] ?: 0) > 0 }
+                    if (nonEmptyScopes.isNotEmpty()) {
+                        Text("按任务分类清理（可撤销）", style = MaterialTheme.typography.labelMedium)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
+                            nonEmptyScopes.forEach { scopeItem ->
+                                val count = report.scopeCounts[scopeItem] ?: 0
+                                TextButton({
+                                    tap()
+                                    showAudit = false
+                                    change(reversible = true) { it.clearByScope(scopeItem) }
+                                }) { Text("清理${scopeItem.label}($count)") }
+                            }
+                        }
+                    }
+                    if (report.learnedCount > 0) {
+                        TextButton({
+                            tap()
+                            showAudit = false
+                            change(reversible = true) { it.clearByOrigin(learnedOnly = true) }
+                        }) { Text("仅清理学习记忆（可撤销）") }
+                    }
+                    auditExportNote?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            },
+            dismissButton = { TextButton({ showAudit = false }) { Text("关闭") } },
+            confirmButton = {
+                if (onExportReport != null) {
+                    TextButton({
+                        tap()
+                        val md = MemoryPrivacyAudit.exportMarkdown(report, audit)
+                        auditExportNote = if (onExportReport(md)) "已导出脱敏体检报告到本机笔记本。"
+                        else "导出失败，请检查笔记本状态。"
+                    }) { Text("导出到笔记本") }
+                }
+            }
+        )
+    }
 }
 
 @Composable

@@ -192,6 +192,20 @@ internal data class PartnerMemory(
 
     fun revokeAllSharing(): PartnerMemory = copy(shareHome = false, shareWithHome = false, links = emptyList())
 
+    fun clearByScope(scope: MemoryTaskScope): PartnerMemory = copy(
+        saved = saved.filterNot { it.resolvedScope() == scope },
+        suggestions = suggestions.filterNot { it.resolvedScope() == scope }
+    )
+
+    fun clearByOrigin(learnedOnly: Boolean): PartnerMemory = if (learnedOnly) {
+        copy(
+            saved = saved.filter { it.resolvedSource() == MemorySource.MANUAL },
+            suggestions = emptyList()
+        )
+    } else {
+        copy(saved = emptyList(), suggestions = emptyList())
+    }
+
     fun homePreferences(grant: LetterAccess): List<String> {
         if (!shareWithHome || !enabled || !active(grant)) return emptyList()
         return saved.asSequence().filter {

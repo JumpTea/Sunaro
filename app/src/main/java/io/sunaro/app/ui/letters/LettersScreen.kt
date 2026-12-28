@@ -214,7 +214,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         MemoryPanel(service, box.memory, config, target,
             if (settings.access.shares("MAIN")) profile.facts.filter(PartnerMemory::eligible) else emptyList(),
             settings.access.shares("MAIN"), { memories = false; options = true },
-            profileBase = profileBase, onEditProfileBase = { editingProfile = true }) { memories = false }
+            profileBase = profileBase,
+            onEditProfileBase = { editingProfile = true },
+            onExportReport = { report -> vm.core.notes.importDraft("记忆隐私体检报告", report) }
+        ) { memories = false }
     }
     var project by remember { mutableStateOf<String?>(null) }
     var seed by remember { mutableStateOf("") }
