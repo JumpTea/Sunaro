@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.brain
 
+import io.sunaro.app.core.privacy.OutboundPrivacyGateway
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -75,11 +76,12 @@ class BrainRouter(
         _mode.value = currentMode
 
         if (accountRoute != null || currentMode == BrainMode.CLOUD || request.isVision) {
+            val outbound = OutboundPrivacyGateway.redactRequest(request)
             val thinkStripper = ThinkBlockStripper()
             val moodParser = MoodTagParser()
             var finished = false
 
-            (accountRoute ?: cloud).stream(request).collect { chunk ->
+            (accountRoute ?: cloud).stream(outbound).collect { chunk ->
                 if (finished && chunk !is BrainChunk.Error) return@collect
                 when (chunk) {
                     is BrainChunk.Token -> {
