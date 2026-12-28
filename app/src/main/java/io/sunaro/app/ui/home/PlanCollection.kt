@@ -35,6 +35,7 @@ import java.util.Date
 internal fun PlanPrompt(vm: SunaroViewModel, offer: PlanOffer, open: () -> Unit) {
     val deck = vm.core.planCards
     val shelf by deck.shelf.collectAsStateWithLifecycle()
+    val nimPaused = vm.core.letters.state.collectAsStateWithLifecycle().value.paused
     val scope = rememberCoroutineScope()
     var deciding by remember(offer) { mutableStateOf(false) }
     if (shelf.cards.any { it.id == offer.id }) {
@@ -90,10 +91,14 @@ private fun PlanCover(deck: PlanCards, card: PlanCard) {
 internal fun PlanCollection(vm: SunaroViewModel, session: String, dismiss: () -> Unit, sent: (Boolean) -> Unit) {
     val deck = vm.core.planCards
     val shelf by deck.shelf.collectAsStateWithLifecycle()
+    val nimPaused = vm.core.letters.state.collectAsStateWithLifecycle().value.paused
     val scope = rememberCoroutineScope()
     var selection by remember { mutableStateOf<String?>(null) }
     var settings by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
+    var convertingTodos by remember { mutableStateOf(false) }
+    var todoDraftText by remember { mutableStateOf("") }
+    var todoFeedback by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val card = shelf.cards.firstOrNull { it.id == selection }
@@ -145,13 +150,70 @@ internal fun PlanCollection(vm: SunaroViewModel, session: String, dismiss: () ->
                             }
                         }
                     }
+                    if (todoFeedback.isNotBlank()) Text(todoFeedback, color = MaterialTheme.colorScheme.primary)
                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-                    if (card != null) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton({ quote(false) }, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) { Text("引用到主页") }
-                        Button({ quote(true) }, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) { Text("引用到 Nim") }
+                    if (card != null) Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton({ quote(false) }, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) { Text("引用到主页") }
+                            Button({ quote(true) }, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) { Text("引用到 Nim") }
+                        }
+                        OutlinedButton({
+                            todoFeedback = ""
+                            error = ""
+                            todoDraftText = PlanCardTodos.extractLines(card.body, card.title)
+                                .joinToString("\n")
+                                .take(600)
+                            convertingTodos = true
+                        }, Modifier.fillMaxWidth()) { Text("转为待办清单") }
                     }
                 }
             }
+        }
+        if (convertingTodos && card != null) {
+            val draft = remember(todoDraftText) {
+                io.sunaro.app.core.mail.CaptureDraft(io.sunaro.app.core.mail.CaptureKind.CHECKLIST, "", todoDraftText)
+            }
+            val problem = draft.problem()
+            AlertDialog(
+                onDismissRequest = { convertingTodos = false },
+                title = { Text("转为待办清单") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("每行一件待办，确认后保存到 Nim，原计划卡保持不变。", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(
+                            todoDraftText,
+                            { todoDraftText = it },
+                            Modifier.fillMaxWidth(),
+                            minLines = 3,
+                            maxLines = 8,
+                            label = { Text("待办事项") }
+                        )
+                        if (problem != null) {
+                            Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        if (nimPaused) {
+                            Text("Nim 已暂停，恢复后再保存待办清单。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                },
+                dismissButton = { TextButton({ convertingTodos = false }) { Text("取消") } },
+                confirmButton = {
+                    TextButton(
+                        enabled = !nimPaused && problem == null,
+                        onClick = {
+                            val lines = draft.lines
+                            convertingTodos = false
+                            scope.launch {
+                                val saved = withContext(Dispatchers.IO) {
+                                    vm.core.letters.tasks.saveChecklistLines(lines)
+                                }
+                                if (saved) todoFeedback = "已将 ${lines.size} 项内容保存到 Nim 待办。"
+                                else error = "未能保存清单，请检查待办数量或暂停状态。"
+                            }
+                        }
+                    ) { Text("保存清单") }
+                }
+            )
         }
         if (removing && card != null) AlertDialog(onDismissRequest = { removing = false }, title = { Text("删除这张计划卡？") },
             text = { Text("原会话和已经发出的引用会保留。") }, dismissButton = { TextButton({ removing = false }) { Text("取消") } },

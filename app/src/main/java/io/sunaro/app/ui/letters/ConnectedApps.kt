@@ -199,18 +199,31 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
             }
         }
         if (!links.loading) {
-            FiveLoopHealthCard(FiveLoopHealth.evaluate(
-                mailAccounts = links.accounts,
-                calendarGranted = calendarGranted,
-                noteCount = noteCount,
-                pendingTaskCount = pendingTaskCount,
-                worldNodes = homeNodes,
-                paused = paused,
-                mailUnavailable = links.unavailable,
-                mailFailed = links.failed,
-                homeEnabled = homeEnabled,
-                homeDiscovery = homeDiscovery
-            ))
+            FiveLoopHealthCard(
+                FiveLoopHealth.evaluate(
+                    mailAccounts = links.accounts,
+                    calendarGranted = calendarGranted,
+                    noteCount = noteCount,
+                    pendingTaskCount = pendingTaskCount,
+                    worldNodes = homeNodes,
+                    paused = paused,
+                    mailUnavailable = links.unavailable,
+                    mailFailed = links.failed,
+                    homeEnabled = homeEnabled,
+                    homeDiscovery = homeDiscovery
+                ),
+                canStart = canStart,
+                canRead = canRead,
+                onAction = { loop ->
+                    when (loop) {
+                        CoreLoopKind.MAIL -> start(if (links.accounts.isNotEmpty() || links.failed || links.unavailable > 0) "管理邮箱" else "连接邮箱")
+                        CoreLoopKind.CALENDAR -> start("明天下午有哪些空档？")
+                        CoreLoopKind.NOTEBOOK -> start("把没完成的事存成笔记")
+                        CoreLoopKind.TASKS -> start("还剩什么")
+                        CoreLoopKind.SMART_HOME -> start("管理智能家居")
+                    }
+                }
+            )
         }
         PreferenceGroup("常用") {
             if (onMorning != null) AppRow(PreferenceIcons.Clock, "本机晨报", "选择邮箱、日历和提醒时间", true) { onMorning() }
@@ -515,7 +528,12 @@ private fun AppRow(icon: ImageVector, title: String, hint: String, enabled: Bool
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FiveLoopHealthCard(report: FiveLoopHealthReport) {
+private fun FiveLoopHealthCard(
+    report: FiveLoopHealthReport,
+    canStart: Boolean = true,
+    canRead: Boolean = canStart,
+    onAction: (CoreLoopKind) -> Unit = {}
+) {
     val colors = MaterialTheme.colorScheme
     var selected by remember { mutableStateOf<CoreLoopKind?>(null) }
     val detail = selected?.let { report[it] } ?: report.loops.firstOrNull {
@@ -539,6 +557,24 @@ private fun FiveLoopHealthCard(report: FiveLoopHealthReport) {
                 .semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant.readable(colors, LocalSunaroVisuals.current.isDark))
+            if (!report.paused) {
+                val actionLabel = when (detail.loop) {
+                    CoreLoopKind.MAIL -> "打开邮箱设置"
+                    CoreLoopKind.CALENDAR -> "查看明天空档"
+                    CoreLoopKind.NOTEBOOK -> "待办转笔记"
+                    CoreLoopKind.TASKS -> "查看待办"
+                    CoreLoopKind.SMART_HOME -> "打开智能家居"
+                }
+                val actionEnabled = when (detail.loop) {
+                    CoreLoopKind.CALENDAR, CoreLoopKind.TASKS -> canRead
+                    CoreLoopKind.MAIL, CoreLoopKind.NOTEBOOK, CoreLoopKind.SMART_HOME -> canStart
+                }
+                TextButton(
+                    onClick = { onAction(detail.loop) },
+                    enabled = actionEnabled,
+                    modifier = Modifier.padding(top = 2.dp)
+                ) { Text(actionLabel) }
+            }
         }
     }
 }
