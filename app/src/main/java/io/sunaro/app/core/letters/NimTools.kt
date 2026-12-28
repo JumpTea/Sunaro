@@ -53,7 +53,10 @@ internal data class PageMonitor(
         // A clipped amount (e.g. ￥99 from ￥990) or an unfinished extraction cannot establish a change.
         if (page.incomplete || page.clipped && summary.target != null)
             return copy(failed = true, checked = now, attempted = 0)
-        val text = page.text.lineSequence().filter { it.contains(keyword, true) }.joinToString("\n")
+        val keywords = MonitorDelta.parseKeywords(keyword)
+        val text = page.text.lineSequence().filter { line ->
+            keywords.isEmpty() || keywords.any { kw -> line.contains(kw, true) }
+        }.joinToString("\n")
         val hash = MessageDigest.getInstance("SHA-256")
         fun fingerprint(value: String) = java.util.Base64.getEncoder().encodeToString(hash.digest(value.toByteArray()))
         val digest = fingerprint(text)

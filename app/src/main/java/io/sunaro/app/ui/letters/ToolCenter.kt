@@ -115,6 +115,8 @@ private fun MonitorPanel(service: LetterBox, box: Mailbox) {
             if (summary.before.isNotEmpty()) Text(stringResource(R.string.nw_before, summary.before))
             Text(stringResource(R.string.nw_after))
             Text(if (monitor.change == "−") stringResource(R.string.nt_removed) else monitor.change)
+            Text("来源：${monitor.url}", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton({ scope.launch { failed = !service.tools.monitor(monitor, monitor.acknowledged()) } }) {
                 Text(stringResource(R.string.nt_seen))
             }
@@ -141,6 +143,21 @@ private fun MonitorPanel(service: LetterBox, box: Mailbox) {
     var days by remember { mutableStateOf("7") }
     DraftField(url, stringResource(R.string.article_address), 640) { url = it }
     DraftField(keyword, stringResource(R.string.nt_keyword), 80) { keyword = it }
+    Text(
+        "22:00–08:00 静默不打扰；支持逗号分隔多个关键词在本机判定变化。",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    @OptIn(ExperimentalLayoutApi::class)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(io.sunaro.app.ui.theme.SunaroSpace.xs)) {
+        MonitorCadencePreset.entries.forEach { preset ->
+            FilterChip(
+                selected = interval == preset.hours.toString(),
+                onClick = { interval = preset.hours.toString() },
+                label = { Text(preset.label) }
+            )
+        }
+    }
     val target = PagePrice.cents(price)
     TextButton({ advanced = !advanced }) { Text(stringResource(R.string.nw_options, interval, days)) }
     if (advanced) {
