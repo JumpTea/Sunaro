@@ -1275,8 +1275,27 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     )
                 }
                 else if (task != null) quick(task)
-                else connector.accept(words, HomeMailRequest.nim(words), intent) { action ->
-                    action.localResult(service.state.value) { NimHome.describeDevices(vm.worldNodes.value) }
+                else {
+                    val liveBridge = io.sunaro.app.core.voice.LiveFiveLoopBridge.route(
+                        rawUtterance = words,
+                        paused = box.paused,
+                        notes = vm.core.notes,
+                        tasks = box.tasks,
+                        worldNodes = vm.worldNodes.value
+                    )
+                    when (liveBridge) {
+                        is io.sunaro.app.core.voice.LiveFiveLoopAction.ReadOnlySummary -> {
+                            feedback = ConnectorChat.Turn(words, liveBridge.spokenReply, System.currentTimeMillis())
+                        }
+                        is io.sunaro.app.core.voice.LiveFiveLoopAction.ForegroundConfirm -> {
+                            draft = liveBridge.promptCommand
+                            protectedInput = true
+                            feedback = ConnectorChat.Turn(words, liveBridge.spokenNotice, System.currentTimeMillis())
+                        }
+                        null -> connector.accept(words, HomeMailRequest.nim(words), intent) { action ->
+                            action.localResult(service.state.value) { NimHome.describeDevices(vm.worldNodes.value) }
+                        }
+                    }
                 }
             }, onEditInText = { text ->
                 draft = text
