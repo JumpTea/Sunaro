@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedResources">
+    <string name="nim_widget_paused">Nim Paused</string>
+    <string name="nim_widget_morning_fmt">Morning %1$d</string>
+    <string name="nim_widget_agenda_fmt">Tasks %1$d</string>
+    <string name="shortcut_morning_label">Morning Brief</string>
+    <string name="shortcut_agenda_label">View Tasks</string>
+    <string name="shortcut_notebook_label">Notebook</string>
+    <string name="plan_to_todos">Convert to Checklist</string>
+    <string name="routine_edit">Edit</string>
+    <string name="routine_handoff_confirm">Review in Foreground</string>
+    <string name="memory_privacy_audit">Privacy Audit &amp; Export</string>
+    <string name="notebook_export_bundle">Export All Notes (Markdown)</string>
+    <string name="vision_save_note">Save Note</string>
+    <string name="vision_extract_todos">Extract Tasks</string>
+</resources>

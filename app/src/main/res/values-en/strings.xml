@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="app_name">Sunaro</string>
+    <string name="app_label_dev">Sunaro Dev</string>
+    <string name="app_label_dev_preview" tools:ignore="UnusedResources">Sunaro Test</string>
+    <string name="service_notification_tap">Sunaro Digest Listener</string>
+
+    <!-- Widget -->
+    <string name="widget_label">Sunaro Desk Widget</string>
+    <string name="widget_description">View recent message digests and open common tools</string>
+    <string name="widget_brand">Sunaro</string>
+    <string name="widget_updated_fmt">Updated %1$s</string>
+    <string name="widget_unavailable">Digest unavailable — open Info Center</string>
+    <string name="widget_open_inbox">Open Info Center</string>
+    <string name="widget_refresh">Refresh</string>
+
+    <!-- Splash -->
+    <string name="splash_skip_hint">Tap anywhere to skip</string>
+
+    <!-- Home -->
+    <string name="capsule_digest">Digest</string>
+    <string name="capsule_capability">Tools</string>
+    <string name="capsule_appearance">Theme</string>
+
+    <!-- Chat & Input -->
+    <string name="input_placeholder">Message %1$s</string>
+    <string name="action_send">Send</string>
+    <string name="action_stop">Stop</string>
+    <string name="chip_feedback_accept">Okay</string>
+    <string name="chip_feedback_reject">Not now</string>
+    <string name="action_handoff_dshgo">Send to DSH-GO</string>
+    <string name="label_notice_badge">Proactive</string>
+    <string name="label_handoff_badge">Handoff</string>
+    <string name="handoff_not_installed">DSH-GO is not installed. Your task draft has been kept.</string>
+    <string name="handoff_delivered">Handoff started. Please confirm in DSH-GO.</string>
+
+    <!-- Voice Live -->
+    <string name="cd_open_voice_live">Start voice conversation</string>
+    <string name="voice_live_title">Sunaro Live</string>
+    <string name="voice_live_state_muted">Microphone muted</string>
+    <string name="voice_live_state_paused">Voice companion paused</string>
+    <string name="voice_mute">Mute</string>
+    <string name="voice_unmute">Unmute</string>
+    <string name="voice_pause">Pause</string>
+    <string name="voice_resume">Resume</string>
+    <string name="voice_end">End</string>
+
+    <!-- Share -->
+    <string name="nim_share_target">Share text to Nim</string>
+    <string name="nim_share_title">Review shared text</string>
+    <string name="nim_share_checklist">Convert to checklist</string>
+    <string name="nim_share_checklist_ok">Saved to Nim checklist.</string>
+    <string name="nim_share_note_ok">Saved to local notebook.</string>
+    <string name="nim_share_project_ok">Project created. Check progress in Nim.</string>
+    <string name="nim_share_done">Done</string>
+
+    <!-- Settings & Appearance -->
+    <string name="section_breathing_aurora">Ambient Glow</string>
+    <string name="section_mood">Mood Temperature</string>
+    <string name="section_microfx">Visual Effects</string>
+    <string name="section_customize">Colors &amp; Wallpaper</string>
+    <string name="section_package">Theme Backup</string>
+    <string name="toggle_breathing">Ambient breathing glow</string>
+    <string name="toggle_breathing_subtitle">Subtle mood-tinted glow along screen edges</string>
+    <string name="home_pending">View %1$d pending items</string>
+    <string name="speed_calm">Calm</string>
+    <string name="speed_balanced">Balanced</string>
+    <string name="speed_lively">Lively</string>
+    <string name="toggle_stream_reply">Stream replies token by token</string>
+    <string name="action_reset_colors">Reset default colors</string>
+    <string name="action_export_theme">Export theme</string>
+    <string name="action_import_theme">Import theme</string>
+    <string name="badge_dynamic">System</string>
+    <string name="msg_export_ok">Theme exported</string>
+    <string name="msg_import_ok">Imported %1$d themes</string>
+</resources>

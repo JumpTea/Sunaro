@@ -142,6 +142,11 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+
+    lint {
+        // Bilingual English baseline is rolled out incrementally across waves.
+        disable += "MissingTranslation"
+    }
 }
 
 androidComponents {

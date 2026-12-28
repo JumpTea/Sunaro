@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedResources">
+    <!-- Wave 1-4 bilingual baseline strings -->
+    <string name="nim_widget_paused">Nim 已暂停</string>
+    <string name="nim_widget_morning_fmt">晨报 %1$d</string>
+    <string name="nim_widget_agenda_fmt">待办 %1$d</string>
+    <string name="shortcut_morning_label">本机晨报</string>
+    <string name="shortcut_agenda_label">查看待办</string>
+    <string name="shortcut_notebook_label">笔记本</string>
+    <string name="plan_to_todos">转为待办清单</string>
+    <string name="routine_edit">编辑</string>
+    <string name="routine_handoff_confirm">转入前台逐项核对</string>
+    <string name="memory_privacy_audit">隐私体检与导出</string>
+    <string name="notebook_export_bundle">打包导出全部笔记（Markdown）</string>
+    <string name="vision_save_note">存笔记</string>
+    <string name="vision_extract_todos">转待办</string>
+</resources>
