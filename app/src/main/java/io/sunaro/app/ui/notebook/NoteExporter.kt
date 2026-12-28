@@ -36,6 +36,11 @@ object NoteExporter {
         return runCatching { context.startActivity(chooser) }
     }
 
+    suspend fun shareMarkdownBundle(context: Context, title: String, markdown: String): Result<Unit> {
+        val doc = NoteDocument(id = "bundle", title = title, content = markdown)
+        return shareMarkdownFile(context, doc)
+    }
+
     private fun prepareMarkdownShare(context: Context, doc: NoteDocument): Intent {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val cutoff = System.currentTimeMillis() - KEEP_RECENT_EXPORT_MS

@@ -291,6 +291,7 @@ fun NotebookScreen(
             activeNoteId = doc.id,
             saving = saving,
             error = if (listError) writeError else null,
+            repo = vm.core.notes,
             onSelect = { note -> transact({ showNoteList = false; showChatDrawer = false; previewMode = false }) { vm.selectNote(note.id) != null } },
             onCreate = { transact({ showNoteList = false; showChatDrawer = false; previewMode = false }) { vm.createNote().id != doc.id } },
             onTogglePin = { note -> transact { vm.togglePinNote(note.id) } },

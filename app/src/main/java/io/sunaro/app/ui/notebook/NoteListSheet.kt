@@ -24,7 +24,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
 import io.sunaro.app.core.notebook.NoteDocument
+import io.sunaro.app.core.notebook.NoteKnowledgeGraph
 import io.sunaro.app.core.notebook.NoteMeta
+import io.sunaro.app.core.notebook.NoteRepository
 import io.sunaro.app.ui.panels.PillButton
 import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.theme.*
@@ -40,17 +42,31 @@ fun NoteListSheet(
     onDelete: (NoteMeta) -> Unit,
     onDismiss: () -> Unit,
     saving: Boolean = false,
-    error: String? = null
+    error: String? = null,
+    repo: NoteRepository? = null
 ) {
     val visuals = LocalSunaroVisuals.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("") }
+    var selectedTag by remember { mutableStateOf<String?>(null) }
     val tap = rememberActionHaptic()
     var pendingDelete by remember { mutableStateOf<NoteMeta?>(null) }
-    val filtered = remember(notes, query) {
-        val unique = notes.distinctBy { it.id }
-        val q = query.trim()
-        if (q.isEmpty()) unique
-        else unique.filter { it.title.contains(q, ignoreCase = true) || it.preview.contains(q, ignoreCase = true) }
+    val allTags = remember(notes, repo) { repo?.let { NoteKnowledgeGraph.allTags(it) }.orEmpty() }
+    val activeTitle = remember(notes, activeNoteId) { notes.firstOrNull { it.id == activeNoteId }?.title.orEmpty() }
+    val backlinks = remember(notes, activeNoteId, activeTitle, repo) {
+        if (repo == null || activeTitle.isBlank()) emptyList()
+        else NoteKnowledgeGraph.backlinks(repo, activeTitle, excludeId = activeNoteId)
+    }
+    val filtered = remember(notes, query, selectedTag, repo) {
+        if (repo != null) {
+            NoteKnowledgeGraph.fullTextSearch(repo, query, selectedTag).map { it.meta }.distinctBy { it.id }
+        } else {
+            val unique = notes.distinctBy { it.id }
+            val q = query.trim()
+            if (q.isEmpty()) unique
+            else unique.filter { it.title.contains(q, ignoreCase = true) || it.preview.contains(q, ignoreCase = true) }
+        }
     }
     val scroll = rememberLazyListState()
     LaunchedEffect(query) { scroll.scrollToItem(0) }
@@ -85,6 +101,39 @@ fun NoteListSheet(
             onClick = { focus.clearFocus(); onCreate() },
             modifier = Modifier.fillMaxWidth()
         )
+        if (repo != null && allTags.isNotEmpty()) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
+                FilterChip(
+                    selected = selectedTag == null,
+                    onClick = { selectedTag = null },
+                    label = { Text("全部") }
+                )
+                allTags.take(12).forEach { tag ->
+                    FilterChip(
+                        selected = selectedTag == tag,
+                        onClick = { selectedTag = if (selectedTag == tag) null else tag },
+                        label = { Text("#$tag") }
+                    )
+                }
+            }
+        }
+        if (backlinks.isNotEmpty()) {
+            Text("反向引用 (${backlinks.size})", style = MaterialTheme.typography.labelMedium, color = visuals.muted)
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
+                backlinks.take(6).forEach { ref ->
+                    AssistChip(onClick = { tap(); onSelect(ref) }, label = { Text(ref.title, maxLines = 1) })
+                }
+            }
+        }
+        if (repo != null && notes.isNotEmpty()) {
+            TextButton(onClick = {
+                tap()
+                val md = NoteKnowledgeGraph.exportMarkdownBundle(repo)
+                scope.launch { NoteExporter.shareMarkdownBundle(context, "Sunaro 笔记本导出", md) }
+            }) { Text("打包导出全部笔记（Markdown）") }
+        }
         if (filtered.isEmpty()) {
             Text(
                 stringResource(if (query.isNotBlank()) R.string.note_no_match else R.string.note_untitled),
