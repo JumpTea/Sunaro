@@ -150,7 +150,8 @@ internal fun LettersPanels.LettersSheetsHost(
     errandState: MutableState<NimErrand?>, feedbackState: MutableState<ConnectorChat.Turn?>,
     manageHomeState: MutableState<Boolean>, devicesState: State<List<PhysicalNode>>,
     discoveryState: State<DiscoveryState>, canRead: Boolean, canStart: Boolean,
-    tap: () -> Unit, voices: VoiceMessages, actions: NimMessageActions, pickPhoto: () -> Unit
+    tap: () -> Unit, voices: VoiceMessages, actions: NimMessageActions, temporary: Boolean,
+    attach: ((io.sunaro.app.ui.components.AttachmentAction) -> Unit)?, pickPhoto: () -> Unit
 ): LettersSheetActions {
     val service = vm.core.letters
     val briefs = service.briefings
@@ -243,7 +244,7 @@ internal fun LettersPanels.LettersSheetsHost(
     }
     if (center) ToolCenter(vm, draft) { center = false }
     if (tools) key(config.destination, config.cloudSince) {
-        ComposerProjects(draft, box.paused, box.tasks.size >= 24, connected, dismiss = { tools = false },
+        ComposerProjects(draft, box.paused, box.tasks.size >= 24, connected, temporary, attach, dismiss = { tools = false },
             append = { session, text ->
                 val amended = session.confirm(draft, text)
                 if (amended != null) {

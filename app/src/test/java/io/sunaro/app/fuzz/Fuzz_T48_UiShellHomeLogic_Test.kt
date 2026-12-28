@@ -7,9 +7,12 @@ import io.sunaro.app.core.brain.ChatLineKind
 import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.HomePersona
 import io.sunaro.app.core.brain.authorName
-import io.sunaro.app.core.letters.ProjectDocument
+import io.sunaro.app.core.vault.LocalAttachment
+import io.sunaro.app.core.vault.AttachmentQueue
+import io.sunaro.app.core.vault.AttachmentSlot
+import io.sunaro.app.core.vault.ReviewedAttachment
 import io.sunaro.app.ui.home.GreetingLayout
-import io.sunaro.app.ui.home.HomeAttachment
+import io.sunaro.app.ui.components.previewLabel
 import io.sunaro.app.ui.home.HomePanel
 import io.sunaro.app.ui.home.isOfflineReply
 import io.sunaro.app.ui.home.portraitOwner
@@ -609,42 +612,31 @@ class Fuzz_T48_UiShellHomeLogic_Test {
         repeat(300) { round ->
             val document = randomText(rnd, 400)
             val truncated = rnd.nextBoolean()
-            val meta = if (truncated) {
-                ProjectDocument.PreviewMeta.truncated(128 * 1024, 4096, document.length)
-            } else {
-                ProjectDocument.PreviewMeta.ready(document.length, document.length)
-            }
-            val attachment = HomeAttachment(document = document, meta = meta)
+            val attachment = LocalAttachment("preview.txt", "text/plain", document.toByteArray(),
+                document, truncated = truncated)
             val expectedTitle = buildString {
                 append("文档 · ").append(document.length).append(" 字")
                 if (truncated) append(" · 已截断")
             }
-            assertEquals("round=$round", expectedTitle, attachment.title)
+            assertEquals("round=$round", expectedTitle, attachment.previewLabel())
             assertEquals(truncated, attachment.truncated)
-            assertEquals(meta.hint, attachment.hint)
-            assertNull(attachment.destination)
-            attachment.release()
+            assertEquals(document, attachment.excerpt)
+            assertTrue(attachment.summary.length <= 160)
+            val released = AtomicInteger()
+            val slot = AttachmentSlot(attachment.title, false, { ReviewedAttachment(attachment) },
+                dispose = { released.incrementAndGet() })
+            val queue = requireNotNull(AttachmentQueue().add(slot))
+            val removed = queue.remove(slot).remove(slot)
+            assertEquals(1, released.get())
+            assertTrue(removed.replace(slot, slot.finish(slot.read(), null)).slots.isEmpty())
         }
 
-        val emptyDocument = HomeAttachment(document = "")
-        assertEquals("文档 · 0 字", emptyDocument.title)
+        val emptyDocument = LocalAttachment("empty.txt", "text/plain", byteArrayOf())
+        assertEquals("文档 · 0 字", emptyDocument.previewLabel())
         assertFalse(emptyDocument.truncated)
-        assertNull(emptyDocument.hint)
-        assertNull(emptyDocument.destination)
-        emptyDocument.release()
-        emptyDocument.release()
-
-        val defaultAttachment = HomeAttachment()
-        assertNull(defaultAttachment.destination)
-        assertNull(defaultAttachment.hint)
-        assertFalse(defaultAttachment.truncated)
-        defaultAttachment.release()
-        val failure = runCatching { defaultAttachment.title }.exceptionOrNull()
-        assertNull(
-            "HomeAttachment().title must not throw; actual=" +
-                "${failure?.javaClass?.name}: ${failure?.message}",
-            failure
-        )
+        assertFalse(emptyDocument.scanned)
+        assertTrue(LocalAttachment("scan.pdf", "application/pdf", byteArrayOf(), pages = 1).scanned)
+        assertFalse(AttachmentQueue().canSend)
     }
 
     @Test

@@ -20,6 +20,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
+import io.sunaro.app.ui.components.AttachmentAction
+import io.sunaro.app.ui.components.AttachmentTiles
 import io.sunaro.app.core.letters.DictationDraft
 import io.sunaro.app.core.letters.LetterPolicy
 import io.sunaro.app.core.letters.NimErrand
@@ -34,6 +36,8 @@ internal fun ComposerProjects(
     paused: Boolean,
     full: Boolean,
     connected: Boolean,
+    temporary: Boolean,
+    attach: ((AttachmentAction) -> Unit)?,
     dismiss: () -> Unit,
     append: (DictationDraft, String) -> Boolean,
     open: (String?) -> Unit,
@@ -48,6 +52,7 @@ internal fun ComposerProjects(
         return
     }
     SunaroSheet(stringResource(R.string.nim_inbox_tools), dismiss) {
+        if (attach != null) AttachmentTiles(temporary) { dismiss(); attach(it) }
         NimToolRow(SunaroIcons.Link, stringResource(R.string.nt_center), onClick = center)
         if (connected && !paused) NimToolRow(SunaroIcons.Handset, stringResource(R.string.nt_call), onClick = conversation)
         if (!connected && draft.isNotBlank()) Text(stringResource(R.string.nim_local_help),

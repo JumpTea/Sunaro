@@ -31,7 +31,7 @@ internal object OfficeText {
     private val doctype = "<!DOCTYPE".encodeToByteArray()
     private val entity = "<!ENTITY".encodeToByteArray()
 
-    fun extract(input: InputStream, type: String): String {
+    fun extract(input: InputStream, type: String, mainDocumentOnly: Boolean = false): String {
         // Only the bounded, selected XML parts are retained in memory. Ignored archive entries are
         // streamed solely to enforce the per-entry and total decompression budgets.
         val parts = mutableMapOf<String, ByteArray>()
@@ -50,7 +50,7 @@ internal object OfficeText {
                     SLIDES -> slide.matches(key)
                     else -> false
                 }
-                val isChart = chart.matches(key) && key.substringBefore('/') == when (type) {
+                val isChart = !(mainDocumentOnly && type == WORD) && chart.matches(key) && key.substringBefore('/') == when (type) {
                     WORD -> "word"
                     SHEET -> "xl"
                     SLIDES -> "ppt"

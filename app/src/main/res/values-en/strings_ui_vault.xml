@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="ui_vault_title">Data vault</string>
+    <string name="ui_vault_detail">Sent attachments are encrypted on this device. Review a copy before sending it again.</string>
+    <string name="ui_vault_caption">Mix images and documents. Preview on this device. Only Send submits them.</string>
+    <string name="ui_vault_save_hint">Up to 6 images and 3 documents. Sent copies are encrypted in your vault.</string>
+    <string name="ui_vault_temporary">Up to 6 images and 3 documents. Temporary chats do not save attachments.</string>
+    <string name="ui_vault_limits">Choose up to 6 images and 3 documents.</string>
+    <string name="ui_vault_question">Summarize the attached material.</string>
+    <string name="ui_vault_counts">Images · %1$d   Documents · %2$d</string>
+    <string name="ui_vault_unknown">Local attachment</string>
+    <string name="ui_vault_not_ready">Wait for loading to finish. Retry or remove unreadable attachments.</string>
+    <string name="ui_vault_not_sent">Could not send. Check the chat and model access.</string>
+    <string name="ui_vault_full">Vault full. These attachments were not saved. Delete unused copies to free up space.</string>
+    <string name="ui_vault_save_failed">Could not save encrypted copies. Check your vault.</string>
+    <string name="ui_vault_unavailable">Could not safely read or update the vault. Check device storage and try again.</string>
+    <string name="ui_vault_reading">Reading on device…</string>
+    <string name="ui_vault_scan">No text extracted. This may be a scan. Remove the PDF and attach page images or a text version.</string>
+    <string name="ui_vault_partial">Some pages have no readable text. Only the preview will be sent.</string>
+    <string name="ui_vault_truncated">Only the first %1$d characters shown will be sent</string>
+    <string name="ui_vault_pages">%1$d pages</string>
+    <string name="ui_vault_too_large">File or expanded content too large. Resize or split it.</string>
+    <string name="ui_vault_unsupported">Unsupported format or encoding. Try UTF-8 text, Office, PDF or an image.</string>
+    <string name="ui_vault_retry">Retry</string>
+    <string name="ui_vault_search">Search name, type or summary</string>
+    <string name="ui_vault_recommended">For you</string>
+    <string name="ui_vault_favorites">Favorites</string>
+    <string name="ui_vault_all">All</string>
+    <string name="ui_vault_favorite">Favorite</string>
+    <string name="ui_vault_unfavorite">Remove favorite</string>
+    <string name="ui_vault_delete_title">Delete this local copy?</string>
+    <string name="ui_vault_delete_body">Remove “%1$s” and its summary from the vault. This leaves your original file and sent chats intact.</string>
+    <string name="ui_vault_delete">Delete</string>
+    <string name="ui_vault_reuse">Use in current chat</string>
+    <string name="ui_vault_empty">Images and documents sent in regular chats will appear here for reuse.</string>
+    <string name="ui_vault_no_match">No matching attachments</string>
+    <string name="ui_vault_private">Finish the current local action before sending attachments.</string>
+</resources>

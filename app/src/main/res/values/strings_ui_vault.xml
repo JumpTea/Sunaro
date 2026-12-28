@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="ui_vault_title">资料空间</string>
+    <string name="ui_vault_detail">发送过的附件仅在本机加密保存。引用后可预览，点击发送才会提交。</string>
+    <string name="ui_vault_caption">支持多图与文档混选，仅在本机预览，点击发送后提交</string>
+    <string name="ui_vault_save_hint">最多 6 张图片和 3 份文档。发送后在资料空间加密保存。</string>
+    <string name="ui_vault_temporary">最多 6 张图片和 3 份文档。临时对话不会保存附件。</string>
+    <string name="ui_vault_limits">请选择最多 6 张图片和 3 份文档。</string>
+    <string name="ui_vault_question">请概括附件中的主要内容。</string>
+    <string name="ui_vault_counts">图片 %1$d 张 · 文档 %2$d 份</string>
+    <string name="ui_vault_unknown">本机附件</string>
+    <string name="ui_vault_not_ready">请等待读取完成，重试或移除无法读取的附件。</string>
+    <string name="ui_vault_not_sent">暂时无法发送，请检查当前对话和模型授权。</string>
+    <string name="ui_vault_full">资料空间已满，未保存本次附件。删除不再需要的副本后可腾出空间。</string>
+    <string name="ui_vault_save_failed">未能加密保存本次附件，请检查资料空间。</string>
+    <string name="ui_vault_unavailable">无法安全读取或更新资料空间。请检查本机存储后重试。</string>
+    <string name="ui_vault_reading">正在本机读取…</string>
+    <string name="ui_vault_scan">未提取到文字，可能是扫描件。请移除此 PDF，改用页面图片或可复制文字的版本。</string>
+    <string name="ui_vault_partial">部分页面未提取到文字，仅发送预览中的内容。</string>
+    <string name="ui_vault_truncated">仅发送预览的前 %1$d 字</string>
+    <string name="ui_vault_pages">%1$d 页</string>
+    <string name="ui_vault_too_large">文件或解压内容过大，请缩小或拆分。</string>
+    <string name="ui_vault_unsupported">暂不支持此格式或编码，请改用 UTF-8 文本、Office 文档、PDF 或图片。</string>
+    <string name="ui_vault_retry">重试</string>
+    <string name="ui_vault_search">搜索文件名、类型或摘要</string>
+    <string name="ui_vault_recommended">推荐</string>
+    <string name="ui_vault_favorites">收藏</string>
+    <string name="ui_vault_all">全部</string>
+    <string name="ui_vault_favorite">收藏</string>
+    <string name="ui_vault_unfavorite">取消收藏</string>
+    <string name="ui_vault_delete_title">删除本机副本？</string>
+    <string name="ui_vault_delete_body">将从资料空间移除“%1$s”和它的摘要。原文件和已发送的对话不受影响。</string>
+    <string name="ui_vault_delete">删除</string>
+    <string name="ui_vault_reuse">引用到当前对话</string>
+    <string name="ui_vault_empty">在普通对话中发送图片或文档后，就能在这里再次引用。</string>
+    <string name="ui_vault_no_match">没有符合条件的资料</string>
+    <string name="ui_vault_private">请先结束当前本机操作，再发送附件。</string>
+</resources>

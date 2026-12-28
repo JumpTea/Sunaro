@@ -603,7 +603,8 @@ class ConversationEngine internal constructor(
         return prompts.liveContext(id, query, _lines.value, isolated)
     }
 
-    /** Attachments are ephemeral. Only the question and answer enter the selected conversation.
+    /** Only the question and answer enter the selected conversation. The separate local vault
+     * receives reviewed copies on non-temporary sends only.
      * The isolated request cannot dispatch actions, populate memory or replay file bytes on retry. */
     @Synchronized
     internal fun sendAttachment(
@@ -624,9 +625,14 @@ class ConversationEngine internal constructor(
         _lightConfirmation.value = null
         _lines.value = (_lines.value + user + pending).window()
         if (!current()) return false
-        if (!id.isTemporaryChat) sessions.saveLines(id, historyScope, _lines.value.dropLast(1))
+        val snapshot = _lines.value
+        val owner = historyScope
         val job = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
+                if (!id.isTemporaryChat) sessions.saveIfCurrent(id, owner, snapshot.dropLast(1)) {
+                    current() && _lines.value === snapshot
+                }
+                if (!current()) return@launch
                 val answer = analyzeAttachment(analyze)
                 synchronized(this@ConversationEngine) {
                     if (!current()) return@synchronized

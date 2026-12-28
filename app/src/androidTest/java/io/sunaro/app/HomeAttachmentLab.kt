@@ -14,8 +14,7 @@ import androidx.core.content.FileProvider
 import androidx.core.app.ActivityOptionsCompat
 import io.sunaro.app.core.brain.*
 import io.sunaro.app.core.letters.*
-import io.sunaro.app.ui.home.HomeAttachment
-import io.sunaro.app.ui.letters.readMaterial
+import io.sunaro.app.core.vault.*
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -64,22 +63,29 @@ internal class HomeAttachmentLab(private val context: Context) : ActivityResultR
         }
         val router = BrainRouter(model, MimicBrain())
         paint(uri(photo))
-        val page = VisualMaterial.preview(resolver, uri(photo), 0)
-        val images = HomeAttachment(pages = listOf(page), vision = target)
-        check(images.analyze(resolver, router, "画面有什么？", false) { true } == "模拟分析")
+        val reader = AttachmentReader(resolver, context.cacheDir)
+        fun read(file: File): ReviewedAttachment {
+            val source = reader.describe(uri(file), file == photo)
+            val snapshot = reader.open(source)
+            return ReviewedAttachment(snapshot.file) { reader.verify(source.uri, snapshot.stamp) }
+        }
+        val image = read(photo)
+        check(image.file.size <= LocalDocumentParser.JPEG_BYTES)
+        val images = AttachmentBatch(listOf(image), null, target)
+        check(images.analyze(router, "画面有什么？") { true } == "模拟分析")
         check(calls.single().validVisionTurn())
         check(calls.single().turns.last().images.single().base64Data.length > 100)
         check(photo.delete())
-        check(runCatching { images.analyze(resolver, router, "不可用", false) { true } }.isFailure)
+        check(runCatching { images.analyze(router, "不可用") { true } }.isFailure)
         paint(uri(photo))
         doc.writeText("本周例会记录")
-        val content = resolver.readMaterial(uri(doc), "").sections.joinToString("")
-        val files = HomeAttachment(file = uri(doc), document = content, textTarget = LetterTarget.api(config))
-        check(files.analyze(resolver, router, "总结", false) { true } == "模拟分析")
+        val content = doc.readText()
+        val files = AttachmentBatch(listOf(read(doc)), LetterTarget.api(config), null)
+        check(files.analyze(router, "总结") { true } == "模拟分析")
         check(content in calls.last().turns.last().content && calls.last().letterDestination == LetterTarget.api(config)?.id)
-        check(runCatching { files.analyze(resolver, router, "过期", false) { false } }.isFailure)
+        check(runCatching { files.analyze(router, "过期") { false } }.isFailure)
         doc.writeText("变更后的文档")
-        check(runCatching { files.analyze(resolver, router, "替换", false) { true } }.isFailure)
+        check(runCatching { files.analyze(router, "替换") { true } }.isFailure)
         check(calls.size == 2)
         doc.writeText("本周例会记录")
     }

@@ -193,6 +193,18 @@ internal fun HomeScreen(
     }
     val navigation = LocalNavigation.current
     val native = settings.persona == io.sunaro.app.core.brain.HomePersona.NATIVE
+    val attachments = rememberAttachments(vm, session, settings.persona)
+    var browseVault by remember(attachments) { mutableStateOf(false) }
+    if (browseVault) io.sunaro.app.ui.vault.DataVaultScreen(attachments.vault,
+        dismiss = { browseVault = false }, reuse = if (native) null else ({ entry ->
+            vm.homeDrafts.reference(session, settings.persona, entry).also { added ->
+                if (added) {
+                    browseVault = false
+                    onPanel(null)
+                    navigation?.select(MainTab.HOME)
+                }
+            }
+        }))
     val plansEnabled = !temporary && settings.persona == io.sunaro.app.core.brain.HomePersona.DEFAULT
     var showPlans by remember(session, plansEnabled) { mutableStateOf(false) }
     val openPlans: (() -> Unit)? = if (!plansEnabled) null else ({ focus.clearFocus(); onPanel(null); showPlans = true })
@@ -233,6 +245,7 @@ internal fun HomeScreen(
                 Feature.PLANS -> openPlans?.invoke()
                 Feature.NOTES -> onNotebook()
                 Feature.GALLERY -> onGallery()
+                Feature.VAULT -> browseVault = true
                 Feature.HISTORY -> showHistory = true
                 Feature.TEMPORARY -> confirmScope.launch {
                     kotlinx.coroutines.withContext(Dispatchers.IO) { vm.core.conversation.toggleTemporary() }
@@ -250,6 +263,9 @@ internal fun HomeScreen(
         settings.persona == io.sunaro.app.core.brain.HomePersona.WHALE)
     if (voiceRequested && !showVoiceLive) LiveDisclosure(vm) { onVoiceRequest(false) }
     val active = io.sunaro.app.ui.shell.LocalPageActive.current
+    LaunchedEffect(attachments, active) {
+        if (active) vm.homeDrafts.takeReference(session, settings.persona)?.let(attachments::reuse)
+    }
     val homeVoice = if (showVoiceLive && active && !native && inlineMail == null) {
         rememberHomeVoice(vm, session, covered || showSpirits || showPlans || panel != null || agenda) {
             onVoiceRequest(false)
@@ -437,12 +453,11 @@ internal fun HomeScreen(
                         }
                     }
                 }
-                val attachments = remember(session, settings.persona) { HomeAttachments(session, settings.persona) }
-                AttachmentPanel(vm, attachments, homeVoice)
+                io.sunaro.app.ui.components.attachmentPicker(attachments, homeVoice)
                 InputBar(
                     session = session,
                     voice = homeVoice,
-                    attachment = attachments.item != null,
+                    attachments = attachments,
                     canListen = !covered && !voiceRequested && !attachments.loading && panel == null,
                     onListening = { listening = it },
                     drafts = vm.homeDrafts,
@@ -459,10 +474,10 @@ internal fun HomeScreen(
                             !lifecycle.isAtLeast(Lifecycle.State.RESUMED)
                         ) return@InputBar reject(uiString(R.string.ui_home_screen_chat_changed_try_sending_again))
                         if (attachments.loading) return@InputBar reject(uiString(R.string.ui_home_screen_reading_attachment_text_saved))
-                        if (attachments.item != null) {
+                        if (attachments.attached) {
                             if (text.isNotBlank() && AgentIntent.privateTurn(text))
                                 return@InputBar reject(uiString(R.string.ui_home_screen_kept_device_text_saved))
-                            return@InputBar attachments.submit(vm, text)
+                            return@InputBar attachments.submit(text)
                         }
 
                         val original = vm.homeDrafts[session]

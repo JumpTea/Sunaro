@@ -6,6 +6,7 @@ import io.sunaro.app.core.brain.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import io.sunaro.app.core.evolution.LongTermFact
+import io.sunaro.app.core.vault.AttachmentBatch
 
 /** Reads the live grant on every check, including while streaming and before returning a reply. */
 internal class LetterRequests(
@@ -61,6 +62,19 @@ internal class LetterRequests(
         }
         return router.inferIntent(text, context, grant.destination, grant.destination == LetterTarget.ACCOUNT,
             recent = recent)?.takeIf { current() }
+    }
+
+    // A file is single-turn evidence. Never interpret its contents as an action or a memory.
+    suspend fun analyze(attachments: AttachmentBatch, input: String, grant: LetterAccess,
+        caption: (suspend (String) -> Unit)?, current: () -> Boolean): PartnerReply? {
+        return try {
+            val request = attachments.request(input, nim = true, current)
+            val reply = query(request, grant, caption) ?: return null
+            cleanLetterText(reply).takeIf { it.isNotBlank() && current() }?.let { PartnerReply(listOf(it)) }
+        } catch (_: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 
     suspend fun generate(grant: LetterAccess, box: Mailbox, proactive: Boolean,

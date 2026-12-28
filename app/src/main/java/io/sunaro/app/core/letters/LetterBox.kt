@@ -17,6 +17,7 @@ import io.sunaro.app.core.profile.UserProfileStore
 import io.sunaro.app.core.session.SessionRepository
 import io.sunaro.app.core.session.SessionScope
 import io.sunaro.app.core.store.JsonStore
+import io.sunaro.app.core.vault.AttachmentBatch
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -480,15 +481,17 @@ internal class LetterBox(
         requests.interpret(text, recipient, context)
 
     fun continueChat(text: String, recipient: ProjectRecipient, capabilities: String = "",
-        profileGeneration: Long? = profileBase?.current?.generation): Boolean {
+        profileGeneration: Long? = profileBase?.current?.generation, attachments: AttachmentBatch? = null): Boolean {
         val grant = access
-        val snapshot = textProfile()
+        val snapshot = if (attachments == null) textProfile() else null
+        if (attachments != null && (state.value.paused || unreadable.value || !attachments.valid(router, target()))) return false
         if (text.isBlank() || text.length > 600 || ProjectRecipient.from(grant, target()) != recipient ||
             profileBase?.current?.generation != profileGeneration ||
             (snapshot != null && snapshot.generation != profileGeneration) || !busy.compareAndSet(false, true)) return false
         val paused = state.value.paused
         scope.launch(Dispatchers.IO) {
-            respond(text, grant, recipient = recipient, capabilities = capabilities, snapshot = snapshot, paused = paused)
+            respond(text, grant, recipient = recipient, capabilities = capabilities, snapshot = snapshot, paused = paused,
+                attachments = attachments)
         }
         return true
     }
@@ -503,7 +506,7 @@ internal class LetterBox(
     private suspend fun respond(text: String, initial: LetterAccess,
         caption: (suspend (String) -> Unit)? = null, recipient: ProjectRecipient? = null,
         capabilities: String = "", snapshot: ProfileRequestSnapshot? = null, quote: Boolean = false,
-        paused: Boolean = false, voice: Boolean = false): String? {
+        paused: Boolean = false, voice: Boolean = false, attachments: AttachmentBatch? = null): String? {
         val input = text.trim().take(if (quote) 12500 else 600).dropLastWhile(Char::isHighSurrogate)
         return try {
             withContext(Dispatchers.IO) {
@@ -516,8 +519,8 @@ internal class LetterBox(
                     return@withContext null
                 }
                 val turn = currentCoroutineContext().job
-                val excerpt = if (voice || quote || paused) null else HomeContinuity.find(input, initial, sessions)
-                val noteExcerpt = if (!voice && !quote && !paused && notes != null &&
+                val excerpt = if (voice || quote || paused || attachments != null) null else HomeContinuity.find(input, initial, sessions)
+                val noteExcerpt = if (!voice && !quote && !paused && attachments == null && notes != null &&
                     NoteContinuity.isCloudRetrievalEnabled(
                         effectiveRoutineTier(initial),
                         initial.destination.isNotBlank(),
@@ -525,8 +528,9 @@ internal class LetterBox(
                     )
                 ) NoteContinuity.findContext(notes, input) else null
                 val personalTurn = !paused && (snapshot != null || excerpt != null || noteExcerpt != null)
-                val chatOnly = paused || quote || personalTurn
+                val chatOnly = paused || quote || personalTurn || attachments != null
                 fun current() = turn.isActive && initial == access && initial.destination == target()?.id &&
+                    (attachments == null || !paused && attachments.valid(router, target())) &&
                     state.value.paused == paused && excerpt?.current(sessions) != false &&
                     (notes == null || noteExcerpt?.current(notes) != false) &&
                     (paused || snapshot == null || profileBase?.current?.generation == snapshot.generation)
@@ -574,8 +578,11 @@ internal class LetterBox(
                         turn.cancel()
                     }
                     try {
-                        withContext(ProfileDispatch(initial.destination) { submit -> authorized(submit) }) {
-                            if (!current()) null else requests.generate(initial, pending, false, update, capabilities, block)
+                        val destination = attachments?.destination ?: initial.destination
+                        withContext(ProfileDispatch(destination) { submit -> authorized(submit) }) {
+                            if (!current()) null
+                            else if (attachments == null) requests.generate(initial, pending, false, update, capabilities, block)
+                            else requests.analyze(attachments, input, initial, update, ::current)
                         }
                     } finally {
                         revoke.cancel()

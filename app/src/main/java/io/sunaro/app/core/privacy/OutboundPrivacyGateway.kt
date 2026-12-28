@@ -45,13 +45,13 @@ object OutboundPrivacyGateway {
     )
     private val bearerToken = Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/-]{16,}=*""")
     private val credentialAssign = Regex(
-        """(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|secret[_-]?key|client[_-]?secret|授权码|密钥)\s*[:=：]\s*([^\s,，;；"']{6,})"""
+        """(?i)(api[_-]?key|access[_-]?token|refresh[_-]?token|secret[_-]?key|client[_-]?secret|\bsecret|\btoken|授权码|密钥)["']?\s*[:=：]\s*(?:"[^"\r\n]+"|'[^'\r\n]+'|[^\s,，;；"']{6,})"""
     )
     private val otpWithLabel = Regex(
-        """(?i)(验证码|校验码|动态码|一次性口令|认证码|otp(?:\s*code)?|verification\s*code|security\s*code|login\s*code)\s*(?:是|为|is|[:=：])?\s*(\d{4,8})\b"""
+        """(?i)(验证码|校验码|动态码|一次性口令|认证码|otp(?:\s*code)?|verification\s*code|security\s*code|login\s*code)["']?\s*(?:(?:是|为|is|[:=：])\s*)?["']?(\d{4,8})(?!\d)"""
     )
     private val passwordAssign = Regex(
-        """(?i)(password|passwd|pwd|密码|口令)\s*(?:是|为|[:=：])\s*([^\s,，;；"']{4,})"""
+        """(?i)(password|passwd|pwd|密码|口令)["']?\s*(?:是|为|[:=：])\s*(?:"[^"\r\n]+"|'[^'\r\n]+'|[^\s,，;；"']{4,})"""
     )
     private val idCard18 = Regex("""(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[0-9Xx](?!\d)""")
     private val cardCandidate = Regex("""(?<!\d)(?:\d[ -]?){13,18}\d(?!\d)""")
@@ -130,6 +130,9 @@ object OutboundPrivacyGateway {
         val probe = Normalizer.normalize(text, Normalizer.Form.NFKC)
         val hasFullWidthRisk = probe != text && (
             knownApiTokens.containsMatchIn(probe) ||
+                bearerToken.containsMatchIn(probe) ||
+                cardCandidate.findAll(probe).any { luhnValid(it.value) } ||
+                pemPrivateKey.containsMatchIn(probe) ||
                 credentialAssign.containsMatchIn(probe) ||
                 otpWithLabel.containsMatchIn(probe) ||
                 passwordAssign.containsMatchIn(probe) ||
@@ -188,6 +191,8 @@ object OutboundPrivacyGateway {
         }
         return RedactionResult(text, findings, modified = text != raw || findings.isNotEmpty())
     }
+
+    fun redactText(raw: String): String = redact(raw).text
 
     fun inspect(raw: String): Set<SensitiveKind> = redact(raw).findings
 

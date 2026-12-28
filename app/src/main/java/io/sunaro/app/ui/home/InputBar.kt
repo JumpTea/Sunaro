@@ -103,12 +103,14 @@ internal fun InputBar(
     modifier: Modifier = Modifier,
     guide: Boolean = false,
     onWritingChange: (Boolean) -> Unit = {},
-    attachment: Boolean = false,
+    attachments: HomeAttachments? = null,
     canListen: Boolean = true,
     onListening: (Boolean) -> Unit = {},
     onLeadingAction: (() -> Unit)? = null
 ) {
     val temporary = session.isTemporaryChat
+    val attachment = attachments?.attached == true
+    if (attachments != null) io.sunaro.app.ui.components.AttachmentTray(attachments, modifier)
     val editor = remember(drafts, session) { drafts.Editor(session) }
     DisposableEffect(editor) { onDispose { editor.close() } }
     val draft = editor.text
@@ -119,9 +121,10 @@ internal fun InputBar(
         // Editor.submit still checks the live editor, session ownership and duplicate submissions.
         val input = editor.text
         if (!busy && (input.isNotBlank() || attachment)) {
-            val accepted = if (attachment && input.isBlank() && input == draft) onSend("")
+            val accepted = if (attachments?.attached == true && input.isBlank() && input == draft) onSend("")
                 else editor.submit(input, onSend)
             if (accepted) {
+                if (input.isBlank() && editor.text == input) editor.edit("")
                 tap()
                 voice?.type(false)
             }

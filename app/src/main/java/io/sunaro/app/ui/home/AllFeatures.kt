@@ -42,6 +42,7 @@ internal enum class Feature(@param:StringRes val title: Int, @param:StringRes va
     PLANS(R.string.ui_home_tools_plan_cards, R.string.ui_home_tools_browse_plans_quote_them_home),
     NOTES(R.string.home_tools_notes, R.string.home_tools_notes_info),
     GALLERY(R.string.home_tools_gallery, R.string.home_tools_gallery_info),
+    VAULT(R.string.ui_vault_title, R.string.ui_vault_detail),
     HISTORY(R.string.history_open, R.string.history_tool_note),
     TEMPORARY(R.string.history_temporary, R.string.history_temporary_hint),
     MARKET(R.string.drawer_market, R.string.home_tools_market_info),
@@ -55,6 +56,7 @@ internal enum class Feature(@param:StringRes val title: Int, @param:StringRes va
         PLANS -> SunaroIcons.Plans
         NOTES -> SunaroIcons.Memory
         GALLERY -> SunaroIcons.Photo
+        VAULT -> SunaroIcons.Memory
         HISTORY -> SunaroIcons.History
         TEMPORARY -> SunaroIcons.Incognito
         MARKET -> SunaroIcons.Sparkle

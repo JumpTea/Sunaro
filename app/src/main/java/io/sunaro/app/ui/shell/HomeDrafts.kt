@@ -6,10 +6,28 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.sunaro.app.core.brain.isTemporaryChat
+import io.sunaro.app.core.brain.HomePersona
+import io.sunaro.app.core.vault.VaultEntry
 
 /** Main-thread UI state, scoped to the activity ViewModel. Never part of saved state or history. */
 internal class HomeDrafts(private val activeSession: () -> String) {
     private val entries = mutableStateMapOf<String, String>()
+
+    // The tools page and chat are distinct compositions. Hand off one reference, never file bytes.
+    private class Reference(val session: String, val persona: HomePersona, val entry: VaultEntry)
+    private var reference: Reference? = null
+
+    fun reference(session: String, persona: HomePersona, entry: VaultEntry): Boolean {
+        if (session != activeSession() || persona == HomePersona.NATIVE) return false
+        reference = Reference(session, persona, entry)
+        return true
+    }
+
+    fun takeReference(session: String, persona: HomePersona): VaultEntry? {
+        val pending = reference ?: return null
+        reference = null
+        return pending.entry.takeIf { session == activeSession() && pending.session == session && pending.persona == persona }
+    }
 
     operator fun get(session: String): String = entries[session].orEmpty()
 

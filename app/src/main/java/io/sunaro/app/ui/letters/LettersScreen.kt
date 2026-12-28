@@ -273,18 +273,20 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             consumed()
         }
     }
-    val canRead = panels.draft.isBlank() && !connector.busy && !connector.editing && !busy &&
+    val session by vm.activeSessionId.collectAsStateWithLifecycle()
+    val attachments = io.sunaro.app.ui.home.rememberAttachments(vm, session, recipient = recipient)
+    val attach = if (embedded) null else io.sunaro.app.ui.components.attachmentPicker(attachments)
+    val canRead = !attachments.attached && panels.draft.isBlank() && !connector.busy && !connector.editing && !busy &&
         interpreting == null && !listening && panels.homeWorking == null && homeRequest == null
     val canStart = canRead && !box.paused
     val sheets = panels.LettersSheetsHost(vm, connector, commands, boxState, config, target, connected,
         errandState, feedbackState, manageHomeState, devicesState, discoveryState, canRead, canStart,
-        tap, voices, actions) {
+        tap, voices, actions, attachments.temporary, attach) {
         photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(
             androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
     val calendarHandoff = sheets.calendarHandoff
     val gutter = ChatHeader.current().nimGutter
-    val session by vm.activeSessionId.collectAsStateWithLifecycle()
     var showPlans by remember(session) { mutableStateOf(false) }
     fun openPlans() {
         focus.clearFocus()
@@ -488,6 +490,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         }
                     }, enabled = panels.draft.isEmpty()) { Text(stringResource(R.string.ui_letters_screen_restore_unsent_message)) }
                 }
+                if (!embedded) io.sunaro.app.ui.components.AttachmentTray(attachments)
                 LetterComposer(panels.draft, {
                     panels.draft = it
                     panels.protectedInput = it.isNotBlank() && (connector.active || panels.protectedInput)
@@ -500,7 +503,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         !ready -> uiString(R.string.ui_letters_screen_nim_getting_ready_text_kept)
                         connector.busy || connector.appLaunch != null || connector.capture != null -> uiString(R.string.ui_letters_screen_finish_current_action_first_text)
                         pending != null || interpreting != null || service.busy.value -> uiString(R.string.ui_letters_screen_previous_message_still_processing_text)
-                        text.isBlank() -> uiString(R.string.ui_letters_screen_enter_message)
+                        text.isBlank() && !attachments.attached -> uiString(R.string.ui_letters_screen_enter_message)
                         else -> null
                     }
                     if (blocked != null) {
@@ -526,6 +529,20 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     fun respondHere(answer: String) {
                         feedback = ConnectorChat.Turn(text, answer, System.currentTimeMillis())
                         consume()
+                    }
+                    if (attachments.attached) {
+                        when {
+                            embedded || panels.protectedInput || connector.active || connector.editing ||
+                                text.isNotBlank() && (AgentIntent.privateTurn(text) ||
+                                    connector.modelInput(text, HomeMailRequest.nim(text)) != text.trim()) ->
+                                vm.showBanner(uiString(R.string.ui_vault_private))
+                            box.paused -> vm.showBanner(uiString(R.string.ui_letters_screen_nim_paused_text_saved))
+                            attachments.submit(text, profileBase.generation) -> {
+                                consume()
+                                pending = turn.copy(text = attachments.question(text))
+                            }
+                        }
+                        return@LetterComposer
                     }
                     if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
                         io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(text) != null
@@ -680,7 +697,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     tap()
                     focus.clearFocus()
                     panels.tools = true
-                }, online = connected, voice = {
+                }, online = connected, attachment = attachments.attached, voice = {
                     focus.clearFocus()
                     voices.stop()
                     panels.voiceMenu = true

@@ -360,6 +360,7 @@ internal fun LetterComposer(
     send: () -> Unit,
     tools: (() -> Unit)?,
     online: Boolean = true,
+    attachment: Boolean = false,
     voice: (() -> Unit)? = null,
     beforeListen: () -> Unit = {},
     listening: (Boolean) -> Unit = {}
@@ -378,7 +379,7 @@ internal fun LetterComposer(
         listening(false)
     }
     route?.let { current ->
-        if (busy || draft.isNotEmpty()) {
+        if (busy || attachment || draft.isNotEmpty()) {
             LaunchedEffect(Unit) { route = null; listening(false) }
         } else {
             InlineSpeech(current, current.component == null || current.component == consent,
@@ -426,13 +427,13 @@ internal fun LetterComposer(
                         field()
                     }
                 })
-            if (!busy && draft.isEmpty() && voice != null) {
+            if (!busy && !attachment && draft.isEmpty() && voice != null) {
                 SpeechMic(!busy, {
                     beforeListen()
                     listening(true)
                     route = speechInput.route(context)
                 }, voice)
-            } else FilledIconButton(send, Modifier.size(48.dp), enabled = !busy && draft.isNotBlank(),
+            } else FilledIconButton(send, Modifier.size(48.dp), enabled = !busy && (attachment || draft.isNotBlank()),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = visuals.materials.ink, contentColor = visuals.materials.onInk,
                     disabledContainerColor = if (busy) visuals.materials.ink else colors.surfaceContainerHigh,

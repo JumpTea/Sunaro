@@ -61,7 +61,8 @@ class JsonStore internal constructor(
     // These stores have no plaintext or AtomicFile predecessors. Never resurrect an old backup.
     private fun forbidsLegacyPlaintext(name: String) =
         name == "user_profile_base.json" || name == "routine-authority.json" || name == "routine-schedule.json" ||
-            name == "plan-shelf.json" || name.startsWith("plan-art-") || name == "briefings.json"
+            name == "plan-shelf.json" || name.startsWith("plan-art-") || name == "briefings.json" ||
+            name == "vault-index.json"
 
     internal fun clearHistoryWarning() { _historyProblem.value = false }
 

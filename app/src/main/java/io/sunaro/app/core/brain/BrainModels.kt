@@ -74,7 +74,7 @@ data class BrainRequest(
         if (compareFrames && (purpose != BrainPurpose.LIVE_VISION || last.images.size != 2)) return false
         val limit = when {
             compareFrames -> 2
-            purpose == BrainPurpose.GALLERY_AGENT -> 4
+            purpose == BrainPurpose.GALLERY_AGENT -> 6
             else -> 1
         }
         return last.role == ChatRole.USER && last.images.size in 1..limit &&

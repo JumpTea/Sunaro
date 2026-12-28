@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.brain
 
+import io.sunaro.app.core.letters.LetterTarget
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** One reviewed destination. Only the public origin and model are shown to the user. */
@@ -8,6 +9,7 @@ class VisionTarget private constructor(
     private val url: String,
     val origin: String,
     val model: String,
+    internal val dispatchId: String,
     private val login: Any? = null
 ) {
     val isAccount get() = login != null
@@ -20,7 +22,7 @@ class VisionTarget private constructor(
         const val FLASH = "deepseek-flash"
 
         internal fun account(login: Any) =
-            VisionTarget("$DEEPSEEK/anthropic/v1/messages", DEEPSEEK, FLASH, login)
+            VisionTarget("$DEEPSEEK/anthropic/v1/messages", DEEPSEEK, FLASH, LetterTarget.ACCOUNT, login)
 
         fun from(config: BrainConfig): VisionTarget? {
             val url = config.endpoint.trim().trimEnd('/').toHttpUrlOrNull() ?: return null
@@ -33,7 +35,7 @@ class VisionTarget private constructor(
             val normalized = if (host == url.host) url else url.newBuilder().host(host).build()
             val origin = normalized.newBuilder().encodedPath("/").build().toString().trimEnd('/')
             if (origin == DEEPSEEK && model !in setOf(FLASH, "deepseek-v4-flash-vision-exp")) return null
-            return VisionTarget(normalized.toString(), origin, model)
+            return VisionTarget(normalized.toString(), origin, model, LetterTarget.api(config)?.id ?: return null)
         }
     }
 }
