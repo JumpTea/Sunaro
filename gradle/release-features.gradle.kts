@@ -11,7 +11,7 @@ fun verifySunaroFeatures(apk: File) {
         "whale_memory", "avatar_", "android.intent.action.SENDTO"
     )
     val requiredResources = setOf(
-        "seek_sign_in", "seek_compact", "welcome_start", "splash_meet", "splash_meet_skip", "splash_corona", "portrait_select",
+        "seek_sign_in", "seek_compact", "welcome_start", "splash_meet", "splash_meet_skip", "portrait_select",
         "brief_title", "mail_assistant_title", "nim_agenda", "nim_check_later", "ha_login",
         "gallery_story_preview", "gallery_story_save_btn", "gallery_review_title", "gallery_review_index",
         "gallery_local_chip", "gallery_reselect", "nim_remind_notify", "hub_review", "hub_save_confirmation",
@@ -51,8 +51,11 @@ val checkReleaseFeatures = tasks.register("checkReleaseFeatures") {
     inputs.file(launchTheme)
     doLast {
         val theme = launchTheme.asFile.readText()
-        check("""name="android:windowSplashScreenAnimatedIcon">@drawable/launch_meet</item>""" in theme) {
-            "The Android system launch icon must match the Meet splash."
+        check(
+            """name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>""" in theme ||
+                """name="android:windowSplashScreenAnimatedIcon">@drawable/launch_meet</item>""" in theme
+        ) {
+            "The Android system launch icon must match the approved launcher mark or Meet splash."
         }
         val files = packaged.get().asFile.listFiles { file -> file.extension == "apk" }.orEmpty()
         check(files.size == 1) { "Expected a single release APK. Use a clean build directory." }

@@ -1,11 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.appearance
 
-import io.sunaro.app.core.store.CoreJson
-import io.sunaro.app.core.store.CorePrettyJson
-import io.sunaro.app.core.store.JsonStore
 import java.io.IOException
-import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,7 +25,7 @@ interface AppearanceHost {
 enum class AppearanceSaveState { SAVED, PENDING, FAILED, UNREADABLE }
 
 class AppearanceRepository(
-    private val store: JsonStore,
+    private val store: AppearancePersistence,
     private val persistScope: CoroutineScope? = null
 ) {
 
@@ -52,8 +48,7 @@ class AppearanceRepository(
     private fun loadAndMigrate(): AppearanceConfig {
         val loaded = store.read(STORE_NAME, AppearanceConfig.serializer())
         if (loaded == null) {
-            val file = store.fileFor(STORE_NAME).toPath()
-            if (!Files.notExists(file) || !Files.notExists(file.resolveSibling("${file.fileName}.bak"))) {
+            if (store.existsOrBackup(STORE_NAME)) {
                 _saveState.value = AppearanceSaveState.UNREADABLE
             }
             return AppearanceConfig()
@@ -189,12 +184,12 @@ class AppearanceRepository(
             presets = listOf(activePreset(current)) + current.customPresets.filter { it.id != current.activePresetId },
             config = current.forSharing()
         )
-        return CorePrettyJson.encodeToString(AppearancePackage.serializer(), pkg).withValidSurrogates()
+        return AppearancePrettyJson.encodeToString(AppearancePackage.serializer(), pkg).withValidSurrogates()
     }
 
     fun importPackage(rawJson: String): Result<Int> {
         val pkg = try {
-            CoreJson.decodeFromString(AppearancePackage.serializer(), rawJson)
+            AppearanceJson.decodeFromString(AppearancePackage.serializer(), rawJson)
         } catch (t: Throwable) {
             if (t is VirtualMachineError && t !is StackOverflowError) throw t
             return Result.failure(IllegalArgumentException())

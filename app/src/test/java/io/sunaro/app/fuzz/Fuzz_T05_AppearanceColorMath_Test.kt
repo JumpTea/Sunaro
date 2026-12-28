@@ -2,6 +2,7 @@
 package io.sunaro.app.fuzz
 
 import io.sunaro.app.appearance.AmbientStyle
+import io.sunaro.app.AppearanceRepository
 import io.sunaro.app.appearance.AppearanceConfig
 import io.sunaro.app.appearance.AppearancePackage
 import io.sunaro.app.appearance.AppearanceRepository

@@ -71,6 +71,7 @@ def check_architecture_and_design(errors: list[str]) -> None:
     if src_root.is_dir():
         rules = {
             "core": {"ui", "plugins", "surface", "appearance"},
+            "appearance": {"core", "ui", "plugins", "surface"},
             "surface": {"ui", "plugins"},
             "ui": {"plugins", "surface"},
         }

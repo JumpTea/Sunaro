@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.fuzz
 
+import io.sunaro.app.AppearanceRepository
 import io.sunaro.app.appearance.AppearanceConfig
 import io.sunaro.app.appearance.AppearancePackage
 import io.sunaro.app.appearance.AppearanceRepository

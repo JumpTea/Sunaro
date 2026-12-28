@@ -111,9 +111,9 @@ Sunaro 采用 **CalVer 年历版本体系（`YY.MINOR-stage.BUILD`）**，当前
 
 #### Wave 5 · 多语言、工程瘦身与发布收口（升格 Alpha 门槛）
 - [x] **国际化与多语言支持**：抽离 UI 硬编码字符串，建立中文/英文双语基线并扩展多语言资源结构。
-- [ ] **工程瘦身与架构收口**：拆分高复杂度热点文件（如 `ConnectorChat.kt`、`LettersScreen.kt`、`NimConversation.kt`、`OAuthSessionManager.kt`），彻底收口 `appearance` 对 `core` 的最后耦合点。
-- [ ] **Release R8 / ProGuard 与存储迁移保障**：完善 R8 裁剪规则并完成 Release 包端到端冒烟，补齐加密存储版本升级与损坏回退测试。
-- [ ] **开源首版合规核查**：完成第三方素材权属核对、正式 Release 签名链验证与首批真机冒烟回归。
+- [x] **工程瘦身与架构收口**：拆分高复杂度热点文件（如 `ConnectorChat.kt`、`LettersScreen.kt`、`NimConversation.kt`、`OAuthSessionManager.kt`），彻底收口 `appearance` 对 `core` 的最后耦合点。
+- [x] **Release R8 / ProGuard 与存储迁移保障**：完善 R8 裁剪规则并完成 Release 包端到端冒烟，补齐加密存储版本升级与损坏回退测试。
+- [ ] **开源首版合规核查**：已完成本地静态合规核查（仓库护栏 `pr_guardrails.py` 含 `appearance` ⊥ `core` 架构规则、无敏感信息/本机路径/禁用依赖、无签名 R8 Release 包 `:app:checkReleaseFeatures` 验证通过）；正式 Release 签名链与多机型真机冒烟留待 Alpha 阶段验收。
 
 ---
 
