@@ -299,6 +299,38 @@ private fun TaskDetail(vm: SunaroViewModel, task: AgentTaskState, phase: String,
     ProjectProgress(task, !paused && !busy && target != null && target.id == task.destination) { labels ->
         submit { board.revisePlan(task, labels) }
     }
+    val stageSnap = remember(task) { ProjectStageDiff.snapshot(task) }
+    val srcDiff = remember(task) { ProjectStageDiff.sourceRevisionDiff(task) }
+    val verDiff = remember(task) { ProjectStageDiff.stageDeliverableDiff(task) }
+    if (stageSnap.totalStages > 0 || srcDiff != null || verDiff != null) {
+        var showDiff by remember(task.id, task.version) { mutableStateOf(false) }
+        Surface(
+            Modifier.fillMaxWidth().padding(vertical = SunaroSpace.xs),
+            shape = io.sunaro.app.ui.theme.SunaroRadius.Md,
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Column(Modifier.padding(SunaroSpace.sm), verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
+                if (stageSnap.totalStages > 0) {
+                    Text(stageSnap.formatSummary(), style = MaterialTheme.typography.labelMedium)
+                }
+                val diffPair = srcDiff ?: verDiff?.let { "产物版本对比" to it }
+                if (diffPair != null) {
+                    TextButton({ showDiff = !showDiff }) {
+                        Text(if (showDiff) "收起差异细节" else "查看差异细节 · ${diffPair.second.formatCompact()}")
+                    }
+                    if (showDiff) {
+                        Text("对比对象：${diffPair.first}", style = MaterialTheme.typography.labelSmall)
+                        diffPair.second.removedLines.forEach {
+                            Text("- $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        }
+                        diffPair.second.addedLines.forEach {
+                            Text("+ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
+    }
     if (paused) ApprovalNote(icon = SunaroIcons.Pause, text = stringResource(R.string.task_pause_hint))
     val decision = task.phase == TaskPhase.WAITING && task.proposed != null
     if (decision && !paused && !busy) {

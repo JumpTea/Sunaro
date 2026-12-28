@@ -7,7 +7,9 @@ internal data class ProjectChangeItem(
     val changeSummary: String,
     val lastProgress: String,
     val sources: List<String>,
-    val isMonitor: Boolean = false
+    val isMonitor: Boolean = false,
+    val stageProgress: String = "",
+    val diffPreview: String = ""
 )
 
 internal data class ProjectChangeDigest(
@@ -161,12 +163,17 @@ internal object ProjectContinuity {
         for (task in projects) {
             val delta = meaningfulChangeFor(task)
             if (delta != null) {
+                val stageInfo = ProjectStageDiff.snapshot(task).formatSummary()
+                val diffInfo = ProjectStageDiff.sourceRevisionDiff(task)?.second?.formatCompact()
+                    ?: ProjectStageDiff.stageDeliverableDiff(task)?.formatCompact().orEmpty()
                 items += ProjectChangeItem(
                     id = task.id,
                     title = task.goal.oneLine().preview(60),
                     changeSummary = delta,
                     lastProgress = lastProgressSummary(task),
-                    sources = sourceLabels(task)
+                    sources = sourceLabels(task),
+                    stageProgress = stageInfo,
+                    diffPreview = diffInfo
                 )
             } else {
                 unchangedProjects++
@@ -214,6 +221,8 @@ internal object ProjectContinuity {
             append("长期项目有意义的变化（共 ${digest.meaningfulChanges.size} 项）")
             digest.meaningfulChanges.forEach { item ->
                 append("\n• ${item.title}：${item.changeSummary}")
+                if (item.stageProgress.isNotBlank()) append("\n  ${item.stageProgress}")
+                if (item.diffPreview.isNotBlank()) append("\n  差异：${item.diffPreview}")
                 append("\n  ${item.lastProgress}")
                 val sourceText = if (item.sources.isEmpty()) "本机记录" else item.sources.joinToString("、")
                 append("\n  来源：$sourceText")
