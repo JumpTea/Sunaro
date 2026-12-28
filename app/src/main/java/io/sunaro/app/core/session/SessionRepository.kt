@@ -106,6 +106,11 @@ class SessionRepository(
         }
     }
 
+    /** Serialize a source-dependent enqueue with deletion or replacement of any source. */
+    internal fun ifCurrent(sources: List<SessionMeta>, submit: () -> Unit) = synchronized(lock) {
+        if (sources.all { it.scope == SessionScope.MAIN && getMeta(it.id) === it }) submit()
+    }
+
     /** Check under the write lock so a queued snapshot cannot overwrite a newer turn. */
     internal fun saveIfCurrent(
         sessionId: String,
@@ -119,7 +124,8 @@ class SessionRepository(
     fun saveLines(sessionId: String, scope: SessionScope, lines: List<ChatLine>): Boolean = synchronized(lock) {
         // Temporary and deleted conversations never get a shard, even with a queued writer.
         if (getMeta(sessionId)?.scope != scope) return false
-        val cleanLines = lines.map {
+        // Profile responses are display-only, including partial tokens saved by stop or feedback.
+        val cleanLines = lines.filterNot { "profileGen" in it.tags }.map {
             if (it.streaming || it.thinking) it.copy(streaming = false, thinking = false) else it
         }
         val count = history.save(sessionId, scope, cleanLines) ?: return false

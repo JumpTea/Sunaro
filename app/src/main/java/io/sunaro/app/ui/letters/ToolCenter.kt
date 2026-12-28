@@ -44,8 +44,8 @@ internal fun ToolCenter(vm: SunaroViewModel, draft: String, close: () -> Unit) {
                 TextButton({ mode = 2 }) { Text(stringResource(R.string.nt_browser)) }
                 TextButton({ mode = 4 }) { Text(stringResource(R.string.nt_direct)) }
                 TextButton({ mode = 3 }) { Text(stringResource(R.string.nt_mail)) }
-                TextButton({ mode = 5 }) { Text("例行任务") }
             } else Text(stringResource(R.string.task_pause_hint))
+            TextButton({ mode = 5 }) { Text("例行任务") }
             TextButton({ permissions = !permissions }) { Text(stringResource(R.string.nt_permissions)) }
             if (!permissions) {
                 MonitorPanel(service, box)

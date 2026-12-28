@@ -111,16 +111,20 @@ class NimP0HardeningTest {
         assertEquals(TaskPhase.INTERRUPTED, mail.tasks.single { it.id == "t-killed" }.phase)
         assertEquals(TaskPhase.PAUSED, mail.tasks.single { it.id == "t-revoked" }.phase)
 
-        // When paused, restore also clears a still-valid meeting handoff and cancels ALL work.
+        // A global pause drops the handoff and background work but keeps explicit local alarms.
         val validMeeting = PendingMeeting("待核对会议", time + 3 * 3_600_000L, 15, time)
         assertTrue(validMeeting.valid(time))
-        mail = Mailbox(tasks = listOf(valid), meeting = validMeeting, paused = true)
-        pending["t-valid"] = later
+        val project = revoked.copy(id = "t-project", destination = target)
+        val paused = valid.copy(id = "t-paused", phase = TaskPhase.PAUSED)
+        mail = Mailbox(tasks = listOf(valid, project, paused, handled, offline), meeting = validMeeting, paused = true)
+        pending.clear()
+        mail.tasks.filterNot { it == valid }.forEach { pending[it.id] = later }
 
         board().restore()
 
         assertNull(mail.meeting)
-        assertTrue(pending.isEmpty())
+        assertTrue(mail.paused)
+        assertEquals(mapOf(valid.id to later), pending)
     }
 
     @Test

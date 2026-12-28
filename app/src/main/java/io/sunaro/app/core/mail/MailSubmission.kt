@@ -20,7 +20,8 @@ internal data class DispatchRecord(
 }
 
 internal class MailSubmission(val sender: String, val letter: MailDraft, val record: DispatchRecord,
-    private val reply: ReplyOrigin? = null, private val automatic: Boolean = false) {
+    private val reply: ReplyOrigin? = null, private val automatic: Boolean = false,
+    val allowed: () -> Boolean = { true }) {
     init {
         require(MailService.resolve(sender) != null && letter.validTo && letter.validBody && letter.validSubject)
         if (reply != null) require(letter.attachment == null && !letter.multiple && reply.validTarget(letter.to) && reply.version == record.version)
@@ -42,7 +43,7 @@ internal class MailSubmission(val sender: String, val letter: MailDraft, val rec
             else -> "您好，邮件已收到。"
         }
         return MailSubmission(sender, letter.copy(body = response + "这是自动回执，请勿回复。"),
-            record, reply, automatic = true)
+            record, reply, automatic = true, allowed = allowed)
     }
 
     /** Fold between whole UTF-8 code points. Base64 also prevents dot termination in user text. */
@@ -102,6 +103,7 @@ private fun MailExchange.smtpReply(): Int? {
 internal fun MailExchange.submit(message: MailSubmission, transmitting: () -> Unit): Delivery {
     val payload = message.wire()
     fun step(command: String, vararg success: Int): Delivery? {
+        if (!message.allowed()) return Delivery.NOT_SENT
         write(command)
         val code = smtpReply() ?: return Delivery.NOT_SENT
         return when {
@@ -116,6 +118,8 @@ internal fun MailExchange.submit(message: MailSubmission, transmitting: () -> Un
         step("RCPT TO:<$recipient>", 250, 251)?.let { return it }
     }
     step("DATA", 354)?.let { return it }
+    // Permission can be withdrawn while the server is accepting the envelope.
+    if (!message.allowed()) return Delivery.NOT_SENT
     transmitting()
     write(payload)
     return when (smtpReply() ?: return Delivery.UNKNOWN) {

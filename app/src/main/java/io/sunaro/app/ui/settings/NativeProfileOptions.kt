@@ -59,6 +59,8 @@ internal fun NativeProfileOptions(vm: SunaroViewModel, importCard: @Composable (
                 if (selected) SunaroIcon(SunaroIcons.Check, stringResource(R.string.np_active))
             }
         }
+        ProfileEntitySwitch(vm.core.profileBase, io.sunaro.app.core.profile.ProfileSurface.NATIVE_EXTRA,
+            profile.name, profile.id, profile.profileFingerprint())
     }
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
         FilledTonalButton({ adding = true }, enabled = book != null) {

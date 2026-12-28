@@ -289,16 +289,18 @@ internal fun AccountHeader.replyOrigin(body: MailBody?): ReplyOrigin? {
 }
 
 /** The confirmation covers exactly the displayed sender, source message, recipient and draft. */
-internal suspend fun MailAccounts.submitReply(row: AccountHeader, origin: ReplyOrigin, mail: MailDraft): Delivery? {
-    if (mail.body.isBlank() || mail.multiple || mail.attachment != null || mail.to != origin.replyTo ||
+internal suspend fun MailAccounts.submitReply(row: AccountHeader, origin: ReplyOrigin, mail: MailDraft,
+    allowed: () -> Boolean = { true }): Delivery? {
+    if (!allowed() || mail.body.isBlank() || mail.multiple || mail.attachment != null || mail.to != origin.replyTo ||
         !origin.sameMessage(row.replyOrigin(body(row.account, row.header)))) return null
+    if (!allowed()) return null
     val before = draft(row.account) ?: return null
     if (before.completedSend) {
-        if (before.reply?.sameMessage(origin) == true || !startNextLetter(row.account, before, mail, origin)) return null
-    } else if (before.raw != null || editDraft(row.account, before, mail, origin) != MailChange.SAVED) return null
+        if (before.reply?.sameMessage(origin) == true || !startNextLetter(row.account, before, mail, origin, allowed)) return null
+    } else if (before.raw != null || editDraft(row.account, before, mail, origin, allowed = allowed) != MailChange.SAVED) return null
     val saved = draft(row.account) ?: return null
     if (saved.dispatch != null || saved.draft != mail || !origin.sameMessage(saved.reply)) return null
-    return sendConfirmed(row.account, saved)
+    return sendConfirmed(row.account, saved, allowed)
 }
 
 /** A completed send remains immutable until a distinct draft is explicitly saved or confirmed. */
@@ -311,12 +313,13 @@ internal fun DraftSlot.plainLetter(): MailDraft? = draft?.takeIf {
         !it.multiple && it.attachment == null
 }
 
-internal suspend fun MailAccounts.saveLetter(account: MailAccount, expected: DraftSlot, mail: MailDraft): DraftSlot? {
+internal suspend fun MailAccounts.saveLetter(account: MailAccount, expected: DraftSlot, mail: MailDraft,
+    allowed: () -> Boolean = { true }): DraftSlot? {
     if (expected.raw != null && !expected.completedSend && expected.plainLetter() == null) return null
     if (mail.multiple || mail.attachment != null || !mail.validTo || !mail.validSubject ||
         !mail.validBody || mail.body.isBlank()) return null
     if (expected.completedSend) {
-        if (!startNextLetter(account, expected, mail)) return null
-    } else if (editDraft(account, expected, mail) != MailChange.SAVED) return null
+        if (!startNextLetter(account, expected, mail, allowed = allowed)) return null
+    } else if (editDraft(account, expected, mail, allowed = allowed) != MailChange.SAVED) return null
     return draft(account)?.takeIf { it.plainLetter() == mail }
 }

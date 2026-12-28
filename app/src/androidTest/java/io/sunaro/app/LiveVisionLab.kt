@@ -287,7 +287,10 @@ class LiveVisionLab : Instrumentation() {
         } catch (error: Exception) {
             result.putString("errorType", error.javaClass.simpleName)
             if (arguments.getString("nimInteraction") != null) {
-                val frame = error.stackTrace.firstOrNull { it.fileName == "NimInteraction.kt" || it.fileName == "NimConnectorScreens.kt" }
+                val frame = error.stackTrace.firstOrNull {
+                    it.fileName == "NimPlanPauseInteraction.kt" || it.fileName == "NimRoutineTrustInteraction.kt" ||
+                        it.fileName == "NimProfileBaseInteraction.kt"
+                } ?: error.stackTrace.firstOrNull { it.fileName == "NimInteraction.kt" || it.fileName == "NimConnectorScreens.kt" }
                 result.putString("stepFile", frame?.fileName ?: "unknown")
                 result.putInt("stepLine", frame?.lineNumber ?: -1)
             }

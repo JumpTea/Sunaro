@@ -185,6 +185,19 @@ internal fun HomeScreen(
         onPanel(null)
         confirmScope.launch(Dispatchers.IO) { vm.core.conversation.toggleTemporary() }
     }
+    val navigation = LocalNavigation.current
+    val plansEnabled = !temporary && settings.persona == io.sunaro.app.core.brain.HomePersona.DEFAULT
+    var showPlans by remember(session, plansEnabled) { mutableStateOf(false) }
+    val openPlans: (() -> Unit)? = if (!plansEnabled) null else ({ onPanel(null); showPlans = true })
+    if (showPlans && plansEnabled) PlanCollection(vm, session, dismiss = { showPlans = false }) { toNim ->
+        showPlans = false
+        inlineMail = null
+        navigation?.select(MainTab.HOME)
+        if (toNim) onLetters()
+    }
+    val offer = remember(plansEnabled, session, chatLines, busy) {
+        if (plansEnabled && !busy) io.sunaro.app.core.plans.PlanDiscussion.offer(session, chatLines) else null
+    }
     panel?.let { current ->
         HomeTools(current, worldNodes, discovery, onPanel = onPanel,
             connect = { onPanel(null); onOpenWorld() },
@@ -193,10 +206,9 @@ internal fun HomeScreen(
             notebook = { onPanel(null); onNotebook() },
             gallery = { onPanel(null); onGallery() },
             temporary = temporary, toggleTemporary = if (busy) null else toggleTemporary,
-            history = { onPanel(null); showHistory = true },
+            history = { onPanel(null); showHistory = true }, plans = openPlans,
             run = { node, verb -> onPanel(null); vm.triggerWorldNode(node, verb) })
     }
-    val navigation = LocalNavigation.current
     LaunchedEffect(navigation?.tab) {
         if (navigation?.tab == MainTab.TOOLS) inlineMail = null
     }
@@ -210,7 +222,7 @@ internal fun HomeScreen(
                     FeatureList(worldNodes, { onPanel(it.takeUnless { mode -> mode == HomePanel.TOOLS }) },
                         { onBrief(null) }, onMail, onNotebook, onGallery, temporary,
                         if (busy) null else { -> toggleTemporary(); navigation.select(MainTab.HOME) },
-                        { showHistory = true }, grouped = true)
+                        { showHistory = true }, grouped = true, plans = openPlans)
                 }
                 CompactNavigation()
             }
@@ -347,6 +359,7 @@ internal fun HomeScreen(
                         }
                     } else ChatStream(
                         lines = chatLines,
+                        afterReply = if (offer == null) null else ({ PlanPrompt(vm, offer) { showPlans = true } }),
                         onOlder = if (earlier && !busy) vm.core.conversation::loadEarlier else null,
                         onReadingChanged = { readingHistory = it },
                         onFeedback = vm::feedback,

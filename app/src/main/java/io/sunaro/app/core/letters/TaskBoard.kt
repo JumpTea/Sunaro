@@ -98,7 +98,7 @@ internal class TaskBoard(
     fun syncLocked(box: Mailbox) {
         box.tasks.forEach {
             when {
-                box.paused || !approved(it) -> delivery.task(it.id, 0, it.cloud)
+                (box.paused && !it.alarmReminder) || !approved(it) -> delivery.task(it.id, 0, it.cloud)
                 // A mailbox change in another project must not cancel the active worker.
                 it.phase == TaskPhase.RUNNING || it.watch?.checking == true -> Unit
                 else -> schedule(it, replace = false)
@@ -165,7 +165,11 @@ internal class TaskBoard(
     }
 
     /** Update an existing reminder in place for a confirmed reschedule email. Never duplicates. */
-    suspend fun rescheduleMeetingReminder(expected: AgentTaskState, newDue: Long): Boolean =
+    suspend fun rescheduleMeetingReminder(
+        expected: AgentTaskState,
+        newDue: Long,
+        allowed: () -> Boolean = { true }
+    ): Boolean =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 val box = load()
@@ -176,14 +180,17 @@ internal class TaskBoard(
                 val updated = expected.transition(now, TaskPhase.QUEUED, TaskEvent.RESUMED)
                     .copy(scheduled = newDue, due = newDue, latestReportAt = 0L, handled = false, followupDismissed = false)
                 val next = box.replace(updated).withReceipt(updated, now)
-                if (!save(next)) return@withLock false
+                if (!allowed() || !save(next)) return@withLock false
                 schedule(updated, replace = true)
                 true
             }
         }
 
     /** Cancel an existing reminder in place for a confirmed cancellation email. */
-    suspend fun cancelMeetingReminder(expected: AgentTaskState): Boolean =
+    suspend fun cancelMeetingReminder(
+        expected: AgentTaskState,
+        allowed: () -> Boolean = { true }
+    ): Boolean =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 val box = load()
@@ -196,7 +203,7 @@ internal class TaskBoard(
                 val next = box.replace(cancelled).append(
                     listOf(Letter("已取消会议提醒：${expected.goal}", now, taskId = expected.id))
                 )
-                if (!save(next)) return@withLock false
+                if (!allowed() || !save(next)) return@withLock false
                 delivery.task(expected.id, 0L, false)
                 true
             }
@@ -209,11 +216,11 @@ internal class TaskBoard(
     }
 
     /** Each reviewed line is one task. Keep punctuation such as commas inside the line. */
-    suspend fun saveChecklistLines(items: List<String>): Boolean = withContext(Dispatchers.IO) {
+    suspend fun saveChecklistLines(items: List<String>, allowed: () -> Boolean = { true }): Boolean = withContext(Dispatchers.IO) {
         val goal = items.joinToString("\n")
         if (goal.length !in 1..600 || DraftProtocol.pendingItems(goal) != items ||
             io.sunaro.app.core.mail.quickBlocked(goal) != null) return@withContext false
-        createTask(AgentTaskState(goal, TaskKind.CHECKLIST, clock()), null, receipt = true)
+        createTask(AgentTaskState(goal, TaskKind.CHECKLIST, clock()), null, receipt = true, allowed = allowed)
     }
 
     suspend fun saveLocalNote(write: () -> String?): String? = withContext(Dispatchers.IO) {
@@ -243,7 +250,7 @@ internal class TaskBoard(
     }
 
     private suspend fun createTask(task: AgentTaskState, offer: ResearchOffer?, receipt: Boolean,
-        follow: Boolean = false, meeting: PendingMeeting? = null): Boolean = lock.withLock {
+        follow: Boolean = false, meeting: PendingMeeting? = null, allowed: () -> Boolean = { true }): Boolean = lock.withLock {
         restoreLocked()
         if (!recovered) return false
         val box = load()
@@ -278,6 +285,7 @@ internal class TaskBoard(
                 it.goal == task.goal && it.kind == task.kind && (it.runnable && it.scheduled == task.scheduled ||
                     task.kind == TaskKind.CHECKLIST && !it.handled && now - it.latestReportAt in 0..3000)
             })) return false
+        if (!allowed()) return false
         if (!save(if (receipt) saved.withReceipt(next, now) else saved)) return false
         if (next.runnable || next.checklistCheckAt > 0) schedule(next)
         true
@@ -485,7 +493,7 @@ internal class TaskBoard(
     suspend fun recordNote(task: AgentTaskState, replace: Boolean, write: () -> Boolean): Boolean =
         lock.withLock {
             val box = load()
-            if (task !in box.tasks || task.watch?.checking == true || task.output.isBlank() || task.phase == TaskPhase.RUNNING || task.runnable)
+            if (box.paused || task !in box.tasks || task.watch?.checking == true || task.output.isBlank() || task.phase == TaskPhase.RUNNING || task.runnable)
                 return false
             if (!write()) return false
             val event = if (replace) TaskEvent.NOTE_REPLACED else TaskEvent.NOTE_CREATED
@@ -497,8 +505,9 @@ internal class TaskBoard(
     private fun reserve(id: String): AgentTaskState? {
         val box = load()
         val time = clock()
-        val task = box.tasks.find { it.id == id && it.runnable } ?: return null
-        if (box.paused) return null
+        val task = box.tasks.singleOrNull { it.id == id }?.takeIf { it.runnable } ?: return null
+        // A cancelled worker can outlive a local task and find an offline copy under the same ID.
+        if ((box.paused && !task.alarmReminder) || task.offline || task.handled) return null
         if (!approved(task)) {
             save(box.replace(task.revoked()))
             return null
@@ -636,7 +645,7 @@ internal class TaskBoard(
 
     private fun finish(task: AgentTaskState, result: StepResult?, checks: List<SourceCheck> = task.checks) {
         val box = load()
-        if (task !in box.tasks || box.paused) return
+        if (task !in box.tasks || (box.paused && !task.alarmReminder)) return
         val time = clock()
         if (!approved(task)) {
             saveAfterReservation(task, box.replace(task.revoked()))
@@ -673,7 +682,8 @@ internal class TaskBoard(
             updated.append(listOf(Letter(preview, time, taskId = task.id, citedSources = refs))).copy(unread = true)
         } else updated
         if (!saveAfterReservation(task, final)) return
-        if (report && permissions().notify && LetterPolicy.daytime(time) == time) runCatching { delivery.notifyUser() }
+        if (report && permissions().notify && LetterPolicy.daytime(time) == time)
+            runCatching { delivery.notifyUser() }
         if (next.runnable) schedule(next)
     }
 }

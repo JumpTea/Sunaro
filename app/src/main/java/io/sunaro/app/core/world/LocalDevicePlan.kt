@@ -22,16 +22,19 @@ private val multipleDevices = Regex("全屋|全家|全部|所有|一切|整组|(
 private val switchId = Regex("(?:switch|input_boolean|fan)[.][a-z0-9_]+")
 private val sceneId = Regex("scene[.][a-z0-9_]+")
 
+private fun PhysicalNode.screeningText() = "${name.normalizedDeviceName()} ${id.normalizedDeviceName()}"
+
+internal fun PhysicalNode.hasRestrictedName() = restrictedDevice.containsMatchIn(screeningText())
+
 /** Recheck against the latest list when accepting the confirmation. */
 internal fun PhysicalNode.eligibleLocalDevice(nodes: List<PhysicalNode>): Boolean {
     if (kind != NodeKind.SWITCH && kind != NodeKind.SCENE) return false
-    if (state["group"] == "true" || state["state"] in setOf("unavailable", "unknown")) return false
+    if (isDeviceGroup() || isOfflineOrUnavailable()) return false
     if (name.isBlank() || id.isBlank() || name.length > 80 || id.length > 255) return false
-    val identity = "$name $id"
-    if (identity.hasUnsafeTextChars() ||
-        restrictedDevice.containsMatchIn(identity) || multipleDevices.containsMatchIn(identity)) return false
-    if (nodes.singleOrNull { it.adapterId == adapterId && it.id == id } != this ||
-        nodes.singleOrNull { it.name.trim().equals(name.trim(), ignoreCase = true) } != this) return false
+    if (name.hasUnsafeTextChars() || id.hasUnsafeTextChars()) return false
+    val candidate = screeningText()
+    if (restrictedDevice.containsMatchIn(candidate) || multipleDevices.containsMatchIn(candidate)) return false
+    if (nodes.singleOrNull { it.adapterId == adapterId && it.id == id } != this || hasDuplicateNameIn(nodes)) return false
     return when (protocol) {
         WorldProtocol.HOME_ASSISTANT -> adapterId == "ha" && when (kind) {
             NodeKind.SWITCH -> switchId.matches(id) && state["state"] in setOf("on", "off")

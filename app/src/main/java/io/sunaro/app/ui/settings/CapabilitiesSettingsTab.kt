@@ -145,6 +145,13 @@ internal fun ModelSettings(vm: SunaroViewModel) {
 
 @Composable
 internal fun MemorySettings(vm: SunaroViewModel) {
+    val store = vm.core.profileBase
+    val profile by store.state.collectAsStateWithLifecycle()
+    val unreadable by store.unreadable.collectAsStateWithLifecycle()
+    var editing by remember(store) { mutableStateOf(false) }
+    UserProfileBaseSection(profile, unreadable, onOpenEditor = { editing = true })
+    if (editing) ProfileBaseEditor(store) { editing = false }
+
     // 7. Self-evolution rules & Dreaming cross-session memory
     SettingsGroupCard {
         EvolutionSection(vm = vm)

@@ -10,26 +10,28 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo as Node
+import io.sunaro.app.core.letters.MemorySource
+import io.sunaro.app.core.letters.MemoryTaskScope
 import io.sunaro.app.core.mail.MailDraft
 import io.sunaro.app.ui.MainActivity
 import io.sunaro.app.ui.letters.ConnectorChat
 import java.io.File
 
 /** Pixel gestures and accessibility text insertion, restricted to the preview emulator lab. */
-internal class NimInteraction(private val lab: Instrumentation, private val activity: MainActivity,
-    private val chat: ConnectorChat, private val sent: List<MailDraft>, private val calendar: MeetingCalendarLab?) {
-    private val automation = lab.uiAutomation
+internal class NimInteraction(val lab: Instrumentation, val activity: MainActivity,
+    val chat: ConnectorChat, val sent: List<MailDraft>, private val calendar: MeetingCalendarLab?) {
+    val automation = lab.uiAutomation
     private val output = File(activity.cacheDir, "interaction").apply { mkdirs() }
     private val trace = File(output, "steps.txt")
     private fun log(label: String) = trace.appendText("$label calls=${sent.size}\n")
-    private fun shot(label: String) {
+    fun shot(label: String) {
         Thread.sleep(350)
         val bitmap = checkNotNull(automation.takeScreenshot())
         File(output, "$label.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
         log(label)
     }
-    private fun waitFor(label: String, timeoutMs: Long = 8_000, predicate: () -> Boolean) {
+    fun waitFor(label: String, timeoutMs: Long = 8_000, predicate: () -> Boolean) {
         val deadline = SystemClock.uptimeMillis() + timeoutMs
         while (true) {
             if (predicate()) return
@@ -41,16 +43,16 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         yield(this@all)
         for (i in 0 until childCount) getChild(i)?.let { yieldAll(it.all()) }
     }
-    private fun nodes(): Sequence<Node> {
+    fun nodes(): Sequence<Node> {
+        // Refreshing a child does not evict cached Compose parents or offscreen siblings.
+        if (android.os.Build.VERSION.SDK_INT >= 33) automation.clearCache()
         val root = automation.rootInActiveWindow?.takeIf { it.packageName == activity.packageName }
             ?: return emptySequence()
-        runCatching { root.refresh() }
-        return root.all().map { node ->
-            runCatching { node.refresh() }
-            node
-        }.filter { it.isVisibleToUser }
+        // A fresh tree already includes prefetched descendants. Refreshing each one makes
+        // hundreds of extra binder calls and can mix different scroll positions in a snapshot.
+        return root.all().filter { it.isVisibleToUser }
     }
-    private fun find(label: String): Node? {
+    fun find(label: String): Node? {
         val all = nodes().toList()
         if (label == "input") {
             val editable = all.filter { !it.isPassword && (it.isEditable || it.actionList.any { a -> a.id == Node.ACTION_SET_TEXT }) }
@@ -59,7 +61,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         }
         return all.firstOrNull { it.text?.toString() == label || it.contentDescription?.toString() == label }
     }
-    private fun node(label: String): Node {
+    fun node(label: String): Node {
         var match: Node? = null
         waitFor("missing $label") { match = find(label); match != null }
         return checkNotNull(match)
@@ -69,8 +71,8 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         return input.text?.toString().orEmpty().isEmpty() &&
             find(activity.getString(R.string.action_send)) == null && find("语音输入") != null
     }
-    private fun Node.rect() = Rect().also { getBoundsInScreen(it) }
-    private fun gesture(x: Int, from: Int, to: Int, ms: Long = 70) {
+    fun Node.rect() = Rect().also { getBoundsInScreen(it) }
+    fun gesture(x: Int, from: Int, to: Int, ms: Long = 70) {
         val down = SystemClock.uptimeMillis()
         fun inject(type: Int, y: Int) {
             val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), type, x.toFloat(), y.toFloat(), 0)
@@ -89,7 +91,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         inject(MotionEvent.ACTION_UP, to)
         Thread.sleep(350)
     }
-    private fun tap(label: String) {
+    fun tap(label: String) {
         val r = node(label).rect()
         log("tap $label $r")
         gesture(r.centerX(), r.centerY(), r.centerY())
@@ -99,104 +101,139 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         val h = activity.window.decorView.height
         gesture(w / 2, h * 7 / 10, h * 3 / 10, 350)
     }
-    private fun nodesIn(windowId: Int?): Sequence<Node> =
+    fun nodesIn(windowId: Int?): Sequence<Node> =
         nodes().filter { windowId == null || it.windowId == windowId }
-    private fun findIn(label: String, windowId: Int? = null): Node? =
+    fun findIn(label: String, windowId: Int? = null): Node? =
         nodesIn(windowId).firstOrNull { it.text?.toString() == label || it.contentDescription?.toString() == label }
-    private fun scrollView(forward: Boolean, windowId: Int? = null): Boolean {
+    private fun verticalScroller(windowId: Int?, action: Int): Node? {
+        val direction = if (action == Node.ACTION_SCROLL_FORWARD) Node.AccessibilityAction.ACTION_SCROLL_DOWN
+            else Node.AccessibilityAction.ACTION_SCROLL_UP
+        val candidates = nodesIn(windowId).filter { node ->
+            val actions = node.actionList
+            val vertical = direction in actions || (actions.any { it.id == action } &&
+                Node.AccessibilityAction.ACTION_SCROLL_LEFT !in actions && Node.AccessibilityAction.ACTION_SCROLL_RIGHT !in actions)
+            vertical && node.rect().height() > 100
+        }.toList()
+        // Compose ModalBottomSheet can expose scroll actions on an outer sheet container that is
+        // taller than the inner Column(verticalScroll). Prefer the inner isScrollable container.
+        return candidates.filter { it.isScrollable }.minByOrNull { it.rect().height() }
+            ?: candidates.minByOrNull { it.rect().height() }
+    }
+
+    fun scrollView(forward: Boolean, windowId: Int? = null): Boolean {
         val action = if (forward) Node.ACTION_SCROLL_FORWARD else Node.ACTION_SCROLL_BACKWARD
-        val scrollable = nodesIn(windowId)
-            .filter { it.isScrollable && it.actionList.any { a -> a.id == action } }
-            .maxByOrNull { it.rect().height() }
-            ?: return false
-        val ok = scrollable.performAction(action)
-        if (ok) Thread.sleep(300)
-        return ok
-    }
-    private fun visibleText(windowId: Int? = null): String =
-        nodesIn(windowId).mapNotNull { it.text?.toString() }.joinToString("\n")
-    private fun waitForWindow(label: String, anchor: String): Int {
-        var winId: Int? = null
-        waitFor(label) {
-            val hit = nodes().firstOrNull {
-                it.text?.toString()?.contains(anchor) == true ||
-                    it.contentDescription?.toString()?.contains(anchor) == true
+        // After a sheet changes size the accessibility tree can briefly lack scroll actions.
+        val scrollable = verticalScroller(windowId, action) ?: run {
+            lab.waitForIdleSync()
+            automation.waitForIdle(250, 2_000)
+            verticalScroller(windowId, action) ?: return false
+        }
+        val beforeText = visibleText(windowId)
+        val beforeFirst = nodesIn(windowId).firstOrNull { !it.text.isNullOrBlank() }?.rect()?.top
+        val beforeLast = nodesIn(windowId).lastOrNull { !it.text.isNullOrBlank() }?.rect()?.bottom
+        val directional = if (forward) Node.AccessibilityAction.ACTION_SCROLL_DOWN else Node.AccessibilityAction.ACTION_SCROLL_UP
+        var moved = false
+        if (windowId != null && forward) {
+            val dm = activity.resources.displayMetrics
+            val bounds = scrollable.rect()
+            val left = bounds.left.coerceAtLeast(16)
+            val right = bounds.right.coerceAtMost(dm.widthPixels - 16)
+            val safeTop = bounds.top.coerceAtLeast(16)
+            val safeBottom = bounds.bottom.coerceAtMost(dm.heightPixels - 16)
+            val h = safeBottom - safeTop
+            if (right > left && h > 120) {
+                val x = (left + right) / 2
+                val top = safeTop + h / 10
+                val bottom = safeBottom - h / 10
+                moved = runCatching { gesture(x, bottom, top, 140); true }.getOrDefault(false)
             }
-            winId = hit?.windowId
-            winId != null
+            if (!moved) {
+                moved = scrollable.performAction(directional.id) || scrollable.performAction(action)
+            }
+        } else {
+            moved = scrollable.performAction(directional.id) || scrollable.performAction(action)
         }
-        return checkNotNull(winId)
+        if (!moved) return false
+        automation.waitForIdle(150, 1_200)
+        val afterText = visibleText(windowId)
+        val afterFirst = nodesIn(windowId).firstOrNull { !it.text.isNullOrBlank() }?.rect()?.top
+        val afterLast = nodesIn(windowId).lastOrNull { !it.text.isNullOrBlank() }?.rect()?.bottom
+        return afterText != beforeText || afterFirst != beforeFirst || afterLast != beforeLast
     }
-    private fun scrollToIn(label: String, windowId: Int? = null, maxScrolls: Int = 10): Node? {
-        findIn(label, windowId)?.let { return it }
-        var scrolls = 0
-        var attempts = 0
-        while (scrolls < maxScrolls && attempts < maxScrolls + 4) {
-            attempts++
-            if (scrollView(forward = true, windowId = windowId)) scrolls++ else break
-            findIn(label, windowId)?.let { return it }
+    fun visibleText(windowId: Int? = null): String =
+        nodesIn(windowId).mapNotNull { it.text?.toString() }.joinToString("\n")
+    fun waitForWindow(label: String, anchor: String): Int = waitForWindow(label) {
+        it.text?.toString()?.contains(anchor) == true || it.contentDescription?.toString()?.contains(anchor) == true
+    }
+    // A sheet's fixed heading distinguishes it from a like-named button in the previous window.
+    fun waitForSheet(title: String): Int = waitForWindow("missing sheet $title") {
+        it.text?.toString() == title && androidx.core.view.accessibility.AccessibilityNodeInfoCompat.wrap(it).isHeading
+    }
+    private fun waitForWindow(label: String, matches: (Node) -> Boolean): Int {
+        var windowId: Int? = null
+        waitFor(label) {
+            windowId = nodes().firstOrNull(matches)?.windowId
+            windowId != null
         }
-        scrolls = 0
-        attempts = 0
-        while (scrolls < maxScrolls && attempts < maxScrolls + 4) {
-            attempts++
-            if (scrollView(forward = false, windowId = windowId)) scrolls++ else break
-            findIn(label, windowId)?.let { return it }
+        automation.waitForIdle(250, 4_000)
+        return checkNotNull(windowId)
+    }
+    fun scrollToIn(label: String, windowId: Int? = null, maxScrolls: Int = 10): Node? {
+        findIn(label, windowId)?.let { return it }
+        // A full backward page can split a multi-line control. Make one last pass with
+        // overlapping forward viewports from the top of a sheet.
+        for (forward in if (windowId != null) listOf(true, false, true) else listOf(true, false)) {
+            for (step in 0 until maxScrolls) {
+                if (!scrollView(forward, windowId)) break
+                findIn(label, windowId)?.let { return it }
+            }
         }
         return findIn(label, windowId)
     }
-    private fun tapIn(label: String, windowId: Int? = null) {
-        val target = checkNotNull(scrollToIn(label, windowId)) { "missing $label" }
+    fun tapIn(label: String, windowId: Int? = null, maxScrolls: Int = 10) {
+        automation.waitForIdle(250, 3_000)
+        val target = checkNotNull(scrollToIn(label, windowId, maxScrolls)) { "missing $label" }
+        val controls = generateSequence(target) { it.parent }.takeWhile { it.windowId == target.windowId }
+            .filter { it.isClickable && it.isVisibleToUser }.toList()
+        val control = controls.firstOrNull { it.isCheckable } ?: controls.firstOrNull()
         val r = target.rect()
         log("tap $label $r")
-        gesture(r.centerX(), r.centerY(), r.centerY())
+        if (control != null) {
+            check(control.isEnabled) { "cannot click $label" }
+            val clicked = control.performAction(Node.ACTION_CLICK)
+            if (!clicked) {
+                val bounds = control.rect()
+                gesture(bounds.centerX(), bounds.centerY(), bounds.centerY())
+            }
+            automation.waitForIdle(250, 2_500)
+        } else {
+            gesture(r.centerX(), r.centerY(), r.centerY())
+            automation.waitForIdle(250, 2_500)
+        }
     }
-    private fun waitForWithScroll(
+    fun waitForWithScroll(
         label: String,
         maxScrolls: Int,
         forward: Boolean = true,
         collect: Boolean = false,
-        anchor: String? = null,
         windowId: Int? = null,
         predicate: (String) -> Boolean
     ) {
-        val seen = StringBuilder()
-        var pinnedWindow = windowId
-        var anchored = anchor == null
+        val seen = linkedSetOf<String>()
         fun checkText(): Boolean {
-            if (!anchored) {
-                val hit = nodesIn(pinnedWindow).firstOrNull {
-                    it.text?.toString()?.contains(anchor!!) == true ||
-                        it.contentDescription?.toString()?.contains(anchor!!) == true
-                } ?: return false
-                pinnedWindow = hit.windowId
-                anchored = true
-            }
-            val current = visibleText(pinnedWindow)
-            val text = if (collect) {
-                if (seen.isNotEmpty()) seen.append('\n')
-                seen.append(current)
-                seen.toString()
-            } else {
-                current
-            }
-            return predicate(text)
+            val current = visibleText(windowId)
+            if (!collect) return predicate(current)
+            seen += current
+            return predicate(seen.joinToString("\n"))
         }
         var scrolls = 0
-        var attempts = 0
-        while (attempts < maxScrolls + 4) {
+        repeat(maxScrolls + 4) {
             if (checkText()) return
-            if (scrolls >= maxScrolls) break
-            attempts++
-            if (anchored && scrollView(forward, pinnedWindow)) {
-                scrolls++
-            } else {
-                Thread.sleep(150)
-            }
+            if (scrolls < maxScrolls && scrollView(forward, windowId)) scrolls++ else Thread.sleep(150)
         }
         waitFor(label) { checkText() }
     }
-    private fun type(text: String) {
+    fun type(text: String) {
         tap("input")
         automation.waitForIdle(250, 5000)
         check(node("input").performAction(Node.ACTION_SET_TEXT, Bundle().apply {
@@ -205,17 +242,23 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
         waitFor("input text") { find("input")?.text?.toString() == text }
         automation.waitForIdle(250, 5000)
     }
-    private fun sendInput(text: String) {
+    fun sendInput(text: String) {
         type(text)
         val label = activity.getString(R.string.action_send)
         // Synchronize with the final IME inset. Never retry a send gesture.
-        automation.waitForIdle(300, 5000)
+        automation.waitForIdle(350, 5000)
         waitFor("send ready") {
             find(label)?.isEnabled == true && find("input")?.text?.toString() == text
         }
-        tap(label)
+        val sendNode = node(label)
+        val r = sendNode.rect()
+        log("tap $label $r")
+        if (!sendNode.performAction(Node.ACTION_CLICK)) {
+            gesture(r.centerX(), r.centerY(), r.centerY())
+        }
+        automation.waitForIdle(250, 4000)
     }
-    private fun say(text: String) {
+    fun say(text: String) {
         sendInput(text)
         waitFor("input consumed") { editorEmpty() }
         waitFor("busy") { !chat.busy }
@@ -400,7 +443,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
             }
         }
         tap("处理待办")
-        val agendaWindow = waitForWindow("agenda sheet open", activity.getString(R.string.nim_agenda))
+        val agendaWindow = waitForSheet(activity.getString(R.string.nim_agenda))
         waitForWithScroll("agenda checkbox", maxScrolls = 6, forward = true, windowId = agendaWindow) { all ->
             all.contains("核对文案，保留原链接")
         }
@@ -893,8 +936,19 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
             when (mode) {
                 "initiative" -> initiative()
                 "meetingChange" -> meetingChange()
+                "planCards" -> planCards()
+                "pauseReview" -> pauseReview()
                 "chainSlot" -> chainSlot()
                 "agendaNote" -> agendaNote()
+                "morningBrief" -> morningBrief()
+                "routineTrust" -> {
+                    routineTrust()
+                    check(sent.isEmpty())
+                }
+                "profileBase" -> {
+                    profileBase()
+                    check(sent.isEmpty())
+                }
                 "homeNote", "capture" -> capture(mode == "homeNote")
                 "meeting" -> meeting()
                 "followups" -> followups()
@@ -1045,31 +1099,15 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     shot("home-failure")
 
                     tap("应用")
-                    val appsWindow = waitForWindow("connector sheet open", "连接状态")
+                    val appsWindow = waitForSheet("应用")
                     waitForWithScroll("connector scopes", maxScrolls = 10, forward = true, collect = true, windowId = appsWindow) { all ->
-                        all.contains("能读：") && all.contains("能写：") &&
+                        all.contains("连接状态") && all.contains("能读：") && all.contains("能写：") &&
                             all.contains("日历") && all.contains("智能家居") && all.contains("部分离线")
                     }
                     shot("connector-scopes")
 
-                    fun findFeishu(): Node? =
-                        nodesIn(appsWindow).firstOrNull { it.text?.toString()?.contains("飞书 / Lark") == true }
-                    repeat(16) {
-                        if (findFeishu() == null) scrollView(forward = true, windowId = appsWindow)
-                    }
-                    if (findFeishu() == null) {
-                        repeat(16) {
-                            if (findFeishu() == null) scrollView(forward = false, windowId = appsWindow)
-                        }
-                    }
-                    var feishu: Node? = null
-                    waitFor("feishu row") {
-                        feishu = findFeishu()
-                        feishu != null
-                    }
-                    val feishuRect = checkNotNull(feishu).rect()
-                    gesture(feishuRect.centerX(), feishuRect.centerY(), feishuRect.centerY())
-                    val oauthWindow = waitForWindow("oauth sheet open", "权限与授权范围")
+                    tapIn("飞书 / Lark", appsWindow, maxScrolls = 16)
+                    val oauthWindow = waitForSheet("飞书 / Lark")
                     waitForWithScroll("oauth scope detail", maxScrolls = 6, forward = true, collect = true, windowId = oauthWindow) { all ->
                         all.contains("权限与授权范围") && all.contains("读取范围") && all.contains("写入范围")
                     }
@@ -1088,104 +1126,96 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     }
                     shot("memory-explain")
 
-                    type("管理记忆")
-                    tap(activity.getString(R.string.action_send))
-                    val memoryWindow = waitForWindow("memory sheet open", activity.getString(R.string.nim_memories))
-                    waitFor("memory boundary") { visibleText(memoryWindow).contains("记忆边界") }
-                    waitForWithScroll("memory panel", maxScrolls = 6, forward = true, collect = true, windowId = memoryWindow) { all ->
-                        all.contains("来源：来自手动添加") && all.contains("用于：邮件与拟稿")
+                    sendInput("管理记忆")
+                    val memoryWindow = waitForSheet(activity.getString(R.string.nim_memories))
+                    val state = (activity.application as io.sunaro.app.core.CoreHost).core.letters.state
+                    val before = state.value.memory
+                    val original = before.saved.single { it.text == "邮件回复先给结论" }
+                    val others = before.saved - original
+                    check(original.resolvedSource() == MemorySource.MANUAL && original.resolvedScope() == MemoryTaskScope.MAIL)
+                    check(others.single().resolvedScope() == MemoryTaskScope.AGENDA)
+                    waitForWithScroll("memory boundary", maxScrolls = 6, windowId = memoryWindow) { it.contains("记忆边界") }
+                    checkNotNull(scrollToIn("来源：来自手动添加 · 用于：邮件与拟稿", memoryWindow)) {
+                        "missing memory source and scope"
                     }
                     shot("memory-panel")
 
-                    fun scrollSheetUp() {
-                        scrollView(forward = false, windowId = memoryWindow)
-                    }
-                    fun scrollSheetDown() {
-                        scrollView(forward = true, windowId = memoryWindow)
-                    }
-                    fun scrollSheetTo(label: String) {
-                        scrollToIn(label, memoryWindow, maxScrolls = 10)
-                    }
-                    fun tapActionBelow(rowText: String, actionLabel: String) {
-                        scrollSheetTo(rowText)
-                        repeat(4) {
-                            val rowNode = nodesIn(memoryWindow).firstOrNull {
-                                it.text?.toString() == rowText
-                            }
-                            if (rowNode != null) {
-                                val container = rowNode.parent
-                                val scopedMatch = if (container != null) {
-                                    container.all()
-                                        .filter { it.isVisibleToUser && it.windowId == memoryWindow }
-                                        .firstOrNull {
-                                            it.text?.toString() == actionLabel ||
-                                                it.contentDescription?.toString() == actionLabel
-                                        }
-                                } else {
-                                    null
-                                }
-                                val btn = scopedMatch ?: run {
-                                    val rowTop = rowNode.rect().top
-                                    val rowBottom = rowNode.rect().bottom
-                                    nodesIn(memoryWindow)
-                                        .filter {
-                                            it.text?.toString() == actionLabel ||
-                                                it.contentDescription?.toString() == actionLabel
-                                        }
-                                        .filter { it.rect().top >= rowTop && it.rect().top <= rowBottom + 420 }
-                                        .minByOrNull { it.rect().top }
-                                }
-                                if (btn != null) {
-                                    val r = btn.rect()
-                                    log("tap $actionLabel for $rowText $r")
-                                    gesture(r.centerX(), r.centerY(), r.centerY())
-                                    return
-                                }
-                            }
-                            if (!scrollView(forward = true, windowId = memoryWindow)) return@repeat
+                    val edit = activity.getString(R.string.nim_memory_edit)
+                    val forget = activity.getString(R.string.nim_memory_forget)
+                    val undo = activity.getString(R.string.nim_memory_undo)
+                    fun memoryRow(scope: MemoryTaskScope): Map<String, Rect> {
+                        // Compose may flatten several cards into one parent. Require a single contiguous
+                        // title, source/scope and button pair in one viewport, in MemoryRow's order.
+                        val labels = listOf(original.text, "来源：来自手动添加 · 用于：${scope.label}", edit, forget)
+                        automation.waitForIdle(200, 4_000)
+                        val title = checkNotNull(scrollToIn(original.text, memoryWindow)) { "missing memory row" }
+                        val viewport = verticalScroller(memoryWindow, Node.ACTION_SCROLL_FORWARD)?.rect()
+                        if (viewport != null && title.rect().top > viewport.centerY()) {
+                            // A page scroll would skip a split card. Move it up within the sheet.
+                            gesture(viewport.centerX(), viewport.bottom - viewport.height() / 5,
+                                viewport.top + viewport.height() / 3, 350)
                         }
-                        error("missing $actionLabel for row $rowText")
+                        val entries = nodesIn(memoryWindow).mapNotNull { node ->
+                            node.text?.toString()?.takeIf(String::isNotBlank)?.let { it to node.rect() }
+                        }.sortedWith(compareBy({ it.second.top }, { it.second.left })).toList()
+                        val row = checkNotNull(entries.windowed(labels.size).singleOrNull { group ->
+                            val editBounds = group[2].second
+                            val forgetBounds = group[3].second
+                            group.map { it.first } == labels && group[1].second.bottom <= editBounds.top &&
+                                editBounds.top < forgetBounds.bottom && forgetBounds.top < editBounds.bottom
+                        }) { "missing or ambiguous memory row actions" }
+                        return row.toMap()
+                    }
+                    fun tapRowAction(scope: MemoryTaskScope, action: String) {
+                        val r = memoryRow(scope).getValue(action)
+                        val target = nodesIn(memoryWindow).firstOrNull { it.text?.toString() == action && it.rect() == r }
+                        val clickable = target?.let { t ->
+                            generateSequence(t) { it.parent }.takeWhile { it.windowId == memoryWindow }.firstOrNull { it.isClickable }
+                        }
+                        log("tap $action $r")
+                        if (clickable == null || !clickable.performAction(Node.ACTION_CLICK)) {
+                            gesture(r.centerX(), r.centerY(), r.centerY())
+                        }
+                        automation.waitForIdle(250, 2_500)
                     }
 
-                    repeat(10) {
-                        if (findIn("撤销全部共享", memoryWindow) == null) scrollSheetDown()
-                    }
                     tapIn("撤销全部共享", memoryWindow)
-                    waitFor("sharing removed") {
-                        findIn("撤销全部共享", memoryWindow) == null && findIn("选择已有记忆", memoryWindow) != null
-                    }
-                    repeat(10) {
-                        if (findIn("撤销上一次记忆改动", memoryWindow) == null) scrollSheetUp()
-                    }
-                    waitFor("memory sharing revoked") {
-                        findIn("撤销上一次记忆改动", memoryWindow) != null
+                    waitFor("sharing removed") { state.value.memory == before.revokeAllSharing() }
+                    checkNotNull(scrollToIn("选择已有记忆", memoryWindow)) { "missing sharing picker" }
+                    check(findIn("撤销全部共享", memoryWindow) == null)
+                    waitFor("missing 撤销上一次记忆改动") {
+                        while (scrollView(false, memoryWindow)) { /* undo button is near top of sheet */ }
+                        findIn(undo, memoryWindow) != null || scrollToIn(undo, memoryWindow) != null
                     }
                     shot("memory-revoked")
 
-                    // Explicitly target the "邮件回复先给结论" row (not the first saved memory).
-                    tapActionBelow("邮件回复先给结论", activity.getString(R.string.nim_memory_edit))
-                    scrollSheetTo("用于哪个任务")
-                    checkNotNull(findIn("用于哪个任务", memoryWindow)) { "missing 用于哪个任务" }
+                    tapRowAction(MemoryTaskScope.MAIL, edit)
+                    automation.waitForIdle(250, 3_000)
+                    waitFor("missing 用于哪个任务") { scrollToIn("用于哪个任务", memoryWindow) != null }
+                    check(scrollToIn(original.text, memoryWindow)?.isEditable == true) { "wrong memory editor" }
                     tapIn("日程与待办", memoryWindow)
                     tapIn(activity.getString(R.string.nim_memory_save), memoryWindow)
-                    waitForWithScroll("memory edited scope", maxScrolls = 8, forward = true, collect = true, windowId = memoryWindow) { all ->
-                        all.contains("邮件回复先给结论") && all.contains("用于：日程与待办")
+                    waitFor("memory edited scope") {
+                        val saved = state.value.memory.saved
+                        val updated = saved.singleOrNull { it.id == original.id } ?: return@waitFor false
+                        updated.text == original.text && updated.resolvedScope() == MemoryTaskScope.AGENDA &&
+                            updated.resolvedSource() == MemorySource.MANUAL && saved - updated == others
                     }
+                    val edited = state.value.memory
+                    memoryRow(MemoryTaskScope.AGENDA)
                     shot("memory-edited")
 
-                    // Forget the exact row and undo restore.
-                    tapActionBelow("邮件回复先给结论", activity.getString(R.string.nim_memory_forget))
+                    tapRowAction(MemoryTaskScope.AGENDA, forget)
                     waitFor("memory row forgotten") {
-                        !visibleText(memoryWindow).contains("邮件回复先给结论")
+                        state.value.memory.saved == others && !visibleText(memoryWindow).contains(original.text)
                     }
-                    repeat(10) {
-                        if (findIn(activity.getString(R.string.nim_memory_undo), memoryWindow) == null) scrollSheetUp()
+                    waitFor("missing 撤销上一次记忆改动") {
+                        while (scrollView(false, memoryWindow)) { /* return to top for undo */ }
+                        findIn(undo, memoryWindow) != null || scrollToIn(undo, memoryWindow) != null
                     }
-                    waitFor("undo visible after forget") { findIn(activity.getString(R.string.nim_memory_undo), memoryWindow) != null }
-                    tapIn(activity.getString(R.string.nim_memory_undo), memoryWindow)
-                    waitForWithScroll("memory restored", maxScrolls = 8, forward = true, collect = true, windowId = memoryWindow) { all ->
-                        all.contains("邮件回复先给结论")
-                    }
+                    tapIn(undo, memoryWindow)
+                    waitFor("memory restored") { state.value.memory == edited }
+                    memoryRow(MemoryTaskScope.AGENDA)
 
                     automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
                     Thread.sleep(500)
@@ -1199,20 +1229,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     check(sent.isEmpty())
                 }
                 "routines" -> {
-                    fun scrollSheetDown() {
-                        scrollView(forward = true)
-                    }
-                    fun scrollSheetTo(label: String) {
-                        repeat(8) {
-                            if (find(label) == null) scrollView(forward = true)
-                        }
-                        if (find(label) == null) {
-                            repeat(8) {
-                                if (find(label) == null) scrollView(forward = false)
-                            }
-                        }
-                    }
-
+                    val state = (activity.application as io.sunaro.app.core.CoreHost).core.letters.state
                     say("保存例行任务：工作日早晨汇总会议和待办，并存笔记")
                     waitFor("routine saved reply") {
                         val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
@@ -1229,11 +1246,13 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     }
                     shot("routine-dryrun-chat")
 
-                    type("管理例行任务")
-                    tap(activity.getString(R.string.action_send))
-                    val routineWindow = waitForWindow("routine sheet open", "将反复确认过的流程")
-                    waitForWithScroll("routine panel", maxScrolls = 6, forward = true, collect = true, windowId = routineWindow) { all ->
-                        all.contains("工作日早晨汇总会议和待办") && all.contains("运行中") &&
+                    sendInput("管理例行任务")
+                    val routineWindow = waitForSheet("例行任务")
+                    val routine = state.value.routines.single()
+                    check(routine.title.contains("工作日早晨汇总会议和待办") && routine.history.size == 1 && !routine.paused)
+                    fun currentRoutine() = state.value.routines.singleOrNull { it.id == routine.id }
+                    waitForWithScroll("routine panel", maxScrolls = 6, collect = true, windowId = routineWindow) { all ->
+                        all.lines().contains(routine.title) && all.lines().contains("运行中") &&
                             all.contains("允许自动执行（只读）") && all.contains("需逐次确认（写入/外部操作）")
                     }
                     checkNotNull(scrollToIn("记录 (1)", routineWindow, maxScrolls = 8)) { "missing 记录 (1)" }
@@ -1242,7 +1261,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     tapIn("试跑", routineWindow)
                     // Poll without scrolling while async persistence updates the visible button count.
                     waitFor("routine history count 2") {
-                        visibleText(routineWindow).contains("记录 (2)")
+                        currentRoutine()?.history?.size == 2 && findIn("记录 (2)", routineWindow) != null
                     }
                     waitForWithScroll("routine dry run in panel", maxScrolls = 6, forward = true, collect = true, windowId = routineWindow) { all ->
                         all.contains("试跑结果")
@@ -1252,25 +1271,26 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                         all.contains("试跑 · 自动只读")
                     }
                     shot("routine-history")
+                    // Collapse history so the card fits comfortably when toggling pause/resume.
+                    waitFor("routine history toggle") {
+                        while (scrollView(false, routineWindow)) { /* return to card buttons */ }
+                        scrollToIn("记录 (2)", routineWindow, maxScrolls = 12) != null
+                    }
+                    tapIn("记录 (2)", routineWindow, maxScrolls = 12)
+                    automation.waitForIdle(200, 2_000)
 
-                    tapIn("暂停", routineWindow)
+                    tapIn("暂停", routineWindow, maxScrolls = 12)
+                    waitFor("routine pause saved") { currentRoutine()?.paused == true }
                     checkNotNull(scrollToIn("恢复", routineWindow, maxScrolls = 8)) { "missing 恢复" }
-                    waitForWithScroll("routine paused", maxScrolls = 6, forward = false, collect = true, windowId = routineWindow) { all ->
-                        all.contains("已暂停")
-                    }
+                    checkNotNull(scrollToIn("已暂停", routineWindow, maxScrolls = 8)) { "routine paused" }
                     tapIn("恢复", routineWindow)
-                    checkNotNull(scrollToIn("暂停", routineWindow, maxScrolls = 8)) { "missing 暂停" }
-                    waitForWithScroll("routine resumed", maxScrolls = 6, forward = false, collect = true, windowId = routineWindow) { all ->
-                        all.contains("运行中")
-                    }
+                    waitFor("routine resume saved") { currentRoutine()?.paused == false }
+                    waitFor("missing 暂停") { scrollToIn("暂停", routineWindow, maxScrolls = 12) != null }
+                    checkNotNull(scrollToIn("运行中", routineWindow, maxScrolls = 12)) { "routine resumed" }
                     shot("routine-resumed")
                     check(sent.isEmpty())
                 }
                 "continuity" -> {
-                    fun scrollSheetDown() {
-                        scrollView(forward = true)
-                    }
-
                     say("项目有什么变化？")
                     waitFor("project meaningful changes") {
                         val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
@@ -1301,14 +1321,12 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     }
 
                     tap("应用")
-                    val appsWindow = waitForWindow("connector sheet open", "连接状态")
-                    repeat(16) {
-                        if (findIn("跨设备加密同步", appsWindow) == null) scrollView(forward = true, windowId = appsWindow)
-                    }
-                    tapIn("跨设备加密同步", appsWindow)
-                    val syncWindow = waitForWindow("sync sheet open", "同步设置")
+                    val appsWindow = waitForSheet("应用")
+                    waitForWithScroll("connector status", maxScrolls = 6, windowId = appsWindow) { "连接状态" in it }
+                    tapIn("跨设备加密同步", appsWindow, maxScrolls = 12)
+                    val syncWindow = waitForSheet("跨设备加密同步")
                     waitForWithScroll("sync sheet policy", maxScrolls = 6, forward = true, collect = true, windowId = syncWindow) { all ->
-                        all.contains("跨设备接续策略") && all.contains("核对跨设备进度")
+                        all.contains("同步设置") && all.contains("跨设备接续策略") && all.contains("核对跨设备进度")
                     }
                     shot("sync-sheet")
                     check(sent.isEmpty())
@@ -1317,10 +1335,11 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
                     node("今天有什么要处理？")
                     shot("landing")
                     tap("应用")
-                    node("今日简报")
-                    node("查看今天的邮件")
+                    val appsWindow = waitForSheet("应用")
+                    checkNotNull(scrollToIn("今日简报", appsWindow)) { "missing 今日简报" }
+                    checkNotNull(scrollToIn("查看今天的邮件", appsWindow)) { "missing 查看今天的邮件" }
                     shot("applications")
-                    tap("今日简报")
+                    tapIn("今日简报", appsWindow)
                     node("明天的项目会议")
                     check(chat.rows.size == 3 && chat.time.contains("忙碌时段"))
                     shot("day-brief")
@@ -1638,7 +1657,7 @@ internal class NimInteraction(private val lab: Instrumentation, private val acti
             }
             log("PASS")
         } catch (e: Exception) {
-            log("FAIL " + e.message + " " + e.stackTrace.firstOrNull { it.fileName == "NimInteraction.kt" })
+            log("FAIL " + e.message + " " + e.stackTrace.filter { it.className.startsWith("io.sunaro.app.") }.take(4).joinToString(" ← "))
             shot("failure")
             throw e
         }

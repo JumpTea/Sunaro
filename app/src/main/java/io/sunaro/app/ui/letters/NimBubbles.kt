@@ -296,7 +296,8 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
     val sender = chat.sender ?: chat.selected?.account ?: return
     var expanded by remember(chat.sender, chat.selected) { mutableStateOf(false) }
     var original by remember(chat.selected) { mutableStateOf(false) }
-    var review by remember(draft, chat.replacing) { mutableStateOf<MailDraft?>(null) }
+    val allowed = chat.captureAllowed()
+    var review by remember(draft, chat.replacing, chat.captureAllowed) { mutableStateOf<MailDraft?>(null) }
     val colors = MaterialTheme.colorScheme
     val visuals = LocalSunaroVisuals.current
     val shape = RoundedCornerShape(22.dp)
@@ -309,9 +310,9 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
             value = chat.dateChoice
         }
     }
-    val decision = choice
-    val ready = !chat.busy && !chat.replacing && choice == null && draft.validTo && draft.validSubject && draft.validBody && draft.body.isNotBlank()
-    val editable = !chat.busy && !chat.replacing
+    val decision = choice.takeIf { allowed }
+    val editable = allowed && !chat.busy && !chat.replacing
+    val ready = editable && !chat.manage && choice == null && draft.validTo && draft.validSubject && draft.validBody && draft.body.isNotBlank()
     val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
     val lane = if (windowWidth >= with(androidx.compose.ui.platform.LocalDensity.current) { 360.dp.roundToPx() }) 44.dp else 4.dp
     val briefNote = chat.brief && chat.sender == null
@@ -459,6 +460,7 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
                 ReplySuggestions(chat, label = "快捷改写")
             }
             val hint = when {
+                !allowed && !chat.manage -> "Nim 已暂停，草稿暂存于当前页面。退出或切到后台会清除未保存内容。"
                 chat.message.isNotBlank() -> chat.message
                 chat.pending != null -> "先决定是否查看日历。"
                 choice != null -> "选择日期后再核对发送。"
@@ -479,7 +481,7 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(chat::closeDraft, enabled = !chat.busy) { Text("关闭") }
-                    if (chat.sender != null) TextButton(chat::save, enabled = ready) { Text("保存") }
+                    if (chat.sender != null) TextButton({ chat.save(draft) }, enabled = ready) { Text("保存") }
                 }
                 if (!expanded && chat.canConfirmInChat && ready) {
                     Button({ chat.confirmVisible(draft, sender) }) { Text("按此发送") }
@@ -489,7 +491,7 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
             }
         }
     }
-    if (review === draft && choice == null && !chat.replacing) {
+    if (allowed && review === draft && choice == null && !chat.replacing) {
         val scroll = rememberScrollState()
         val density = androidx.compose.ui.platform.LocalDensity.current
         var through by remember(scroll.viewportSize, scroll.maxValue, density.fontScale) { mutableIntStateOf(0) }

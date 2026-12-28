@@ -38,7 +38,7 @@ internal data class MemoryAudit(
 )
 
 internal object NimMemoryAudit {
-    const val BOUNDARY_NOTE = "记忆边界：仅用于 Nim，不会共享给独立新增 AI、大肥鱼或导入的角色卡。"
+    const val BOUNDARY_NOTE = "记忆边界：普通主页仅可按授权使用已确认的通用偏好，不会共享给独立新增 AI、大肥鱼或导入的角色卡。"
 
     fun factOriginLabel(fact: LongTermFact): String = when (fact.sourceScope) {
         "USER" -> "来自主页共享 · 个人设定"
@@ -55,12 +55,14 @@ internal object NimMemoryAudit {
         context: String = "",
         profileBase: UserProfileBase = UserProfileBase()
     ): MemoryAudit {
-        val profileView = if (profileBase.enabled && profileBase.hasContent()) {
+        val profileView = if (profileBase.enabled && profileBase.isStructurallyValid() && profileBase.hasContent()) {
+            val activeForNim = grant.enabled && grant.cloudSince > 0 && grant.destination.isNotBlank() &&
+                profileBase.renderFor(ProfileSurface.NIM).isNotBlank()
             ProfileBaseAuditView(
                 enabled = true,
-                activeForNim = profileBase.renderFor(ProfileSurface.NIM).isNotBlank(),
-                fields = profileBase.populatedFields(),
-                activeSurfaceLabels = profileBase.activeSurfaceLabels()
+                activeForNim = activeForNim,
+                fields = if (activeForNim) profileBase.populatedFields() else emptyList(),
+                activeSurfaceLabels = if (activeForNim) profileBase.activeSurfaceLabels() else emptyList()
             )
         } else null
         val eligibleFacts = if (sharingAllowed) facts.filter(PartnerMemory::eligible) else emptyList()
@@ -138,17 +140,18 @@ internal object NimMemoryAudit {
     }
 
     fun formatExplanation(audit: MemoryAudit): String {
-        val basePrefix = audit.profileBase?.takeIf { it.enabled && it.fields.isNotEmpty() }?.let { view ->
+        val basePrefix = audit.profileBase?.takeIf { it.enabled }?.let { view ->
             buildString {
                 append("全局用户画像底座（仅个人基础设定 · 仅由你手动维护，不含对话或任务记忆）")
                 if (!view.activeForNim) {
                     append("\n• 当前未向 Nim 共享")
-                }
-                view.fields.forEach { (label, value) ->
-                    append("\n• $label：$value")
-                }
-                if (view.activeSurfaceLabels.isNotEmpty()) {
-                    append("\n共享范围：${view.activeSurfaceLabels.joinToString("、")}")
+                } else {
+                    view.fields.forEach { (label, value) ->
+                        append("\n• $label：$value")
+                    }
+                    if (view.activeSurfaceLabels.isNotEmpty()) {
+                        append("\n共享范围：${view.activeSurfaceLabels.joinToString("、")}")
+                    }
                 }
                 append("\n\nNim 专属隔离记忆\n")
             }

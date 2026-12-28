@@ -22,77 +22,14 @@ class LetterWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             inputData.getBoolean("mail-part", false) -> {
                 if (!letters.deliverNext() && runAttemptCount == 0) return Result.retry()
             }
-            routineId != null && routineId.isNotBlank() -> runRoutineBackground(letters, routineId)
+            // The scheduler verifies the exact request id. A skipped or claimed slot must not replay.
+            routineId != null -> letters.tools.executeRoutine(routineId, workId = this.id)
             id != null && id.isNotBlank() -> letters.tasks.run(id)
             runAttemptCount == 0 -> letters.deliver()
         }
         return Result.success()
     }
 
-    /**
-     * Background routine execution gate:
-     * - Enforces live tier & cloud-revocation policy before doing anything.
-     * - Re-checks live tier, pause state, and valid unexpired grant before every step.
-     * - Never launches Activity-intent steps (OPEN_CALENDAR_DRAFT) from the background.
-     */
-    private suspend fun runRoutineBackground(letters: LetterBox, routineId: String) {
-        val now = System.currentTimeMillis()
-        if (LetterPolicy.daytime(now) != now) return
-        letters.tools.enforceTrustPolicy()
-        val (boxPaused, routine) = letters.tools.readRoutineSnapshot(routineId)
-        if (boxPaused || routine == null || routine.paused) return
-        val tier = letters.tools.currentRoutineTier()
-        if (tier !in 1..2) return
-        val receipts = mutableListOf<RoutineActionReceipt>()
-        var autoCount = 0
-        var trustedCount = 0
-        var confirmCount = 0
-        for (step in routine.steps) {
-            if (!step.kind.isBackgroundSafe) {
-                confirmCount++
-                receipts += RoutineActionReceipt.safeCreate(
-                    stepKind = step.kind,
-                    autoExecuted = false,
-                    summary = "${step.kind.label}需前台操作，后台已跳过",
-                    rollbackKind = RoutineRollbackKind.EXTERNAL_MANUAL
-                )
-                continue
-            }
-            val allowed = letters.tools.canAutoExecuteStepInBackground(routineId, step.kind)
-            if (!allowed) {
-                confirmCount++
-                continue
-            }
-            if (step.effectiveAutoRun) {
-                autoCount++
-            } else {
-                trustedCount++
-                receipts += RoutineActionReceipt.safeCreate(
-                    stepKind = step.kind,
-                    autoExecuted = false,
-                    summary = "${step.kind.label}已通过后台校验，等待前台执行回执",
-                    rollbackKind = RoutineRollbackKind.EXTERNAL_MANUAL
-                )
-            }
-        }
-        val summary = "后台校验：自动只读 $autoCount 步" +
-            (if (trustedCount > 0) " · 信任校验 $trustedCount 步" else "") +
-            " · 需确认/前台 $confirmCount 步"
-        letters.tools.recordRoutineRun(
-            routineId,
-            RoutineRunRecord(
-                at = now,
-                mode = RoutineRunMode.EXECUTE,
-                summary = summary,
-                autoSteps = autoCount,
-                confirmationSteps = confirmCount,
-                pausedBlocked = false,
-                tierAtRun = tier,
-                trustedAutoSteps = trustedCount,
-                receipts = receipts
-            )
-        )
-    }
 }
 
 internal interface MailDelivery {

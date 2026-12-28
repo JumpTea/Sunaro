@@ -88,6 +88,8 @@ internal class MailAccounts(private val vault: MailVault, private val provider: 
 
     private var unavailable = 0
     val meetings = MailMeetings()
+    // Called under the account lock. The receiver must never call back into the vault.
+    internal var onInboxRevoked: (String) -> Unit = {}
     private val notices = MutableStateFlow<Set<String>>(emptySet())
     val mailNotices = notices.asStateFlow()
 
@@ -234,6 +236,9 @@ internal class MailAccounts(private val vault: MailVault, private val provider: 
     private fun save(id: String, entry: MailCredential?, revoke: Boolean = true): MailChange {
         if (!vault.write(id, entry)) return MailChange.STORAGE
         if (revoke) meetings.revoke(id)
+        val previous = records()[id]?.account
+        if (previous != null && (entry == null || entry.account.paused || entry.account.incoming != MailCheck.OK ||
+                entry.account.version != previous.version || entry.account.address != previous.address)) onInboxRevoked(id)
         if (entry == null) records().remove(id) else records()[id] = entry
         publishNotices()
         return MailChange.SAVED
@@ -258,7 +263,7 @@ internal class MailAccounts(private val vault: MailVault, private val provider: 
     }
 
     internal suspend fun startNextLetter(account: MailAccount, expected: DraftSlot, mail: MailDraft,
-        origin: ReplyOrigin? = null): Boolean = withContext(Dispatchers.IO) {
+        origin: ReplyOrigin? = null, allowed: () -> Boolean = { true }): Boolean = withContext(Dispatchers.IO) {
         lock.withLock {
             val entry = records()[account.id] ?: return@withLock false
             if (entry.account != account || account.paused || account.outgoing != MailCheck.OK ||
@@ -268,12 +273,15 @@ internal class MailAccounts(private val vault: MailVault, private val provider: 
                 origin != null && (!origin.current(account, mail.to) || expected.reply?.sameMessage(origin) == true))
                 return@withLock false
             val next = DraftSlot.encode(mail, reply = origin)
+            ensureActive()
+            if (!allowed()) return@withLock false
             save(account.id, entry.copy(draft = next), revoke = false) == MailChange.SAVED
         }
     }
 
     suspend fun editDraft(account: MailAccount, expected: DraftSlot, draft: MailDraft?,
-        reply: ReplyOrigin? = expected.reply, forward: ForwardOrigin? = expected.forward): MailChange =
+        reply: ReplyOrigin? = expected.reply, forward: ForwardOrigin? = expected.forward,
+        allowed: () -> Boolean = { true }): MailChange =
         withContext(Dispatchers.IO) {
             lock.withLock {
                 val entry = records()[account.id] ?: return@withLock MailChange.STALE
@@ -289,6 +297,8 @@ internal class MailAccounts(private val vault: MailVault, private val provider: 
                         reply != null && (draft.multiple || !reply.current(account, draft.to)))) return@withLock MailChange.STALE
                 if (draft?.attachment != null && (reply != null || forward != null)) return@withLock MailChange.FAILED
                 val value = draft?.let { DraftSlot.encode(it, reply = reply, forward = forward) }
+                ensureActive()
+                if (!allowed()) return@withLock MailChange.STALE
                 save(account.id, entry.copy(draft = value), revoke = false)
             }
         }
@@ -332,7 +342,8 @@ internal class MailAccounts(private val vault: MailVault, private val provider: 
     }
 
     /** Persist UNKNOWN first. Even a process death after DATA cannot make the old review reusable. */
-    suspend fun sendConfirmed(account: MailAccount, expected: DraftSlot): Delivery? = withContext(Dispatchers.IO) {
+    suspend fun sendConfirmed(account: MailAccount, expected: DraftSlot,
+        allowed: () -> Boolean = { true }): Delivery? = withContext(Dispatchers.IO) {
         val job = currentCoroutineContext().job
         val mail = expected.draft ?: return@withContext null
         if (MailService.resolve(account.address) == null) return@withContext null
@@ -344,8 +355,10 @@ internal class MailAccounts(private val vault: MailVault, private val provider: 
                 pending.containsKey(account.address) || !expected.canSubmit || entry.draft != expected.raw)
                 return@withContext null
             // Construct before reserving so a validation failure cannot strand a pending job.
-            val submission = MailSubmission(account.address, mail, record, expected.reply)
+            val submission = MailSubmission(account.address, mail, record, expected.reply, allowed = allowed)
             val reserved = entry.copy(draft = DraftSlot.encode(mail, record, expected.reply, expected.forward))
+            ensureActive()
+            if (!allowed()) return@withContext null
             if (save(account.id, reserved, revoke = false) != MailChange.SAVED) return@withContext null
             pending[account.address] = job
             reserved to submission
@@ -353,7 +366,7 @@ internal class MailAccounts(private val vault: MailVault, private val provider: 
         try {
             ensureActive()
             val result = try {
-                provider.send(pair.second, pair.first.code)
+                if (allowed()) provider.send(pair.second, pair.first.code) else Delivery.NOT_SENT
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -412,6 +425,9 @@ internal class MailAccounts(private val vault: MailVault, private val provider: 
         if (!InboxCursor(header.key, listOf(header.uid)).belongsTo(account)) return null
         return read(account) { provider.body(account, it, header) }
     }
+
+    suspend fun arrivals(account: MailAccount, since: Long, validity: Long, after: Long): MailArrivals? =
+        read(account) { provider.arrivals(account, it, since, validity, after) }
 
     suspend fun search(account: MailAccount, query: InboxSearch): InboxPage? =
         read(account) { provider.search(account, it, query) }

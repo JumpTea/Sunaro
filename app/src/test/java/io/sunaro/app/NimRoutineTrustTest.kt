@@ -8,6 +8,7 @@ import io.sunaro.app.core.letters.NimRoutine
 import io.sunaro.app.core.letters.NimRoutines
 import io.sunaro.app.core.letters.NimTools
 import io.sunaro.app.core.letters.RoutineActionReceipt
+import io.sunaro.app.core.letters.RoutineAuthority
 import io.sunaro.app.core.letters.RoutineRollbackKind
 import io.sunaro.app.core.letters.RoutineRollbackState
 import io.sunaro.app.core.letters.RoutineRunMode
@@ -22,6 +23,7 @@ import io.sunaro.app.core.letters.effectiveRoutineTier
 import io.sunaro.app.core.letters.routineTierLabel
 import io.sunaro.app.core.notebook.NoteRepository
 import io.sunaro.app.core.store.CoreJson
+import io.sunaro.app.core.store.HistoryCipher
 import io.sunaro.app.core.store.JsonStore
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -34,21 +36,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.time.LocalDateTime
+import java.time.ZoneId
+import javax.crypto.KeyGenerator
 
 class NimRoutineTrustTest {
 
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private class TestEnv(
-        var box: Mailbox = Mailbox(),
-        var now: Long = 1_800_000_000_000L,
-        var access: LetterAccess = LetterAccess(
-            destination = "deepseek-account",
-            cloudSince = 1_799_000_000_000L,
-            initiativeLevel = 2
-        )
-    ) {
+    private inner class TestEnv {
+        var box = Mailbox()
+        var now = LocalDateTime.of(2026, 12, 14, 10, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        var access = LetterAccess(initiativeLevel = 2).allowModel("deepseek-account", now)
+        private val key = KeyGenerator.getInstance("AES").generateKey()
+        private val store = JsonStore(tempFolder.newFolder(), HistoryCipher { key })
+        val notes = NoteRepository(store)
+        val local = setOf(RoutineStepKind.CREATE_NOTE_DRAFT)
         private val delivery = object : MailDelivery {
             override fun schedule(time: Long) = Unit
             override fun dismiss() = Unit
@@ -61,8 +65,19 @@ class NimRoutineTrustTest {
             delivery = delivery,
             notify = { false },
             clock = { now },
-            access = { access }
+            access = { access },
+            authority = RoutineAuthority(store) { now },
+            notes = notes
         )
+
+        suspend fun approve(id: String): RoutineTrustGrant {
+            val first = checkNotNull(tools.beginRoutineTrust(id, local, disclaimerAccepted = true))
+            now += 1_000L
+            assertTrue(tools.grantRoutineTrust(id, local, first.firstConfirmedAt, true, first.grantEpoch))
+            val routine = box.routines.single { it.id == id }
+            assertTrue(tools.isRoutineTrustCurrent(routine))
+            return checkNotNull(routine.trustGrant).also { assertEquals(first.expiresAt, it.expiresAt) }
+        }
     }
 
     private fun multiWriteRoutine(now: Long, id: String = "routine-multi"): NimRoutine = NimRoutine(
@@ -111,13 +126,20 @@ class NimRoutineTrustTest {
         assertEquals(1, t1.autoPreviewLines.size)
         assertEquals(3, t1.confirmStepLabels.size)
 
-        // effectiveAutoRunFor rejects paused box, paused routine, and invalid tier > 2 even for read-only steps.
+        // Cloud revocation leaves the read policy intact. Dispatch separately checks source consent.
         val readStep = RoutineStep(RoutineStepKind.READ_CALENDAR)
         assertTrue(r.effectiveAutoRunFor(readStep, now, tier = 1, boxPaused = false))
         assertFalse(r.effectiveAutoRunFor(readStep, now, tier = 1, boxPaused = true))
         assertFalse(r.copy(paused = true).effectiveAutoRunFor(readStep, now, tier = 1, boxPaused = false))
+        assertTrue(r.effectiveAutoRunFor(readStep, now, tier = 1, boxPaused = false, cloudRevoked = true))
+        assertFalse(r.effectiveAutoRunFor(readStep, now, tier = 1, boxPaused = true, cloudRevoked = true))
         assertFalse(r.effectiveAutoRunFor(readStep, now, tier = 99, boxPaused = false))
         assertFalse(r.effectiveAutoRunFor(readStep, now, tier = 0, boxPaused = false))
+
+        // Invalid upper tier dryRun classifies all steps as manual.
+        val t99 = NimRoutines.dryRun(r, Mailbox(), now, tier = 99)
+        assertTrue(t99.autoPreviewLines.isEmpty())
+        assertEquals(4, t99.confirmStepLabels.size)
     }
 
     @Test
@@ -181,7 +203,7 @@ class NimRoutineTrustTest {
     }
 
     @Test
-    fun sevenDayBoundaryNarrowVsExpandAndSaveStripsTrust() = runBlocking {
+    fun sevenDayBoundaryReconfirmationCannotExtendOrExpandTrustAndSaveStripsTrust() = runBlocking {
         val env = TestEnv()
         val r = multiWriteRoutine(env.now)
 
@@ -214,19 +236,15 @@ class NimRoutineTrustTest {
         assertEquals(2, env.box.routines.map { it.id }.toSet().size)
         assertNotEquals(saved.id, env.box.routines.first { it.title == "第二个规则" }.id)
 
-        // Grant trust for 2 write steps.
+        // A public record or a guessed second click cannot authorize any write.
+        assertFalse(env.tools.grantRoutineTrust(saved.id, env.local, env.now, true, 1L))
+        assertNull(env.tools.beginRoutineTrust(saved.id, env.local + RoutineStepKind.CONTROL_HOME_DEVICE, true))
+        assertNull(env.tools.beginRoutineTrust(saved.id, env.local + RoutineStepKind.OPEN_CALENDAR_DRAFT, true))
+        assertNull(env.tools.beginRoutineTrust(saved.id, env.local, false))
         val firstAt = env.now
-        env.now += 5_000L
-        val grantOk = env.tools.grantRoutineTrust(
-            routineId = saved.id,
-            selectedStepKinds = setOf(RoutineStepKind.CREATE_NOTE_DRAFT, RoutineStepKind.CONTROL_HOME_DEVICE),
-            firstConfirmedAt = firstAt,
-            disclaimerAccepted = true,
-            grantEpoch = 1L
-        )
-        assertTrue(grantOk)
-        val granted = env.box.routines.first { it.id == saved.id }.trustGrant!!
+        val granted = env.approve(saved.id)
         assertEquals(1, granted.reviewCount)
+        assertEquals(firstAt + RoutineTrustGrant.DEFAULT_TTL_MS, granted.expiresAt)
 
         // Exact 7-day boundary: expiresAt - 1 is ACTIVE, expiresAt is EXPIRED_REVIEW_DUE.
         val grantedRoutine = env.box.routines.first { it.id == saved.id }
@@ -235,41 +253,30 @@ class NimRoutineTrustTest {
         assertEquals(7, NimRoutines.remainingDays(granted, granted.grantedAt))
         assertEquals(0, NimRoutines.remainingDays(granted, granted.expiresAt))
 
-        // Dry run at Tier 2 reflects active trust.
-        val dryRunT2 = NimRoutines.dryRun(grantedRoutine, env.box, granted.grantedAt, tier = 2)
-        assertEquals(2, dryRunT2.trustedAutoCount)
-        assertEquals(3, dryRunT2.autoPreviewLines.size)
-        assertEquals(1, dryRunT2.confirmStepLabels.size)
+        // A preview needs a verified grant, and external actions always remain manual.
+        assertEquals(0, NimRoutines.dryRun(grantedRoutine, env.box, env.now, tier = 2).trustedAutoCount)
+        val dryRun = NimRoutines.dryRun(grantedRoutine, env.box, env.now, tier = 2,
+            trustCurrent = env.tools.isRoutineTrustCurrent(grantedRoutine))
+        assertEquals(1, dryRun.trustedAutoCount)
+        assertEquals(2, dryRun.autoPreviewLines.size)
+        assertEquals(2, dryRun.confirmStepLabels.size)
 
-        // Narrowing keeps original TTL and reviewCount.
-        env.now += 86_400_000L // +1 day
-        val narrowFirst = env.now - 1000L
-        assertTrue(
-            env.tools.grantRoutineTrust(
-                routineId = saved.id,
-                selectedStepKinds = setOf(RoutineStepKind.CREATE_NOTE_DRAFT),
-                firstConfirmedAt = narrowFirst,
-                disclaimerAccepted = true,
-                grantEpoch = 1L
-            )
-        )
-        val narrowed = env.box.routines.first { it.id == saved.id }.trustGrant!!
-        assertEquals(granted.expiresAt, narrowed.expiresAt)
-        assertEquals(granted.reviewCount, narrowed.reviewCount)
-
-        // Expanding grants fresh 7-day TTL and increments reviewCount.
-        assertTrue(
-            env.tools.grantRoutineTrust(
-                routineId = saved.id,
-                selectedStepKinds = setOf(RoutineStepKind.CREATE_NOTE_DRAFT, RoutineStepKind.OPEN_CALENDAR_DRAFT),
-                firstConfirmedAt = env.now - 1000L,
-                disclaimerAccepted = true,
-                grantEpoch = 2L
-            )
-        )
-        val expanded = env.box.routines.first { it.id == saved.id }.trustGrant!!
-        assertEquals(env.now + RoutineTrustGrant.DEFAULT_TTL_MS, expanded.expiresAt)
-        assertEquals(2, expanded.reviewCount)
+        env.now += 86_400_000L
+        val unchanged = env.approve(saved.id)
+        assertEquals(granted.expiresAt, unchanged.expiresAt)
+        assertEquals(granted.reviewCount, unchanged.reviewCount)
+        assertNotEquals(granted.grantEpoch, unchanged.grantEpoch)
+        val stale = checkNotNull(env.tools.beginRoutineTrust(saved.id, env.local, true))
+        val fresh = checkNotNull(env.tools.beginRoutineTrust(saved.id, env.local, true))
+        assertNotEquals(stale.grantEpoch, fresh.grantEpoch)
+        assertFalse(env.tools.grantRoutineTrust(saved.id, env.local, stale.firstConfirmedAt, true, stale.grantEpoch))
+        assertFalse(env.tools.grantRoutineTrust(saved.id, env.local, fresh.firstConfirmedAt, true, fresh.grantEpoch))
+        env.now = unchanged.expiresAt
+        assertFalse(env.tools.canAutoExecuteStepInBackground(saved.id, RoutineStepKind.CREATE_NOTE_DRAFT))
+        val renewalStart = env.now
+        val renewed = env.approve(saved.id)
+        assertEquals(renewalStart + RoutineTrustGrant.DEFAULT_TTL_MS, renewed.expiresAt)
+        assertEquals(2, renewed.reviewCount)
 
         // Background execution allows CREATE_NOTE_DRAFT but blocks OPEN_CALENDAR_DRAFT (Android BAL).
         assertTrue(env.tools.canAutoExecuteStepInBackground(saved.id, RoutineStepKind.CREATE_NOTE_DRAFT))
@@ -283,51 +290,29 @@ class NimRoutineTrustTest {
         assertTrue(env.tools.saveRoutine(r))
         val id = env.box.routines.single().id
 
-        assertTrue(
-            env.tools.grantRoutineTrust(
-                routineId = id,
-                selectedStepKinds = setOf(RoutineStepKind.CREATE_NOTE_DRAFT),
-                firstConfirmedAt = env.now - 2_000L,
-                disclaimerAccepted = true
-            )
-        )
-
-        // Paused box blocks background execution, but revoke still succeeds!
+        env.approve(id)
+        assertTrue(env.tools.canAutoExecuteStepInBackground(id, RoutineStepKind.CREATE_NOTE_DRAFT))
+        // A global pause blocks execution but revocation remains available.
         env.box = env.box.copy(paused = true)
         assertFalse(env.tools.canAutoExecuteStepInBackground(id, RoutineStepKind.CREATE_NOTE_DRAFT))
-        assertFalse(
-            env.tools.grantRoutineTrust(
-                routineId = id,
-                selectedStepKinds = setOf(RoutineStepKind.CONTROL_HOME_DEVICE),
-                firstConfirmedAt = env.now - 1_000L,
-                disclaimerAccepted = true
-            )
-        )
+        assertNull(env.tools.beginRoutineTrust(id, env.local, true))
         assertTrue(env.tools.revokeRoutineTrust(id))
         assertEquals(RoutineTrustStatus.REVOKED, env.box.routines.single().trustStatus(env.now, 2, true))
         // Valid revoked grant survives normalized() for UI badge.
         assertNotNull(env.box.routines.single().normalized().trustGrant)
 
-        // Re-grant when unpaused, then test cloud revocation & tier drop.
         env.box = env.box.copy(paused = false)
-        assertTrue(
-            env.tools.grantRoutineTrust(
-                routineId = id,
-                selectedStepKinds = setOf(RoutineStepKind.CREATE_NOTE_DRAFT),
-                firstConfirmedAt = env.now - 1_000L,
-                disclaimerAccepted = true
-            )
-        )
-        env.access = env.access.offline() // initiativeLevel stays 2, destination cleared!
+        env.approve(id)
+        env.access = env.access.withInitiative(1)
         assertFalse(env.tools.canAutoExecuteStepInBackground(id, RoutineStepKind.CREATE_NOTE_DRAFT))
-        assertFalse(
-            env.tools.grantRoutineTrust(
-                routineId = id,
-                selectedStepKinds = setOf(RoutineStepKind.CONTROL_HOME_DEVICE),
-                firstConfirmedAt = env.now - 1_000L,
-                disclaimerAccepted = true
-            )
-        )
+        assertNull(env.tools.beginRoutineTrust(id, env.local, true))
+        assertEquals(1, env.tools.enforceTrustPolicy())
+        env.access = env.access.withInitiative(2)
+        assertFalse(env.tools.canAutoExecuteStepInBackground(id, RoutineStepKind.CREATE_NOTE_DRAFT))
+        env.approve(id)
+        env.access = env.access.offline()
+        assertFalse(env.tools.canAutoExecuteStepInBackground(id, RoutineStepKind.CREATE_NOTE_DRAFT))
+        assertNull(env.tools.beginRoutineTrust(id, env.local, true))
         assertEquals(1, env.tools.enforceTrustPolicy())
         assertEquals(RoutineTrustStatus.REVOKED, env.box.routines.single().trustStatus(env.now, 2, false, cloudRevoked = true))
         val (snapPaused, snapRoutine) = env.tools.readRoutineSnapshot(id)
@@ -379,21 +364,33 @@ class NimRoutineTrustTest {
                 targetId = "note-$it"
             )
         }
-        assertTrue(env.tools.recordRoutineRun(id, RoutineRunRecord(env.now, RoutineRunMode.EXECUTE, "done", 1, 0, receipts = receipts)))
-        val storedReceipts = env.box.routines.single().history.single().receipts
-        assertEquals(NimRoutines.RECEIPTS_LIMIT, storedReceipts.size)
+        val injected = RoutineRunRecord(env.now, RoutineRunMode.EXECUTE, "done", 1, 0, receipts = receipts)
+        assertFalse(env.tools.recordRoutineRun(id, injected))
+        assertFalse(env.tools.recordRoutineRun(id, injected.copy(mode = RoutineRunMode.DRY_RUN)))
+        assertTrue(env.box.routines.single().history.isEmpty())
+        assertNull(env.tools.beginReceiptUndo(id, env.now, receipts.first().id))
 
-        val firstReceiptId = storedReceipts.first().id
-        assertTrue(env.tools.beginReceiptUndo(id, env.now, firstReceiptId))
+        env.approve(id)
+        assertTrue(env.tools.executeRoutine(id))
+        val run = env.box.routines.single().history.single()
+        assertEquals(env.now, run.at)
+        assertEquals(1, run.trustedAutoSteps)
+        assertTrue(run.receipts.size <= NimRoutines.RECEIPTS_LIMIT)
+        val firstReceiptId = run.receipts.single().id
+        val claimed = env.tools.beginReceiptUndo(id, env.now, firstReceiptId)
+        assertNotNull(claimed)
+        assertEquals(firstReceiptId, claimed?.id)
         // Second CAS claim must fail while UNDOING.
-        assertFalse(env.tools.beginReceiptUndo(id, env.now, firstReceiptId))
+        assertNull(env.tools.beginReceiptUndo(id, env.now, firstReceiptId))
         assertEquals(
             RoutineRollbackState.UNDOING,
             env.box.routines.single().history.single().receipts.first().rollbackState
         )
+        val item = requireNotNull(claimed)
+        assertTrue(env.notes.deleteIfUnmodified(item.targetId, item.expectedContentHash, item.expectedUpdatedAt))
         assertTrue(env.tools.markReceiptUndoResult(id, env.now, firstReceiptId, RoutineRollbackState.UNDONE, env.now + 100L))
         // Repeated attempt must not overwrite terminal UNDONE state or re-claim.
-        assertFalse(env.tools.beginReceiptUndo(id, env.now, firstReceiptId))
+        assertNull(env.tools.beginReceiptUndo(id, env.now, firstReceiptId))
         assertFalse(env.tools.markReceiptUndoResult(id, env.now, firstReceiptId, RoutineRollbackState.FAILED))
         assertEquals(
             RoutineRollbackState.UNDONE,

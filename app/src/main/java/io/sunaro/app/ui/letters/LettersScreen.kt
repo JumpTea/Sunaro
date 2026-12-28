@@ -43,6 +43,7 @@ import io.sunaro.app.R
 import io.sunaro.app.core.letters.*
 import io.sunaro.app.ui.components.ChromeIconButton
 import io.sunaro.app.ui.panels.*
+import io.sunaro.app.ui.settings.ProfileBaseEditor
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.shell.rememberReduceMotion
 import io.sunaro.app.ui.theme.*
@@ -111,6 +112,12 @@ internal fun MailOptions(vm: SunaroViewModel) {
                     }
                 }, stringResource(R.string.mail_target, target.label))
             if (access.destination.isNotBlank() && target.id == access.destination) {
+                PreferenceToggle(SunaroIcons.Chat, "接续普通主页的讨论", access.homeHistorySince > 0, { enabled ->
+                    box.change { old ->
+                        if (old.destination != target.id || old.cloudSince != access.cloudSince || box.target()?.id != target.id) old
+                        else old.copy(homeHistorySince = if (enabled) System.currentTimeMillis() else 0L)
+                    }
+                }, "在本机检索过往与近期普通主页对话。只把相关片段发给 ${target.label}，包括其他模型的回答。临时对话、独立 AI 和角色对话除外。")
                 PreferenceToggle(SunaroIcons.Sparkle, stringResource(R.string.nim_thought), access.reflects, { enabled ->
                     box.change { old ->
                         if (old.destination != target.id || old.cloudSince != access.cloudSince) old
@@ -138,6 +145,7 @@ internal fun MailOptions(vm: SunaroViewModel) {
 
 @Composable
 internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
+    openMorning: Boolean = false, morningOpened: () -> Unit = {},
     initialQuery: String? = null, initialIntent: AgentIntent? = null,
     modelIntent: (suspend (String, String) -> AgentIntent?)? = null, consumed: () -> Unit = {},
     embedded: Boolean = false, onOpenNotebook: () -> Unit = {},
@@ -148,8 +156,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     val context = LocalContext.current
     val service = vm.core.letters
     val box by service.state.collectAsStateWithLifecycle()
+    val revision = box.pauseRevision
+    val ready = revision >= 0L
     SideEffect {
-        connector.captureAllowed = { !service.state.value.paused }
+        connector.bindPause(revision, box.paused) { service.canAct(revision) }
         connector.pendingTasks = { service.state.value.tasks }
         connector.briefSummary = { subjects ->
             DayBriefRanker.formatTasksSummary(
@@ -165,6 +175,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     }
     val busy by service.busy.collectAsStateWithLifecycle()
     val failed by service.problem.collectAsStateWithLifecycle()
+    val unreadable by service.unreadable.collectAsStateWithLifecycle()
+    val profileBase by vm.core.profileBase.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val config = settings.letters
     val account = vm.core.deepSeekChat.signedIn.collectAsStateWithLifecycle().value
@@ -173,12 +185,23 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var options by remember { mutableStateOf(false) }
     var memories by remember { mutableStateOf(false) }
     var showRoutines by remember { mutableStateOf(false) }
+    var showMorning by remember { mutableStateOf(false) }
+    val briefs = service.briefings
+    val morning = briefs?.state?.collectAsStateWithLifecycle()?.value
+    val morningProblem = briefs?.problem?.collectAsStateWithLifecycle()?.value == true
+    LaunchedEffect(openMorning, ready, embedded) {
+        if (!embedded && openMorning && ready) { showMorning = true; morningOpened() }
+    }
+    if (showMorning && briefs != null) MorningPanel(service, briefs, config, vm.core.mailAccounts) { showMorning = false }
     if (showRoutines) RoutinePanel(vm) { showRoutines = false }
-    if (memories) {
+    var editingProfile by remember { mutableStateOf(false) }
+    if (editingProfile) ProfileBaseEditor(vm.core.profileBase) { editingProfile = false }
+    else if (memories) {
         val profile by vm.core.memory.profile.collectAsStateWithLifecycle()
         MemoryPanel(service, box.memory, config, target,
             if (settings.access.shares("MAIN")) profile.facts.filter(PartnerMemory::eligible) else emptyList(),
-            settings.access.shares("MAIN"), { memories = false; options = true }) { memories = false }
+            settings.access.shares("MAIN"), { memories = false; options = true },
+            profileBase = profileBase, onEditProfileBase = { editingProfile = true }) { memories = false }
     }
     var project by remember { mutableStateOf<String?>(null) }
     var seed by remember { mutableStateOf("") }
@@ -194,7 +217,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var confirm by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     val turnScope = rememberCoroutineScope()
-    val live by service.live.collectAsStateWithLifecycle()
+    val streaming by service.live.collectAsStateWithLifecycle()
+    val live = streaming?.takeIf { it.profileGeneration == null || it.profileGeneration == profileBase.generation }
+    val personal by service.personalReplies.collectAsStateWithLifecycle()
     val actions = remember { NimMessageActions() }
     val voices = remember { VoiceMessages() }
     val timeline = if (embedded) remember(box) { box.copy(messages = emptyList(), calls = emptyList()) } else box
@@ -237,12 +262,20 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { voices.stop() }
     var interpreting by remember { mutableStateOf<Job?>(null) }
     var protectedInput by remember { mutableStateOf(false) }
-    var feedback by remember { mutableStateOf<ConnectorChat.Turn?>(null) }
+    var feedback by remember(profileBase.generation, config.destination, config.cloudSince, target, box.paused) {
+        mutableStateOf<ConnectorChat.Turn?>(null)
+    }
     val devices by vm.worldNodes.collectAsStateWithLifecycle()
     val discovery by vm.discovery.collectAsStateWithLifecycle()
-    var homeRequest by remember { mutableStateOf<Pair<String, NimHome>?>(null) }
+    var homeRequest by remember(revision) { mutableStateOf<Pair<String, NimHome>?>(null) }
     var manageHome by rememberSaveable { mutableStateOf(false) }
     var homeWorking by remember { mutableStateOf<Job?>(null) }
+    DisposableEffect(revision) {
+        onDispose {
+            homeWorking?.cancel()
+            interpreting?.cancel()
+        }
+    }
     val reduceMotion = rememberReduceMotion()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         if (connector.active || protectedInput || interpreting != null) draft = ""
@@ -270,9 +303,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var agenda by remember { mutableStateOf(false) }
     if (agenda) NimAgendaSheet(vm) { agenda = false }
     val resources = LocalContext.current.resources
-    var errand by remember(openReminder) {
-        mutableStateOf(if (openReminder) NimErrand(TaskKind.REMINDER) else null)
+    var errand by remember(openReminder, ready) {
+        mutableStateOf(if (openReminder && ready && !box.paused) NimErrand(TaskKind.REMINDER) else null)
     }
+    DisposableEffect(revision) { onDispose { errand = null } }
     var sourceDraft by remember { mutableStateOf<String?>(null) }
     val recipient = ProjectRecipient.from(config, target)
     val connected = recipient != null
@@ -317,7 +351,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var center by remember { mutableStateOf(false) }
     fun handleHome(words: String, command: NimHome) {
         if (homeRequest != null || homeWorking != null || connector.editing) return
-        if (command != NimHome.Manage && service.state.value.paused) {
+        if (command !in listOf(NimHome.Manage, NimHome.ListDevices) && !service.canAct(revision)) {
             feedback = ConnectorChat.Turn(words, "Nim 已暂停，恢复后再操作设备。", System.currentTimeMillis())
             return
         }
@@ -356,12 +390,13 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         fun answer(action: suspend () -> String) {
             if (homeRequest !== pendingHome || homeWorking != null) return
             homeRequest = null
-            if (service.state.value.paused || connector.editing) {
+            if (!service.canAct(revision) || connector.editing) {
                 feedback = ConnectorChat.Turn(words, "已取消，未操作设备。", System.currentTimeMillis())
                 return
             }
             homeWorking = turnScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
+                    if (!service.canAct(revision)) return@launch
                     val result = try { action() }
                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
                         catch (_: Exception) { "操作未完成，请检查设备连接。" }
@@ -410,7 +445,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             NimMemoryCommand.EXPLAIN -> {
                 val facts = vm.core.memory.profile.value.facts
                 val audit = NimMemoryAudit.inspect(
-                    box.memory, config, facts, settings.access.shares("MAIN"), box.currentGuidance()
+                    box.memory, config, facts, settings.access.shares("MAIN"), box.currentGuidance(),
+                    profileBase = if (connected && !box.paused) profileBase else profileBase.copy(
+                        sharePolicy = profileBase.sharePolicy.copy(nim = false))
                 )
                 feedback = ConnectorChat.Turn(words, NimMemoryAudit.formatExplanation(audit), System.currentTimeMillis())
             }
@@ -418,13 +455,13 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 when {
                     box.paused -> feedback = ConnectorChat.Turn(words, "Nim 已暂停，恢复后再修改记忆共享。", System.currentTimeMillis())
                     !box.memory.active(config) -> feedback = ConnectorChat.Turn(words, "当前没有生效的共享记忆。", System.currentTimeMillis())
-                    !box.memory.shareHome && box.memory.links.isEmpty() ->
+                    !box.memory.shareHome && !box.memory.shareWithHome && box.memory.links.isEmpty() ->
                         feedback = ConnectorChat.Turn(words, "当前没有正在共享的主页记忆。", System.currentTimeMillis())
                     else -> turnScope.launch {
                         val ok = service.updateMemory(box.memory, config) { it.revokeAllSharing() }
                         feedback = ConnectorChat.Turn(
                             words,
-                            if (ok) "已撤销全部主页记忆共享，Nim 仅保留自身的本机记忆。"
+                            if (ok) "已撤销全部主页记忆共享。Nim 专属记忆和画像底座的设置保持不变。"
                             else "未能更新记忆共享，请打开「管理记忆」重试。",
                             System.currentTimeMillis()
                         )
@@ -468,16 +505,22 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     )
                 } else {
                     val now = System.currentTimeMillis()
-                    val report = NimRoutines.dryRun(target, box, now)
+                    val tier = effectiveRoutineTier(config)
+                    val report = NimRoutines.dryRun(target, box, now, tier = tier, boxPaused = box.paused,
+                        cloudRevoked = service.tools.isCloudRevoked(),
+                        trustCurrent = service.tools.isRoutineTrustCurrent(target), sources = morning)
                     val record = RoutineRunRecord(
                         at = now,
                         mode = RoutineRunMode.DRY_RUN,
                         summary = report.summaryLine,
-                        autoSteps = target.autoSteps.size,
-                        confirmationSteps = target.confirmSteps.size,
-                        pausedBlocked = target.paused
+                        autoSteps = report.autoPreviewLines.size - report.trustedAutoCount,
+                        confirmationSteps = report.confirmStepLabels.size,
+                        pausedBlocked = target.paused || box.paused,
+                        tierAtRun = tier,
+                        trustedAutoSteps = report.trustedAutoCount
                     )
-                    turnScope.launch { service.tools.recordRoutineRun(target.id, record) }
+                    val revision = box.pauseRevision
+                    if (!box.paused) turnScope.launch { service.tools.recordRoutineRun(target.id, record, revision) }
                     feedback = ConnectorChat.Turn(words, report.formatText(), now)
                 }
             }
@@ -536,8 +579,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             }
         }
     }
-    LaunchedEffect(initialQuery) {
-        if (initialQuery != null) {
+    LaunchedEffect(initialQuery, ready) {
+        if (ready && initialQuery != null) {
             val home = NimHome.parse(initialQuery, vm.worldNodes.value)
             val homeIssue = if (home == null && !connector.editing) {
                 NimHome.issueNotice(initialQuery, vm.worldNodes.value, discovery)
@@ -559,14 +602,15 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 )
             }
             else connector.accept(initialQuery, HomeMailRequest.nim(initialQuery), initialIntent) { action ->
-                action.localResult(box) { NimHome.describeDevices(vm.worldNodes.value) }
+                action.localResult(service.state.value) { NimHome.describeDevices(vm.worldNodes.value) }
             }
             consumed()
         }
     }
     var discover by remember { mutableStateOf(false) }
-    val canStart = draft.isBlank() && !connector.busy && !connector.editing && !busy &&
-        !box.paused && interpreting == null && !listening && homeWorking == null && homeRequest == null
+    val canRead = draft.isBlank() && !connector.busy && !connector.editing && !busy &&
+        interpreting == null && !listening && homeWorking == null && homeRequest == null
+    val canStart = canRead && !box.paused
     fun startApp(text: String) {
         if (text == "管理例行任务") {
             discover = false
@@ -578,7 +622,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             manageHome = true
             return
         }
-        if (!canStart) return
+        if (!canRead || connector.blockedByPause(text, HomeMailRequest.nim(text))) return
         tap()
         discover = false
         focus.clearFocus()
@@ -588,15 +632,20 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(
                 androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
         } else connector.accept(text, HomeMailRequest.nim(text)) { action ->
-            action.localResult(box) { NimHome.describeDevices(vm.worldNodes.value) }
+            action.localResult(service.state.value) { NimHome.describeDevices(vm.worldNodes.value) }
         }
     }
     val worldCfg by vm.worldConfig.collectAsStateWithLifecycle()
-    if (discover) ConnectedApps(connector, canStart, { discover = false }, ::startApp,
-        { draft = it; discover = false }, { discover = false; center = true },
-        { discover = false; options = true }, hub = vm.core.connectorHub, homeDevices = devices.size,
-        homeEnabled = worldCfg.homeAssistant.enabled, homeNodes = devices, homeDiscovery = discovery,
-        onReconcileSync = ::runSyncReconcile)
+    if (discover) {
+        val noteIndex by vm.core.notes.index.collectAsStateWithLifecycle()
+        ConnectedApps(connector, canStart, { discover = false }, ::startApp,
+            { draft = it; discover = false }, { discover = false; center = true },
+            { discover = false; options = true }, hub = vm.core.connectorHub, homeDevices = devices.size,
+            homeEnabled = worldCfg.homeAssistant.enabled, homeNodes = devices, homeDiscovery = discovery,
+            noteCount = noteIndex.notes.size, pendingTaskCount = NimAgenda.pending(box.tasks).size,
+            paused = box.paused, canRead = canRead, onReconcileSync = ::runSyncReconcile,
+            onMorning = if (briefs == null) null else { { discover = false; showMorning = true } })
+    }
     var conversation by remember { mutableStateOf(false) }
     var collapsed by remember { mutableStateOf(false) }
     if (voiceMenu) VoiceMessageSheet({ voiceMenu = false }, {
@@ -810,6 +859,18 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     !connector.active && feedback == null && !conversation && !options && !agenda && !discover &&
                     !manageMail && project == null && activity == null && !voiceMenu && !dictate && pending == null,
                     open = { agenda = true })
+                val replies = personal.filter { reply ->
+                    !embedded && connected && !box.paused && (reply.generation == null || reply.generation == profileBase.generation) &&
+                        reply.grant.sameSources(config) && box.messages.any { it.mine && it.time == reply.at }
+                }.map { reply ->
+                    InlineTurn("personal-${reply.at}", reply.at) { NimBubble(reply.text, false, config.shape) }
+                }
+                val morningCard = morning?.takeIf { !embedded && ready && !unreadable && !morningProblem &&
+                    !box.paused && it.grants.isNotEmpty() &&
+                    effectiveRoutineTier(config) > 0 && (it.checked > 0 || it.needsReview(System.currentTimeMillis()))
+                }?.let { state ->
+                    InlineTurn("morning", state.checked) { MorningCard(state) { showMorning = true } }
+                }
                 val entries = connectorItems(connector, service, calendarHandoff, config.shape, { agenda = true }, {
                     photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(
                         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -819,21 +880,21 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             vm.core.notes.selectNote(id) != null
                         }
                     }, onOpenNotebook)
-                }) + extractedCards + listOfNotNull(meetingReview, followup, feedback?.let { turn ->
+                }) + extractedCards + listOfNotNull(morningCard, meetingReview, followup, feedback?.let { turn ->
                     InlineTurn("feedback", turn.at) {
                         NimBubble(turn.ask, true, config.shape)
                         if (turn.followup) FollowupAnswer(turn, connector, connectorHub.proactive,
                             service, box, config, open = { agenda = true })
                         else NimBubble(turn.answer, false, config.shape)
                     }
-                }) + records + voices.clips.map { clip ->
+                }) + records + replies + voices.clips.map { clip ->
                         InlineTurn("audio-" + clip.at, clip.at) { VoiceMessageRow(voices, clip, !conversation) }
                     } + listOfNotNull(
                         pending?.let { (at, text) -> InlineTurn("pending", at) {
                             NimBubble(text, true, config.shape)
                             NimWaiting(config.shape)
                         } },
-                        live?.takeIf { !embedded && connected && !box.paused && box.messages.lastOrNull()?.let { m ->
+                        live?.takeIf { !embedded && connected && box.messages.lastOrNull()?.let { m ->
                             m.mine && m.time == it.at
                         } == true }?.let { current -> InlineTurn("live-" + current.at, current.at) {
                             if (current.text.isEmpty()) NimWaiting(config.shape)
@@ -846,7 +907,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     EmptyLetters(config.shape, connected, typing, edit = { if (draft.isBlank()) draft = it },
                         brief = if (canStart && !conversation) ({ startApp("今天有什么要处理？") }) else null)
                 } else {
-                    val covered = manageMail || center || conversation || options || confirm || memories || agenda || project != null || activity != null || tools || errand != null
+                    val covered = manageMail || center || conversation || options || confirm || memories || agenda || showMorning || showRoutines || editingProfile || project != null || activity != null || tools || errand != null
                     CompositionLocalProvider(LocalMessageActions provides actions) {
                         LetterStream(timeline, config.shape, if (embedded || covered) null else service::read, { activity = it }, { project = it },
                             { ProjectReply(vm, service, it, config, target, box.paused) },
@@ -885,7 +946,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         }
                     }) { Text("允许 Nim 使用 " + target.label + " 理解对话") }
                 }
-                if (failed) Text(stringResource(R.string.mail_failed),
+                if (unreadable || failed) Text(if (unreadable) "无法读取本机信箱，原件已保留。可在 Nim 设置中清空后重新使用。"
+                    else stringResource(R.string.mail_failed),
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 activeWorkflows.values.firstOrNull {
@@ -931,9 +993,14 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         return@LetterComposer
                     }
                     val local = HomeMailRequest.nim(text)
+                    if (connector.blockedByPause(text, local)) {
+                        connector.ordinaryTurn()
+                        vm.showBanner("Nim 已暂停，输入已保留。")
+                        return@LetterComposer
+                    }
                     val safe = connector.modelInput(text, local)
                     val context = connector.turnContext()
-                    val revision = connector.reply
+                    val draftRevision = connector.reply
                     val stamp = connector.at
                     val memCmd = if (!connector.editing) NimMemoryCommand.parse(text) else null
                     if (memCmd != null) {
@@ -955,7 +1022,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     }
                     val home = NimHome.parse(text, vm.worldNodes.value)
                     if (home != null && !connector.editing) {
-                        if (box.paused && home != NimHome.Manage) respondHere("Nim 已暂停，恢复后再操作设备。")
+                        if (box.paused && home !in listOf(NimHome.Manage, NimHome.ListDevices)) respondHere("Nim 已暂停，恢复后再操作设备。")
                         else {
                             consume()
                             handleHome(text, home)
@@ -1022,7 +1089,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             return
                         }
                         if (intent?.tool != AgentTool.CHAT && connector.accept(text, local, intent) { action ->
-                                action.localResult(box) { vm.worldNodes.value.map { it.name } }
+                                action.localResult(service.state.value) { vm.worldNodes.value.map { it.name } }
                             }) {
                             consume()
                             return
@@ -1043,26 +1110,30 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                                 ?: NimErrand.from(text, System.currentTimeMillis())
                             if (offline != null) quick(offline, true)
                             else respondHere("还没有连接聊天模型。仍可查邮件、写信或查看日历。")
-                        } else if (box.paused) vm.showBanner("Nim 已暂停，输入已保留。")
-                        else if (recipient != null && service.continueChat(text, recipient, capabilities)) {
+                        } else if (recipient != null && service.continueChat(text, recipient, capabilities,
+                                profileGeneration = profileBase.generation)) {
                             reaction = intent?.argument?.takeIf { intent.tool == AgentTool.CHAT && it.isNotBlank() }
                                 ?.let { PendingReaction(text.trim(), it, box.messages.lastOrNull { line -> line.mine }) }
                             consume()
                         }
                         else vm.showBanner("模型忙碌或授权已变化，输入已保留。")
                     }
-                    if (safe == null || recipient == null && modelIntent == null || box.paused) {
+                    if (safe == null || recipient == null && modelIntent == null || !connector.captureAllowed()) {
                         handle(null, "")
                     } else {
                         connector.ordinaryTurn()
+                        val profileAtSend = profileBase.generation
+                        val allowed = connector.captureAllowed
                         val task = turnScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                             try {
                                 val permissions = connector.capabilities()
+                                if (!allowed()) return@launch
                                 val intent = if (modelIntent != null) modelIntent(safe, permissions + context)
                                     else service.interpret(safe, requireNotNull(recipient), permissions + context)
-                                if (text != draft || connector.busy || connector.at != stamp || connector.reply !== revision ||
+                                if (vm.core.profileBase.current.generation != profileAtSend ||
+                                    text != draft || connector.busy || connector.at != stamp || connector.reply !== draftRevision ||
                                     recipient != ProjectRecipient.from(vm.settings.value.letters, service.target()) ||
-                                    service.state.value.paused) return@launch
+                                    !allowed()) return@launch
                                 if (intent == null && (local != null || io.sunaro.app.core.mail.NimRegistry.default.resolve(
                                         io.sunaro.app.core.mail.NimInput(text, local, connector.rows.indexOf(connector.selected),
                                             connector.rows.size, connector.editing)) != null)) handle(null, permissions)
@@ -1143,7 +1214,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 }
                 else if (task != null) quick(task)
                 else connector.accept(words, HomeMailRequest.nim(words), intent) { action ->
-                    action.localResult(box) { NimHome.describeDevices(vm.worldNodes.value) }
+                    action.localResult(service.state.value) { NimHome.describeDevices(vm.worldNodes.value) }
                 }
             }, onEditInText = { text ->
                 draft = text

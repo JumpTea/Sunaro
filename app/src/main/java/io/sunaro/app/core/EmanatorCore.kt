@@ -49,6 +49,9 @@ import io.sunaro.app.core.gallery.MediaStoreRepository
 import io.sunaro.app.core.gallery.MemoryStoryGallerySkill
 import io.sunaro.app.core.gallery.RetouchAdviceGallerySkill
 import io.sunaro.app.core.gallery.SearchGallerySkill
+import io.sunaro.app.core.letters.LetterTarget
+import io.sunaro.app.core.letters.RoutineScheduler
+import io.sunaro.app.core.profile.UserProfileStore
 import io.sunaro.app.core.plugin.SunaroPlugin
 import io.sunaro.app.core.plugin.PluginContext
 import io.sunaro.app.core.plugin.PluginRegistry
@@ -106,8 +109,13 @@ class EmanatorCore(
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + coreExceptionHandler)
     val secrets: SecretStore = SecretStore(appContext)
     internal val aiName = io.sunaro.app.core.brain.AiDisplayName(store)
+    internal val profileBase = UserProfileStore(store)
+    internal val planCards by lazy {
+        io.sunaro.app.core.plans.PlanCards(store, scope, io.sunaro.app.core.plans.PlanPainter(secrets))
+    }
     internal val nativeProfiles by lazy {
-        io.sunaro.app.core.brain.NativeProfiles(store, secrets)
+        io.sunaro.app.core.brain.NativeProfiles(store, secrets, profileBase,
+            conversation.activeSessionId, conversation.persona)
     }
     internal val mailAccounts by lazy {
         io.sunaro.app.core.mail.MailAccounts(io.sunaro.app.core.mail.LocalMailVault(secrets),
@@ -155,11 +163,15 @@ class EmanatorCore(
         account = deepSeekChat,
         useAccountVision = { settings.current().access.accountVision }
     )
+    val notes: NoteRepository = NoteRepository(store, persistScope = scope)
     internal val letters = io.sunaro.app.core.letters.LetterBox(
         io.sunaro.app.core.letters.LetterDelivery(appContext), appContext::getString,
         { appContext.resources.getStringArray(io.sunaro.app.R.array.mail_names) },
-        settings, store, brain, sessions, scope, profile = memory.profile
-    )
+        settings, store, brain, sessions, scope, profile = memory.profile, profileBase = profileBase,
+        notes = notes, scheduler = RoutineScheduler(appContext, store),
+        briefReader = io.sunaro.app.core.letters.AndroidBriefReader(appContext, mailAccounts),
+        briefDelivery = io.sunaro.app.core.letters.AndroidBriefDelivery(appContext)
+    ).also { box -> mailAccounts.onInboxRevoked = { id -> box.briefings?.revokeAccount(id) } }
     internal val meetingWorkflow by lazy {
         io.sunaro.app.core.letters.MeetingWorkflow(letters.tasks, letters.state, connectorHub.workflows, scope) { flow ->
             if (io.sunaro.app.core.hub.AndroidContextPort(appContext).calendarPermission)
@@ -205,6 +217,13 @@ class EmanatorCore(
                 io.sunaro.app.core.brain.ModelBrand.resolve(config, account), aiName.name.value
             )
         },
+        profileStore = profileBase,
+        profileSettings = settings.settings,
+        nim = letters,
+        accountEpoch = deepSeekChat.session.accountEpoch,
+        profileDestination = { account ->
+            if (account) LetterTarget.ACCOUNT else LetterTarget.api(settings.current().brain)?.id.orEmpty()
+        },
         profileMemory = {
             if (settings.current().access.shares("MAIN")) nativeProfiles.book.value?.mainMemory.orEmpty() else ""
         },
@@ -222,7 +241,6 @@ class EmanatorCore(
         account = deepSeekChat,
         archive = liveArchive
     )
-    val notes: NoteRepository = NoteRepository(store, persistScope = scope)
     val notebookConversation: ScopedConversationEngine = ScopedConversationEngine(
         scope = SessionScope.NOTEBOOK,
         defaultGreeting = "我是你的写作搭档，随时在下方告诉我需要润色、排版、改写或续写的内容。",

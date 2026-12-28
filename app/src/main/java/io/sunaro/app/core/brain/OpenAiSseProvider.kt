@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.brain
 
+import io.sunaro.app.core.letters.LetterTarget
 import io.sunaro.app.core.store.CoreHttp
 import io.sunaro.app.core.store.CoreJson
 import io.sunaro.app.core.store.SecretStore
@@ -8,6 +9,7 @@ import io.sunaro.app.core.store.awaitResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -74,7 +76,7 @@ class OpenAiSseProvider(
             return@callbackFlow
         }
         if (request.letterDestination.isNotEmpty() &&
-            request.letterDestination != io.sunaro.app.core.letters.LetterTarget.api(cfg)?.id) {
+            request.letterDestination != LetterTarget.api(cfg)?.id) {
             trySend(BrainChunk.Error("来信目的地已变更，请重新发送"))
             close()
             return@callbackFlow
@@ -158,7 +160,18 @@ class OpenAiSseProvider(
             }
         }
 
-        val eventSource = EventSources.createFactory(client).newEventSource(httpRequest, listener)
+        val dispatch = coroutineContext[ProfileDispatch]
+        fun enqueue() = EventSources.createFactory(client).newEventSource(httpRequest, listener)
+        val eventSource = if (dispatch == null) enqueue() else dispatch.submit(LetterTarget.api(cfg)?.id) {
+            ensureActive()
+            enqueue()
+        }
+        if (eventSource == null) {
+            connectDeadline.cancel()
+            trySend(BrainChunk.Error("请求授权已变更，请重新发送"))
+            close()
+            return@callbackFlow
+        }
         awaitClose {
             connectDeadline.cancel()
             eventSource.cancel()

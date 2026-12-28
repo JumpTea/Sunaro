@@ -39,29 +39,17 @@ data class DefaultLamp(val id: String, val name: String) {
 }
 
 private val individualLight = Regex("light[.][a-z0-9_]+")
-private val genericLight = Regex("(?:(?:所有|全部|全屋|全家|每一盏|一切)的?)?灯光?")
+internal val genericLightName = Regex("(?:(?:所有|全部|全屋|全家|每一盏|一切)的?)?灯光?")
 
 internal fun PhysicalNode.eligibleForDefault(nodes: List<PhysicalNode>): Boolean =
     adapterId == "ha" && lampAction() != null && individualLight.matches(id) &&
-        state["group"] != "true" && name.isNotBlank() && safeDeviceName(name) &&
-        !genericLight.matches(name.trim()) &&
-        nodes.singleOrNull { it.adapterId == adapterId && it.id == id } == this &&
-        nodes.singleOrNull { it.name.trim().equals(name.trim(), true) } == this
+        !genericLightName.matches(name.normalizedDeviceName()) &&
+        safeDirectTarget(nodes) && !hasDuplicateNameIn(nodes)
 
-private fun safeDeviceName(value: String): Boolean {
-    var offset = 0
-    while (offset < value.length) {
-        val code = value.codePointAt(offset)
-        val type = Character.getType(code)
-        if (Character.isISOControl(code) || type == Character.FORMAT.toInt() ||
-            type == Character.SURROGATE.toInt() || type == Character.LINE_SEPARATOR.toInt() ||
-            type == Character.PARAGRAPH_SEPARATOR.toInt()) {
-            return false
-        }
-        offset += Character.charCount(code)
-    }
-    return value.isNotEmpty()
-}
+private fun PhysicalNode.safeDirectTarget(nodes: List<PhysicalNode>) =
+    !isDeviceGroup() && name.isNotBlank() && !name.hasUnsafeTextChars() &&
+        id.isNotBlank() && !id.hasUnsafeTextChars() &&
+        nodes.singleOrNull { it.adapterId == adapterId && it.id == id } == this
 
 /** Send the action the button explicitly offers even if a wall switch changed since discovery. */
 internal fun PhysicalNode.lampAction(): LampOperation? = if (!isAvailableLamp()) null else when (state["state"]) {
@@ -71,10 +59,9 @@ internal fun PhysicalNode.lampAction(): LampOperation? = if (!isAvailableLamp())
 }
 
 internal fun exampleLamp(nodes: List<PhysicalNode>): PhysicalNode? {
-    val names = nodes.groupingBy { it.name.trim().lowercase() }.eachCount()
+    val names = nodes.groupingBy { it.name.normalizedDeviceName().lowercase() }.eachCount()
     return nodes.firstOrNull { lamp ->
-        lamp.isAvailableLamp() && lamp.name.isNotBlank() && safeDeviceName(lamp.name) &&
-            names[lamp.name.trim().lowercase()] == 1 &&
+        lamp.isAvailableLamp() && names[lamp.name.normalizedDeviceName().lowercase()] == 1 &&
             planLights("打开${lamp.name}", listOf(lamp))?.direct == true
     }
 }
@@ -95,30 +82,33 @@ private val commonLamp = Regex(
 )
 
 internal fun planLights(text: String, nodes: List<PhysicalNode>): LightPlan? {
-    if (isQuestionOrRefusal(text)) return null
+    if (text.hasUnsafeTextChars() || isQuestionOrRefusal(text)) return null
     val command = text.trim().trimEnd('。', '！', '!').removePrefix("请").trim().removePrefix("帮我").trim()
     val verbs = listOf("打开", "开启", "关闭", "关掉", "开", "关")
     val reverse = command.startsWith("把")
     val verb = verbs.firstOrNull {
         if (reverse) command.endsWith(it) else command.startsWith(it)
     } ?: return null
-    val name = if (reverse) command.removePrefix("把").removeSuffix(verb).trim()
+    val literal = if (reverse) command.removePrefix("把").removeSuffix(verb).trim()
         else command.removePrefix(verb).trim().removePrefix("一下").trim()
-    if (name.isBlank()) return null
+    val name = literal.normalizedDeviceName()
+    if (name.isEmpty() || isQuestionOrRefusal(name)) return null
     val operation = if (verb.startsWith("开") || verb == "打开") LampOperation.ON else LampOperation.OFF
-    val exact = nodes.filter { it.name.trim().equals(name, true) }
-    val generic = genericLight.matches(name)
+    val exact = nodes.filter { it.name.normalizedDeviceName().equals(name, ignoreCase = true) }
+    val generic = genericLightName.matches(name)
     val matches = when {
         generic -> nodes
         exact.isNotEmpty() -> exact
-        name.endsWith("灯") -> nodes.filter { it.name.contains(name) }
+        name.endsWith("灯") -> nodes.filter { it.name.normalizedDeviceName().contains(name, ignoreCase = true) }
         else -> emptyList()
     }
     val lights = matches.filter { it.kind == NodeKind.LIGHT }
     // Even without a connection an explicit light command belongs to the local device path.
     if (lights.isEmpty() && !generic && !(exact.isEmpty() && commonLamp.matches(name))) return null
     val available = lights.filter { it.canControlLight() }
-    val direct = !generic && exact.size == 1 && available.size == 1 &&
-        available.single().state["group"] != "true"
+    // Compatibility matches help find choices. Only the original literal can authorize a direct action.
+    val target = available.singleOrNull()
+    val direct = !generic && exact.size == 1 && target != null &&
+        target.name.trim().equals(literal, ignoreCase = true) && target.safeDirectTarget(nodes)
     return LightPlan(available, operation, direct, command == "开灯" || command == "关灯")
 }

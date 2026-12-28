@@ -29,6 +29,16 @@ internal sealed interface NimPlan {
     class Rewrite(val instruction: String) : NimPlan
 }
 
+/** Only a local, user-initiated read may run during pause. An inbox request can also carry a reply. */
+internal fun NimPlan.readOnlyDuringPause(): Boolean = when (this) {
+    is NimPlan.Mail -> request.compose == null && request.replyText == null && !request.invalid
+    is NimPlan.Read -> follow?.reply != true
+    NimPlan.Agenda, NimPlan.Brief, NimPlan.Devices, NimPlan.Clarify, NimPlan.Document, NimPlan.Photo,
+    is NimPlan.Search -> true // localResult still denies access to message history while paused.
+    NimPlan.Capture, NimPlan.Meeting, NimPlan.Restore, NimPlan.Confirm, NimPlan.ConnectMail,
+    is NimPlan.External, is NimPlan.Edit, is NimPlan.Preference, is NimPlan.Rewrite -> false
+}
+
 internal data class NimInput(val text: String, val request: HomeMailRequest?, val selected: Int,
     val count: Int, val editing: Boolean, val zone: ZoneId = ZoneId.systemDefault()) {
     val window by lazy { NimConnectors.window(text, LocalDate.now(zone), zone) }

@@ -63,7 +63,8 @@ internal fun MemoryPanel(
     }
     SunaroSheet(stringResource(R.string.nim_memories), close, stableHeight = true) {
         if (onEditProfileBase != null) {
-            ProfileBaseProvenanceCard(profileBase = profileBase, onEditProfileBase = onEditProfileBase)
+            ProfileBaseProvenanceCard(profileBase, grant.enabled && grant.cloudSince > 0 &&
+                grant.destination.isNotBlank() && target?.id == grant.destination, onEditProfileBase)
             HorizontalDivider()
             Text("Nim 专属隔离记忆", style = MaterialTheme.typography.titleMedium)
         }
@@ -162,7 +163,10 @@ internal fun MemoryPanel(
             ToggleRow(stringResource(R.string.nim_memory_auto_share), book.shareHome, { on ->
                 change { it.copy(shareHome = on) }
             }, subtitle = stringResource(R.string.nim_memory_link_info))
-            if (book.shareHome || book.links.isNotEmpty()) {
+            ToggleRow("让普通主页使用已确认的偏好", book.shareWithHome, { on ->
+                change { it.copy(shareWithHome = on) }
+            }, subtitle = "仅向普通主页的聊天模型提供你手动添加或确认的通用偏好，不含任务资料和未确认的学习内容。")
+            if (book.shareHome || book.shareWithHome || book.links.isNotEmpty()) {
                 OutlinedButton(
                     onClick = { tap(); change(reversible = true) { it.revokeAllSharing() } },
                     enabled = !saving
@@ -221,10 +225,9 @@ internal fun MemoryPanel(
 }
 
 @Composable
-private fun ProfileBaseProvenanceCard(profileBase: UserProfileBase, onEditProfileBase: () -> Unit) {
-    val activeForNim = profileBase.enabled && profileBase.hasContent() &&
-        profileBase.renderFor(ProfileSurface.NIM).isNotBlank()
-    val fields = profileBase.populatedFields()
+private fun ProfileBaseProvenanceCard(profileBase: UserProfileBase, connected: Boolean, onEditProfileBase: () -> Unit) {
+    val activeForNim = connected && profileBase.renderFor(ProfileSurface.NIM).isNotBlank()
+    val fields = if (activeForNim) profileBase.populatedFields() else emptyList()
     Surface(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,

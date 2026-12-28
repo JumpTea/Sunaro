@@ -96,6 +96,7 @@ fun SunaroRoot(
         if (phase != ShellPhase.BRIEF && phase != ShellPhase.MAIL) importText = null
     }
     var tryReminder by remember { mutableStateOf(false) }
+    var openMorning by rememberSaveable { mutableStateOf(false) }
     var nimQuery by remember { mutableStateOf<Pair<String, io.sunaro.app.core.brain.AgentIntent?>?>(null) }
     var tryLight by rememberSaveable { mutableStateOf(false) }
     var openWorld by rememberSaveable { mutableStateOf(false) }
@@ -132,6 +133,7 @@ fun SunaroRoot(
         if (launchTarget == null) return@LaunchedEffect
         opening = false
         val destination = deskDestination(launchTarget)
+        openMorning = launchTarget == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_MORNING
         if (destination != null) {
             previous = ShellPhase.HOME
             if (config.onboardingCompleted) {
@@ -223,6 +225,7 @@ fun SunaroRoot(
                     }
                 )
                 ShellPhase.LETTERS -> io.sunaro.app.ui.letters.LettersScreen(vm, openReminder = tryReminder,
+                    openMorning = openMorning, morningOpened = { openMorning = false },
                     onOpenNotebook = { showTool(ShellPhase.NOTEBOOK) },
                     initialQuery = nimQuery?.first, initialIntent = nimQuery?.second, consumed = { nimQuery = null }) {
                     tryReminder = false

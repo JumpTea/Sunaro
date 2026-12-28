@@ -150,6 +150,11 @@ private fun CardPreferences(vm: SunaroViewModel, card: CharacterCard) {
     ModelDisclosure("角色设定与专属记忆", SunaroIcons.Memory, open) { open = it }
     if (!open) return
     Text(card.character, style = MaterialTheme.typography.bodyMedium)
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val destination = if (vm.core.brain.usesAccountForChat()) io.sunaro.app.core.letters.LetterTarget.ACCOUNT
+        else io.sunaro.app.core.letters.LetterTarget.api(settings.brain)?.id.orEmpty()
+    ProfileEntitySwitch(vm.core.profileBase, io.sunaro.app.core.profile.ProfileSurface.CHARACTER_CARD,
+        card.name, card.id, card.profileFingerprint(destination))
     Text("偏好仅用于本卡的普通对话和语音。临时对话不读取或保存偏好。", style = MaterialTheme.typography.bodySmall)
     OutlinedTextField(draft, { if (it.length <= WhaleMemory.LIMIT) { draft = it; saved = null } },
         Modifier.fillMaxWidth(), minLines = 2, maxLines = 5, label = { Text("只告诉${card.name}") },

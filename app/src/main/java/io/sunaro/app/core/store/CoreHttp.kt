@@ -43,19 +43,25 @@ object CoreHttp {
     private const val MAX_TIMEOUT_SECONDS = Int.MAX_VALUE / 1000L
 }
 
-suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { cont ->
-    cont.invokeOnCancellation { runCatching { cancel() } }
-    enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) {
-            if (cont.isActive) cont.resumeWithException(e)
-        }
+suspend fun Call.awaitResponse(): Response = awaitResponse { enqueue -> enqueue(); true }
 
-        override fun onResponse(call: Call, response: Response) {
-            if (cont.isActive) {
-                cont.resume(response) { runCatching { response.close() } }
-            } else {
-                runCatching { response.close() }
+/** A guarded caller can decline enqueue after constructing the request and before any I/O. */
+internal suspend fun Call.awaitResponse(dispatch: (enqueue: () -> Unit) -> Boolean): Response =
+    suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation { runCatching { cancel() } }
+        val callback = object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) cont.resumeWithException(e)
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                if (cont.isActive) {
+                    cont.resume(response) { runCatching { response.close() } }
+                } else {
+                    runCatching { response.close() }
+                }
             }
         }
-    })
-}
+        val sent = dispatch { if (cont.isActive) enqueue(callback) }
+        if (!sent && cont.isActive) cont.resumeWithException(IOException("请求授权已变更"))
+    }

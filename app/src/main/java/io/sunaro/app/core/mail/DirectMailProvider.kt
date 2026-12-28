@@ -51,6 +51,8 @@ internal fun interface MailProvider {
         MailBody(MailCheck.UNSUPPORTED)
     suspend fun body(account: MailAccount, code: String, header: InboxHeader): MailBody =
         MailBody(MailCheck.UNSUPPORTED)
+    suspend fun arrivals(account: MailAccount, code: String, since: Long, validity: Long, after: Long) =
+        MailArrivals(MailCheck.UNSUPPORTED)
     suspend fun search(account: MailAccount, code: String, query: InboxSearch): InboxPage =
         InboxPage(MailCheck.UNSUPPORTED)
     suspend fun refresh(account: MailAccount, code: String, cached: List<InboxHeader>): InboxPage =
@@ -143,6 +145,11 @@ internal object DirectMailProvider : MailProvider {
     override suspend fun body(account: MailAccount, code: String, header: InboxHeader) =
         request(MailChannel.IMAP, account.address, code, { MailBody(it) }) { readBody(account, header) }
 
+    override suspend fun arrivals(account: MailAccount, code: String, since: Long, validity: Long, after: Long) =
+        request(MailChannel.IMAP, account.address, code, { MailArrivals(it) }) {
+            readArrivals(account, since, validity, after)
+        }
+
     override suspend fun search(account: MailAccount, code: String, query: InboxSearch) =
         request(MailChannel.IMAP, account.address, code, { InboxPage(it) }) { readPage(account, null, query) }
 
@@ -223,7 +230,7 @@ internal class MailExchange(private val input: InputStream, private val output: 
     fun startPage() { remaining = 196_608 }
 
     // The search parser has its own 65,536-UID bound, separate from the header byte budget.
-    fun readSearchUids(total: Long) = parseSearchUids(total) { input.read() }
+    fun readSearchUids(total: Long, oldestFirst: Boolean = false) = parseSearchUids(total, oldestFirst) { input.read() }
 
     fun line(limit: Int = 4096): String {
         if (limit < 0) throw IOException()

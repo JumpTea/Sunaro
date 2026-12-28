@@ -2,6 +2,8 @@
 package io.sunaro.app.core
 
 import io.sunaro.app.core.brain.BrainConfig
+import io.sunaro.app.core.letters.RoutineAuthority
+import io.sunaro.app.core.letters.RoutineScheduler
 import io.sunaro.app.core.store.JsonStore
 import io.sunaro.app.core.voice.VoiceConfig
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -130,6 +132,15 @@ internal fun CoreSettings.resetAccountUses(): CoreSettings {
 
 class CoreSettingsRepository(private val store: JsonStore) {
     private val lock = Any()
+    internal val routineAuthority = RoutineAuthority(store)
+    private var routineScheduler: RoutineScheduler? = null
+    internal var briefings: io.sunaro.app.core.letters.LocalBriefings? = null
+
+    internal fun bindRoutineScheduler(scheduler: RoutineScheduler) = synchronized(lock) {
+        scheduler.bind(this)
+        routineScheduler = scheduler
+    }
+
     private val _settings = MutableStateFlow(
         store.readOrDefault(STORE_NAME, CoreSettings.serializer()) { CoreSettings() }
     )
@@ -143,9 +154,28 @@ class CoreSettingsRepository(private val store: JsonStore) {
         val next = (if (before.brain != candidate.brain)
             candidate.copy(letters = candidate.letters.offline().copy(useConnectedModel = false))
         else candidate).sanitized()
-        if (!store.write(STORE_NAME, CoreSettings.serializer(), next)) return@synchronized false
-        _settings.value = next
-        true
+        val old = before.letters
+        val access = next.letters
+        val reset = before.brain != next.brain || old.initiativeLevel != access.initiativeLevel ||
+            old.destination != access.destination || old.cloudSince != access.cloudSince ||
+            old.enabled != access.enabled || old.independentChat != access.independentChat ||
+            old.useConnectedModel != access.useConnectedModel
+
+        // A StateFlow collector can miss a complete 2 -> 0 -> 2 transition. Serialize each
+        // consent boundary with the final routine commit, including persistence and publication.
+        routineAuthority.locked {
+            if (reset && !routineAuthority.invalidateAll() && access.initiativeLevel == 2 &&
+                access.destination.isNotBlank() && access.cloudSince > 0L) {
+                // Allow going offline or downgrading even if the authority store is damaged.
+                // Restoring write access must wait for durable invalidation of the old grants.
+                return@locked false
+            }
+            if (!store.write(STORE_NAME, CoreSettings.serializer(), next)) return@locked false
+            _settings.value = next
+            if (reset) routineScheduler?.accessChanged(access)
+            if (old.initiativeLevel != access.initiativeLevel) briefings?.reconcile(boundary = true)
+            true
+        }
     }
 
     companion object {

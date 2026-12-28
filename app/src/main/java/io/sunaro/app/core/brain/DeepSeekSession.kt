@@ -50,8 +50,9 @@ internal class DeepSeekSession(
     private val access = Any()
     private val actions = Any()
     private var action: Job? = null
-    @Volatile var generation = Any()
-        private set
+    private val epoch = MutableStateFlow(Any())
+    val accountEpoch = epoch.asStateFlow()
+    val generation: Any get() = epoch.value
 
     fun current(expected: Any): String? = synchronized(access) {
         if (generation === expected && signedIn.value) credentials.read() else null
@@ -82,7 +83,7 @@ internal class DeepSeekSession(
                         throw ConnectionFailure(LoginState.STORAGE_ERROR)
                     }
                     if (!saved) throw ConnectionFailure(LoginState.STORAGE_ERROR)
-                    generation = Any()
+                    epoch.value = Any()
                     _signedIn.value = true
                 }
                 LoginState.IDLE
@@ -121,7 +122,7 @@ internal class DeepSeekSession(
     }
 
     private fun invalidate(): Boolean {
-        generation = Any()
+        epoch.value = Any()
         _signedIn.value = false
         cancelCalls()
         val removed = runCatching { credentials.clear() }.getOrDefault(false)

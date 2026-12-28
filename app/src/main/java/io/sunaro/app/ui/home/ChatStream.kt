@@ -83,7 +83,8 @@ fun ChatStream(
     emptyContent: (@Composable () -> Unit)? = null,
     onReadingChanged: (Boolean) -> Unit = {},
     onCopied: () -> Unit = {},
-    onOlder: (() -> Unit)? = null
+    onOlder: (() -> Unit)? = null,
+    afterReply: (@Composable () -> Unit)? = null
 ) {
     if (lines.isEmpty()) {
         LaunchedEffect(Unit) { onReadingChanged(false) }
@@ -108,7 +109,7 @@ fun ChatStream(
     LaunchedEffect(latestUser) { reading = false }
     LaunchedEffect(reading) { onReadingChanged(reading) }
     val tail = lines.last()
-    LaunchedEffect(tail.id, tail.text.length, tail.thinking, reading, dragged) {
+    LaunchedEffect(tail.id, tail.text.length, tail.thinking, afterReply != null, reading, dragged) {
         if (!reading && !dragged) listState.scrollToItem(lines.lastIndex, scrollOffset = Int.MAX_VALUE / 2)
     }
 
@@ -146,6 +147,7 @@ fun ChatStream(
                         onCopied = onCopied
                     )
                 }
+                if (line.id == tail.id) afterReply?.invoke()
             }
         }
 

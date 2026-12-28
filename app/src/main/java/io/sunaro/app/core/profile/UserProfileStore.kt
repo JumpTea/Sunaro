@@ -5,7 +5,7 @@ import io.sunaro.app.core.store.JsonStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.concurrent.atomic.AtomicLong
+import java.util.Collections
 
 sealed interface ProfileSaveResult {
     data class Saved(val profile: UserProfileBase) : ProfileSaveResult
@@ -26,7 +26,6 @@ sealed interface ProfileSaveResult {
  */
 class UserProfileStore(private val store: JsonStore) {
     private val lock = Any()
-    private val generationCounter = AtomicLong(0L)
 
     private val _state: MutableStateFlow<UserProfileBase>
     private val _unreadable: MutableStateFlow<Boolean>
@@ -40,8 +39,7 @@ class UserProfileStore(private val store: JsonStore) {
                 _unreadable = MutableStateFlow(false)
             }
             loaded != null && loaded.isStructurallyValid() -> {
-                generationCounter.set(loaded.generation.coerceAtLeast(0L))
-                _state = MutableStateFlow(loaded)
+                _state = MutableStateFlow(loaded.frozen())
                 _unreadable = MutableStateFlow(false)
             }
             else -> {
@@ -63,21 +61,51 @@ class UserProfileStore(private val store: JsonStore) {
         return ProfileRequestSnapshot(profile.generation, block)
     }
 
-    fun save(candidate: UserProfileBase, now: Long = System.currentTimeMillis()): ProfileSaveResult = synchronized(lock) {
+    /** Check and commit synchronously under the same lock as clear/save. Never hold this across network I/O. */
+    fun <T> ifCurrent(generation: Long, action: () -> T): T? = synchronized(lock) {
+        if (_unreadable.value || current.generation != generation) null else action()
+    }
+
+    private fun UserProfileBase.frozen() = copy(sharePolicy = sharePolicy.copy(
+        includedNativeIds = Collections.unmodifiableSet(LinkedHashSet(sharePolicy.includedNativeIds)),
+        includedCardIds = Collections.unmodifiableSet(LinkedHashSet(sharePolicy.includedCardIds)),
+        entityFingerprints = Collections.unmodifiableMap(LinkedHashMap(sharePolicy.entityFingerprints))
+    ))
+
+    fun save(
+        candidate: UserProfileBase,
+        now: Long = System.currentTimeMillis(),
+        expectedGeneration: Long = candidate.generation
+    ): ProfileSaveResult = synchronized(lock) {
         if (_unreadable.value) {
             return ProfileSaveResult.Failed("本地画像文件损坏或无法解密，请先清空画像底座再重新保存。")
         }
-        val issues = UserProfileBase.validate(candidate.copy(version = UserProfileBase.CURRENT_VERSION))
+        val currentGen = current.generation
+        if (expectedGeneration != currentGen || candidate.generation != currentGen) {
+            return ProfileSaveResult.Failed("画像状态已更新或清空，请重新打开后再保存。")
+        }
+        if (!candidate.sharePolicy.withinLimits()) {
+            return ProfileSaveResult.Invalid(listOf(ProfileValidationIssue("sharePolicy", "共享范围超出上限")))
+        }
+        val frozen = try {
+            candidate.frozen()
+        } catch (_: ConcurrentModificationException) {
+            return ProfileSaveResult.Failed("共享范围发生变化，请重新选择后再保存。")
+        }
+        val issues = UserProfileBase.validate(frozen)
         if (issues.isNotEmpty()) {
             return ProfileSaveResult.Invalid(issues)
         }
-        val nextGen = generationCounter.incrementAndGet()
-        val stamped = candidate.copy(
+        if (currentGen >= Long.MAX_VALUE) {
+            return ProfileSaveResult.Failed("画像版本计数已达上限，请先清空后重试。")
+        }
+        val nextGen = currentGen + 1L
+        val stamped = frozen.copy(
             version = UserProfileBase.CURRENT_VERSION,
-            preferredName = candidate.preferredName.trim(),
-            expressionNote = candidate.expressionNote.trim(),
-            routineNote = candidate.routineNote.trim(),
-            roleHint = candidate.roleHint.trim(),
+            preferredName = frozen.preferredName.trim(),
+            expressionNote = frozen.expressionNote.trim(),
+            routineNote = frozen.routineNote.trim(),
+            roleHint = frozen.roleHint.trim(),
             generation = nextGen,
             updatedAt = now.coerceAtLeast(0L)
         )
@@ -89,11 +117,13 @@ class UserProfileStore(private val store: JsonStore) {
         ProfileSaveResult.Saved(stamped)
     }
 
-    fun clear(): Boolean = synchronized(lock) {
+    fun clear(expectedGeneration: Long = current.generation): Boolean = synchronized(lock) {
+        val currentGen = current.generation
+        if (expectedGeneration != currentGen) return false
         // Delete removes both the file and JsonStore's unreadable lock so corrupt state can recover.
         val deleted = store.delete(FILE_KEY)
         if (deleted) {
-            val nextGen = generationCounter.incrementAndGet()
+            val nextGen = if (currentGen == Long.MAX_VALUE) 0L else currentGen + 1L
             _state.value = UserProfileBase(generation = nextGen)
             _unreadable.value = false
         }

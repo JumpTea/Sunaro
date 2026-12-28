@@ -146,6 +146,36 @@ class MeetingUpdateTest {
         assertNull(scheduled["m1"])
     }
 
+    @Test fun changedCalendarRechecksTheOriginalAndNeverLaunchesAcrossPause() = runBlocking {
+        val c = chat { emptyList() }
+        c.say("查信")
+        c.say("把第一封邮件里的会议改期")
+        val first = requireNotNull(c.meetingChange)
+        c.captureAllowed = { false }
+        c.openChangedCalendar(first) { error("paused") }
+        c.idle()
+        assertNull(c.meetingChange)
+        c.captureAllowed = { true }
+        c.openChangedCalendar(first) { error("stale approval") }
+        c.say("把第一封邮件里的会议改期")
+        val second = requireNotNull(c.meetingChange)
+        val original = requireNotNull(bodies[102L])
+        bodies[102L] = MailBody(MailCheck.OK, "会议再次改期")
+        c.openChangedCalendar(second) { error("changed source") }
+        c.idle()
+        assertNull(c.meetingChange)
+        bodies[102L] = original
+        c.say("把第一封邮件里的会议改期")
+        var launches = 0
+        c.openChangedCalendar(requireNotNull(c.meetingChange)) {
+            assertEquals(at(2026, 12, 29, 16, 0), it.step.start)
+            launches++
+            true
+        }
+        c.idle()
+        assertEquals(1, launches)
+    }
+
     @Test fun connectorChatHandlesRescheduleRetryCancelAmbiguityAndBackgroundClear() = runBlocking {
         val task1 = AgentTaskState("项目评审会", TaskKind.REMINDER, at(2026, 12, 28, 14, 15), id = "m1")
         val task2 = AgentTaskState("项目评审会", TaskKind.REMINDER, at(2026, 12, 28, 14, 0), id = "m2")

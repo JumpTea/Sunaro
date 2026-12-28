@@ -5,6 +5,8 @@ import android.app.Instrumentation
 import android.content.Context
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.ui.home.HomeDrawerContainer
@@ -24,6 +26,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.PixelCopy
 import android.view.accessibility.AccessibilityNodeInfo as Node
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import io.sunaro.app.appearance.AppearanceConfig
 import io.sunaro.app.appearance.OfficialPresets
@@ -281,7 +284,10 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                 )
             }
         }
-        if (interaction == "memoryAudit") {
+        if (interaction == "memoryAudit" || interaction == "profileBase") {
+            // Share only the isolated emulator fixture. No existing account or private memories.
+            check(core.brain.mode.value == io.sunaro.app.core.brain.BrainMode.MIMIC && !core.deepSeekChat.isReady())
+            check(core.letters.state.value.memory.saved.isEmpty())
             val now = System.currentTimeMillis()
             val cfg = io.sunaro.app.core.brain.BrainConfig("https://fixture.invalid/v1", "demo")
             check(core.settings.update { it.copy(brain = cfg) })
@@ -333,6 +339,17 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                             selectedLevels += it
                             level = it
                         }, onTheme = {}, finish = {})
+                    } else if (interaction == "profileBase") {
+                        var settingsOpen by remember { mutableStateOf(true) }
+                        if (settingsOpen) {
+                            BackHandler { settingsOpen = false }
+                            androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                                Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+                                    .verticalScroll(rememberScrollState()).padding(16.dp)) {
+                                    io.sunaro.app.ui.settings.MemorySettings(vm)
+                                }
+                            }
+                        } else LettersScreen(vm, connector = chat) {}
                     } else if (interaction == "preferences") {
                         androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                             Column(Modifier.safeDrawingPadding().padding(16.dp)) {
@@ -370,7 +387,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                                 }
                             }
                         }
-                    } else if (openingCase || interaction in listOf("navigation", "wave", "homeVoice", "homeMail", "homeNote", "agendaNote", "chainSlot", "meetingChange", "motion", "homeCards") || media != null) {
+                    } else if (openingCase || interaction in listOf("navigation", "wave", "homeVoice", "homeMail", "homeNote", "agendaNote", "chainSlot", "meetingChange", "motion", "homeCards", "planCards") || media != null) {
                         var tab by remember { mutableStateOf(if (interaction in listOf("wave", "file", "agendaNote", "chainSlot", "meetingChange")) MainTab.NIM else MainTab.HOME) }
                         var folded by remember { mutableStateOf(true) }
                         var nimQuery by remember { mutableStateOf<String?>(null) }
@@ -424,7 +441,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         }
         val letters = interaction == null || interaction in setOf(
             "compact", "brief", "agent", "natural", "quick", "dot", "chat", "stop", "tools",
-            "compose", "long", "arrival", "wave", "file", "smartHome", "homeConnector", "memoryAudit", "routines", "continuity", "meeting", "meetingChange", "followups", "capture", "agendaNote", "chainSlot"
+            "compose", "long", "arrival", "wave", "file", "smartHome", "homeConnector", "memoryAudit", "routines", "routineTrust", "morningBrief", "continuity", "meeting", "meetingChange", "followups", "capture", "agendaNote", "chainSlot", "pauseReview"
         )
         val prompts = setOf(activity.getString(R.string.mail_prompt), activity.getString(R.string.nim_local_prompt))
         val decor = activity.window.decorView
@@ -471,6 +488,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
         if (interaction != null) {
             try {
                 NimInteraction(this, activity, chat, sent, calendar).verify(interaction)
+                if (interaction == "pauseReview") check(saved.draft == null && sent.isEmpty())
                 if (interaction == "initiative") runOnMainSync {
                     check(selectedLevels == listOf(1, 2, 0, 2, 1, 0, 1, 0)) { "Unexpected level changes: $selectedLevels" }
                 }

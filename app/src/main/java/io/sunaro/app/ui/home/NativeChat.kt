@@ -32,6 +32,12 @@ internal fun ColumnScope.NativeChat(
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ink = LocalSunaroVisuals.current.materials
+    val base by vm.core.profileBase.state.collectAsState()
+    val session by vm.core.conversation.activeSessionId.collectAsState()
+    val persona by vm.core.conversation.persona.collectAsState()
+    val generation = base.generation
+    // A profile-bearing answer belongs only to the visible request. Do not save it across recreation.
+    var privateTurn by remember(book, generation, session, persona) { mutableStateOf(emptyList<ChatLine>()) }
     val transcript = remember(profile.history, profile.authors, profile.name) {
         profile.history.mapIndexed { index, turn ->
             val author = profile.authors.getOrNull(index / 2) ?: profile.name
@@ -46,7 +52,7 @@ internal fun ColumnScope.NativeChat(
             ChatLine(role = ChatRole.ASSISTANT, text = "", thinking = true)
         )
     }
-    ChatStream(transcript + pending, onFeedback = { _, _ -> }, onHandoff = {},
+    ChatStream(transcript + privateTurn + pending, onFeedback = { _, _ -> }, onHandoff = {},
         modifier = Modifier.weight(1f), onCopied = onCopied, emptyContent = empty)
     if (failed) Text(stringResource(R.string.np_error), Modifier.padding(horizontal = SunaroSpace.gutter),
         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -77,10 +83,26 @@ internal fun ColumnScope.NativeChat(
                     null -> Unit
                 }
                 failed = false
+                privateTurn = emptyList()
+                val sessionId = session
                 running = scope.launch {
                     try {
-                        failed = !vm.core.nativeProfiles.reply(book, input.trim())
-                        if (!failed && editor.text == input) editor.edit("")
+                        var preview: String? = null
+                        val service = vm.core.nativeProfiles
+                        failed = !service.reply(book, input.trim(), generation, sessionId) { preview = it }
+                        if (!failed && editor.text == input) {
+                            preview?.let { answer ->
+                                if (service.book.value !== book || vm.core.profileBase.current.generation != generation ||
+                                    vm.core.conversation.activeSessionId.value != sessionId ||
+                                    vm.core.conversation.persona.value != HomePersona.NATIVE) return@launch
+                                privateTurn = listOf(
+                                    ChatLine(role = ChatRole.USER, text = input.trim()),
+                                    ChatLine(role = ChatRole.ASSISTANT, text = answer,
+                                        tags = mapOf("persona" to HomePersona.NATIVE.name, "companion" to profile.name))
+                                )
+                            }
+                            editor.edit("")
+                        }
                     } finally { running = null }
                 }
             }, enabled = editor.text.isNotBlank(),

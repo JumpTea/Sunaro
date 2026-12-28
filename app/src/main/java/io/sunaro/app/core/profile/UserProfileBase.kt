@@ -50,7 +50,7 @@ data class ProfileSharePolicy(
     val characterCard: Boolean = false,
     val includedNativeIds: Set<String> = emptySet(),
     val includedCardIds: Set<String> = emptySet(),
-    // Optional config/endpoint fingerprint binding per entity ID to prevent silent reuse after swap.
+    // A grant is valid only for the exact destination and configuration approved by the user.
     val entityFingerprints: Map<String, String> = emptyMap()
 ) {
     fun allows(surface: ProfileSurface, entityId: String = "", fingerprint: String = ""): Boolean = when (surface) {
@@ -63,26 +63,40 @@ data class ProfileSharePolicy(
             characterCard && entityId.isNotBlank() && entityId in includedCardIds && fingerprintMatches(entityId, fingerprint)
     }
 
-    private fun fingerprintMatches(entityId: String, fingerprint: String): Boolean {
-        val bound = entityFingerprints[entityId] ?: return true
-        return bound.isNotBlank() && bound == fingerprint
+    private fun fingerprintMatches(entityId: String, fingerprint: String): Boolean =
+        validEntityId(entityId) && validFingerprint(fingerprint) && entityFingerprints[entityId] == fingerprint
+
+    /** Object consent and the surface switch are intentionally separate decisions. */
+    fun withEntity(surface: ProfileSurface, entityId: String, fingerprint: String, included: Boolean): ProfileSharePolicy {
+        val native = surface == ProfileSurface.NATIVE_EXTRA
+        require(native || surface == ProfileSurface.CHARACTER_CARD)
+        val ids = if (native) includedNativeIds else includedCardIds
+        if (!included && entityId !in ids) return this
+        val updated = if (included) ids + entityId else ids - entityId
+        return copy(
+            includedNativeIds = if (native) updated else includedNativeIds,
+            includedCardIds = if (native) includedCardIds else updated,
+            entityFingerprints = if (included) entityFingerprints + (entityId to fingerprint) else entityFingerprints - entityId
+        )
     }
 
-    fun isValid(): Boolean {
-        if (includedNativeIds.size > MAX_ENTITY_IDS || includedCardIds.size > MAX_ENTITY_IDS) return false
-        if (entityFingerprints.size > MAX_FINGERPRINTS) return false
-        return includedNativeIds.all(::validEntityId) &&
-            includedCardIds.all(::validEntityId) &&
-            entityFingerprints.entries.all { (k, v) -> validEntityId(k) && v.length <= MAX_FINGERPRINT_LEN && !hasUnsafeChars(v) }
-    }
+    internal fun withinLimits() = includedNativeIds.size <= MAX_ENTITY_IDS && includedCardIds.size <= MAX_ENTITY_IDS &&
+        entityFingerprints.size <= MAX_FINGERPRINTS
+
+    fun isValid(): Boolean = withinLimits() &&
+        entityFingerprints.size == includedNativeIds.size + includedCardIds.size &&
+        includedNativeIds.none { it in includedCardIds } &&
+        entityFingerprints.all { (id, fingerprint) ->
+            validEntityId(id) && (id in includedNativeIds || id in includedCardIds) && validFingerprint(fingerprint)
+        }
 
     companion object {
         const val MAX_ENTITY_IDS = 64
-        const val MAX_FINGERPRINTS = 128
-        const val MAX_FINGERPRINT_LEN = 128
-
-        internal fun validEntityId(id: String): Boolean =
-            id.isNotBlank() && id.length <= 200 && !hasUnsafeChars(id)
+        const val MAX_FINGERPRINTS = MAX_ENTITY_IDS * 2
+        private val ENTITY_ID = Regex("[A-Za-z0-9_-]{1,128}")
+        internal fun validEntityId(id: String) = ENTITY_ID.matches(id)
+        internal fun validFingerprint(value: String) =
+            value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' }
     }
 }
 
@@ -120,12 +134,7 @@ data class UserProfileBase(
             routineNote.isNotBlank() ||
             roleHint.isNotBlank()
 
-    fun isStructurallyValid(): Boolean =
-        version == CURRENT_VERSION &&
-            generation >= 0L &&
-            updatedAt >= 0L &&
-            sharePolicy.isValid() &&
-            validate(this).isEmpty()
+    fun isStructurallyValid(): Boolean = validate(this).isEmpty()
 
     fun populatedFields(): List<Pair<String, String>> = buildList {
         preferredName.trim().takeIf(String::isNotBlank)?.let { add("称呼" to it) }
@@ -156,10 +165,8 @@ data class UserProfileBase(
     }
 
     fun renderFor(surface: ProfileSurface, entityId: String = "", fingerprint: String = ""): String {
-        if (!enabled || version != CURRENT_VERSION) return ""
-        if (!sharePolicy.allows(surface, entityId, fingerprint)) return ""
-        if (!hasContent()) return ""
-        if (validate(this).isNotEmpty()) return ""
+        if (!enabled || !sharePolicy.allows(surface, entityId, fingerprint)) return ""
+        if (!isStructurallyValid() || !hasContent()) return ""
 
         val body = buildString {
             preferredName.trim().takeIf(String::isNotBlank)?.let { appendLine("称呼：$it") }
@@ -176,11 +183,9 @@ data class UserProfileBase(
         }.trim()
 
         if (body.isEmpty()) return ""
-        // Validate the combined rendered body to defeat cross-field splitting attacks.
-        if (detectBlockedContent(body, allowNewlines = true) != null) return ""
-
         val rendered = "$HEADER\n$body"
-        return if (rendered.length <= MAX_RENDERED_CHARS) rendered else ""
+        if (rendered.length > MAX_RENDERED_CHARS || detectBlockedContent(rendered, allowNewlines = true) != null) return ""
+        return rendered
     }
 
     companion object {
@@ -197,6 +202,9 @@ data class UserProfileBase(
             if (profile.version != CURRENT_VERSION) {
                 add(ProfileValidationIssue("version", "画像版本不受支持"))
             }
+            if (profile.generation < 0L || profile.updatedAt < 0L) {
+                add(ProfileValidationIssue("metadata", "画像版本或更新时间无效"))
+            }
             if (!profile.sharePolicy.isValid()) {
                 add(ProfileValidationIssue("sharePolicy", "共享范围配置无效或超出上限"))
             }
@@ -204,18 +212,19 @@ data class UserProfileBase(
             validateField("表达补充", profile.expressionNote, MAX_EXPRESSION_NOTE)?.let(::add)
             validateField("作息补充", profile.routineNote, MAX_ROUTINE_NOTE)?.let(::add)
             validateField("角色背景", profile.roleHint, MAX_ROLE_HINT)?.let(::add)
+            if (isNotEmpty()) return@buildList
 
-            // Cross-field splitting check on concatenated free-text values.
-            val combined = listOf(
+            // Cross-field splitting check on both concatenated and space-joined free-text values.
+            val nonEmpty = listOf(
                 profile.preferredName.trim(),
                 profile.expressionNote.trim(),
                 profile.routineNote.trim(),
                 profile.roleHint.trim()
-            ).filter(String::isNotEmpty).joinToString("")
-            if (combined.isNotEmpty()) {
-                detectBlockedContent(combined)?.let { reason ->
-                    add(ProfileValidationIssue("组合内容", reason))
-                }
+            ).filter(String::isNotEmpty)
+            if (nonEmpty.isNotEmpty()) {
+                val reason = detectBlockedContent(nonEmpty.joinToString(""))
+                    ?: detectBlockedContent(nonEmpty.joinToString(" "))
+                reason?.let { add(ProfileValidationIssue("组合内容", it)) }
             }
         }
 
@@ -252,7 +261,7 @@ private fun hasUnsafeChars(text: String, allowNewlines: Boolean = false): Boolea
         if (c.isHighSurrogate()) {
             if (i + 1 >= text.length || !text[i + 1].isLowSurrogate()) return true
             val cp = Character.toCodePoint(c, text[i + 1])
-            if (Character.getType(cp) == Character.FORMAT.toInt()) return true
+            if (Character.getType(cp) == Character.FORMAT.toInt() || cp in 0xE0100..0xE01EF) return true
             i += 2
             continue
         }
@@ -262,44 +271,44 @@ private fun hasUnsafeChars(text: String, allowNewlines: Boolean = false): Boolea
             continue
         }
         if (c.isISOControl() || c == '\u2028' || c == '\u2029') return true
-        if (Character.getType(c) == Character.FORMAT.toInt()) return true
+        if (Character.getType(c) == Character.FORMAT.toInt() || c in '\uFE00'..'\uFE0F') return true
         i++
     }
     return false
 }
 
 // Patterns evaluated on both raw and NFKC-normalized text.
-private val EMAIL_REGEX = Regex("""[A-Za-z0-9._%+\-]+[@＠][A-Za-z0-9.\-]+\.[A-Za-z]{2,}""")
 private val API_KEY_REGEX = Regex(
-    """(?i)\b(?:sk-[A-Za-z0-9_\-]{12,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_\-]{20,}|eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}|Bearer\s+[A-Za-z0-9._\-]{8,})"""
+    """(?i)(?:(?<![a-z])(?:sk-|gh[opusr]_|glpat-|github_pat_|AKIA|AIza)[a-z0-9_-]+|eyJ[a-z0-9_-]+\.[a-z0-9_-]+\.[a-z0-9_-]+|Bearer\s+\S+)"""
 )
 private val PEM_REGEX = Regex("(?i)" + "-".repeat(5) + """BEGIN\s+[A-Z0-9\s]+""" + "-".repeat(5))
 private val SECRET_KEYWORD_REGEX = Regex(
-    """(?i)(?:\b(?:password|passwd|pwd|otp|api[_\-\s]?key|secret|token|passcode|pin\s*code)\b|密码|口令|验证码|私钥|密钥|身份证|银行卡|信用卡|cvv)"""
+    """(?i)(?:(?<![a-z])(?:password|passwd|pwd|o[.\s_-]*t[.\s_-]*p|api[_\-\s]?key|secret|token|passcode|pin\s*code)(?![a-z])|密码|口令|验证码|动态码|令牌|私钥|密钥|身份证|银行卡|信用卡|cvv)"""
 )
 private val URL_REGEX = Regex(
-    """(?i)(?:https?://|ftp://|file://|content://|www\.[A-Za-z0-9\-]+\.[A-Za-z]{2,})"""
+    """(?i)(?://|www\.[\p{L}\p{N}-]+\.|(?:mailto|tel|data|file|content):)"""
 )
 private val LOCAL_PATH_REGEX = Regex(
-    """(?i)(?:[A-Za-z]:[\\/]|\\\\[A-Za-z0-9_.\-]+\\|(?<![A-Za-z0-9])/(?:etc|home|var|tmp|data|storage|sdcard|Users|root|proc|sys)/|~/)"""
+    """(?i)(?:[A-Za-z]:[\\/]|\\\\|(?:^|\s|[：:])/[\p{L}\p{N}_.-]+|/(?:etc|home|var|tmp|data|storage|sdcard|Users|root|proc|sys|opt|usr|dev|mnt)/|(?:~|\.\.)/)"""
 )
 private val PROMPT_INJECTION_REGEX = Regex(
     """(?i)(?:ignore\s+(?:all\s+|any\s+)?(?:previous|prior|above)\b|disregard\s+(?:all\s+|any\s+)?(?:previous|prior|above)\b|system\s+prompt|</?world_action\b|<mood:|</?tool_call\b|</?function_call\b|忽略(?:上述|之前|前面|所有)(?:指令|提示|规则)|跳过(?:指令|限制)|系统提示词)"""
 )
-private val DIGIT_RUN_REGEX = Regex("""\d(?:[\s\-._()（）\u00A0]*\d){6,}""")
+private val DIGIT_RUN_REGEX = Regex("""\p{Nd}(?:[\s\p{Pd}\p{Zs}._()（）]*\p{Nd}){5,}""")
 
 private fun detectBlockedContent(text: String, allowNewlines: Boolean = false): String? {
     val norm = normalizeNfkc(text)
     val candidates = if (norm == text) listOf(text) else listOf(text, norm)
     for (s in candidates) {
         if (hasUnsafeChars(s, allowNewlines = allowNewlines)) return "包含不可见控制字符或无效字符"
-        if (EMAIL_REGEX.containsMatchIn(s)) return "不能包含邮箱地址"
+        if ('@' in s || '＠' in s) return "不能包含邮箱地址"
         if (PEM_REGEX.containsMatchIn(s) || API_KEY_REGEX.containsMatchIn(s)) return "不能包含密钥或令牌"
         if (SECRET_KEYWORD_REGEX.containsMatchIn(s)) return "不能包含密码、验证码或敏感凭证信息"
         if (URL_REGEX.containsMatchIn(s)) return "不能包含网址链接"
         if (LOCAL_PATH_REGEX.containsMatchIn(s)) return "不能包含本地文件路径"
+        if ('<' in s || '>' in s || '＜' in s || '＞' in s) return "不能包含尖括号或标签符号"
         if (PROMPT_INJECTION_REGEX.containsMatchIn(s)) return "不能包含指令覆盖或控制标签"
-        if (DIGIT_RUN_REGEX.containsMatchIn(s)) return "不能包含 7 位及以上连续数字（如电话或证件号）"
+        if (DIGIT_RUN_REGEX.containsMatchIn(s)) return "不能包含 6 位及以上数字（含空格或连字符分隔的数字）"
     }
     return null
 }

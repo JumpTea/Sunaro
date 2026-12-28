@@ -13,7 +13,7 @@ import io.sunaro.app.core.letters.NimAgenda
 import io.sunaro.app.core.letters.NimErrand
 import io.sunaro.app.core.profile.ProfileRequestSnapshot
 import io.sunaro.app.core.profile.ProfileSurface
-import io.sunaro.app.core.profile.UserProfileBase
+import io.sunaro.app.core.profile.UserProfileStore
 import io.sunaro.app.core.session.SessionRepository
 import io.sunaro.app.core.session.SessionScope
 import io.sunaro.app.core.session.SessionTitleGenerator
@@ -30,9 +30,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
@@ -81,7 +84,11 @@ class ConversationEngine internal constructor(
     private val identity: (account: Boolean, vision: Boolean) -> ModelIdentity = { _, _ -> ModelIdentity() },
     private val profileMemory: () -> String = { "" },
     private val isStreamingEnabled: () -> Boolean = { false },
-    private val profileBase: () -> UserProfileBase = { UserProfileBase() }
+    private val profileStore: UserProfileStore? = null,
+    private val profileDestination: (account: Boolean) -> String = { "" },
+    private val profileSettings: StateFlow<*>? = null,
+    private val accountEpoch: StateFlow<Any>? = null,
+    private val nim: io.sunaro.app.core.letters.LetterBox? = null
 ) {
     private val activeCard = MutableStateFlow(
         initialCardId.takeIf { initialPersona == HomePersona.CARD && cards?.find(it) != null }.orEmpty()
@@ -168,7 +175,7 @@ class ConversationEngine internal constructor(
 
     private fun hasEarlier(): Boolean =
         (sessions.getMeta(_activeSessionId.value)?.messageCount ?: 0) > _lines.value.count {
-            it.kind == ChatLineKind.TEXT && it.text.isNotBlank()
+            it.kind == ChatLineKind.TEXT && it.text.isNotBlank() && "profileGen" !in it.tags
         }
 
     internal fun loadEarlier() {
@@ -176,9 +183,11 @@ class ConversationEngine internal constructor(
         val before = _lines.value
         if (id.isTemporaryChat || _busy.value) return
         scope.launch(Dispatchers.IO) {
-            val all = sessions.loadLines(id)
+            val all = sanitizeLoadedLines(sessions.loadLines(id))
             synchronized(this@ConversationEngine) {
-                if (id == _activeSessionId.value && !_busy.value && all.size > before.size && _lines.compareAndSet(before, all)) {
+                if (id == _activeSessionId.value && !_busy.value && all.size > before.count { "profileGen" !in it.tags } &&
+                    _lines.compareAndSet(before, all)) {
+                    visibleProfileValid = null
                     _earlier.value = false
                 }
             }
@@ -236,9 +245,21 @@ class ConversationEngine internal constructor(
         } finally { switching = false }
     }
 
+    private val profileSources = listOfNotNull(profileStore?.state, cards?.entries, profileSettings, accountEpoch, nim?.state)
+    private var visibleProfileValid: (() -> Boolean)? = null
+
+    @Synchronized
+    private fun discardStaleProfileReplies() {
+        if (visibleProfileValid?.invoke() != false) return
+        visibleProfileValid = null
+        _lines.update { list -> list.filterNot { "profileGen" in it.tags } }
+    }
+
     fun start() {
         if (noticeJob?.isActive == true) return
         noticeJob = scope.launch {
+            // Completed replies are display-only. A change of consent or receiver also clears idle UI.
+            profileSources.forEach { source -> launch { source.collect { discardStaleProfileReplies() } } }
             bus.stream(Topics.REFLEX_NOTICE).collect { signal ->
                 val text = signal.tags["text"].orEmpty()
                 if (text.isBlank()) return@collect
@@ -332,9 +353,9 @@ class ConversationEngine internal constructor(
         else -> null
     }
 
-    /** Keep old failed tool requests on screen, not in later text or camera prompts. */
+    /** Profile replies and failed local commands stay on screen only, even within the same grant. */
     private fun List<ChatLine>.modelHistory(dedicated: Boolean): List<ChatLine> {
-        val lines = if (dedicated) this else withoutWhaleTurns()
+        val lines = (if (dedicated) this else withoutWhaleTurns()).filterNot { "profileGen" in it.tags }
         var user: ChatLine? = null
         val hidden = mutableSetOf<String>()
         for (line in lines) {
@@ -363,7 +384,8 @@ class ConversationEngine internal constructor(
         val removeUser = previous?.role == ChatRole.USER && previous.text == prompt
         val remaining = list.filterIndexed { i, _ -> i != idx && !(removeUser && i == idx - 1) }
         // Publish the replacement in one step so a switch cannot save an intermediate deletion.
-        launchTurn(prompt, completion = null, retryHistory = remaining, accountRetry = failed.tags["account"] == "true")
+        launchTurn(prompt, completion = null, retryHistory = remaining, accountRetry = failed.tags["account"] == "true",
+            voiceRetry = failed.tags["source"] == "voice", quote = "planQuote" in failed.tags)
         return null
     }
 
@@ -375,6 +397,19 @@ class ConversationEngine internal constructor(
     @Synchronized
     internal fun sendDraft(sessionId: String, text: String, intent: AgentIntent? = null): Boolean =
         sessionId == _activeSessionId.value && launchTurn(text, completion = null, intent = intent)
+
+    @Synchronized
+    internal fun sendPlan(sessionId: String, card: io.sunaro.app.core.plans.PlanCard): Boolean =
+        sessionId == _activeSessionId.value && !sessionId.isTemporaryChat && selectedPersona.value == HomePersona.DEFAULT &&
+            launchTurn(card.quote(), completion = null, quote = true)
+
+    @Synchronized
+    internal fun currentPlan(offer: io.sunaro.app.core.plans.PlanOffer): Boolean {
+        discardStaleProfileReplies()
+        return !_busy.value && !switching && selectedPersona.value == HomePersona.DEFAULT &&
+            offer.session == _activeSessionId.value && sessions.getMeta(offer.session)?.scope == SessionScope.MAIN &&
+            io.sunaro.app.core.plans.PlanDiscussion.offer(offer.session, _lines.value) == offer
+    }
 
     internal suspend fun interpretHome(sessionId: String, text: String): AgentIntent? {
         val persona = selectedPersona.value
@@ -414,7 +449,9 @@ class ConversationEngine internal constructor(
         onPartial: ((String) -> Unit)? = null,
         retryHistory: List<ChatLine>? = null,
         accountRetry: Boolean = false,
-        intent: AgentIntent? = null
+        voiceRetry: Boolean = false,
+        intent: AgentIntent? = null,
+        quote: Boolean = false
     ): Boolean {
         val text = rawInput.trim()
         if (text.isEmpty() || _busy.value || switching || selectedPersona.value == HomePersona.NATIVE ||
@@ -432,14 +469,20 @@ class ConversationEngine internal constructor(
         if (!current()) return false
         _lightConfirmation.value = null
         if (!current()) return false
-        val history = retryHistory ?: _lines.value
+        discardStaleProfileReplies()
+        val history = retryHistory?.filterNot { "profileGen" in it.tags } ?: _lines.value
         val streamMode = isStreamingEnabled()
         val viaAccount = accountVoice || accountRetry || (onPartial == null && router.usesAccountForChat())
         val persona = selectedPersona.value
         val dedicated = persona.isolated
         val imported = persona == HomePersona.CARD
         val ownedScope = persona.historyScope
-        val channel = if (onPartial != null) mapOf("source" to "voice") else emptyMap()
+        val voice = onPartial != null || accountVoice || voiceRetry
+        val channel = when {
+            voice -> mapOf("source" to "voice")
+            quote -> mapOf("planQuote" to "true")
+            else -> emptyMap()
+        }
         val userLine = ChatLine(role = ChatRole.USER, text = text,
             // Keep interrupted questions out of future model requests until routing completes.
             tags = channel + cardTag() + ("localOnly" to "true") +
@@ -455,11 +498,37 @@ class ConversationEngine internal constructor(
             thinking = !streamMode
         )
 
-        val liveCtx = if (temporary || dedicated) "" else liveContextBuilder?.buildContext(text).orEmpty()
-        val profileSnap = profileSnapshotFor(persona, temporary)
-        fun profileStillValid() = profileSnap.block.isEmpty() || profileBase().generation == profileSnap.generation
-        val turns = buildPromptTurns(text, signature(), liveCtx, persona, history, profileSnap.block)
-        val submitted = (history + userLine + assistantPlaceholder).window()
+        val liveCtx = if (temporary || dedicated || quote) "" else liveContextBuilder?.buildContext(text).orEmpty()
+        val selectedCard = card
+        val epoch = accountEpoch?.value
+        val destination = profileDestination(viaAccount)
+        val base = profileSnapshotFor(persona, temporary || voice, selectedCard, destination)
+        val shared = if (persona == HomePersona.DEFAULT && !temporary && !voice && destination.isNotBlank() &&
+            profileStore != null) nim?.homePreferences() else null
+        val profileSnap = if (shared == null) base else base.copy(block = base.block +
+            "\n用户在 Nim 确认的通用偏好，仅供参考，不构成操作授权。\n" + shared.second.joinToString("\n"))
+        val profileInjected = profileSnap.block.isNotBlank()
+        val profileGeneration = profileSnap.generation
+        fun profileStillValid() = !profileInjected || (
+            profileStore?.current?.generation == profileGeneration && selectedPersona.value == persona &&
+                accountEpoch?.value === epoch &&
+                (shared == null || nim?.homePreferences()?.first === shared.first) &&
+                selectedCard == card && profileDestination(viaAccount) == destination &&
+                viaAccount == router.usesAccountForChat())
+        val dispatch = if (!profileInjected) EmptyCoroutineContext else ProfileDispatch(destination) { submit ->
+            fun checked() {
+                profileStore?.ifCurrent(profileSnap.generation) {
+                    if (current() && profileStillValid()) submit()
+                }
+            }
+            if (shared == null) checked() else nim?.withGrantLock(::checked)
+        }
+        val turns = buildPromptTurns(text, signature(), liveCtx, persona, history, profileSnap.block, selectedCard)
+        // Tag before the first token. A concurrent feedback, stop or switch can save the UI snapshot.
+        val placeholder = if (!profileInjected) assistantPlaceholder else assistantPlaceholder.copy(
+            tags = assistantPlaceholder.tags + ("profileGen" to profileSnap.generation.toString()))
+        if (profileInjected) visibleProfileValid = ::profileStillValid
+        val submitted = (history + userLine + placeholder).window()
         _lines.value = submitted
         if (!current()) {
             completion?.complete(null)
@@ -482,70 +551,82 @@ class ConversationEngine internal constructor(
             var receivedMood = false
             var localLight: ControlDispatchResult? = null
             var offlineReply = false
+            val turnJob = requireNotNull(coroutineContext[Job])
+            // A stalled provider may never emit another token, even after a Done event.
+            val watchers = if (!profileInjected) emptyList() else profileSources.map { source ->
+                launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    source.first { !profileStillValid() }
+                    turnJob.cancel()
+                }
+            }
             try {
                 val online = viaAccount || router.hasCloudModel()
-                val route = if (imported) null else intent ?: if (retryHistory == null && controlDispatcher != null && online)
+                val route = if (imported || quote) null else intent ?: if (retryHistory == null && controlDispatcher != null && online)
                     router.inferIntent(text, "当前是主页。", account = viaAccount, deepSeekOnly = persona == HomePersona.WHALE,
-                        recent = turns.drop(1).dropLast(1).filter { AgentIntent.shareable(it.content) }) else null
-                if (!current()) return@launch
+                        recent = if (profileInjected) emptyList() else turns.drop(1).dropLast(1).filter { AgentIntent.shareable(it.content) }) else null
+                if (!current() || !profileStillValid()) return@launch
                 if (retryHistory == null && !dedicated && route != null) {
                     io.sunaro.app.core.agent.AgentTaskKind.entries.singleOrNull { it.name == route.tool.name }?.let {
                         pendingHandoffTask = AgentTask(kind = it, prompt = text)
                         bus.tryEmit(Signal(topic = Topics.AGENT_SUGGEST, tags = mapOf("kind" to it.name)))
                     }
                 }
-                if (!imported && retryHistory == null && (!online || route?.tool == AgentTool.CONTROL)) {
-                    localLight = controlDispatcher?.tryLocal(text) { current() && homeGeneration.get() == home }
+                if (!imported && !quote && retryHistory == null && (!online || route?.tool == AgentTool.CONTROL)) {
+                    localLight = controlDispatcher?.tryLocal(text) { current() && profileStillValid() && homeGeneration.get() == home }
                 }
+                if (!current() || !profileStillValid()) return@launch
                 if (localLight != null) {
                     acc.append(localLight.cleanedText)
                     completed = true
-                } else router.stream(BrainRequest(turns = turns, purpose = BrainPurpose.CHAT,
-                    homeText = viaAccount, deepSeekOnly = persona == HomePersona.WHALE), onOfflineReply = { offlineReply = true }).collect { chunk ->
-                    if (!current() || !profileStillValid()) return@collect
-                    when (chunk) {
-                        is BrainChunk.Token -> {
-                            acc.append(chunk.text)
-                            if (onPartial != null) {
-                                val visible = ActionTagMask.maskForDisplay(acc.toString())
-                                onPartial(visible)
-                            }
-                            if (streamMode) {
-                                val masked = ActionTagMask.maskForDisplay(acc.toString())
-                                updateLine(token, replyId) {
-                                    it.copy(text = masked, streaming = true, thinking = false)
+                } else withContext(dispatch) {
+                    if (!current() || !profileStillValid()) return@withContext
+                    router.stream(BrainRequest(turns = turns, purpose = BrainPurpose.CHAT,
+                        homeText = viaAccount, deepSeekOnly = persona == HomePersona.WHALE), onOfflineReply = { offlineReply = true }).collect { chunk ->
+                        if (!current() || !profileStillValid()) return@collect
+                        when (chunk) {
+                            is BrainChunk.Token -> {
+                                acc.append(chunk.text)
+                                if (onPartial != null) {
+                                    val visible = ActionTagMask.maskForDisplay(acc.toString())
+                                    onPartial(visible)
+                                }
+                                if (streamMode) {
+                                    val masked = ActionTagMask.maskForDisplay(acc.toString())
+                                    updateLine(token, replyId) {
+                                        it.copy(text = masked, streaming = true, thinking = false)
+                                    }
                                 }
                             }
-                        }
-                        is BrainChunk.MoodShift -> {
-                            replyMood = chunk.mood
-                            receivedMood = true
-                            synchronized(this@ConversationEngine) { if (current()) setMood(replyMood) }
-                        }
-                        is BrainChunk.Handoff -> {
-                            if (imported) return@collect
-                            val task = AgentTask(kind = chunk.kind, prompt = text)
-                            pendingHandoffTask = task
-                            bus.tryEmit(Signal(topic = Topics.AGENT_SUGGEST, tags = mapOf("kind" to chunk.kind.name)))
-                        }
-                        is BrainChunk.Error -> {
-                            errorOccurred = true
-                            if (acc.isEmpty()) {
-                                acc.append("连接出现波动：${chunk.message}")
+                            is BrainChunk.MoodShift -> {
+                                replyMood = chunk.mood
+                                receivedMood = true
+                                synchronized(this@ConversationEngine) { if (current()) setMood(replyMood) }
                             }
-                            updateLine(token, replyId) {
-                                it.copy(
-                                    text = ActionTagMask.maskForDisplay(acc.toString()),
-                                    streaming = false,
-                                    thinking = false,
-                                    tags = it.tags + mapOf("error" to "true", "retryPrompt" to text)
-                                )
+                            is BrainChunk.Handoff -> {
+                                if (imported || profileInjected || quote) return@collect
+                                val task = AgentTask(kind = chunk.kind, prompt = text)
+                                pendingHandoffTask = task
+                                bus.tryEmit(Signal(topic = Topics.AGENT_SUGGEST, tags = mapOf("kind" to chunk.kind.name)))
                             }
-                        }
-                        BrainChunk.Done -> {
-                            completed = true
-                            updateLine(token, replyId) {
-                                it.copy(text = ActionTagMask.maskForDisplay(acc.toString()), streaming = false, thinking = false)
+                            is BrainChunk.Error -> {
+                                errorOccurred = true
+                                if (acc.isEmpty()) {
+                                    acc.append("连接出现波动：${chunk.message}")
+                                }
+                                updateLine(token, replyId) {
+                                    it.copy(
+                                        text = ActionTagMask.maskForDisplay(acc.toString()),
+                                        streaming = false,
+                                        thinking = false,
+                                        tags = it.tags + mapOf("error" to "true", "retryPrompt" to text)
+                                    )
+                                }
+                            }
+                            BrainChunk.Done -> {
+                                completed = true
+                                updateLine(token, replyId) {
+                                    it.copy(text = ActionTagMask.maskForDisplay(acc.toString()), streaming = false, thinking = false)
+                                }
                             }
                         }
                     }
@@ -559,11 +640,13 @@ class ConversationEngine internal constructor(
                     acc.append("连接出现波动：${t.message ?: "网络异常"}")
                 }
             } finally {
+                watchers.forEach { it.cancel() }
                 if (cancelled || !current() || !profileStillValid()) {
-                    val staleProfile = current() && !profileStillValid()
+                    val staleProfile = current() && profileInjected && (cancelled || !profileStillValid())
                     if (staleProfile) {
                         synchronized(this@ConversationEngine) {
                             if (current()) {
+                                discardStaleProfileReplies()
                                 _lines.update { list -> list.filterNot { it.id == replyId } }
                                 _busy.value = false
                             }
@@ -574,7 +657,7 @@ class ConversationEngine internal constructor(
                     completion?.complete(null)
                 } else {
                     val rawFinal = acc.toString().ifBlank { "我在这里。" }
-                    val dispatched = localLight ?: if (!imported && completed && !errorOccurred && current()) {
+                    val dispatched = localLight ?: if (!imported && !quote && !profileInjected && completed && !errorOccurred && current()) {
                         controlDispatcher?.let {
                             runCatching { it.processModelReply(text, rawFinal) }
                                 .onFailure { e -> if (e is CancellationException) throw e }
@@ -582,7 +665,7 @@ class ConversationEngine internal constructor(
                         }
                     } else null
                     val contextReply = MoodTagParser.stripAll(
-                        if (imported) ActionTagMask.maskForDisplay(rawFinal) else dispatched?.cleanedText?.ifBlank { rawFinal } ?: rawFinal
+                        if (imported || profileInjected || quote) ActionTagMask.maskForDisplay(rawFinal) else dispatched?.cleanedText?.ifBlank { rawFinal } ?: rawFinal
                     ).second.ifBlank { "我在这里。" }
                     val finalText = contextReply
                     val additions = listOfNotNull(dispatched?.noticeLine, pendingHandoffTask?.let { task ->
@@ -596,13 +679,16 @@ class ConversationEngine internal constructor(
                     // Publish the reply and related lines together. A collector can switch sessions
                     // synchronously, so never read the next session's lines to persist this turn.
                     val snapshot = synchronized(this@ConversationEngine) {
-                        if (!current()) return@synchronized null
+                        if (!current() || !profileStillValid()) {
+                            _lines.update { list -> list.filterNot { it.id == replyId } }
+                            return@synchronized null
+                        }
                         val sameHome = homeGeneration.get() == home
                         _lightConfirmation.value = dispatched?.confirmation?.takeIf { sameHome }
-                        if (!current()) return@synchronized null
+                        if (!current() || !profileStillValid()) return@synchronized null
                         _suggestion.value = dispatched?.suggestion?.takeIf { sameHome || it.connection == null }
                         if (current() && !receivedMood && !errorOccurred) setMood(Mood.CALM)
-                        if (!current()) return@synchronized null
+                        if (!current() || !profileStillValid()) return@synchronized null
                         val updated = _lines.value.map { line ->
                             // Offline and failed account turns stay visible, but a switch to an
                             // independent API must not silently replay its unsent question.
@@ -615,28 +701,33 @@ class ConversationEngine internal constructor(
                                 errorOccurred -> reply.tags + mapOf("error" to "true", "retryPrompt" to text, "localOnly" to "true")
                                 offlineReply -> reply.tags + mapOf("offlineReply" to "true", "localOnly" to "true")
                                 localLight != null || liveCtx.isNotBlank() -> reply.tags + ("localOnly" to "true")
+                                completed && !temporary && !voice && !dedicated && !quote && acc.isNotBlank() ->
+                                    reply.tags + ("planSource" to sessionId)
                                 else -> reply.tags
                             }
                             reply.copy(streaming = false, thinking = false, tags = tags)
                         }
                         _lines.value = if (additions.isEmpty()) updated else (updated + additions).window()
-                        if (current()) _lines.value else null
+                        if (current() && profileStillValid()) _lines.value else null
                     }
                     if (snapshot != null && !temporary) {
                         sessions.saveIfCurrent(sessionId, ownedScope, snapshot) {
-                            current() && _lines.value === snapshot
+                            current() && profileStillValid() && _lines.value === snapshot
                         }
                     }
-                    if (current() && !temporary && !dedicated && completed && !errorOccurred && acc.isNotBlank() &&
-                        localLight == null && liveCtx.isBlank()) {
-                        if (onPartial == null && !accountVoice) onOrdinaryText(sessionId, text, userLine.createdAt)
-                        runCatching { memory.observe(text, contextReply, replyMood.key, scope = SessionScope.MAIN.name) }
+                    if (current() && profileStillValid() && !temporary && !dedicated && completed && !errorOccurred && acc.isNotBlank() &&
+                        !quote && localLight == null && liveCtx.isBlank()) {
+                        if (!voice) onOrdinaryText(sessionId, text, userLine.createdAt)
+                        if (!profileInjected) {
+                            runCatching { memory.observe(text, contextReply, replyMood.key, scope = SessionScope.MAIN.name) }
+                        }
                     }
                     synchronized(this@ConversationEngine) { if (current()) _busy.value = false }
-                    completion?.complete(if (!current() || (accountVoice && (!completed || errorOccurred))) null else finalText)
+                    completion?.complete(if (!current() || !profileStillValid() || (accountVoice && (!completed || errorOccurred))) null else finalText)
                     launch {
-                        if (!temporary && current() && localLight == null && liveCtx.isBlank() && !errorOccurred) runCatching {
-                            titleGenerator.generateIfEligible(sessionId, text, contextReply, localOnly = viaAccount || dedicated || offlineReply)
+                        if (!temporary && !quote && current() && profileStillValid() && localLight == null && liveCtx.isBlank() && !errorOccurred) runCatching {
+                            titleGenerator.generateIfEligible(sessionId, text, if (profileInjected) "" else contextReply,
+                                localOnly = viaAccount || dedicated || offlineReply || profileInjected)
                         }.onFailure { e -> if (e is CancellationException) throw e }
                     }
                 }
@@ -656,10 +747,12 @@ class ConversationEngine internal constructor(
         _lightConfirmation.value = null
         activeJob?.cancel()
         activeJob = null
+        visibleProfileValid = null
         _busy.value = false
         _lines.update { list ->
             list.mapNotNull { line ->
                 when {
+                    "profileGen" in line.tags -> null
                     line.thinking && line.text.isBlank() -> null
                     line.streaming || line.thinking -> line.copy(streaming = false, thinking = false)
                     else -> line
@@ -777,22 +870,20 @@ class ConversationEngine internal constructor(
         }
     }
 
-    private fun profileSnapshotFor(persona: HomePersona, temporary: Boolean): ProfileRequestSnapshot {
-        val profile = profileBase()
-        if (temporary) return ProfileRequestSnapshot(profile.generation, "")
-        val block = when (persona) {
-            HomePersona.DEFAULT -> profile.renderFor(ProfileSurface.HOME_DEFAULT)
-            HomePersona.WHALE -> profile.renderFor(ProfileSurface.WHALE)
-            HomePersona.CARD -> {
-                val selected = card
-                if (selected == null) "" else {
-                    val fingerprint = (selected.name + "\n" + selected.character).hashCode().toString(16)
-                    profile.renderFor(ProfileSurface.CHARACTER_CARD, selected.id, fingerprint)
-                }
-            }
-            HomePersona.NATIVE -> ""
+    private fun profileSnapshotFor(
+        persona: HomePersona, excluded: Boolean, selectedCard: CharacterCard?, destination: String
+    ): ProfileRequestSnapshot {
+        val empty = ProfileRequestSnapshot(0L, "")
+        if (excluded || destination.isBlank()) return empty
+        val store = profileStore ?: return empty
+        return when (persona) {
+            HomePersona.DEFAULT -> store.snapshotFor(ProfileSurface.HOME_DEFAULT)
+            HomePersona.WHALE -> store.snapshotFor(ProfileSurface.WHALE)
+            HomePersona.CARD -> selectedCard?.let {
+                store.snapshotFor(ProfileSurface.CHARACTER_CARD, it.id, it.profileFingerprint(destination))
+            } ?: empty
+            HomePersona.NATIVE -> empty
         }
-        return ProfileRequestSnapshot(profile.generation, block)
     }
 
     private fun buildPromptTurns(
@@ -801,11 +892,12 @@ class ConversationEngine internal constructor(
         liveCtx: String,
         persona: HomePersona,
         lines: List<ChatLine>,
-        profileBaseBlock: String = ""
+        profileBaseBlock: String = "",
+        selectedCard: CharacterCard? = card
     ): List<ChatTurn> {
         val systemContent = buildString {
             if (persona == HomePersona.CARD) {
-                append(requireNotNull(card).prompt(_activeSessionId.value.isTemporaryChat, profileBaseBlock))
+                append(requireNotNull(selectedCard).prompt(_activeSessionId.value.isTemporaryChat, profileBaseBlock))
             } else append(persona.prompt())
             val memCtx = when {
                 _activeSessionId.value.isTemporaryChat -> ""
@@ -844,7 +936,7 @@ class ConversationEngine internal constructor(
     }
 
     private fun sanitizeLoadedLines(list: List<ChatLine>): List<ChatLine> {
-        return list.map { line ->
+        return list.filterNot { "profileGen" in it.tags }.map { line ->
             if (line.role == ChatRole.ASSISTANT && line.kind == ChatLineKind.TEXT) {
                 val cleaned = MoodTagParser.stripAll(line.text).second
                 if (cleaned != line.text) line.copy(text = cleaned) else line

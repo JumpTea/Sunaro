@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -18,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,9 +29,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.sunaro.app.core.CoreSettingsRepository
+import io.sunaro.app.core.letters.BriefKind
+import io.sunaro.app.core.letters.LetterBox
 import io.sunaro.app.core.letters.NimRoutine
 import io.sunaro.app.core.letters.NimRoutines
+import io.sunaro.app.core.letters.NimTools
+import io.sunaro.app.core.letters.RoutineConfirmation
 import io.sunaro.app.core.letters.RoutineDryRunReport
 import io.sunaro.app.core.letters.RoutineRollbackKind
 import io.sunaro.app.core.letters.RoutineRollbackState
@@ -39,557 +49,361 @@ import io.sunaro.app.core.letters.RoutineTrustGrant
 import io.sunaro.app.core.letters.RoutineTrustStatus
 import io.sunaro.app.core.letters.effectiveRoutineTier
 import io.sunaro.app.core.letters.routineTierLabel
+import io.sunaro.app.core.letters.routineWriteAccess
+import io.sunaro.app.core.notebook.NoteRepository
 import io.sunaro.app.ui.panels.SunaroSheet
+import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.theme.SunaroRadius
 import io.sunaro.app.ui.theme.SunaroSpace
 import io.sunaro.app.ui.theme.rememberActionHaptic
-import io.sunaro.app.ui.shell.SunaroViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-private enum class TrustFlowStep { SELECT_AND_REVIEW, FINAL_DOUBLE_CONFIRM }
+@Composable
+internal fun RoutinePanel(vm: SunaroViewModel, close: () -> Unit) =
+    RoutinePanel(vm.core.letters, vm.core.settings, vm.core.notes, System::currentTimeMillis, close)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RoutinePanel(vm: SunaroViewModel, close: () -> Unit) {
-    val service = vm.core.letters
+internal fun RoutinePanel(
+    service: LetterBox,
+    settings: CoreSettingsRepository,
+    notes: NoteRepository,
+    clock: () -> Long,
+    close: () -> Unit
+) {
+    val tools = service.tools
+    val briefs = service.briefings
+    val sources = briefs?.state?.collectAsStateWithLifecycle()?.value
+    var scopeRule by remember { mutableStateOf<String?>(null) }
     val box by service.state.collectAsStateWithLifecycle()
-    val settings by vm.core.settings.settings.collectAsStateWithLifecycle()
-    val tier = effectiveRoutineTier(settings.letters)
-    val cloudRevoked = settings.letters.destination.isBlank() || settings.letters.cloudSince <= 0L
+    val config by settings.settings.collectAsStateWithLifecycle()
+    val noteIssue by notes.loadIssue.collectAsStateWithLifecycle()
+    val access = config.letters
+    val tier = effectiveRoutineTier(access)
+    val offline = !access.routineWriteAccess(clock())
     val scope = rememberCoroutineScope()
     val tap = rememberActionHaptic()
-    var preview by remember { mutableStateOf<RoutineDryRunReport?>(null) }
-    var expandedHistoryId by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<String?>(null) }
-
-    // In-sheet two-step High-Risk Double Confirmation state (never AlertDialog).
-    var trustFlowRoutineId by remember { mutableStateOf<String?>(null) }
-    var trustFlowStep by remember { mutableStateOf(TrustFlowStep.SELECT_AND_REVIEW) }
-    var selectedTrustKinds by remember { mutableStateOf<Set<RoutineStepKind>>(emptySet()) }
-    var disclaimerAccepted by remember { mutableStateOf(false) }
-    var firstConfirmedAt by remember { mutableLongStateOf(0L) }
-
-    fun resetTrustFlow() {
-        trustFlowRoutineId = null
-        trustFlowStep = TrustFlowStep.SELECT_AND_REVIEW
-        selectedTrustKinds = emptySet()
-        disclaimerAccepted = false
-        firstConfirmedAt = 0L
+    val colors = MaterialTheme.colorScheme
+    val chosen = box.routines.firstOrNull { it.id == scopeRule }
+    if (chosen != null && briefs != null && sources != null) {
+        RoutineSources(briefs, sources, chosen, !box.paused && tier > 0) { scopeRule = null }
+        return
     }
-
-    fun addPreset(preset: NimRoutine) {
-        scope.launch {
-            val ok = service.tools.saveRoutine(preset)
-            notice = if (ok) "已保存例行任务「${preset.title}」。"
-            else "未能保存：可能已存在同名任务、已达上限或 Nim 已暂停。"
+    var preview by remember(access, box.paused) { mutableStateOf<RoutineDryRunReport?>(null) }
+    var historyId by remember { mutableStateOf<String?>(null) }
+    var trustId by remember(access, box.paused, box.routines) { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var executing by remember { mutableStateOf(false) }
+    var now by remember { mutableLongStateOf(clock()) }
+    LaunchedEffect(service) {
+        while (true) {
+            now = clock()
+            delay(1_000)
         }
     }
-
     SunaroSheet("例行任务", close, stableHeight = true) {
-        val sheetColors = MaterialTheme.colorScheme
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs),
-            verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
-        ) {
-            Surface(
-                shape = SunaroRadius.Md,
-                color = if (tier == 2) sheetColors.primaryContainer else sheetColors.surfaceVariant
-            ) {
-                Text(
-                    "当前档位：${routineTierLabel(tier)}",
-                    modifier = Modifier.padding(horizontal = SunaroSpace.sm, vertical = SunaroSpace.xs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (tier == 2) sheetColors.onPrimaryContainer else sheetColors.onSurfaceVariant
-                )
-            }
+        Surface(shape = SunaroRadius.Md, color = colors.primaryContainer) {
+            Text("当前档位：${routineTierLabel(tier)}", Modifier.padding(SunaroSpace.sm),
+                style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
         }
         Text(
-            "将反复确认过的流程保存为规则：只读汇总步骤允许自动执行；写入笔记、日历草稿、发信或设备控制始终需逐次确认。",
-            style = MaterialTheme.typography.bodySmall,
-            color = sheetColors.onSurfaceVariant
+            "将反复确认过的流程保存为规则。2 档可单独授权创建本地笔记草稿。日历、发信和设备操作仍需前台确认。" +
+                if (offline && tier > 0) "模型未连接。已授权的本机只读任务仍可运行，自动写入须重连并重新确认。" else "",
+            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant
         )
-        notice?.let { msg ->
-            Text(msg, style = MaterialTheme.typography.bodySmall, color = sheetColors.primary)
-        }
-        val canAdd = !box.paused && box.routines.size < NimRoutines.LIMIT
-        val presets = remember {
-            val now = System.currentTimeMillis()
-            listOf(
-                NimRoutines.weekdayMorningPreset(now),
-                NimRoutines.mailTodoSlotPreset(now)
-            )
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs),
-            verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
-        ) {
+        notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.primary) }
+        val presets = remember { listOf(NimRoutines.weekdayMorningPreset(clock()), NimRoutines.mailTodoSlotPreset(clock())) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
             presets.forEach { preset ->
                 val exists = box.routines.any { it.title.equals(preset.title, ignoreCase = true) }
                 OutlinedButton(
-                    onClick = { tap(); addPreset(preset.copy(id = java.util.UUID.randomUUID().toString(), createdAt = System.currentTimeMillis())) },
-                    enabled = canAdd && !exists
-                ) {
-                    Text("添加：${preset.title}")
-                }
+                    onClick = {
+                        tap()
+                        scope.launch {
+                            notice = if (tools.saveRoutine(preset.copy(createdAt = clock()))) "已保存例行任务「${preset.title}」。"
+                            else "未能保存，请检查任务名称、数量和暂停状态。"
+                        }
+                    },
+                    enabled = !box.paused && box.routines.size < NimRoutines.LIMIT && !exists
+                ) { Text("添加：${preset.title}") }
             }
         }
         if (box.routines.isEmpty()) {
-            Text(
-                "还没有保存的例行任务。可点上方预设添加，或在对话中说「保存例行任务：工作日早晨汇总会议和待办」。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("还没有保存的例行任务。可点上方预设添加，或说「保存例行任务：工作日早晨汇总会议和待办」。")
         }
         box.routines.forEach { routine ->
-            val colors = MaterialTheme.colorScheme
-            val now = System.currentTimeMillis()
-            val trustStatus = routine.trustStatus(now, tier, box.paused, cloudRevoked)
-            val hasWriteSteps = routine.writeOrExternalSteps.isNotEmpty()
-            val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = SunaroRadius.Lg,
-                color = colors.surfaceVariant.copy(alpha = 0.55f)
-            ) {
-                Column(
-                    modifier = Modifier.padding(SunaroSpace.md),
-                    verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(routine.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        Text(
-                            if (routine.paused) "已暂停" else "运行中",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (routine.paused) colors.onSurfaceVariant else colors.primary
-                        )
+            val paused = box.paused || routine.paused
+            val status = routine.trustStatus(now, tier, box.paused, offline)
+            var current by remember(routine, access, paused) { mutableStateOf<Boolean?>(null) }
+            // Verification reads the separate encrypted authority. Never perform it on the UI thread.
+            LaunchedEffect(routine, access, status, now / 60_000L) {
+                current = status == RoutineTrustStatus.ACTIVE && withContext(Dispatchers.IO) {
+                    tools.isRoutineTrustCurrent(routine)
+                }
+            }
+            val active = status == RoutineTrustStatus.ACTIVE && current == true
+            val canConfigure = tier == 2 && !offline && !paused && routine.steps.any { it.kind.canTrust }
+            val canWrite = noteIssue == null && canConfigure
+            Surface(Modifier.fillMaxWidth(), shape = SunaroRadius.Lg, color = colors.surfaceVariant.copy(alpha = 0.55f)) {
+                Column(Modifier.padding(SunaroSpace.md), verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(routine.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                        Text(if (paused) "已暂停" else "运行中", style = MaterialTheme.typography.labelMedium,
+                            color = if (paused) colors.onSurfaceVariant else colors.primary)
                     }
-                    val trustBadgeText = when (trustStatus) {
-                        RoutineTrustStatus.ACTIVE -> {
-                            val days = routine.trustGrant?.let { NimRoutines.remainingDays(it, now) } ?: 0
-                            "信任授权中 · 剩余 $days 天"
-                        }
-                        RoutineTrustStatus.EXPIRED_REVIEW_DUE -> "已过期需复审"
-                        RoutineTrustStatus.REVOKED -> "已撤销"
-                        RoutineTrustStatus.TIER_SUSPENDED -> "已挂起（需 2 档及已连接模型）"
-                        RoutineTrustStatus.PAUSED_SUSPENDED -> "已暂停（信任暂不执行）"
-                        RoutineTrustStatus.INVALID_FORGED, RoutineTrustStatus.NONE -> null
-                    }
-                    if (trustBadgeText != null) {
-                        val badgeBg = when (trustStatus) {
-                            RoutineTrustStatus.ACTIVE -> colors.primaryContainer
-                            RoutineTrustStatus.EXPIRED_REVIEW_DUE,
-                            RoutineTrustStatus.TIER_SUSPENDED -> colors.errorContainer
-                            else -> colors.surface
-                        }
-                        val badgeFg = when (trustStatus) {
-                            RoutineTrustStatus.ACTIVE -> colors.onPrimaryContainer
-                            RoutineTrustStatus.EXPIRED_REVIEW_DUE,
-                            RoutineTrustStatus.TIER_SUSPENDED -> colors.onErrorContainer
-                            else -> colors.onSurfaceVariant
-                        }
-                        Surface(shape = SunaroRadius.Md, color = badgeBg) {
-                            Text(
-                                trustBadgeText,
-                                modifier = Modifier.padding(horizontal = SunaroSpace.sm, vertical = SunaroSpace.xs),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = badgeFg
-                            )
-                        }
-                    }
-                    Text(
-                        routine.schedule.label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
-                    )
+                    Text(routine.schedule.label, style = MaterialTheme.typography.bodySmall)
+                    TrustBadge(routine, status, current, now)
                     routine.steps.forEach { step ->
-                        Text(
-                            "• ${step.kind.label} · ${step.policyLabel()}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        val policy = when {
+                            active && step.kind.canTrust -> "已授权创建草稿（未修改可撤销）"
+                            !step.kind.autoRunnable -> step.policyLabel()
+                            tier == 0 || !step.effectiveAutoRun -> "需手动确认"
+                            paused -> "${step.policyLabel()}，当前停用"
+                            step.kind == RoutineStepKind.READ_CALENDAR || step.kind == RoutineStepKind.READ_MAIL_SUMMARY -> {
+                                val kind = BriefKind.entries.single { it.step == step.kind }
+                                val count = sources?.sourceCount(routine, kind) ?: 0
+                                if (count == 0) "未选来源，自动运行时跳过" else "自动只读 · $count 个${kind.label}"
+                            }
+                            else -> step.policyLabel()
+                        }
+                        Text("• ${step.kind.label} · $policy", style = MaterialTheme.typography.bodySmall)
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs),
-                        verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
-                    ) {
+                    if (canConfigure && !canWrite) Text("笔记暂不可用，请先检查笔记本。", color = colors.error)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
                         OutlinedButton(onClick = {
                             tap()
-                            val runNow = System.currentTimeMillis()
-                            val report = NimRoutines.dryRun(
-                                routine = routine,
-                                box = box,
-                                now = runNow,
-                                tier = tier,
-                                boxPaused = box.paused,
-                                cloudRevoked = cloudRevoked
-                            )
+                            val at = clock()
+                            val report = NimRoutines.dryRun(routine, box, at, tier = tier, boxPaused = box.paused,
+                                cloudRevoked = offline, trustCurrent = active, sources = sources)
                             preview = report
                             val record = RoutineRunRecord(
-                                at = runNow,
-                                mode = RoutineRunMode.DRY_RUN,
-                                summary = report.summaryLine,
-                                autoSteps = (report.autoPreviewLines.size - report.trustedAutoCount).coerceAtLeast(0),
-                                confirmationSteps = report.confirmStepLabels.size,
-                                pausedBlocked = routine.paused,
-                                tierAtRun = tier,
-                                trustedAutoSteps = report.trustedAutoCount
+                                at, RoutineRunMode.DRY_RUN, report.summaryLine,
+                                report.autoPreviewLines.size - report.trustedAutoCount, report.confirmStepLabels.size,
+                                pausedBlocked = paused, tierAtRun = tier, trustedAutoSteps = report.trustedAutoCount
                             )
-                            scope.launch { service.tools.recordRoutineRun(routine.id, record) }
-                        }) {
-                            Text("试跑")
-                        }
-                        if (hasWriteSteps && tier == 2 && !cloudRevoked && !box.paused && !routine.paused) {
+                            val revision = box.pauseRevision
+                            if (box.paused) notice = "暂停期间仅预览，不保存试跑记录。"
+                            else scope.launch {
+                                if (!tools.recordRoutineRun(routine.id, record, revision)) notice = "试跑记录未能保存。"
+                            }
+                        }) { Text("试跑") }
+                        if (active) {
+                            Button(onClick = {
+                                if (executing) return@Button
+                                tap()
+                                executing = true
+                                scope.launch {
+                                    try {
+                                        notice = if (tools.executeRoutine(routine.id)) "已完成本地执行，请在记录中查看结果。"
+                                        else "未能完成执行，请检查授权和笔记本。"
+                                    } finally {
+                                        executing = false
+                                    }
+                                }
+                            }, enabled = canWrite && !executing) { Text("立即执行") }
+                        } else if (canConfigure && (status != RoutineTrustStatus.ACTIVE || current == false)) {
                             TextButton(onClick = {
                                 tap()
-                                if (trustFlowRoutineId == routine.id) {
-                                    resetTrustFlow()
-                                } else {
-                                    trustFlowRoutineId = routine.id
-                                    trustFlowStep = TrustFlowStep.SELECT_AND_REVIEW
-                                    selectedTrustKinds = emptySet() // unchecked by default
-                                    disclaimerAccepted = false
-                                    firstConfirmedAt = 0L
-                                }
-                            }) {
-                                Text(if (trustStatus == RoutineTrustStatus.EXPIRED_REVIEW_DUE) "重新复审" else "配置信任")
+                                trustId = if (trustId == routine.id) null else routine.id
+                            }, enabled = canWrite) {
+                                Text(if (status == RoutineTrustStatus.EXPIRED_REVIEW_DUE) "重新复审" else "配置信任")
                             }
                         }
-                        if (trustStatus == RoutineTrustStatus.ACTIVE ||
-                            trustStatus == RoutineTrustStatus.PAUSED_SUSPENDED ||
-                            trustStatus == RoutineTrustStatus.TIER_SUSPENDED
-                        ) {
+                        if (routine.trustGrant?.let { it.revokedAt == null } == true) {
                             TextButton(onClick = {
                                 tap()
                                 scope.launch {
-                                    val ok = service.tools.revokeRoutineTrust(routine.id)
-                                    notice = if (ok) "已撤销「${routine.title}」的信任授权。"
-                                    else "未能撤销信任授权。"
+                                    notice = if (tools.revokeRoutineTrust(routine.id)) "已撤销「${routine.title}」的信任授权。"
+                                    else "未能撤销信任授权，请检查本机存储。"
                                 }
-                            }) {
-                                Text("撤销信任")
-                            }
-                        }
-                        TextButton(
-                            onClick = {
-                                tap()
-                                scope.launch {
-                                    val ok = service.tools.setRoutinePaused(routine.id, !routine.paused)
-                                    notice = if (!ok) "未能更新状态，请确认 Nim 未处于暂停状态。" else null
-                                }
-                            },
-                            enabled = routine.paused.not() || !box.paused
-                        ) {
-                            Text(if (routine.paused) "恢复" else "暂停")
+                            }) { Text("撤销信任") }
                         }
                         TextButton(onClick = {
                             tap()
-                            expandedHistoryId = if (expandedHistoryId == routine.id) null else routine.id
-                        }) {
-                            Text("记录 (${routine.history.size})")
-                        }
+                            preview = null
+                            scope.launch {
+                                if (!tools.setRoutinePaused(routine.id, !routine.paused)) notice = "未能更新暂停状态。"
+                            }
+                        }, enabled = !box.paused) { Text(if (routine.paused) "恢复" else "暂停") }
+                        TextButton(onClick = {
+                            tap()
+                            historyId = if (historyId == routine.id) null else routine.id
+                        }) { Text("记录 (${routine.history.size})") }
                         TextButton(onClick = {
                             tap()
                             scope.launch {
-                                if (service.tools.removeRoutine(routine.id)) {
-                                    if (preview?.routineId == routine.id) preview = null
-                                    if (trustFlowRoutineId == routine.id) resetTrustFlow()
-                                }
+                                if (!tools.removeRoutine(routine.id)) notice = "未能删除例行任务。"
                             }
-                        }) {
-                            Text("删除")
+                        }, enabled = !box.paused) { Text("删除") }
+                    }
+                    if (sources != null && routine.steps.any { step -> BriefKind.entries.any { it.step == step.kind } }) {
+                        TextButton({ tap(); scopeRule = routine.id }) {
+                            Text(if (routine.id in sources.scopes) "读取范围 · 手选来源" else "读取范围 · 跟随晨报")
                         }
                     }
-
-                    // In-sheet two-step High-Risk Double Confirmation flow.
-                    if (trustFlowRoutineId == routine.id) {
-                        HorizontalDivider()
-                        if (trustFlowStep == TrustFlowStep.SELECT_AND_REVIEW) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = SunaroRadius.Md,
-                                color = colors.surface
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(SunaroSpace.sm),
-                                    verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
-                                ) {
-                                    Text(
-                                        "第 1 步：选择允许 7 天内信任自动执行的步骤",
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
-                                    Text(
-                                        "默认全部不勾选。授权将于 7 天后自动过期，需重新复审后方可继续。",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onSurfaceVariant
-                                    )
-                                    routine.writeOrExternalSteps.forEach { step ->
-                                        val checked = step.kind in selectedTrustKinds
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Checkbox(
-                                                checked = checked,
-                                                onCheckedChange = { isChecked ->
-                                                    selectedTrustKinds = if (isChecked) {
-                                                        selectedTrustKinds + step.kind
-                                                    } else {
-                                                        selectedTrustKinds - step.kind
-                                                    }
-                                                }
-                                            )
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(step.kind.label, style = MaterialTheme.typography.bodySmall)
-                                                Text(
-                                                    step.kind.rollbackLabel,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = colors.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Checkbox(
-                                            checked = disclaimerAccepted,
-                                            onCheckedChange = { disclaimerAccepted = it }
-                                        )
-                                        Text(
-                                            "外部操作触发后可能无法自动撤回，本授权将在 7 天后自动过期复审，可随时一键撤回。",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs),
-                                        verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
-                                    ) {
-                                        Button(
-                                            onClick = {
-                                                tap()
-                                                firstConfirmedAt = System.currentTimeMillis()
-                                                trustFlowStep = TrustFlowStep.FINAL_DOUBLE_CONFIRM
-                                            },
-                                            enabled = selectedTrustKinds.isNotEmpty() &&
-                                                disclaimerAccepted &&
-                                                tier == 2 &&
-                                                !cloudRevoked &&
-                                                !box.paused
-                                        ) {
-                                            Text("下一步：高风险二次确认")
-                                        }
-                                        TextButton(onClick = { tap(); resetTrustFlow() }) {
-                                            Text("取消")
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            val expiryPreview = fmt.format(
-                                Date(System.currentTimeMillis() + RoutineTrustGrant.DEFAULT_TTL_MS)
-                            )
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = SunaroRadius.Md,
-                                color = colors.errorContainer
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(SunaroSpace.sm),
-                                    verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
-                                ) {
-                                    Text(
-                                        "第 2 步：高风险二次确认",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colors.onErrorContainer
-                                    )
-                                    Text(
-                                        "规则：${routine.title}（${routine.schedule.label}）",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onErrorContainer
-                                    )
-                                    Text(
-                                        "将自动执行的步骤：",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.onErrorContainer
-                                    )
-                                    selectedTrustKinds.forEach { kind ->
-                                        Text(
-                                            "• ${kind.label}（${kind.rollbackLabel}）",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.onErrorContainer
-                                        )
-                                    }
-                                    Text(
-                                        "警告：外部操作发出后无法保证自动撤回。此授权将在 $expiryPreview 自动过期复审，降至 0/1 档或暂停时立即停止。",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onErrorContainer
-                                    )
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs),
-                                        verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
-                                    ) {
-                                        Button(
-                                            onClick = {
-                                                tap()
-                                                val chosen = selectedTrustKinds
-                                                val firstAt = firstConfirmedAt
-                                                scope.launch {
-                                                    val ok = service.tools.grantRoutineTrust(
-                                                        routineId = routine.id,
-                                                        selectedStepKinds = chosen,
-                                                        firstConfirmedAt = firstAt,
-                                                        disclaimerAccepted = true
-                                                    )
-                                                    notice = if (ok) {
-                                                        "已开启「${routine.title}」的 7 天信任授权。"
-                                                    } else {
-                                                        "授权未生效：可能已超时、已暂停或档位不再是 2 档。"
-                                                    }
-                                                    resetTrustFlow()
-                                                }
-                                            },
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = colors.error,
-                                                contentColor = colors.onError
-                                            )
-                                        ) {
-                                            Text("确认开启 7 天信任授权")
-                                        }
-                                        TextButton(
-                                            onClick = {
-                                                tap()
-                                                firstConfirmedAt = 0L
-                                                trustFlowStep = TrustFlowStep.SELECT_AND_REVIEW
-                                            },
-                                            colors = ButtonDefaults.textButtonColors(
-                                                contentColor = colors.onErrorContainer
-                                            )
-                                        ) {
-                                            Text("返回修改")
-                                        }
-                                    }
-                                }
-                            }
+                    if (canWrite && !active && trustId == routine.id) {
+                        TrustConfirmation(routine, tools, now) { message ->
+                            trustId = null
+                            notice = message
                         }
                     }
-
-                    val activePreview = preview?.takeIf { it.routineId == routine.id }
-                    if (activePreview != null) {
+                    preview?.takeIf { it.routineId == routine.id }?.let {
                         HorizontalDivider()
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = SunaroRadius.Md,
-                            color = colors.surface
-                        ) {
-                            Text(
-                                activePreview.formatText(),
-                                modifier = Modifier.padding(SunaroSpace.sm),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
+                        Text(it.formatText(), Modifier.padding(SunaroSpace.sm), style = MaterialTheme.typography.bodySmall)
                     }
-                    if (expandedHistoryId == routine.id) {
+                    if (historyId == routine.id) {
                         HorizontalDivider()
-                        if (routine.history.isEmpty()) {
-                            Text(
-                                "暂无运行记录。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant
-                            )
-                        } else {
-                            routine.history.take(6).forEach { record ->
-                                Column(verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
-                                    Text(
-                                        "${fmt.format(Date(record.at))} · ${record.mode.label} · ${record.summary}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.onSurfaceVariant
-                                    )
-                                    record.receipts.forEach { receipt ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                "↳ ${receipt.summary}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.onSurfaceVariant,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            when {
-                                                receipt.rollbackKind == RoutineRollbackKind.LOCAL_NOTE_DELETE &&
-                                                    receipt.rollbackState == RoutineRollbackState.PENDING &&
-                                                    receipt.targetId.isNotBlank() -> {
-                                                    TextButton(onClick = {
-                                                        tap()
-                                                        scope.launch {
-                                                            val claimed = service.tools.beginReceiptUndo(
-                                                                routineId = routine.id,
-                                                                runAt = record.at,
-                                                                receiptId = receipt.id
-                                                            )
-                                                            if (!claimed) return@launch
-                                                            val deleted = vm.core.notes.deleteIfUnmodified(
-                                                                receipt.targetId,
-                                                                receipt.expectedContentHash
-                                                            )
-                                                            val resultState = if (deleted) {
-                                                                RoutineRollbackState.UNDONE
-                                                            } else {
-                                                                RoutineRollbackState.SKIPPED_MODIFIED
-                                                            }
-                                                            service.tools.markReceiptUndoResult(
-                                                                routineId = routine.id,
-                                                                runAt = record.at,
-                                                                receiptId = receipt.id,
-                                                                state = resultState
-                                                            )
-                                                            notice = if (deleted) {
-                                                                "已撤销创建的笔记。"
-                                                            } else {
-                                                                "笔记已修改或不存在，未删除。"
-                                                            }
-                                                        }
-                                                    }) {
-                                                        Text("撤销创建")
-                                                    }
-                                                }
-                                                receipt.rollbackState == RoutineRollbackState.UNDOING -> {
-                                                    Text(
-                                                        "撤销中…",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = colors.onSurfaceVariant
-                                                    )
-                                                }
-                                                receipt.rollbackState == RoutineRollbackState.UNDONE -> {
-                                                    Text(
-                                                        "已撤销",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = colors.primary
-                                                    )
-                                                }
-                                                receipt.rollbackState == RoutineRollbackState.SKIPPED_MODIFIED -> {
-                                                    Text(
-                                                        "已修改·未删",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = colors.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                        RoutineHistory(routine, !box.paused) { at, receiptId ->
+                            tap()
+                            scope.launch {
+                                notice = if (tools.undoRoutineReceipt(routine.id, at, receiptId)) "已撤销创建的笔记。"
+                                else "未能确认撤销结果，请到笔记本检查。"
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrustBadge(routine: NimRoutine, status: RoutineTrustStatus, current: Boolean?, now: Long) {
+    val colors = MaterialTheme.colorScheme
+    val text = when (status) {
+        RoutineTrustStatus.ACTIVE -> when (current) {
+            true -> "信任授权中 · 剩余 ${routine.trustGrant?.let { NimRoutines.remainingDays(it, now) }} 天"
+            false -> "授权已失效，请复审"
+            null -> "正在核验授权"
+        }
+        RoutineTrustStatus.EXPIRED_REVIEW_DUE -> "已过期需复审"
+        RoutineTrustStatus.REVOKED -> "已撤销"
+        RoutineTrustStatus.TIER_SUSPENDED -> "已挂起（需 2 档及已连接模型）"
+        RoutineTrustStatus.PAUSED_SUSPENDED -> "已暂停（信任暂不执行）"
+        RoutineTrustStatus.INVALID_FORGED -> "授权无效"
+        RoutineTrustStatus.NONE -> return
+    }
+    val active = status == RoutineTrustStatus.ACTIVE && current == true
+    Surface(shape = SunaroRadius.Md, color = if (active) colors.primaryContainer else colors.surface) {
+        Text(text, Modifier.padding(horizontal = SunaroSpace.sm, vertical = SunaroSpace.xs),
+            style = MaterialTheme.typography.labelMedium, color = if (active) colors.onPrimaryContainer else colors.onSurface)
+    }
+}
+
+@Composable
+private fun TrustChoice(checked: Boolean, text: String, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)
+    ) {
+        Checkbox(checked, onCheckedChange = null, enabled = enabled)
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TrustConfirmation(routine: NimRoutine, tools: NimTools, now: Long, finish: (String?) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val tap = rememberActionHaptic()
+    var selected by remember(routine) { mutableStateOf<Set<RoutineStepKind>>(emptySet()) }
+    var accepted by remember(routine) { mutableStateOf(false) }
+    var confirmation by remember(routine) { mutableStateOf<RoutineConfirmation?>(null) }
+    var busy by remember(routine) { mutableStateOf(false) }
+    val review = confirmation
+    val highRisk = review != null
+    HorizontalDivider()
+    Surface(Modifier.fillMaxWidth(), shape = SunaroRadius.Md,
+        color = if (highRisk) colors.errorContainer else colors.surface,
+        contentColor = if (highRisk) colors.onErrorContainer else colors.onSurface) {
+        Column(Modifier.padding(SunaroSpace.sm), verticalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
+            if (review == null) {
+                Text("第 1 步：选择允许自动执行的操作", style = MaterialTheme.typography.titleSmall)
+                Text("默认全部关闭。授权 7 天后过期，须重新复审。草稿只保存此前步骤的本地统计。",
+                    style = MaterialTheme.typography.bodySmall)
+                routine.writeOrExternalSteps.forEach { step ->
+                    val kind = step.kind
+                    val suffix = if (kind.canTrust) "" else "，仍需逐次确认"
+                    TrustChoice(kind in selected, "${kind.label}\n${kind.rollbackLabel}$suffix", kind.canTrust && !busy) {
+                        selected = if (it) selected + kind else selected - kind
+                    }
+                }
+                TrustChoice(accepted, "外部操作触发后可能无法自动撤回。我已了解风险，可随时撤销本地授权。", !busy) {
+                    accepted = it
+                }
+                FlowRow {
+                    Button(onClick = {
+                        if (busy) return@Button
+                        tap()
+                        busy = true
+                        scope.launch {
+                            confirmation = tools.beginRoutineTrust(routine.id, selected, accepted)
+                            busy = false
+                            if (confirmation == null) finish("目前无法授权，请检查任务状态。")
+                        }
+                    }, enabled = !busy && selected.isNotEmpty() && accepted) { Text("下一步：高风险二次确认") }
+                    TextButton(onClick = { tap(); finish(null) }, enabled = !busy) { Text("取消") }
+                }
+            } else {
+                Text("第 2 步：高风险二次确认", style = MaterialTheme.typography.titleSmall)
+                Text("${routine.title}\n${routine.schedule.label}", style = MaterialTheme.typography.bodyMedium)
+                Text("允许自动执行的步骤", style = MaterialTheme.typography.labelMedium)
+                routine.steps.filter {
+                    it.kind in selected || it.effectiveAutoRun
+                }.forEach { Text("• ${it.kind.label}", style = MaterialTheme.typography.bodySmall) }
+                val expiry = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(review.expiresAt))
+                Text("外部操作发出后无法保证撤回，仍需逐次确认。授权于 $expiry 到期。暂停或降档时立即停止。",
+                    style = MaterialTheme.typography.bodySmall)
+                val fresh = now <= review.firstConfirmedAt + RoutineTrustGrant.MAX_CONFIRM_WINDOW_MS
+                if (!fresh) Text("本次确认已超时，请返回重新选择。")
+                FlowRow {
+                    Button(
+                        onClick = {
+                            if (busy) return@Button
+                            tap()
+                            busy = true
+                            scope.launch {
+                                val ok = tools.grantRoutineTrust(routine.id, selected, review.firstConfirmedAt,
+                                    accepted, review.grantEpoch)
+                                finish(if (ok) "已开启 7 天信任授权。" else "授权未生效，请重新检查任务和权限。")
+                            }
+                        },
+                        enabled = !busy && fresh,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)
+                    ) { Text("确认开启 7 天信任授权") }
+                    TextButton(onClick = { tap(); confirmation = null }, enabled = !busy,
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer)) { Text("返回修改") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoutineHistory(routine: NimRoutine, canUndo: Boolean, undo: (Long, String) -> Unit) {
+    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    if (routine.history.isEmpty()) Text("暂无运行记录。")
+    routine.history.take(NimRoutines.HISTORY_LIMIT).forEach { record ->
+        Text("${fmt.format(Date(record.at))} · ${record.mode.label} · ${record.summary}",
+            style = MaterialTheme.typography.bodySmall)
+        record.receipts.take(NimRoutines.RECEIPTS_LIMIT).forEach { receipt ->
+            Text(receipt.normalized().summary, style = MaterialTheme.typography.labelMedium)
+            when (receipt.rollbackState) {
+                RoutineRollbackState.PENDING -> if (receipt.rollbackKind == RoutineRollbackKind.LOCAL_NOTE_DELETE) {
+                    TextButton(onClick = { undo(record.at, receipt.id) }, enabled = canUndo) { Text("撤销创建") }
+                }
+                RoutineRollbackState.UNDONE -> Text("已撤销", color = MaterialTheme.colorScheme.primary)
+                RoutineRollbackState.SKIPPED_MODIFIED -> Text("已修改或不可用，未删除")
+                RoutineRollbackState.UNDOING, RoutineRollbackState.FAILED -> Text("撤销结果待核实，请检查笔记本")
+                RoutineRollbackState.MANUAL_ONLY -> Text("需手动检查")
             }
         }
     }

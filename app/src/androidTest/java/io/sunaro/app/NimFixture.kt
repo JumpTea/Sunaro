@@ -237,7 +237,7 @@ internal fun Instrumentation.nimFixture(activity: MainActivity, plan: Boolean, m
                             LetterComposer(draft.value, { draft.value = it }, false, stop::countDown)
                         }
                     } else if (memory) io.sunaro.app.ui.letters.MemoryPanel(box, box.state.collectAsState().value.memory,
-                        access, box.target(), emptyList(), true, stop::countDown, stop::countDown)
+                        access, box.target(), emptyList(), true, settings = stop::countDown, close = stop::countDown)
                     else if (plan) {
                         val task = box.state.collectAsState().value.tasks.single()
                         SunaroSheet("Nims · 项目", stop::countDown, stableHeight = true) {

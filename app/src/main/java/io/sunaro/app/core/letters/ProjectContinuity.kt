@@ -24,6 +24,9 @@ internal sealed interface ContinuityCommand {
 }
 
 internal object ProjectContinuity {
+    private val spaces = Regex("""[\s\p{Z}]+""")
+    private val citation = Regex("""\[S[1-6]\]""")
+    private val citationGroup = Regex(""" ?\[S[1-6]\](?:[ ,，、]*+\[S[1-6]\])*+""")
     private val reject = Regex("别|不要|不用|不想|如何|怎么|为什么")
     private val projectTriggers = setOf(
         "项目进展", "长期项目", "项目有什么变化", "查看项目变化", "查看项目进展", "项目更新", "长期项目进展", "查看长期项目进展"
@@ -45,18 +48,28 @@ internal object ProjectContinuity {
         }
     }
 
+    private fun String.oneLine() = cleanLetterText(this).replace(spaces, " ").trim()
+
+    private fun String.preview(limit: Int) = take(limit).dropLastWhile(Char::isHighSurrogate).trimEnd()
+
+    private fun Evidence.label() = title.oneLine().ifBlank { url.oneLine() }.preview(60)
+
+    private fun Evidence.normalized() = copy(
+        title = title.oneLine(), excerpt = excerpt.oneLine(), url = url.oneLine(), origin = null
+    )
+
     fun lastProgressSummary(task: AgentTaskState): String = when {
         task.kind == TaskKind.CHECKLIST -> {
             val total = task.output.lineSequence().count { it.isNotBlank() }.coerceAtLeast(task.checked.size)
             "上次进度：已完成 ${task.checked.size}/$total 项"
         }
         task.cloud || task.plan.produced.isNotEmpty() || task.plan.remaining.isNotEmpty() -> {
-            val produced = task.plan.produced.lastOrNull()
-            val remaining = task.plan.remaining.firstOrNull()
+            val produced = task.plan.produced.asReversed().asSequence().map { it.oneLine() }.firstOrNull { it.isNotEmpty() }
+            val remaining = task.plan.remaining.asSequence().map { it.oneLine() }.firstOrNull { it.isNotEmpty() }
             buildString {
                 append("上次进度：第 ${task.steps}/${task.maxSteps} 步")
-                if (!produced.isNullOrBlank()) append(" · 已完成「${cleanLetterText(produced).take(40)}」")
-                if (!remaining.isNullOrBlank()) append(" · 待继续「${cleanLetterText(remaining).take(40)}」")
+                if (produced != null) append(" · 已完成「${produced.preview(40)}」")
+                if (remaining != null) append(" · 待继续「${remaining.preview(40)}」")
             }
         }
         else -> "上次进度：状态 ${task.phase.name}"
@@ -64,29 +77,74 @@ internal object ProjectContinuity {
 
     fun sourceLabels(task: AgentTaskState): List<String> {
         val all = buildList {
-            task.watch?.changed?.let { add(it.title.ifBlank { it.url }) }
-            task.evidence.forEach { add(it.title.ifBlank { it.url }) }
+            task.watch?.let { watch ->
+                watch.changed?.let { add(it) }
+                addAll(watch.previous.toSortedMap().values)
+            }
+            for (ref in task.referencesAt(task.versions.lastIndex).sorted()) add(task.evidence[ref - 1])
+            addAll(task.evidence)
         }
-        return all.map { cleanLetterText(it).trim().take(60) }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .take(3)
+        return all.map { it.label() }.filter { it.isNotEmpty() }.distinct().take(3)
+    }
+
+    private fun AgentTaskState.pendingSource(): Evidence? {
+        val pending = watch?.takeIf { it.needsReview } ?: return null
+        val update = pending.changed?.normalized() ?: return null
+        if (update.title.isEmpty() && update.url.isEmpty() && update.excerpt.isEmpty()) return null
+        val revision = RevisionSource.from(update)
+        // A second citation of the same source may already have delivered this revision.
+        for (item in evidence + pending.previous.values) {
+            val known = item.normalized()
+            if (known == update || revision?.accepts(known) == true) return null
+        }
+        return update
+    }
+
+    private fun AgentTaskState.reportChanged(): Boolean {
+        val last = versions.lastIndex
+        if ((versions.lastOrNull() ?: output).oneLine().isEmpty()) return false
+        if (last < 1) return true
+        fun report(index: Int): Pair<String, Set<Evidence>> {
+            // A draft owns only its saved evidence prefix. Give repeated sources their first ID.
+            val count = versionSourceCounts.getOrNull(index)?.takeIf { it in 1..evidence.size } ?: 0
+            val sources = evidence.take(count).map { it.normalized() }
+            val ids = sources.map { "[S${sources.indexOf(it) + 1}]" }
+            // Sort within each claim, so moving a citation between claims still counts.
+            val text = versions[index].oneLine().replace(citationGroup) { group ->
+                citation.findAll(group.value).map { ids.getOrNull(it.value[2] - '1') ?: it.value }
+                    .toSortedSet().joinToString("")
+            }
+            return text to sources.toSet()
+        }
+        return report(last) != report(last - 1)
     }
 
     fun meaningfulChangeFor(task: AgentTaskState): String? {
-        if (task.handled) return null
-        if (task.watch?.needsReview == true) {
-            val latest = task.watch.changed?.let { cleanLetterText(it.title.ifBlank { it.url }).take(60) }.orEmpty()
+        if (task.handled || task.offline) return null
+        task.pendingSource()?.let {
+            val latest = it.label()
             return "引用来源有新版本更新${if (latest.isNotBlank()) "：$latest" else ""}"
         }
-        if (task.phase == TaskPhase.DONE) return null
-        if (task.phase == TaskPhase.REVIEW && !task.reviewed) {
+        if (task.phase == TaskPhase.DONE || task.reviewed) return null
+        if (task.phase == TaskPhase.REVIEW && task.reportChanged()) {
             return "已有新阶段成果待核对（共 ${task.versions.size.coerceAtLeast(1)} 版）"
         }
-        if (task.phase == TaskPhase.WAITING && task.plan.question.isNotBlank()) {
-            return "等待你确认：${cleanLetterText(task.plan.question).take(60)}"
+        if (task.phase == TaskPhase.QUEUED && task.timeline.lastOrNull()?.event == TaskEvent.PROGRESS) {
+            val steps = task.plan.produced.map { it.oneLine() }.filter { it.isNotEmpty() }
+            if (task.reportChanged() || steps.isNotEmpty() && steps.last() !in steps.dropLast(1)) {
+                return "已完成新阶段，项目将继续执行"
+            }
+        }
+        if (task.phase == TaskPhase.WAITING) {
+            val question = task.plan.question.oneLine()
+            if (question.isNotEmpty()) return "等待你确认：${question.preview(60)}"
+            // A draft with missing citations is paused by resultState without an explicit ASK.
+            if (task.cloud && task.timeline.lastOrNull()?.event == TaskEvent.QUESTION &&
+                task.evidence.isNotEmpty() && task.output.oneLine().isNotEmpty() && !task.citationsComplete(task.output)
+            ) return "引用不完整，等待核对"
         }
         if (task.phase == TaskPhase.INTERRUPTED) {
+            if (task.cloud && task.reservedSteps >= task.maxSteps) return "上次执行中断，已保留进度，当前步数已用完"
             return "上次执行中断，已保留已完成进度，可从断点续跑"
         }
         return null
@@ -105,7 +163,7 @@ internal object ProjectContinuity {
             if (delta != null) {
                 items += ProjectChangeItem(
                     id = task.id,
-                    title = cleanLetterText(task.goal).take(60),
+                    title = task.goal.oneLine().preview(60),
                     changeSummary = delta,
                     lastProgress = lastProgressSummary(task),
                     sources = sourceLabels(task)
@@ -116,20 +174,22 @@ internal object ProjectContinuity {
         }
 
         for (monitor in box.monitors) {
-            if (monitor.change.isNotEmpty()) {
-                val change = if (monitor.change == "−") "跟踪内容已移除"
-                    else "新变化：${cleanLetterText(monitor.change).take(80)}"
-                val before = if (monitor.summary.before.isNotBlank()) {
-                    "上次记录：${cleanLetterText(monitor.summary.before).take(60)}"
+            val sample = monitor.change.oneLine()
+            val previous = monitor.summary.before.oneLine()
+            if (!monitor.failed && sample.isNotEmpty() && sample != previous) {
+                val change = if (sample == "−") "跟踪内容已移除"
+                    else "新变化：${sample.preview(80)}"
+                val before = if (previous.isNotEmpty()) {
+                    "上次记录：${previous.preview(60)}"
                 } else {
                     "上次检查已建立基线"
                 }
                 items += ProjectChangeItem(
                     id = monitor.generation,
-                    title = monitor.keyword.ifBlank { monitor.url }.take(60),
+                    title = monitor.keyword.oneLine().ifBlank { monitor.url.oneLine() }.preview(60),
                     changeSummary = change,
                     lastProgress = before,
-                    sources = listOf(monitor.url),
+                    sources = listOf(monitor.url.oneLine()).filter { it.isNotEmpty() },
                     isMonitor = true
                 )
             } else {

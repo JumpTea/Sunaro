@@ -124,7 +124,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     val dateChoice: NimConnectors.DateChoice? get() =
         reply?.let { NimConnectors.dateChoice(it, clock(), localZone()) }?.takeUnless { it == retainedTime }
     fun resolveDate(draft: MailDraft, choice: NimConnectors.DateChoice, useCandidate: Boolean) {
-        if (busy || reply !== draft || choice != dateChoice || (useCandidate && choice.unclearHalfDay)) return
+        if (!captureAllowed() || busy || reply !== draft || choice != dateChoice || (useCandidate && choice.unclearHalfDay)) return
         reply = if (useCandidate) draft.copy(body = choice.applyTo(draft.body, choice.next)) else draft
         if (!useCandidate) retainedTime = choice
         message = "请重新核对日期和完整邮件。"
@@ -135,7 +135,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     val replacing get() = replacement != null
     fun switchDraft(replace: Boolean) {
         val proposal = replacement ?: return
-        if (busy || reply !== proposal.previous) return
+        if (!captureAllowed() || busy || reply !== proposal.previous) return
         replacement = null
         if (replace) {
             clear()
@@ -146,7 +146,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         }
     }
 
-    val canConfirmInChat get() = reply != null && dateChoice == null && !replacing && reviewed === reply && !blocked && !busy &&
+    val canConfirmInChat get() = captureAllowed() && reply != null && dateChoice == null && !replacing && reviewed === reply && !blocked && !busy &&
         pending == null && !manage && reply?.let { it.validTo && it.validSubject && it.validBody && it.body.isNotBlank() } == true
     private var blocked by mutableStateOf(false)
     var reply: MailDraft?
@@ -162,7 +162,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
 
     // A full preview, never a composer command or an off-screen lazy item, enables voice/text approval.
     fun previewed(mail: MailDraft, account: MailAccount) {
-        if (!busy && !blocked && !replacing && dateChoice == null && pending == null && mail === reply &&
+        if (captureAllowed() && !busy && !blocked && !replacing && dateChoice == null && pending == null && mail === reply &&
             account == (sender ?: selected?.account)) reviewed = mail
     }
 
@@ -183,6 +183,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     }
 
     val suggestions: List<String> get() = when {
+        !captureAllowed() -> emptyList()
         reply != null && !brief && ReplyWriter.shorter(question) -> listOf("以后回复简短些", "更礼貌些")
         reply != null -> if (brief) listOf("更礼貌些", "再简短些") else listOf("再简短些", "更礼貌些")
         selected?.replyOrigin(body) == null -> emptyList()
@@ -204,7 +205,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     }
 
     fun revise(mail: MailDraft) {
-        if (busy || reply == null) return
+        if (!captureAllowed() || busy || reply == null) return
         reply = mail
         message = ""
     }
@@ -220,7 +221,54 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         private set
     var capture by mutableStateOf<CaptureReview?>(null)
         private set
-    var captureAllowed: () -> Boolean = { true }
+    var captureAllowed by mutableStateOf<() -> Boolean>({ true })
+    private var boundRevision: Long? = null
+    private var boundPaused = false
+
+    /** Bind each review and pending job to the current pause cycle, including a pause/resume between frames. */
+    fun bindPause(revision: Long, paused: Boolean, allowed: () -> Boolean) {
+        if (boundRevision == revision && boundPaused == paused) return
+        val invalidate = paused || boundRevision != null && !boundPaused
+        boundRevision = revision
+        boundPaused = paused
+        captureAllowed = allowed
+        if (!invalidate) return
+        val interruptedSend = sending
+        val pendingWrite = editing || writing || meeting != null || meetingChange != null || capture != null ||
+            pendingSlot != null || appLaunch != null
+        job?.cancel()
+        job = null
+        busy = false
+        sending = false
+        stage = ""
+        appLaunch = null
+        armedHandoff = null
+        explicitConnect = false
+        meeting = null
+        meetingChange = null
+        meetingGuard = null
+        capture = null
+        if (pendingSlot != null) pending = null
+        pendingSlot = null
+        suggested = null
+        waitingInstruction = ""
+        generated = null
+        if (writing && !editing) {
+            choices = emptyList()
+            lookup = null
+            restoring = false
+            missingAccount = false
+        }
+        // Preserve unsaved text, but invalidate even a dialog holding a structurally identical draft.
+        if (editing) {
+            reply = reply
+            ordinaryTurn()
+        }
+        if (interruptedSend) {
+            manage = true
+            message = "发送已中断，请先在邮箱核对发送结果，勿重复发送。"
+        } else if (pendingWrite) message = if (editing) "草稿已保留，恢复后请重新核对。" else "本次操作已取消。"
+    }
     var pendingTasks: () -> List<io.sunaro.app.core.letters.AgentTaskState> = { emptyList() }
     var briefSummary: ((List<String>) -> String)? = null
     var captureReceipt by mutableStateOf<CaptureReceipt?>(null)
@@ -383,6 +431,8 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     }
 
     private suspend fun generateLetter(command: String) {
+        val allowed = captureAllowed
+        if (!allowed()) return
         stage = "拟写邮件"
         val old = reply ?: return
         ordinaryTurn()
@@ -391,7 +441,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         val result = if (LetterWriting.safe(command) && (person.isBlank() || !command.contains(person)))
             writer(command, previous) else null
         ensureActiveJob()
-        if (old !== reply || target != writerTarget) return
+        if (!allowed() || old !== reply || target != writerTarget) return
         val next = LetterWriting.generated(result, old)
         if (next == null) {
             message = if (old.body.isBlank()) "这次没能拟好。你可以直接告诉我正文，邮件还没发。"
@@ -477,7 +527,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     val writing get() = restoring || lookup?.compose != null
 
     fun arrivals(notices: Set<String>) {
-        if (active || busy || notices.isEmpty()) return
+        if (!captureAllowed() || active || busy || notices.isEmpty()) return
         turn("有新邮件")
         run {
             val watched = accounts.notifiedAccounts(notices)
@@ -489,7 +539,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             val query = HomeMailRequest.inbox()
             lookup = query
             load(query, watched.take(3))
-            if (rows.isNotEmpty() && watched.size <= 3 && !summary.contains("未读到"))
+            if (captureAllowed() && rows.isNotEmpty() && watched.size <= 3 && !summary.contains("未读到"))
                 accounts.dismissNotices(notices)
         }
     }
@@ -600,8 +650,23 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         return AgentIntent.modelText(text, request)
     }
 
+    fun blockedByPause(input: String, request: HomeMailRequest?): Boolean {
+        if (captureAllowed()) return false
+        val text = input.trim()
+        if (editing && text in setOf("取消写信", "取消邮件", "不发了", "关闭草稿")) return false
+        val plan = NimRegistry.default.resolve(NimInput(text, request, rows.indexOf(selected), rows.size, editing))
+        if (plan != null) return !plan.readOnlyDuringPause()
+        return editing && (incomplete || '@' in text || LetterWriting.requested(text))
+    }
+
     fun accept(input: String, request: HomeMailRequest?, intent: AgentIntent? = null, local: (NimPlan) -> String = { "此功能暂不可用。" }): Boolean {
         if (busy) return false
+        if (blockedByPause(input, request) || intent != null && !captureAllowed()) {
+            ordinaryTurn()
+            if (!active) turn("操作已暂停")
+            message = "Nim 已暂停，恢复后再操作。"
+            return true
+        }
         if (pendingSlot != null && !editing && capture == null && intent == null) {
             when (val switch = io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(input)) {
                 io.sunaro.app.core.letters.SlotSwitch.Cancel -> {
@@ -672,7 +737,8 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             message = askNext(requireNotNull(reply))
             return true
         }
-        if (editing && intent == null && request == null && composeTurn(text)) return true
+        if (editing && intent == null && request == null && (captureAllowed() ||
+                text in setOf("取消写信", "取消邮件", "不发了", "关闭草稿")) && composeTurn(text)) return true
         val suggestedPlan = intent?.plan(rows.size, rows.indexOf(selected))
         if (intent != null && suggestedPlan == null) return false
         val plan = when {
@@ -691,6 +757,11 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             message = "未能确定邮件或操作。请用“回第一封”或打开草稿再编辑。"
             return true
         } else return false
+        if (!captureAllowed() && !plan.readOnlyDuringPause()) {
+            ordinaryTurn()
+            message = "Nim 已暂停，恢复后再操作。"
+            return true
+        }
         if (editing && input.trim() !in setOf("确认发送", "确认发送这封邮件", "发吧", "发送", "发出去")) {
             reviewed = null
             blocked = true
@@ -811,16 +882,10 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         }
         if (plan is NimPlan.External || plan == NimPlan.ConnectMail || plan == NimPlan.Document) {
             tool = plan
+            // Only the resumed launcher may arm a receipt, after it owns this pending plan.
+            disarmHandoff()
+            explicitConnect = plan == NimPlan.ConnectMail
             appLaunch = plan
-            when (plan) {
-                is NimPlan.External -> armExternalHandoff(plan.action)
-                NimPlan.ConnectMail -> {
-                    explicitConnect = true
-                    armAccountHandoff()
-                }
-                NimPlan.Document -> armDocumentHandoff()
-                else -> Unit
-            }
             return true
         }
         if (plan !is NimPlan.Read && plan !is NimPlan.Mail && plan != NimPlan.Restore) {
@@ -874,7 +939,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             }
             if (window != null) {
                 checkTime(window)
-                if (editing) blocked = false
+                if (editing && captureAllowed()) blocked = false
             }
         }
         return true
@@ -886,7 +951,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     fun select(selected: List<MailAccount>) {
         val request = lookup ?: return
         if (busy || selected.size !in 1..3 || !choices.containsAll(selected)) return
-        if (writing && selected.size != 1) return
+        if (writing && (selected.size != 1 || !captureAllowed())) return
         choices = emptyList()
         message = ""
         run { load(request, selected) }
@@ -900,9 +965,12 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         }
         val zone = ZoneId.systemDefault()
         if (writing) {
+            val allowed = captureAllowed
+            if (!allowed()) return
             val account = selected.single()
             val before = accounts.draft(account)
             ensureActiveJob()
+            if (!allowed()) return
             val content = if (restoring) before?.plainLetter()
                 else request.compose?.takeIf { before?.raw == null || before.completedSend }
             if (before == null || content == null) {
@@ -958,7 +1026,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
 
     // Recheck credentials only for the visibly pending read/draft. A send can never be resumed here.
     fun resumeMailbox() {
-        if (busy || editing || sending) return
+        if (!captureAllowed() || busy || editing || sending) return
         val accountReceipt = handoffReceipt?.takeIf { it.kind == HandoffKind.ACCOUNT }
         val explicit = explicitConnect || accountReceipt != null
         if (!explicit && (!active || !missingAccount)) return
@@ -1044,7 +1112,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     fun claimLaunch(plan: NimPlan): Boolean {
         if (appLaunch !== plan || busy) return false
         appLaunch = null
-        return true
+        return plan.readOnlyDuringPause() || captureAllowed()
     }
 
     fun pickedDocument(context: android.content.Context, uri: android.net.Uri?) {
@@ -1290,6 +1358,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         spec: io.sunaro.app.core.letters.SlotSpec,
         excluded: Set<Long>
     ) {
+        if (!captureAllowed()) return
         stage = "查找日历空档"
         val now = clock()
         val zone = localZone()
@@ -1407,6 +1476,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     }
 
     private fun prepareMeeting(row: AccountHeader, command: MeetingCommand) {
+        if (!captureAllowed()) return
         val originalBody = body?.takeIf { !it.expired && it.check == MailCheck.OK && !it.firstPartOnly }
         val original = originalBody?.text
         val now = clock()
@@ -1473,7 +1543,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
 
     fun chooseMeetingCandidate(task: io.sunaro.app.core.letters.AgentTaskState) {
         val current = meetingChange ?: return
-        if (busy || current.applied) return
+        if (!captureAllowed() || busy || current.applied) return
         val match = current.match as? MeetingMatch.Ambiguous ?: return
         if (task !in match.candidates) return
         val lead = if (current.change.kind == MeetingChangeKind.RESCHEDULE) {
@@ -1498,27 +1568,25 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         message = "已忽略本次会议变更，原提醒未修改。"
     }
 
-    fun applyMeetingChange(
-        expected: PendingMeetingChange,
-        commit: suspend (PendingMeetingChange) -> Boolean
-    ) {
-        if (busy || meetingChange !== expected || expected.applied || expected.selectedTask == null) return
+    private fun withVerifiedChange(expected: PendingMeetingChange, action: suspend () -> Unit) {
+        if (busy || meetingChange !== expected || expected.applied) return
+        val allowed = captureAllowed
         run {
             stage = "核对原信"
             val now = clock()
-            if (!captureAllowed() || expected.expired(now) || localZone() != expected.zone) {
+            if (!allowed() || expected.expired(now) || localZone() != expected.zone) {
                 meetingChange = null
                 body = null
-                message = if (!captureAllowed()) "Nim 已暂停，未修改提醒。" else "会议变更核对已过期，未修改提醒。"
+                message = if (!allowed()) "Nim 已暂停，未执行操作。" else "会议变更核对已过期，未执行操作。"
                 return@run
             }
             val directory = accounts.directory(retry = true)
             ensureActiveJob()
             if (meetingChange !== expected) return@run
-            if (directory.accounts.none { it == expected.row.account }) {
+            if (!allowed() || directory.accounts.none { it == expected.row.account }) {
                 meetingChange = null
                 body = null
-                message = "原信或邮箱状态已变化，未修改提醒。"
+                message = if (!allowed()) "Nim 已暂停，未执行操作。" else "原信或邮箱状态已变化，未执行操作。"
                 return@run
             }
             val fresh = accounts.body(expected.row.account, expected.row.header)
@@ -1528,20 +1596,46 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
                 meetingChange = expected.copy(status = "暂时无法核对原信，请稍后重试。")
                 return@run
             }
-            if (fresh.expired || fresh.check != MailCheck.OK || fresh.firstPartOnly ||
-                fresh.text != expected.original.text || !captureAllowed() ||
-                expected.expired(clock()) || localZone() != expected.zone ||
-                accounts.directory().accounts.none { it == expected.row.account }
-            ) {
+            val current = accounts.directory().accounts.any { it == expected.row.account }
+            ensureActiveJob()
+            if (meetingChange !== expected) return@run
+            if (!current || fresh.expired || fresh.check != MailCheck.OK || fresh.firstPartOnly ||
+                fresh.text != expected.original.text || !allowed() || expected.expired(clock()) || localZone() != expected.zone) {
                 meetingChange = null
                 body = null
-                message = "原信或邮箱状态已变化，未修改提醒。"
+                message = if (!allowed()) "Nim 已暂停，未执行操作。" else "原信或邮箱状态已变化，未执行操作。"
                 return@run
             }
+            action()
+        }
+    }
+
+    fun openChangedCalendar(expected: PendingMeetingChange, launch: (PhoneAction.Draft) -> Boolean) {
+        val change = expected.change
+        val start = change.newStart ?: return
+        if (change.kind != MeetingChangeKind.RESCHEDULE) return
+        withVerifiedChange(expected) {
+            val step = io.sunaro.app.core.letters.AppStep(io.sunaro.app.core.letters.NimTool.CALENDAR, "", change.title, start)
+            if (start <= clock() || !step.valid()) {
+                meetingChange = expected.copy(status = "新时间已失效，请重新核对原信。")
+                return@withVerifiedChange
+            }
+            val draft = PhoneAction.Draft(step, "日历", step.text)
+            armExternalHandoff(draft)
+            if (!launch(draft)) {
+                disarmHandoff()
+                meetingChange = expected.copy(status = "未能打开日历，请检查日历应用。")
+            }
+        }
+    }
+
+    fun applyMeetingChange(expected: PendingMeetingChange, commit: suspend (PendingMeetingChange) -> Boolean) {
+        if (expected.selectedTask == null) return
+        withVerifiedChange(expected) {
             stage = "更新提醒"
             val ok = commit(expected)
             ensureActiveJob()
-            if (meetingChange !== expected) return@run
+            if (meetingChange !== expected) return@withVerifiedChange
             meetingChange = if (ok) {
                 expected.copy(
                     applied = true,
@@ -1559,7 +1653,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
 
     /** Recheck the calendar handoff against the current account, pause state and source version. */
     suspend fun verifyMeeting(action: PhoneAction.Draft): Boolean {
-        if (busy || meeting !== action) return false
+        if (!captureAllowed() || busy || meeting !== action) return false
         val now = clock()
         val start = action.step.start
         if (start == null || start <= now) {
@@ -1584,7 +1678,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             return false
         }
         // The user may have moved to another request while the vault was being re-read.
-        if (meeting !== action || meetingGuard !== guard || selected !== row || body !== original) return false
+        if (!captureAllowed() || meeting !== action || meetingGuard !== guard || selected !== row || body !== original) return false
         val account = guard?.let { g -> directory.accounts.firstOrNull { it.id == g.accountId } }
         val checked = clock()
         val valid = guard != null && checked - guard.previewedAt in 0 until 900_000L &&
@@ -1659,6 +1753,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     }
 
     fun prepare(text: String, literal: Boolean = false) {
+        if (!captureAllowed()) return
         val row = selected ?: return
         val origin = row.replyOrigin(body)
         if (origin == null) {
@@ -1677,14 +1772,17 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         message = ""
     }
 
-    fun save() {
+    fun save(expected: MailDraft? = reply) {
+        val allowed = captureAllowed
         val account = sender ?: return
         val mail = reply ?: return
+        if (!allowed() || expected !== mail || manage) return
         val before = slot ?: return
         run {
             stage = "保存本机草稿"
-            val saved = accounts.saveLetter(account, before, mail)
+            val saved = accounts.saveLetter(account, before, mail, allowed)
             ensureActiveJob()
+            if (!allowed() || reply !== mail) return@run
             if (saved == null) {
                 manage = true
                 message = "未能保存，请核对账号和已有草稿。"
@@ -1706,6 +1804,11 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     }
 
     private fun send() {
+        val allowed = captureAllowed
+        if (!allowed()) {
+            ordinaryTurn()
+            return
+        }
         val row = selected
         val origin = row?.replyOrigin(body)
         val account = sender
@@ -1719,11 +1822,14 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         run {
             val result = when {
                 account != null && before != null -> {
-                    val saved = accounts.saveLetter(account, before, mail)
+                    val saved = accounts.saveLetter(account, before, mail, allowed)
                     ensureActiveJob()
-                    saved?.let { accounts.sendConfirmed(account, it) }
+                    saved?.let {
+                        slot = it
+                        accounts.sendConfirmed(account, it, allowed)
+                    }
                 }
-                row != null && origin != null -> accounts.submitReply(row, origin, mail)
+                row != null && origin != null -> accounts.submitReply(row, origin, mail, allowed)
                 else -> null
             }
             ensureActiveJob()
@@ -1731,10 +1837,10 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
             message = when (result) {
                 Delivery.ACCEPTED, Delivery.CHECKED_SENT -> "发信服务已接受，尚未确认对方收到。"
                 Delivery.UNKNOWN -> "发送结果未知，请先核对已发送邮件，勿重复发送。"
-                null -> "原信或账号已变化，或已有草稿。未发送，请检查邮箱与草稿。"
+                null -> if (!allowed()) "Nim 已暂停，未发送。" else "原信或账号已变化，或已有草稿。未发送，请检查邮箱与草稿。"
                 else -> "发信未成功，请检查账号与草稿。"
             }
-            manage = result != Delivery.ACCEPTED
+            manage = result != Delivery.ACCEPTED && (result != null || allowed())
         }
     }
 }
@@ -1786,7 +1892,7 @@ internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.let
     }
     val row = chat.selected
     val draft = chat.reply
-    val origin = row?.replyOrigin(chat.body)
+    val origin = row?.replyOrigin(chat.body)?.takeIf { chat.captureAllowed() }
     val items = mutableListOf<InlineTurn>()
     fun item(key: String, at: Long = chat.at, content: @Composable () -> Unit) {
         items.add(InlineTurn(key, at, content))
@@ -1848,7 +1954,7 @@ internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.let
     if (chat.manage) item("manage") {
         TextButton(manage) { Text(manageLabel(chat)) }
     }
-    if (chat.replacing) item("replace") {
+    if (chat.captureAllowed() && chat.replacing) item("replace") {
         Text("另写一封将放弃未保存的原稿，收件人和发送确认都将重置。")
         Row {
             TextButton({ chat.switchDraft(false) }) { Text("保留原稿") }
@@ -1924,6 +2030,14 @@ private fun MeetingChangeCard(
     shape: Int
 ) {
     val context = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    fun openCalendar() = chat.openChangedCalendar(pending) { draft ->
+        if (lifecycle.currentState != androidx.lifecycle.Lifecycle.State.RESUMED || !chat.captureAllowed() || service.state.value.paused) false
+        else try {
+            context.startActivity(draft.intent())
+            true
+        } catch (_: RuntimeException) { false }
+    }
     val fmt = remember(pending.zone) {
         java.time.format.DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm")
     }
@@ -1949,6 +2063,7 @@ private fun MeetingChangeCard(
         }
     }
     NimBubble(text, false, shape)
+    if (!chat.captureAllowed()) return
     val match = pending.match
     if (match is MeetingMatch.Ambiguous && pending.selectedTask == null && !pending.applied) {
         Column(
@@ -1991,23 +2106,7 @@ private fun MeetingChangeCard(
             }
             if (isReschedule && change.newStart != null) {
                 OutlinedButton(
-                    onClick = {
-                        val step = io.sunaro.app.core.letters.AppStep(
-                            io.sunaro.app.core.letters.NimTool.CALENDAR,
-                            "",
-                            change.title,
-                            change.newStart
-                        )
-                        if (step.valid()) {
-                            val draft = PhoneAction.Draft(step, "日历", step.text)
-                            chat.armExternalHandoff(draft)
-                            try {
-                                context.startActivity(draft.intent())
-                            } catch (_: RuntimeException) {
-                                chat.disarmHandoff()
-                            }
-                        }
-                    },
+                    onClick = ::openCalendar,
                     enabled = !chat.busy
                 ) { Text("核对新日历草稿") }
             }
@@ -2017,23 +2116,7 @@ private fun MeetingChangeCard(
         } else if (match is MeetingMatch.None && !pending.applied) {
             if (isReschedule && change.newStart != null) {
                 OutlinedButton(
-                    onClick = {
-                        val step = io.sunaro.app.core.letters.AppStep(
-                            io.sunaro.app.core.letters.NimTool.CALENDAR,
-                            "",
-                            change.title,
-                            change.newStart
-                        )
-                        if (step.valid()) {
-                            val draft = PhoneAction.Draft(step, "日历", step.text)
-                            chat.armExternalHandoff(draft)
-                            try {
-                                context.startActivity(draft.intent())
-                            } catch (_: RuntimeException) {
-                                chat.disarmHandoff()
-                            }
-                        }
-                    },
+                    onClick = ::openCalendar,
                     enabled = !chat.busy
                 ) { Text("在日历中核对新时间") }
             }

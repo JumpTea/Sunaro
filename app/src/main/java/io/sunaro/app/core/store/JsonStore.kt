@@ -5,6 +5,10 @@ import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
@@ -52,10 +56,12 @@ class JsonStore internal constructor(
         name.startsWith("avatar_") ||
         name == "letters.json" || name == "sessions_index.json" || name == "memory_profile.json" ||
         name == "ai_display.json" || name == "native_profiles.json" || name == "character_cards.json" ||
-        name == "whale_memory.json" || name == "gallery_vision_index.json" || name == "user_profile_base.json")
+        name == "whale_memory.json" || name == "gallery_vision_index.json" || forbidsLegacyPlaintext(name))
 
-    // New encrypted stores must never accept plaintext JSON migration (prevents tampering injection).
-    private fun forbidsLegacyPlaintext(name: String) = name == "user_profile_base.json"
+    // These stores have no plaintext or AtomicFile predecessors. Never resurrect an old backup.
+    private fun forbidsLegacyPlaintext(name: String) =
+        name == "user_profile_base.json" || name == "routine-authority.json" || name == "routine-schedule.json" ||
+            name == "plan-shelf.json" || name.startsWith("plan-art-") || name == "briefings.json"
 
     internal fun clearHistoryWarning() { _historyProblem.value = false }
 
@@ -97,26 +103,46 @@ class JsonStore internal constructor(
 
     fun fileFor(name: String): File = resolve(name) ?: File(rootDir, INVALID_FILE_NAME)
 
-    fun exists(name: String): Boolean = resolve(name)?.exists() ?: false
+    fun exists(name: String): Boolean = resolve(name)?.let { file ->
+        file.exists() || (file.name == "letters.json" && File(rootDir, "${file.name}.bak").exists())
+    } ?: false
 
     fun <T> read(name: String, serializer: KSerializer<T>): T? = synchronized(lock) {
         val file = resolve(name) ?: return null
         val legacyBak = File(rootDir, "${file.name}.bak")
         val source = when {
             file.exists() -> file
-            legacyBak.exists() -> legacyBak
+            !forbidsLegacyPlaintext(file.name) && legacyBak.exists() -> legacyBak
             else -> return null
         }
         return try {
+            if (forbidsLegacyPlaintext(file.name) && historyCipher == null) {
+                unreadable.add(file.name)
+                _historyProblem.value = true
+                return null
+            }
             val bytes = source.readBytes()
             val guarded = protects(file.name)
             // Pre-v1 stores contained JSON objects. Migrate only successfully decoded legacy records.
             val legacy = guarded && !forbidsLegacyPlaintext(file.name) && bytes.firstOrNull { it > 32 } == '{'.code.toByte()
             val decoded = if (guarded && !legacy) historyCipher!!.open(file.name, bytes) else bytes
-            CoreJson.decodeFromString(serializer, decoded.toString(Charsets.UTF_8)).also {
-                unreadable.remove(file.name)
-                if (legacy) write(name, serializer, it)
+            val text = decoded.toString(Charsets.UTF_8)
+            val mailbox = file.name == "letters.json"
+            val migrated = if (mailbox && (legacy || !guarded)) sanitizedMailbox(serializer, text, true) else null
+            val result = if (migrated != null) CoreJson.decodeFromJsonElement(serializer, migrated) else try {
+                CoreJson.decodeFromString(serializer, text)
+            } catch (e: IllegalArgumentException) {
+                if (!mailbox || "routines" !in text) throw e
+                CoreJson.decodeFromJsonElement(serializer, sanitizedMailbox(serializer, text, false))
             }
+            unreadable.remove(file.name)
+            // Seal the complete sanitized tree even when an older typed reader ignores future keys.
+            if (legacy) {
+                val sealed = if (migrated == null) write(name, serializer, result)
+                    else write(name, JsonElement.serializer(), migrated)
+                if (!sealed) _historyProblem.value = true
+            }
+            result
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -126,6 +152,38 @@ class JsonStore internal constructor(
             }
             null
         }
+    }
+
+    // Legacy mailboxes predate trusted routines. Strip authority before typed decoding, including
+    // unknown enum values that would otherwise make every unrelated letter unreadable.
+    private fun <T> sanitizedMailbox(serializer: KSerializer<T>, text: String, plaintext: Boolean): JsonElement {
+        val root = CoreJson.parseToJsonElement(text)
+        if (root !is JsonObject) return root
+        val routines = root["routines"] as? JsonArray ?: return root
+        val repaired = routines.map { entry ->
+            if (entry !is JsonObject) return@map entry
+            if (!plaintext) {
+                val single = JsonObject(mapOf("routines" to JsonArray(listOf(entry))))
+                try {
+                    CoreJson.decodeFromJsonElement(serializer, single)
+                    return@map entry
+                } catch (_: IllegalArgumentException) {
+                    // Drop only the new authorization and rollback fields of this routine.
+                }
+            }
+            withoutRoutineAuthority(entry, pause = plaintext)
+        }
+        return JsonObject(root + ("routines" to JsonArray(repaired)))
+    }
+
+    private fun withoutRoutineAuthority(routine: JsonObject, pause: Boolean): JsonElement {
+        val safe = (routine - "trustGrant").toMutableMap()
+        if (pause) safe["paused"] = JsonPrimitive(true)
+        val history = routine["history"] as? JsonArray
+        if (history != null) safe["history"] = JsonArray(history.map { run ->
+            if (run is JsonObject) JsonObject(run - "receipts" - "trustedAutoSteps" - "tierAtRun") else run
+        })
+        return JsonObject(safe)
     }
 
     fun <T> readOrDefault(name: String, serializer: KSerializer<T>, default: () -> T): T {
@@ -139,6 +197,9 @@ class JsonStore internal constructor(
             _historyProblem.value = true
             return false
         }
+        if (forbidsLegacyPlaintext(target.name) && historyCipher == null) {
+            return false
+        }
         val tmp = File(rootDir, "${target.name}.tmp")
         return try {
             val encoded = encodeJsonLossless(CoreJson.encodeToString(serializer, value))
@@ -146,7 +207,8 @@ class JsonStore internal constructor(
             FileOutputStream(tmp).use { out ->
                 out.write(bytes)
                 out.flush()
-                runCatching { out.fd.sync() }
+                // Strict records are also used for authorization and durable job claims.
+                if (forbidsLegacyPlaintext(target.name)) out.fd.sync() else runCatching { out.fd.sync() }
             }
             try {
                 Files.move(
@@ -155,7 +217,8 @@ class JsonStore internal constructor(
                     StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE
                 )
-            } catch (_: AtomicMoveNotSupportedException) {
+            } catch (e: AtomicMoveNotSupportedException) {
+                if (forbidsLegacyPlaintext(target.name)) throw e
                 Files.move(
                     tmp.toPath(),
                     target.toPath(),

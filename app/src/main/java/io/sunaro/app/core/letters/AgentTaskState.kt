@@ -65,6 +65,9 @@ internal data class AgentTaskState(
 ) {
     val runnable get() = phase == TaskPhase.QUEUED || phase == TaskPhase.BUDGET
     val cloud get() = kind == TaskKind.DRAFT
+    val alarmReminder get() = kind == TaskKind.REMINDER && !offline && !handled && goal.isNotBlank() &&
+        id.isNotBlank() && scheduled > 0 && due > 0 && repeatDays in setOf(0, 1, 7) && watch == null &&
+        lookup == null && secondLookup == null && proposed == null && (runnable || phase == TaskPhase.RUNNING)
 
     private fun materialsAt(index: Int): List<Evidence> {
         val count = versionSourceCounts.getOrNull(index) ?: return emptyList()

@@ -278,6 +278,25 @@ class NimConnectorsTest {
         assertEquals(0, sends)
     }
 
+    @Test fun backgroundBeforeLaunchOrAfterFailureNeverCreatesAReturnReceipt() = runBlocking {
+        val chat = ConnectorChat(accounts, this, { false }) { _, _ -> null }
+        for (command in listOf("地图搜索 西湖", "选择文件", "连接邮箱")) {
+            chat.say(command)
+            val plan = requireNotNull(chat.appLaunch)
+            chat.stopForBackground()
+            assertNull(chat.resumeFromBackground())
+            assertFalse(chat.claimLaunch(plan))
+            assertNull(chat.handoffReceipt)
+        }
+        chat.say("选择文件")
+        assertTrue(chat.claimLaunch(NimPlan.Document))
+        chat.armDocumentHandoff()
+        chat.disarmHandoff()
+        chat.stopForBackground()
+        assertNull(chat.resumeFromBackground())
+        assertEquals(0, sends)
+    }
+
     @Test fun changingTaskDoesNotLaunchAnEarlierExternalRequest() = runBlocking {
         val chat = ConnectorChat(accounts, this, { false }) { _, _ -> null }
         chat.say("地图搜索 西湖")
@@ -713,6 +732,137 @@ class NimConnectorsTest {
         assertTrue(w.openings(null, at(0)).contains("无法判断"))
         assertTrue(w.openings(emptyList(), w.end).contains("已过"))
         assertNull(NimConnectors.window("明天或后天下午有哪些空档", day, zone))
+    }
+
+    @Test fun pausePreservesTextButInvalidatesEveryDraftApprovalUntilASeparateReview() = runBlocking {
+        var revision = 0L
+        var styles = 0
+        val chat = ConnectorChat(accounts, this, { true }) { _, _ -> false }
+        chat.useStyle(false) { styles++ }
+        chat.bindPause(0, false) { revision == 0L }
+        chat.say("写邮件 test@example.org 主题：原稿 正文：周五见")
+        val old = requireNotNull(chat.reply)
+        chat.previewed(old, account)
+        assertTrue(chat.canConfirmInChat)
+        revision++
+        chat.confirmVisible(old, account)
+        chat.confirmDialog(old, account, true)
+        chat.save()
+        chat.bindPause(1, true) { false }
+        val kept = requireNotNull(chat.reply)
+        assertEquals(old, kept)
+        assertNotSame(old, kept)
+        chat.previewed(kept, account)
+        assertFalse(chat.canConfirmInChat)
+        chat.confirmDialog(kept, account, true)
+        chat.revise(kept.copy(body = "不应被替换"))
+        chat.save()
+        chat.writer = { _, _ -> error("paused writer") }
+        for (text in listOf("确认发送", "以后回复简短些", "正文改成明天", "请你自由发挥", "写邮件", "b@example.org")) {
+            chat.say(text)
+            assertTrue(text, chat.message.contains("暂停"))
+            assertSame(kept, chat.reply)
+        }
+        assertEquals(0, styles)
+        assertNull(stored.draft)
+        assertEquals(0, sends)
+        revision++
+        chat.bindPause(2, false) { revision == 2L }
+        chat.confirmDialog(old, account, true)
+        chat.previewed(kept, account)
+        chat.say("确认发送")
+        assertEquals(0, sends)
+        assertNull(stored.draft)
+        chat.confirmDialog(kept, account, true)
+        withTimeout(5000) { while (chat.busy) yield() }
+        assertEquals(1, sends)
+    }
+
+    @Test fun missedPauseFrameCannotRestoreAReviewedDraft() = runBlocking {
+        val chat = ConnectorChat(accounts, this, { true }) { _, _ -> false }
+        chat.bindPause(0, false) { true }
+        chat.say("写邮件 test@example.org 主题：原稿 正文：周五见")
+        val old = requireNotNull(chat.reply)
+        chat.previewed(old, account)
+        assertTrue(chat.canConfirmInChat)
+        chat.bindPause(2, false) { true }
+        assertEquals(old, chat.reply)
+        assertNotSame(old, chat.reply)
+        chat.confirmDialog(old, account, true)
+        chat.save(old)
+        chat.previewed(requireNotNull(chat.reply), account)
+        assertFalse(chat.canConfirmInChat)
+        assertNull(stored.draft)
+        assertEquals(0, sends)
+    }
+
+    @Test fun pausedManualReadsStayLocalAndExternalActionsCannotResume() = runBlocking {
+        val chat = ConnectorChat(accounts, this, { true }) { _, _ -> false }
+        chat.say("添加日程 明天下午三点项目会")
+        val launch = requireNotNull(chat.appLaunch)
+        chat.captureAllowed = { false }
+        assertFalse(chat.claimLaunch(launch))
+        chat.captureAllowed = { true }
+        assertFalse(chat.claimLaunch(launch))
+        chat.bindPause(1, true) { false }
+        chat.readSlots = { _, _ -> emptyList() }
+        chat.writer = { _, _ -> error("no model") }
+        chat.say("查信")
+        chat.say("第一封")
+        assertEquals("untrusted", chat.body?.text)
+        assertTrue(chat.privateFollowUp("解释 untrusted 的意思"))
+        assertTrue(chat.suggestions.isEmpty())
+        chat.prepare("确认收到")
+        for (input in listOf("回第一封，周五见", "把第一封邮件里的会议改期", "写邮件", "继续写邮件", "倒计时 15 分钟")) {
+            chat.say(input)
+            assertTrue(input, chat.message.contains("暂停"))
+            assertNull(chat.reply)
+            assertNull(chat.appLaunch)
+            assertNull(chat.meeting)
+        }
+        chat.say("明天下午什么时候有空")
+        assertTrue(chat.time.contains("12:00–18:00"))
+        assertTrue(chat.accept("还剩什么", null) { assertSame(NimPlan.Agenda, it); "本机待办" })
+        assertEquals("本机待办", chat.message)
+        assertFalse(chat.accept("讲个故事", null))
+        assertEquals(listOf(account.id), requested)
+        assertEquals(0, sends)
+        assertNull(stored.draft)
+    }
+
+    @Test fun pausingDuringOriginalRecheckBlocksDraftStorageAndSubmission() = runBlocking {
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val proceed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var validating = false
+        var paused = false
+        val slow = object : MailProvider by provider {
+            override suspend fun body(account: MailAccount, code: String, header: InboxHeader): MailBody {
+                if (validating) { entered.complete(Unit); proceed.await() }
+                return provider.body(account, code, header)
+            }
+        }
+        val chat = ConnectorChat(MailAccounts(vault, slow), this, { true }) { _, _ -> false }
+        chat.captureAllowed = { !paused }
+        chat.say("查信")
+        chat.say("回第一封，周五见")
+        validating = true
+        chat.confirmDialog(requireNotNull(chat.reply), account, true)
+        withTimeout(5000) { entered.await() }
+        paused = true
+        proceed.complete(Unit)
+        withTimeout(5000) { while (chat.busy) yield() }
+        assertEquals(0, sends)
+        assertNull(stored.draft)
+        assertTrue(chat.message.contains("暂停"))
+    }
+
+    @Test fun withdrawingPermissionDuringSmtpHandshakeNeverTransmitsPayload() {
+        val output = java.io.ByteArrayOutputStream()
+        val exchange = MailExchange("250 ok\r\n250 ok\r\n354 ready\r\n".byteInputStream(), output)
+        val record = DispatchRecord(java.util.UUID.randomUUID().toString(), account.version, 1L)
+        val submission = MailSubmission(account.address, mail, record, allowed = { !output.toString().contains("DATA\r\n") })
+        assertEquals(Delivery.NOT_SENT, exchange.submit(submission) { error("payload started") })
+        assertTrue(output.toString().endsWith("DATA\r\n"))
     }
 
     @Test fun calendarOpeningsRespectPermissionAndKeepOriginal() = runBlocking {

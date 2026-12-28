@@ -20,7 +20,9 @@ data class LetterAccess(
     val reflectSince: Long = 0L,
     val independentChat: Boolean = false,
     val initiativeLevel: Int? = null,
-    val useConnectedModel: Boolean = true
+    val useConnectedModel: Boolean = true,
+    // Separate opt-in including prior discussions. The old 'since' grant is prospective only.
+    val homeHistorySince: Long = 0L
 ) {
     // Older installations keep their account-specific choices until the user moves the slider.
     val checksMail get() = initiativeLevel == null || initiativeLevel == 2
@@ -47,12 +49,15 @@ data class LetterAccess(
     }
 
     fun allowModel(id: String, at: Long) = copy(destination = id, cloudSince = at, useConnectedModel = true,
-        reflectSince = 0L, independentChat = true)
-    fun withoutHome() = if (!independentChat && destination.isNotEmpty()) stop() else copy(since = 0)
+        reflectSince = 0L, independentChat = true, homeHistorySince = 0L)
+    fun withoutHome() = if (!independentChat && destination.isNotEmpty()) stop() else copy(since = 0, homeHistorySince = 0L)
     fun offline() = copy(destination = "", cloudSince = 0, uncapped = false, reflectSince = 0,
-        independentChat = false)
+        independentChat = false, homeHistorySince = 0L)
     fun stop() = offline().copy(since = 0, notify = false)
 }
+
+internal fun LetterAccess.routineWriteAccess(now: Long): Boolean =
+    enabled && destination.isNotBlank() && cloudSince in 1L..now
 
 internal data class LetterTarget(val id: String, val label: String) {
     companion object {
@@ -79,7 +84,8 @@ internal data class Letter(val text: String, val time: Long, val mine: Boolean =
     val offer: ResearchOffer? = null, val projectRef: String = "", val offerClosed: Boolean = false,
     val citedSources: List<Int> = emptyList(),
     val dispatch: String = "", val fromHome: Boolean = false, val scheduledFor: Long = 0L,
-    val checklistCheck: Boolean = false, val suggestedList: String = "")
+    val checklistCheck: Boolean = false, val suggestedList: String = "",
+    val chatOnly: Boolean = false)
 
 @Serializable
 internal data class NimCallRecord(val time: Long, val summary: String)
@@ -116,7 +122,9 @@ internal data class Mailbox(
     // A local calendar handoff is not a chat turn and is never sent to a model.
     val meeting: PendingMeeting? = null,
     // Saved reusable routines; write/external steps always require per-run confirmation.
-    val routines: List<NimRoutine> = emptyList()
+    val routines: List<NimRoutine> = emptyList(),
+    // Publish the pause cycle atomically with paused, even if the UI skips the intermediate frame.
+    @kotlinx.serialization.Transient val pauseRevision: Long = 0L
 ) {
     fun permits(tool: NimTool, now: Long = System.currentTimeMillis()) =
         tool.name in grants && now < (grantEnds[tool.name] ?: Long.MAX_VALUE)

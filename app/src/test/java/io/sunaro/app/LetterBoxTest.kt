@@ -297,19 +297,30 @@ class LetterBoxTest {
 
     @Test fun pauseSurvivesRestartAndOnlyResumesQueuedProjects() = runBlocking {
         with(Fixture(JsonStore(temp.root), this)) {
-            val task = AgentTaskState("reminder", TaskKind.REMINDER, time)
-            assertTrue(box.tasks.create(task))
+            val reminder = AgentTaskState("reminder", TaskKind.REMINDER, time)
+            val project = AgentTaskState("draft", TaskKind.DRAFT, time, destination = access.destination,
+                approvedAt = access.cloudSince, maxSteps = 1)
+            assertTrue(box.tasks.create(reminder))
+            assertTrue(box.tasks.create(project))
             box.pause(true).join()
             val reopened = LetterBox(this, { "fixture" }, { arrayOf("fixture") }, settings, store,
                 BrainRouter(this, MimicBrain()), sessions, this@runBlocking) { time }
             reopened.tasks.restore()
-            reopened.tasks.run(task.id)
+            fun phase(id: String) = reopened.state.value.tasks.single { it.id == id }.phase
+            reopened.tasks.run(project.id)
+            reopened.tasks.run(reminder.id)
             assertTrue(reopened.state.value.paused)
-            assertEquals(TaskPhase.QUEUED, reopened.state.value.tasks.single().phase)
-            reopened.pause(false).join()
-            reopened.tasks.run(task.id)
-            assertEquals(TaskPhase.DONE, reopened.state.value.tasks.single().phase)
+            assertEquals(TaskPhase.QUEUED, phase(project.id))
+            assertEquals(TaskPhase.DONE, phase(reminder.id))
             assertTrue(requests.isEmpty())
+            reopened.pause(false).join()
+            reopened.tasks.run(reminder.id)
+            assertEquals(1, reopened.state.value.messages.count { it.taskId == reminder.id })
+            assertTrue(requests.isEmpty())
+            response = "CONTINUE\nproject-output"
+            reopened.tasks.run(project.id)
+            assertEquals(TaskPhase.REVIEW, phase(project.id))
+            assertEquals(1, requests.size)
         }
     }
 

@@ -27,11 +27,17 @@ import androidx.core.content.ContextCompat
 import io.sunaro.app.core.connectors.ConnectorAuthState
 import io.sunaro.app.core.connectors.ConnectorScopeInfo
 import io.sunaro.app.core.connectors.ConnectorScopes
+import io.sunaro.app.core.connectors.CoreLoopKind
+import io.sunaro.app.core.connectors.CoreLoopStatus
+import io.sunaro.app.core.connectors.FiveLoopHealth
+import io.sunaro.app.core.connectors.FiveLoopHealthReport
 import io.sunaro.app.core.connectors.NimConnectorHub
 import io.sunaro.app.core.world.DiscoveryState
 import io.sunaro.app.core.world.PhysicalNode
 import io.sunaro.app.core.connectors.oauth.ConnectorCatalog
 import io.sunaro.app.core.connectors.remote.RemotePcState
+import io.sunaro.app.core.emanator
+import io.sunaro.app.core.letters.NimAgenda
 import io.sunaro.app.core.mail.MailAccount
 import io.sunaro.app.core.mail.MailCheck
 import io.sunaro.app.ui.mail.checkLabel
@@ -59,6 +65,11 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
     hub: NimConnectorHub? = null, homeDevices: Int = 0,
     homeEnabled: Boolean = false, homeNodes: List<PhysicalNode> = emptyList(),
     homeDiscovery: DiscoveryState = DiscoveryState(),
+    noteCount: Int = LocalContext.current.emanator().notes.index.collectAsStateWithLifecycle().value.notes.size,
+    pendingTaskCount: Int = NimAgenda.pending(chat.pendingTasks()).size,
+    paused: Boolean = !chat.captureAllowed(),
+    canRead: Boolean = canStart,
+    onMorning: (() -> Unit)? = null,
     onReconcileSync: (suspend () -> String)? = null) {
     val context = LocalContext.current
     var links by remember(chat) { mutableStateOf(AppsAccounts()) }
@@ -112,7 +123,11 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
     }
     SunaroSheet("应用", dismiss) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (canStart) "直接发消息，Nim 会选用合适的应用。" else "先完成当前操作，再开始新任务。",
+            Text(when {
+                paused -> "Nim 已暂停，仍可管理例行任务。"
+                canStart -> "直接发消息，Nim 会选用合适的应用。"
+                else -> "先完成当前操作，再开始新任务。"
+            },
                 Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             IconButton(settings) { SunaroIcon(SunaroIcons.Settings, "Nim 设置") }
@@ -183,8 +198,23 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
                 )
             }
         }
+        if (!links.loading) {
+            FiveLoopHealthCard(FiveLoopHealth.evaluate(
+                mailAccounts = links.accounts,
+                calendarGranted = calendarGranted,
+                noteCount = noteCount,
+                pendingTaskCount = pendingTaskCount,
+                worldNodes = homeNodes,
+                paused = paused,
+                mailUnavailable = links.unavailable,
+                mailFailed = links.failed,
+                homeEnabled = homeEnabled,
+                homeDiscovery = homeDiscovery
+            ))
+        }
         PreferenceGroup("常用") {
-            AppRow(SunaroIcons.Sun, "今日简报", "一起看日程、来信和待办", canStart) { start("今天有什么要处理？") }
+            if (onMorning != null) AppRow(PreferenceIcons.Clock, "本机晨报", "选择邮箱、日历和提醒时间", true) { onMorning() }
+            AppRow(SunaroIcons.Sun, "今日简报", "一起看日程、来信和待办", canRead) { start("今天有什么要处理？") }
             AppRow(SunaroIcons.Envelope, "邮箱", when {
                 links.loading -> "检查连接中…"
                 links.failed || links.unavailable > 0 -> "检查邮箱授权"
@@ -192,21 +222,23 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
                 links.accounts.any { it.paused } && links.accounts.none { !it.paused && it.incoming == MailCheck.OK } -> "邮箱已暂停"
                 links.accounts.isNotEmpty() -> "检查收信授权"
                 else -> "连接邮箱"
-            }, canStart && inbox != null) { start(if (inbox == true) "今天有哪些邮件？" else "连接邮箱") }
+            }, if (inbox == true) canRead else canStart && inbox != null) { start(if (inbox == true) "今天有哪些邮件？" else "连接邮箱") }
             if (sender == true) AppRow(SunaroIcons.Note, "写邮件", "从一封新草稿开始", canStart) { start("写邮件") }
             else if (!links.loading && (links.accounts.isNotEmpty() || links.failed || links.unavailable > 0))
                 AppRow(SunaroIcons.Note, "写邮件",
                     if (links.failed || links.unavailable > 0) "检查邮箱授权" else "需要发信授权", canStart) { start("连接邮箱") }
-            AppRow(PreferenceIcons.Clock, "日历", "明天下午有哪些空档？", canStart) { start("明天下午有哪些空档？") }
-            AppRow(SunaroIcons.Check, "待办", "还有什么没完成？", canStart) { start("还剩什么") }
-            AppRow(SunaroIcons.History, "例行任务", "保存、试跑与管理重复流程", canStart) { start("管理例行任务") }
+            AppRow(PreferenceIcons.Clock, "日历", "明天下午有哪些空档？", canRead) { start("明天下午有哪些空档？") }
+            AppRow(SunaroIcons.Check, "待办", "还有什么没完成？", canRead) { start("还剩什么") }
+            AppRow(SunaroIcons.History, "例行任务",
+                if (paused) "查看流程或撤销授权" else "保存、试跑与管理重复流程",
+                canStart || paused) { start("管理例行任务") }
         }
         if (hub != null) key(hub) {
             ConnectorGroups(hub, homeEnabled, homeNodes, homeDiscovery, onReconcileSync) { start("管理智能家居") }
         }
         PreferenceGroup("手机上的应用") {
-            AppRow(SunaroIcons.Photo, "相册", "选择照片", canStart) { start("选择照片") }
-            AppRow(SunaroIcons.Note, "文件", "预览文档、PDF 或文本", canStart) { start("选择文件") }
+            AppRow(SunaroIcons.Photo, "相册", "选择照片", canRead) { start("选择照片") }
+            AppRow(SunaroIcons.Note, "文件", "预览文档、PDF 或文本", canRead) { start("选择文件") }
             AppRow(SunaroIcons.Search, "地图", "地图搜索 附近的咖啡店", canStart) { edit("地图搜索 附近的咖啡店") }
             AppRow(PreferenceIcons.Clock, "时钟", "倒计时 15 分钟", canStart) { edit("倒计时 15 分钟") }
             AppRow(SunaroIcons.Chat, "短信", "填写号码和内容，在短信应用发送", canStart) { edit("发短信给 ") }
@@ -478,5 +510,35 @@ private fun AppRow(icon: ImageVector, title: String, hint: String, enabled: Bool
                 scheme.onSurfaceVariant else scheme.onSurfaceVariant.readable(scheme, LocalSunaroVisuals.current.isDark))
         }
         SunaroIcon(SunaroIcons.ChevronRight, null, size = 18.dp, tint = if (enabled) scheme.onSurfaceVariant else ink)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FiveLoopHealthCard(report: FiveLoopHealthReport) {
+    val colors = MaterialTheme.colorScheme
+    var selected by remember { mutableStateOf<CoreLoopKind?>(null) }
+    val detail = selected?.let { report[it] } ?: report.loops.firstOrNull {
+        it.status == CoreLoopStatus.NEEDS_REAUTH || it.status == CoreLoopStatus.PARTIAL_OFFLINE
+    } ?: report.loops.firstOrNull { it.status == CoreLoopStatus.NEEDS_AUTH } ?: report[CoreLoopKind.MAIL]
+    PreferenceGroup("核心五链路状态") {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                report.loops.forEach { item ->
+                    FilterChip(
+                        selected = detail.loop == item.loop,
+                        onClick = { selected = item.loop },
+                        shape = SunaroRadius.Pill,
+                        label = {
+                            Text("${item.loop.displayName} · ${item.label}", style = MaterialTheme.typography.labelMedium)
+                        }
+                    )
+                }
+            }
+            Text("${detail.summary}${detail.nextStep}", Modifier.fillMaxWidth().padding(top = 4.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant.readable(colors, LocalSunaroVisuals.current.isDark))
+        }
     }
 }

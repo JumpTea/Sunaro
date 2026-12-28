@@ -6,6 +6,10 @@ import io.sunaro.app.core.CoreSettingsRepository
 import io.sunaro.app.core.withIntelligence
 import io.sunaro.app.core.evolution.MemoryProfile
 import io.sunaro.app.core.brain.*
+import io.sunaro.app.core.notebook.NoteRepository
+import io.sunaro.app.core.profile.ProfileRequestSnapshot
+import io.sunaro.app.core.profile.ProfileSurface
+import io.sunaro.app.core.profile.UserProfileStore
 import io.sunaro.app.core.session.SessionRepository
 import io.sunaro.app.core.session.SessionScope
 import io.sunaro.app.core.store.JsonStore
@@ -26,16 +30,34 @@ internal class LetterBox(
     private val profile: StateFlow<MemoryProfile>? = null,
     search: suspend (Lookup, suspend () -> Boolean) -> List<Evidence> = PublicResearch::search,
     latest: suspend (RevisionSource, suspend () -> Boolean) -> Evidence? = PublicResearch::latest,
+    private val profileBase: UserProfileStore? = null,
+    notes: NoteRepository? = null,
+    private val scheduler: RoutineScheduler? = null,
+    briefReader: BriefReader? = null,
+    briefDelivery: BriefDelivery? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     private val lock = Mutex()
-    private val mutable = MutableStateFlow(Mailbox())
+    private val authority = settings.routineAuthority
+    init { scheduler?.let { settings.bindRoutineScheduler(it) } }
+    private val mutable = MutableStateFlow(Mailbox(pauseRevision = -1L))
     val state = mutable.asStateFlow()
+    fun canAct(revision: Long): Boolean {
+        val current = state.value
+        return revision >= 0 && revision == current.pauseRevision && !current.paused && !unreadable.value
+    }
     val busy = MutableStateFlow(false)
-    internal data class LiveReply(val at: Long, val text: String = "")
+    internal data class LiveReply(val at: Long, val text: String = "", val profileGeneration: Long? = null)
+    // A model can repeat the entire profile. These replies never enter the mailbox, work queue or transcript.
+    internal data class PersonalReply(val at: Long, val text: String, val generation: Long?, val grant: LetterAccess,
+        val excerpt: HomeExcerpt? = null)
+    private val personal = MutableStateFlow<List<PersonalReply>>(emptyList())
+    val personalReplies = personal.asStateFlow()
     private val _live = MutableStateFlow<LiveReply?>(null)
     internal val live: kotlinx.coroutines.flow.StateFlow<LiveReply?> = _live
     val problem = MutableStateFlow(false)
+    private val _unreadable = MutableStateFlow(false)
+    val unreadable = _unreadable.asStateFlow()
     private var loaded = false
     private var generating: Job? = null
     private val access get() = settings.current().letters
@@ -57,7 +79,11 @@ internal class LetterBox(
     private val initiative = Initiative(lock, ::load, ::save, delivery, clock, { access },
         { it.isEmpty() || homeExists(it) }, resource, ::complete)
 
-    val tools = NimTools(lock, ::load, ::save, delivery, { access.notify }, clock)
+    val briefings = if (briefReader != null && briefDelivery != null) LocalBriefings(store, settings,
+        briefReader, briefDelivery, { state.value }, { !unreadable.value }, clock).also { settings.briefings = it } else null
+
+    val tools = NimTools(lock, ::load, ::save, delivery, { access.notify }, clock,
+        access = { access }, authority = authority, scheduler = scheduler, notes = notes, briefings = briefings)
 
     val tasks = TaskBoard(lock, ::load, ::save, delivery, clock, { access }, { target()?.id },
         TaskExecutor { task ->
@@ -94,6 +120,18 @@ internal class LetterBox(
         }
     }
 
+    fun homePreferences(): Pair<PartnerMemory, List<String>>? {
+        val box = state.value
+        val grant = access
+        if (box.paused || !box.memory.shareWithHome || grant.destination != target()?.id) return null
+        val facts = box.memory.homePreferences(grant)
+        return if (facts.isEmpty()) null else box.memory to facts
+    }
+
+    fun <T> withGrantLock(block: () -> T) = authority.locked(block)
+
+    suspend fun backgroundAllowed() = lock.withLock { !load().paused && !unreadable.value }
+
     fun availableFacts() = if (settings.current().access.shares("MAIN"))
         profile?.value?.facts.orEmpty().filter(PartnerMemory::eligible) else emptyList()
 
@@ -101,7 +139,7 @@ internal class LetterBox(
         edit: (PartnerMemory) -> PartnerMemory?): Boolean = withContext(Dispatchers.IO) {
         lock.withLock {
             val box = load()
-            if (grant != access || !grant.enabled || grant.cloudSince <= 0 || grant.destination != target()?.id ||
+            if (box.paused || grant != access || !grant.enabled || grant.cloudSince <= 0 || grant.destination != target()?.id ||
                 box.memory != expected) return@withLock false
             val current = if (expected.active(grant)) expected else PartnerMemory(grant.cloudSince, grant.destination)
             val next = edit(current) ?: return@withLock false
@@ -117,7 +155,7 @@ internal class LetterBox(
         lock.withLock {
             val box = load()
             val next = previous.edit(text, expected, authorize)
-            if (access != expected || box.currentGuidance() != previous || next == null ||
+            if (box.paused || access != expected || box.currentGuidance() != previous || next == null ||
                 (!next.draft && next.destination != target()?.id)) problem.value = true
             else save(box.copy(guidance = "", workGuidance = next))
         }
@@ -161,6 +199,7 @@ internal class LetterBox(
             }).copy(paused = value, pending = null, meeting = null,
                 workflow = box.workflow.copy(revision = box.workflow.revision + 1), tasks = box.tasks.map {
                 when {
+                    it.alarmReminder -> it
                     it.watch?.checking == true || it.phase == TaskPhase.RUNNING -> it.interrupted(now)
                     value && it.checklistCheckAt > 0 -> it.copy(checklistCheckAt = 0L, version = it.version + 1)
                     else -> it
@@ -169,27 +208,87 @@ internal class LetterBox(
                 if (it.stage == ThoughtStage.CONSIDERING) it.copy(stage = ThoughtStage.INTERRUPTED, userAsked = false) else it
             })
             if (save(next)) {
+                cancelReply()
+                if (value) {
+                    tools.clearRoutineConfirmations()
+                    delivery.dismissMail()
+                }
                 initiative.schedule(next)
                 tasks.syncLocked(next)
             }
         }
     }
 
+    private fun cancelReply() {
+        personal.value = emptyList()
+        _live.value = null
+        generating?.cancel()
+    }
+
+    // Must run with the mailbox mutex held. An interrupted undo has an unknown outcome and cannot be retried.
+    private fun Mailbox.checkedRoutines(coldStart: Boolean = false): Mailbox = authority.locked {
+        if (routines.isEmpty()) return@locked this
+        val eligible = effectiveRoutineTier(access) == 2 && !tools.isCloudRevoked()
+        val unique = routines.groupingBy { it.id }.eachCount()
+        copy(routines = routines.map { routine ->
+            val grant = routine.trustGrant
+            val ambiguous = unique[routine.id] != 1
+            val checked = if (grant == null || grant.revokedAt != null ||
+                (eligible && !ambiguous && authority.isCurrent(routine))) grant
+            else grant.copy(revokedAt = now.coerceAtLeast(1L))
+            val history = if (!coldStart) routine.history else routine.history.map { run ->
+                run.copy(receipts = run.receipts.map { receipt ->
+                    val invalid = when (receipt.rollbackState) {
+                        RoutineRollbackState.UNDOING -> true
+                        RoutineRollbackState.PENDING -> ambiguous || !authority.canUndo(routine.id, run.at, receipt)
+                        else -> false
+                    }
+                    if (invalid) receipt.copy(rollbackState = RoutineRollbackState.FAILED) else receipt
+                })
+            }
+            routine.copy(trustGrant = checked, history = history)
+        })
+    }
+
     private fun load(): Mailbox {
         if (!loaded) {
-            mutable.value = store.readOrDefault("letters", Mailbox.serializer()) { Mailbox() }
+            val stored = store.read("letters", Mailbox.serializer())
+            _unreadable.value = stored == null && (store.exists("letters") ||
+                store.fileFor("letters").resolveSibling("letters.json.bak").exists())
+            if (_unreadable.value) problem.value = true
+            val box = stored ?: Mailbox()
+            val checked = box.checkedRoutines(coldStart = true)
+            // Publish only after checking the separate encrypted authority, even if repair cannot be saved.
+            if (checked != box && !store.write("letters", Mailbox.serializer(), checked)) problem.value = true
+            mutable.value = checked
             loaded = true
+            reconcileSchedule(box, checked)
+            briefings?.reconcile()
         }
         return mutable.value
     }
 
+    private fun reconcileSchedule(previous: Mailbox, current: Mailbox) {
+        if (scheduler != null) authority.locked { scheduler.reconcile(previous, current, access) }
+    }
+
     private fun save(box: Mailbox): Boolean {
+        if (_unreadable.value) {
+            problem.value = true
+            return false
+        }
         val previous = mutable.value
-        val updated = dispatch.reconcile(previous, box)
+        val reconciled = dispatch.reconcile(previous, box)
+        val revision = previous.pauseRevision + if (previous.paused != reconciled.paused) 1 else 0
+        val updated = if (reconciled.pauseRevision == revision) reconciled else reconciled.copy(pauseRevision = revision)
         val saved = store.write("letters", Mailbox.serializer(), updated)
         problem.value = !saved
         if (saved) {
-            mutable.value = updated
+            authority.locked {
+                mutable.value = updated
+                if (previous.paused != updated.paused) briefings?.reconcile(boundary = true)
+            }
+            reconcileSchedule(previous, updated)
             dispatch.saved(previous, updated)
             if (previous.monitors.map { it.generation } != updated.monitors.map { it.generation } || previous.paused != updated.paused)
                 delivery.monitor(updated.monitoring(now))
@@ -198,6 +297,13 @@ internal class LetterBox(
     }
 
     fun start() {
+        profileBase?.let { store ->
+            scope.launch(Dispatchers.IO) {
+                store.state.collect {
+                    personal.update { replies -> replies.filter { it.generation == null || it.generation == store.current.generation } }
+                }
+            }
+        }
         scope.launch(Dispatchers.IO) {
             lock.withLock {
                 val box = load()
@@ -213,6 +319,7 @@ internal class LetterBox(
                 if (load().monitor != null) delivery.monitor(load().monitoring(now))
                 load().pending?.let { delivery.part(it.due) }
             }
+            if (!state.value.paused) briefings?.refresh()
             dispatch.start(scope, state, ::deliverNext)
             tasks.restore()
             combine(sessions.index, settings.settings.map { it.letters to it.access.shares("MAIN") }.distinctUntilChanged(),
@@ -220,7 +327,11 @@ internal class LetterBox(
                 .collect {
                     lock.withLock {
                         var box = load()
-                        val reconciled = dispatch.reconcile(box, box.reconcileProjects(access, now))
+                        val reconciled = dispatch.reconcile(box, box.reconcileProjects(access, now).checkedRoutines())
+                        personal.update { replies -> replies.filter {
+                            it.grant.sameSources(access) && it.excerpt?.current(sessions) != false
+                        } }
+                        reconcileSchedule(box, reconciled)
                         val book = reconciled.memory
                         val clean = if (!book.active(access)) PartnerMemory()
                             else book.copy(links = book.linked(availableFacts()).map { it.first })
@@ -270,11 +381,13 @@ internal class LetterBox(
                     problem.value = true
                     return@withLock
                 }
+                val checked = load().checkedRoutines()
+                if (checked != load()) save(checked)
+                reconcileSchedule(load(), load())
                 if (!access.notify) delivery.dismiss()
                 if (!access.notify || !access.checksMail) delivery.dismissMail()
                 if (!access.sameSources(old) || (old.reflects && !access.reflects)) {
-                    _live.value = null
-                    generating?.cancel()
+                    cancelReply()
                     delivery.schedule(0)
                     val box = load().forgetThoughts()
                     val revoked = !access.enabled || access.destination != old.destination || old.cloudSince != access.cloudSince
@@ -311,13 +424,22 @@ internal class LetterBox(
 
     fun clear() = scope.launch(Dispatchers.IO) {
         lock.withLock {
-            _live.value = null
-            generating?.cancel()
+            cancelReply()
             delivery.dismiss()
             delivery.schedule(0)
             val old = load()
-            if (save(Mailbox(day = old.day, attempts = old.attempts, paused = old.paused, lastAttempt = old.lastAttempt)))
-                old.tasks.forEach { delivery.task(it.id, 0, it.cloud) }
+            tools.clearRoutineConfirmations()
+            authority.locked {
+                // Clear both independent stores even if the mailbox is missing, corrupt or was rolled back.
+                val grantsCleared = authority.clear()
+                val scheduleCleared = scheduler?.clear() != false
+                val briefsCleared = briefings?.clear() != false
+                if (_unreadable.value && store.delete("letters")) _unreadable.value = false
+                val saved = save(Mailbox(day = old.day, attempts = old.attempts, paused = old.paused,
+                    lastAttempt = old.lastAttempt))
+                if (saved) old.tasks.forEach { delivery.task(it.id, 0, it.cloud) }
+                problem.value = !saved || !grantsCleared || !scheduleCleared || !briefsCleared
+            }
         }
     }
 
@@ -326,7 +448,7 @@ internal class LetterBox(
         scope.launch(Dispatchers.IO) {
             lock.withLock {
                 val box = load()
-                if (!access.allows(id, created) || created < box.received || !homeExists(id)) return@withLock
+                if (box.paused || !access.allows(id, created) || created < box.received || !homeExists(id)) return@withLock
                 val active = if (box.pending?.sources?.contains(id) == true) box.copy(pending = null) else box
                 val next = if (access.reflects) Reflection.add(active, text, id, created, access)
                     else LetterPolicy.queue(active, text, id, created, access)
@@ -343,8 +465,26 @@ internal class LetterBox(
     }
 
     fun send(text: String) {
-        if (text.isNotBlank() && busy.compareAndSet(false, true)) scope.launch(Dispatchers.IO) { respond(text, null) }
+        if (text.isBlank() || !busy.compareAndSet(false, true)) return
+        val grant = access
+        val snapshot = textProfile()
+        val paused = state.value.paused
+        scope.launch(Dispatchers.IO) { respond(text, grant, snapshot = snapshot, paused = paused) }
     }
+
+    fun sendPlan(card: io.sunaro.app.core.plans.PlanCard): Boolean {
+        val grant = access
+        val recipient = ProjectRecipient.from(grant, target()) ?: return false
+        val snapshot = textProfile()
+        if (!busy.compareAndSet(false, true)) return false
+        val paused = state.value.paused
+        scope.launch(Dispatchers.IO) {
+            respond(card.quote(), grant, recipient = recipient, snapshot = snapshot, quote = true, paused = paused)
+        }
+        return true
+    }
+
+    private fun textProfile() = profileBase?.snapshotFor(ProfileSurface.NIM)?.takeIf { it.block.isNotBlank() }
 
     suspend fun writeLetter(instruction: String, previous: io.sunaro.app.core.mail.MailDraft?,
         recipient: ProjectRecipient): String? = withContext(Dispatchers.IO) {
@@ -365,7 +505,7 @@ internal class LetterBox(
         fun current() = grant == access && !state.value.paused && ProjectRecipient.from(access, target()) == recipient
         if (!current()) return null
         val recent = state.value.messages.filter {
-            it.time >= grant.cloudSince && it.thread.isEmpty() && it.taskId.isEmpty() && !it.fromHome
+            !it.chatOnly && it.time >= grant.cloudSince && it.thread.isEmpty() && it.taskId.isEmpty() && !it.fromHome
         }.takeLast(4).filter { AgentIntent.shareable(it.text) }.map {
             ChatTurn(if (it.mine) ChatRole.USER else ChatRole.ASSISTANT, it.text)
         }
@@ -373,58 +513,122 @@ internal class LetterBox(
             recent = recent)?.takeIf { current() }
     }
 
-    fun continueChat(text: String, recipient: ProjectRecipient, capabilities: String = ""): Boolean {
-        if (text.isBlank() || text.length > 600 || ProjectRecipient.from(access, target()) != recipient ||
-            !busy.compareAndSet(false, true)) return false
-        scope.launch(Dispatchers.IO) { respond(text, null, recipient = recipient, capabilities = capabilities) }
+    fun continueChat(text: String, recipient: ProjectRecipient, capabilities: String = "",
+        profileGeneration: Long? = profileBase?.current?.generation): Boolean {
+        val grant = access
+        val snapshot = textProfile()
+        if (text.isBlank() || text.length > 600 || ProjectRecipient.from(grant, target()) != recipient ||
+            profileBase?.current?.generation != profileGeneration ||
+            (snapshot != null && snapshot.generation != profileGeneration) || !busy.compareAndSet(false, true)) return false
+        val paused = state.value.paused
+        scope.launch(Dispatchers.IO) {
+            respond(text, grant, recipient = recipient, capabilities = capabilities, snapshot = snapshot, paused = paused)
+        }
         return true
     }
 
+    // Voice responses may be sent to a separate speech service and summarized. Never attach a profile.
     suspend fun voiceAnswer(text: String, grant: LetterAccess,
-        caption: (suspend (String) -> Unit)? = null): String? = respond(text, grant, caption)
+        caption: (suspend (String) -> Unit)? = null): String? {
+        if (text.isBlank() || !busy.compareAndSet(false, true)) return null
+        return respond(text, grant, caption, voice = true)
+    }
 
-    private suspend fun respond(text: String, expected: LetterAccess?,
-        caption: (suspend (String) -> Unit)? = null, recipient: ProjectRecipient? = null, capabilities: String = ""): String? {
-        val input = text.trim().take(600).dropLastWhile(Char::isHighSurrogate)
-        if (expected != null && (input.isEmpty() || !busy.compareAndSet(false, true))) return null
+    private suspend fun respond(text: String, initial: LetterAccess,
+        caption: (suspend (String) -> Unit)? = null, recipient: ProjectRecipient? = null,
+        capabilities: String = "", snapshot: ProfileRequestSnapshot? = null, quote: Boolean = false,
+        paused: Boolean = false, voice: Boolean = false): String? {
+        val input = text.trim().take(if (quote) 12500 else 600).dropLastWhile(Char::isHighSurrogate)
         return try {
             withContext(Dispatchers.IO) {
                 var answer: String? = null
-                val initial = access
                 if (recipient != null && ProjectRecipient.from(initial, target()) != recipient) return@withContext null
-                if (expected != null && (initial != expected || state.value.paused)) return@withContext null
+                if (initial != access || state.value.paused != paused || input.isEmpty()) return@withContext null
                 if (!initial.enabled || initial.cloudSince <= 0 || initial.destination.isEmpty() ||
                     initial.destination != target()?.id) {
                     problem.value = true
                     return@withContext null
                 }
+                val turn = currentCoroutineContext().job
+                val excerpt = if (voice || quote || paused) null else HomeContinuity.find(input, initial, sessions)
+                val personalTurn = !paused && (snapshot != null || excerpt != null)
+                val chatOnly = paused || quote || personalTurn
+                fun current() = turn.isActive && initial == access && initial.destination == target()?.id &&
+                    state.value.paused == paused && excerpt?.current(sessions) != false &&
+                    (paused || snapshot == null || profileBase?.current?.generation == snapshot.generation)
                 val time = now
                 val pending = lock.withLock {
-                    if (initial != access || (expected != null && load().paused)) return@withContext null
                     val prior = load()
-                    val book = if (prior.memory.active(initial) && !prior.paused)
+                    if (!current()) return@withContext null
+                    val book = if (!chatOnly && prior.memory.active(initial) && !prior.paused)
                         prior.memory.learn(input, time) else prior.memory
                     val next = prior.cleared().copy(memory = book, pending = null, thoughts = prior.thoughts.map {
                         if (it.stage == ThoughtStage.CONSIDERING) it.copy(stage = ThoughtStage.INTERRUPTED,
                             due = 0L, userAsked = false, updated = time) else it
-                    }).append(listOf(Letter(input, time, mine = true)))
+                    }).append(listOf(Letter(input, time, mine = true, chatOnly = chatOnly)))
                     if (!save(next)) return@withContext null
-                    if (!initial.reflects) delivery.schedule(0)
-                    generating = currentCoroutineContext().job
+                    if (!paused && !initial.reflects) delivery.schedule(0)
+                    generating = turn
                     next
                 }
-                val start = LiveReply(time)
-                if (recipient != null) _live.value = start
-                val update: (suspend (String) -> Unit)? = if (recipient == null) caption else { value ->
-                    if (access == initial && !state.value.paused && _live.value?.at == time)
-                        _live.value = start.copy(text = value)
+                // Never hold a monitor across suspension. Actual HTTP enqueue, live display and final display
+                // are separate synchronous commits, each bound to the same store generation and destination.
+                fun authorized(commit: () -> Unit) {
+                    fun checked() {
+                        if (current() && state.value.memory == pending.memory &&
+                            state.value.workGuidance == pending.workGuidance) commit()
+                    }
+                    authority.locked {
+                        fun checkProfile() {
+                            if (snapshot == null || paused) checked() else profileBase?.ifCurrent(snapshot.generation, ::checked)
+                        }
+                        if (excerpt == null) checkProfile() else sessions.ifCurrent(excerpt.sources, ::checkProfile)
+                    }
                 }
-                val result = generate(initial, pending, false, update, capabilities)
+                val start = LiveReply(time, profileGeneration = snapshot?.generation)
+                if (recipient != null) authorized { _live.value = start }
+                val update: (suspend (String) -> Unit)? = if (recipient == null) caption else { value ->
+                    authorized { if (_live.value?.at == time) _live.value = start.copy(text = value) }
+                }
+                val result = if (!personalTurn && !chatOnly) generate(initial, pending, false, update, capabilities)
+                else {
+                    val block = if (paused) "" else listOfNotNull(snapshot?.block, excerpt?.block).joinToString("\n")
+                    val revoke = launch(start = CoroutineStart.UNDISPATCHED) {
+                        combine(profileBase?.state ?: flowOf(null), settings.settings, router.mode, sessions.index) {
+                            _, _, _, _ -> current()
+                        }.first { !it }
+                        _live.value = null
+                        turn.cancel()
+                    }
+                    try {
+                        withContext(ProfileDispatch(initial.destination) { submit -> authorized(submit) }) {
+                            if (!current()) null else generate(initial, pending, false, update, capabilities, block)
+                        }
+                    } finally {
+                        revoke.cancel()
+                    }
+                }
                 lock.withLock {
-                    if (initial != access || load().messages.lastOrNull { it.mine } != pending.messages.lastOrNull() ||
+                    if (!current() || load().messages.lastOrNull { it.mine } != pending.messages.lastOrNull() ||
                         load().workGuidance != pending.workGuidance || load().memory != pending.memory) return@withLock
                     if (result == null || result.lines.isEmpty()) {
                         problem.value = true
+                        return@withLock
+                    }
+                    if (personalTurn) {
+                        authorized {
+                            val reply = PersonalReply(time, result.lines.joinToString("\n"), snapshot?.generation, initial, excerpt)
+                            _live.value = null
+                            personal.update { old ->
+                                (old.filter { it.generation == reply.generation && it.at != reply.at &&
+                                    it.grant.sameSources(initial) } + reply).takeLast(40)
+                            }
+                        }
+                        return@withLock
+                    }
+                    if (chatOnly) {
+                        val plain = cleanLetterText(result.lines.joinToString("\n"))
+                        if (save(load().append(listOf(Letter(plain, now, chatOnly = true))))) answer = plain
                         return@withLock
                     }
                     val updated = load().receiveFirst(result, now, initial)
@@ -521,24 +725,32 @@ internal class LetterBox(
     }
 
     private suspend fun generate(grant: LetterAccess, box: Mailbox, proactive: Boolean,
-        caption: (suspend (String) -> Unit)? = null, capabilities: String = ""): PartnerReply? {
+        caption: (suspend (String) -> Unit)? = null, capabilities: String = "", profileBlock: String = ""): PartnerReply? {
         if (grant.destination != target()?.id || grant.cloudSince <= 0 ||
             (proactive && (box.received < grant.cloudSince || !exists(box)))) return null
-        val transcript = box.messages.filter {
-            it.time >= grant.cloudSince && it.thread.isEmpty() && it.taskId.isEmpty() &&
+        val transcript = if (box.paused) box.messages.takeLast(1) else box.messages.filter {
+            (!it.chatOnly || (!proactive && it === box.messages.lastOrNull())) && it.time >= grant.cloudSince && it.thread.isEmpty() && it.taskId.isEmpty() &&
                 (!it.fromHome || (grant.watchesHome && it.time >= grant.since))
         }.takeLast(6)
         if (!proactive) {
             val system = "你是 Nim，Sunaro 的个人智能体。接着上文自然回答，记住用户刚才的更正。简单的事用短句，需要澄清时只问最关键的一点。" +
                 "能查读邮件、拟稿、查日历和待办、本机搜索、选图及查看家居设备。以当前连接和授权为准，发信、操作家居都要用户确认。" +
-                "只报告确有结果的操作，不虚构进度、权限或经历。$capabilities"
+                "只报告确有结果的操作，不虚构进度、权限或经历。$capabilities" +
+                if (profileBlock.isEmpty()) "" else "\n$profileBlock"
             val turns = listOf(ChatTurn(ChatRole.SYSTEM, system)) + transcript.map {
                 ChatTurn(if (it.mine) ChatRole.USER else ChatRole.ASSISTANT, it.text)
             }
             if (turns.last().role != ChatRole.USER) return null
             val request = BrainRequest(turns, homeText = grant.destination == LetterTarget.ACCOUNT,
                 letterDestination = grant.destination)
-            val raw = complete(request, grant, caption)?.trim()?.takeIf { '\uFFFD' !in it } ?: return null
+            val response = if (box.paused) query(request.copy(turns = listOf(
+                ChatTurn(ChatRole.SYSTEM, "你是 Nim。仅回答当前文字问题，后台、学习和操作均已暂停。"), turns.last())), grant, caption)
+                else complete(request, grant, caption)
+            val raw = response?.trim()?.takeIf { '\uFFFD' !in it } ?: return null
+            // Do not parse a profile echo into actions, a research offer or a future delivery.
+            if (profileBlock.isNotEmpty() || transcript.last().chatOnly) return cleanLetterText(raw).takeIf { it.isNotBlank() }?.let {
+                PartnerReply(listOf(it))
+            }
             // Keep long answers intact without changing the short-message delivery queue.
             return if (!raw.startsWith("RESEARCH_") && (raw.lines().size > 3 || raw.lines().any { it.length > 360 }))
                 PartnerReply(listOf(raw)) else PartnerReply.parse(raw)
@@ -596,8 +808,9 @@ internal class LetterBox(
                 val text = StringBuilder()
                 var done = false
                 var lastCaptionAt = 0L
-                if (grant != access) return@withTimeoutOrNull null
+                if (grant != access || grant.destination != target()?.id) return@withTimeoutOrNull null
                 router.stream(request).collect { chunk ->
+                    currentCoroutineContext().ensureActive()
                     when (chunk) {
                         is BrainChunk.Token -> {
                             text.append(chunk.text)

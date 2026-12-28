@@ -1,6 +1,6 @@
 <!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
 <resources>
-    <string name="task_pause_hint">项目与主动思考已暂停，仍可手动聊天。已发出的请求可能计费。</string>
+    <string name="task_pause_hint">后台工作、学习和写入已暂停。仍可手动聊天、查询，已设提醒照常送达。已发出的请求可能计费。</string>
     <string name="task_budget">后台模型额度</string>
     <string name="task_budget_info">本机处理不限次。云端按尝试次数计算。取消每日上限后可能持续产生费用，手动聊天另计。</string>
     <string name="task_unlimited">不设每日上限，可能持续计费</string>

@@ -13,7 +13,9 @@ class NimMailWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val core = (applicationContext as? CoreHost)?.core ?: return Result.failure()
         val accounts = core.mailAccounts
-        fun enabled() = core.settings.current().letters.checksMail
+        if (!core.letters.backgroundAllowed()) return Result.success()
+        fun enabled() = core.settings.current().letters.checksMail && !core.letters.state.value.paused &&
+            !core.letters.unreadable.value
         if (!enabled()) return Result.success()
         val directory = accounts.directory()
         val active = directory.accounts.filter { !it.paused && it.watchId.isNotBlank() }
@@ -29,11 +31,11 @@ class NimMailWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 // Never retry SMTP from a worker failure.
             }
         }
-        if (arrivals.isNotEmpty() && hasActiveArrival(arrivals, accounts.list()) &&
+        if (enabled() && arrivals.isNotEmpty() && hasActiveArrival(arrivals, accounts.list()) &&
             accounts.mailNotices.value.isNotEmpty() && mayNotifyMail(core.settings.current().letters)) {
             val delivery = LetterDelivery(applicationContext)
             delivery.notifyMail()
-            if (!mayNotifyMail(core.settings.current().letters) || accounts.mailNotices.value.isEmpty())
+            if (!enabled() || !mayNotifyMail(core.settings.current().letters) || accounts.mailNotices.value.isEmpty())
                 delivery.dismissMail()
         }
         return Result.success()

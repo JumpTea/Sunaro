@@ -125,7 +125,8 @@ internal data class PartnerMemory(
     val saved: List<NimMemory> = emptyList(),
     val suggestions: List<NimMemory> = emptyList(),
     val links: List<MemoryLink> = emptyList(),
-    val shareHome: Boolean = false
+    val shareHome: Boolean = false,
+    val shareWithHome: Boolean = false
 ) {
     fun active(grant: LetterAccess) = grant.enabled && since > 0 && since == grant.cloudSince &&
         destination.isNotEmpty() && destination == grant.destination
@@ -189,7 +190,17 @@ internal data class PartnerMemory(
         })
     }
 
-    fun revokeAllSharing(): PartnerMemory = copy(shareHome = false, links = emptyList())
+    fun revokeAllSharing(): PartnerMemory = copy(shareHome = false, shareWithHome = false, links = emptyList())
+
+    fun homePreferences(grant: LetterAccess): List<String> {
+        if (!shareWithHome || !enabled || !active(grant)) return emptyList()
+        return saved.asSequence().filter {
+            !it.suggested && MemorySource.fromKey(it.source) in setOf(MemorySource.MANUAL, MemorySource.REVIEWED,
+                MemorySource.EDITED_LEARNED) && it.resolvedScope() == MemoryTaskScope.GENERAL &&
+                MemoryTaskScope.infer(it.text) == MemoryTaskScope.GENERAL && looksLikePreference(it.text) &&
+                !HomeContinuity.privateContent(it.text)
+        }.map { it.text }.distinct().take(4).toList()
+    }
 
     fun linked(facts: List<LongTermFact>): List<Pair<MemoryLink, LongTermFact>> {
         if (links.isEmpty()) return emptyList()

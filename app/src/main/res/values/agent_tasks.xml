@@ -4,7 +4,7 @@
     <string name="task_title">任务与活动</string>
     <string name="task_open">项目与成果 · %1$d</string>
     <string name="task_new">交给伙伴</string>
-    <string name="task_pause_all">全部暂停</string>
+    <string name="task_pause_all">暂停 Nim，保留已设提醒</string>
     <string name="task_resume_all">恢复运行</string>
     <string name="task_start">确认并开始</string>
     <string name="task_goal">写下目标或提醒内容</string>

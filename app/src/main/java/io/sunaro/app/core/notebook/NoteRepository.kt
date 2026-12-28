@@ -226,31 +226,35 @@ class NoteRepository(
     /** Returns a length-prefixed SHA-256 hex digest binding a note's title and body. */
     fun contentHash(title: String, body: String): String = computeContentHash(title, body)
 
-    /**
-     * Atomically deletes a note only if its current normalized title and content still match
-     * [expectedHash]. Refuses deletion when the note was edited after creation or is missing.
-     */
-    suspend fun deleteIfUnmodified(id: String, expectedHash: String): Boolean = withContext(Dispatchers.IO) {
-        val normalizedExpected = expectedHash.trim().lowercase()
-        if (id.isBlank() || normalizedExpected.length != 64 ||
-            normalizedExpected.any { it !in '0'..'9' && it !in 'a'..'f' }
-        ) {
-            return@withContext false
-        }
+    /** Capture the committed revision before any editor can modify the new document. */
+    internal fun importRoutineDraft(title: String, body: String, authorized: () -> Boolean): NoteDocument? =
         synchronized(lock) {
-            if (!flushPendingSaveLocked()) return@synchronized false
-            if (_index.value.notes.none { it.id == id }) return@synchronized false
-            val doc = _activeDoc.value.takeIf { it.id == id } ?: store.readNote(id)
-                ?: return@synchronized false
-            val actualHash = computeContentHash(doc.title, doc.content)
-            val matches = MessageDigest.isEqual(
-                actualHash.toByteArray(Charsets.UTF_8),
-                normalizedExpected.toByteArray(Charsets.UTF_8)
-            )
-            if (!matches) return@synchronized false
-            deleteNote(id)
+            if (_loadIssue.value != null || !flushPendingSaveLocked() || !authorized()) return null
+            val id = importReviewed(title, body) ?: return null
+            val meta = _index.value.notes.single { it.id == id }
+            NoteDocument(id, meta.title, body, meta.updatedAt)
+        }
+
+    /** A receipt may only remove the original, unpinned creation revision, even after edit + undo. */
+    suspend fun deleteIfUnmodified(id: String, expectedHash: String): Boolean = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            val created = _index.value.notes.singleOrNull { it.id == id }?.createdAt ?: return@synchronized false
+            deleteIfUnmodified(id, expectedHash, created)
         }
     }
+
+    internal fun deleteIfUnmodified(id: String, expectedHash: String, expectedUpdatedAt: Long): Boolean =
+        synchronized(lock) {
+            if (id.isBlank() || expectedHash.length != 64 || expectedUpdatedAt <= 0L ||
+                _loadIssue.value != null || !flushPendingSaveLocked()
+            ) return false
+            val meta = _index.value.notes.singleOrNull { it.id == id } ?: return false
+            if (meta.pinned || meta.createdAt != expectedUpdatedAt || meta.updatedAt != expectedUpdatedAt) return false
+            val doc = store.readNote(id) ?: return false
+            if (doc.updatedAt != expectedUpdatedAt || (_activeDoc.value.id == id && _activeDoc.value != doc)) return false
+            if (computeContentHash(doc.title, doc.content) != expectedHash) return false
+            deleteNote(id)
+        }
 
     fun deleteNote(noteId: String): Boolean = synchronized(lock) {
         if (!flushPendingSaveLocked()) return false

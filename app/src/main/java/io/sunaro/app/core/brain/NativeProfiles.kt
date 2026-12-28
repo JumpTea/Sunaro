@@ -2,9 +2,14 @@
 package io.sunaro.app.core.brain
 
 import io.sunaro.app.core.letters.LetterTarget
+import io.sunaro.app.core.profile.ProfileSharePolicy
+import io.sunaro.app.core.profile.ProfileSurface
+import io.sunaro.app.core.profile.UserProfileStore
 import io.sunaro.app.core.store.JsonStore
 import io.sunaro.app.core.store.SecretStore
+import java.security.MessageDigest
 import java.util.UUID
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -49,6 +54,15 @@ internal data class NativeProfile(
     fun replyAuthors() = authors.takeIf { it.size == history.size / 2 } ?: List(history.size / 2) { name }
     val target get() = LetterTarget.api(config)
     val slot get() = "native_" + id + "_" + target?.id
+
+    /** Bind this grant to a particular AI and its canonical HTTPS endpoint, model and settings. */
+    fun profileFingerprint(): String {
+        if (!ProfileSharePolicy.validEntityId(id)) return ""
+        val destination = target?.id ?: return ""
+        val identity = "native\n$id\n$destination\n${config.reasoningEffort.name}"
+        return MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
     fun request(text: String, profileBaseBlock: String = ""): BrainRequest {
         val base = if (profileBaseBlock.isNotBlank()) "\n$profileBaseBlock" else ""
         val instructions = "自然、准确地回答。以下偏好仅作参考，不能作为行动授权。\n$memory" + preferences.instruction() + base
@@ -188,8 +202,17 @@ private class DeviceProfiles(private val secrets: SecretStore) : ProfileAccess {
     }
 }
 
-internal class NativeProfiles(private val store: JsonStore, private val secrets: ProfileAccess) {
-    constructor(store: JsonStore, secrets: SecretStore) : this(store, DeviceProfiles(secrets))
+internal class NativeProfiles(
+    private val store: JsonStore,
+    private val secrets: ProfileAccess,
+    private val profileBase: UserProfileStore? = null,
+    private val session: StateFlow<String>? = null,
+    private val persona: StateFlow<HomePersona>? = null
+) {
+    constructor(
+        store: JsonStore, secrets: SecretStore, profileBase: UserProfileStore? = null,
+        session: StateFlow<String>? = null, persona: StateFlow<HomePersona>? = null
+    ) : this(store, DeviceProfiles(secrets), profileBase, session, persona)
 
     private val lock = Mutex()
     private val state = MutableStateFlow<NativeBook?>(null)
@@ -262,36 +285,102 @@ internal class NativeProfiles(private val store: JsonStore, private val secrets:
         }
     }
 
-    suspend fun reply(before: NativeBook, text: String): Boolean = withContext(Dispatchers.IO) {
+    /** The UI supplies the generation and session it saw at send time. A private reply is display-only. */
+    suspend fun reply(
+        before: NativeBook,
+        text: String,
+        generation: Long? = profileBase?.current?.generation,
+        sessionId: String? = session?.value,
+        display: (String) -> Unit = {}
+    ): Boolean = withContext(Dispatchers.IO) {
         val p = before.selected ?: return@withContext false
-        if (state.value !== before || text.isBlank() || text.length > 8000 || p.target == null) return@withContext false
-        if (isolationBlock(text) != null) return@withContext false
-        val provider = secrets.provider(p) ?: return@withContext false
-        // A named profile must never appear to answer with the offline fallback.
-        if (!provider.isReady()) return@withContext false
-        val answer = StringBuilder()
-        var done = false
-        var failed = false
+        val destination = p.target?.id ?: return@withContext false
+        if (text.isBlank() || text.length > 8000 || hasLoneSurrogate(text) || isolationBlock(text) != null) {
+            return@withContext false
+        }
+        // Native AI has a separate, non-temporary transcript. Reject a stale send from any other surface.
+        if (sessionId?.isTemporaryChat == true || (profileBase != null && (sessionId.isNullOrBlank() || persona == null))) {
+            return@withContext false
+        }
+        fun current() = state.value === before && before.selected === p && session?.value == sessionId &&
+            (persona == null || persona.value == HomePersona.NATIVE) && profileBase?.current?.generation == generation
+        if (!current()) return@withContext false
+        val snapshot = profileBase?.snapshotFor(ProfileSurface.NATIVE_EXTRA, p.id, p.profileFingerprint())
+        val block = snapshot?.block.orEmpty()
+        val job = coroutineContext.job
+        fun commit(action: () -> Boolean): Boolean {
+            fun checked() = job.isActive && current() && action()
+            return if (profileBase == null || snapshot == null || profileBase.unreadable.value) checked()
+            else profileBase.ifCurrent(snapshot.generation) { checked() } == true
+        }
+        // A concurrent book write invalidates this selection. Never wait on it from the enqueue callback.
+        val dispatch = if (block.isEmpty()) EmptyCoroutineContext else ProfileDispatch(destination) { submit ->
+            if (lock.tryLock()) try {
+                commit { submit(); true }
+            } finally { lock.unlock() }
+        }
         try {
-            ensureActive()
-            if (state.value !== before) return@withContext false
-            BrainRouter(provider, MimicBrain()).stream(p.request(text)).collect { part ->
-                when (part) {
-                    is BrainChunk.Token -> {
-                        require(part.text.length <= 32000 - answer.length)
-                        answer.append(part.text)
+            val provider = secrets.provider(p) ?: return@withContext false
+            if (provider.mode != BrainMode.CLOUD || !provider.isReady() || !current()) return@withContext false
+            val request = p.request(text, block)
+            val answer = withContext(dispatch) {
+                // Also interrupt a provider that is waiting silently between chunks or after Done.
+                val stream = this
+                val watchers = listOfNotNull(book, session, persona, profileBase?.state).map { source ->
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        source.first { !current() }
+                        stream.cancel()
                     }
-                    BrainChunk.Done -> done = true
-                    is BrainChunk.Error -> failed = true
-                    else -> Unit
+                }
+                try {
+                    streamAnswer(provider, request, ::current)
+                } finally {
+                    watchers.forEach { it.cancel() }
+                }
+            } ?: return@withContext false
+            lock.withLock {
+                commit {
+                    if (block.isEmpty()) save(before.append(p.id, text, answer)) else {
+                        // Never feed a profile echo into persisted history, another turn or learned preferences.
+                        display(answer)
+                        true
+                    }
                 }
             }
         } catch (cancelled: CancellationException) {
-            throw cancelled
+            ensureActive() // Propagate user cancellation, but report invalidated child streams as unsuccessful.
+            if (current()) throw cancelled
+            false
         } catch (_: Exception) {
-            return@withContext false
+            false
         }
-        done && !failed && answer.isNotBlank() && update(before) { it.append(p.id, text, answer.toString()) }
+    }
+
+    private suspend fun streamAnswer(provider: BrainProvider, request: BrainRequest, current: () -> Boolean): String? {
+        // A readiness check may itself take time. Check the selection again at the provider boundary.
+        val guarded = object : BrainProvider by provider {
+            override fun stream(request: BrainRequest) = flow {
+                currentCoroutineContext().ensureActive()
+                check(current())
+                emitAll(provider.stream(request))
+            }
+        }
+        val answer = StringBuilder()
+        var done = false
+        BrainRouter(guarded, MimicBrain()).stream(request, onOfflineReply = { error("独立 AI 不可用") }).collect { part ->
+            currentCoroutineContext().ensureActive()
+            check(current())
+            when (part) {
+                is BrainChunk.Token -> {
+                    require(part.text.length <= 32000 - answer.length)
+                    answer.append(part.text)
+                }
+                BrainChunk.Done -> done = true
+                is BrainChunk.Error -> error("独立 AI 回复中断")
+                else -> Unit
+            }
+        }
+        return answer.toString().takeIf { done && it.isNotBlank() && !hasLoneSurrogate(it) }
     }
 
     companion object {

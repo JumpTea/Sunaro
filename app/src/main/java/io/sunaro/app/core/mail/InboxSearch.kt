@@ -38,7 +38,9 @@ internal fun MailExchange.searchInbox(query: InboxSearch, total: Long): List<Lon
 
 // Stream the single SEARCH line without constructing a large String or a set of boxed identifiers.
 // Validate the complete line before retaining the newest 100 plus one truncation marker.
-internal fun parseSearchUids(total: Long, next: () -> Int): List<Long>? {
+internal fun parseSearchUids(total: Long, next: () -> Int): List<Long>? = parseSearchUids(total, false, next)
+
+internal fun parseSearchUids(total: Long, oldestFirst: Boolean, next: () -> Int): List<Long>? {
     for (expected in "* SEARCH") {
         if (next().toChar().uppercaseChar() != expected) return null
     }
@@ -63,5 +65,5 @@ internal fun parseSearchUids(total: Long, next: () -> Int): List<Long>? {
     if (byte != 13 || next() != 10) return null
     ids.sort(0, count)
     for (i in 1 until count) if (ids[i] == ids[i - 1]) return null
-    return List(minOf(count, 101)) { ids[count - 1 - it] }
+    return List(minOf(count, 101)) { ids[if (oldestFirst) it else count - 1 - it] }
 }

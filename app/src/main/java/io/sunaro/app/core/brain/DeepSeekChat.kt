@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.brain
 
+import io.sunaro.app.core.letters.LetterTarget
 import io.sunaro.app.core.store.CoreJson
 import io.sunaro.app.core.store.SecretStore
 import io.sunaro.app.core.store.awaitResponse
@@ -84,7 +85,11 @@ internal class DeepSeekChat(
         try {
             check(call in active && session.current(epoch) == grant)
             if (request.isVision) check(request.approvedVision?.matches(visionTarget()) == true)
-            call.awaitResponse().use { response ->
+            val dispatch = currentCoroutineContext()[ProfileDispatch]
+            val result = if (dispatch == null) call.awaitResponse() else call.awaitResponse { enqueue ->
+                dispatch.submit(LetterTarget.ACCOUNT, enqueue) != null
+            }
+            result.use { response ->
                 if (response.code == 401) {
                     session.expire(epoch)
                     emit(BrainChunk.Error("DeepSeek 授权已过期，请重新登录"))

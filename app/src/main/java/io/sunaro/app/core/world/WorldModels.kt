@@ -2,6 +2,7 @@
 package io.sunaro.app.core.world
 
 import kotlinx.serialization.Serializable
+import java.text.Normalizer
 
 @Serializable
 enum class WorldProtocol {
@@ -58,8 +59,7 @@ enum class LampOperation(val label: String, val verb: String) {
 
 fun PhysicalNode.isAvailableLamp() = protocol == WorldProtocol.HOME_ASSISTANT && canControlLight()
 
-fun PhysicalNode.canControlLight() = kind == NodeKind.LIGHT &&
-    state["state"] !in setOf("unavailable", "unknown")
+fun PhysicalNode.canControlLight() = kind == NodeKind.LIGHT && !isOfflineOrUnavailable()
 
 private fun isUnsafeTextCodePoint(code: Int): Boolean {
     if (Character.isISOControl(code)) return true
@@ -97,26 +97,52 @@ fun PhysicalNode.protocolDisplayName(): String = when (protocol) {
     WorldProtocol.NFC -> "NFC"
 }
 
-fun PhysicalNode.stateDisplayLabel(): String = when (val reported = state["state"]) {
-    "on" -> "已开启"
-    "off" -> "已关闭"
-    "unavailable" -> "离线不可用"
-    "unknown" -> "状态未知"
-    null, "" -> when (kind) {
-        NodeKind.SCENE -> "场景"
-        NodeKind.SENSOR -> "只读"
-        else -> "状态未知"
+fun PhysicalNode.stateDisplayLabel(): String {
+    val reported = state["state"].orEmpty().trim()
+    val label = when (reported.lowercase()) {
+        "on" -> "已开启"
+        "off" -> "已关闭"
+        "offline", "unavailable" -> "离线不可用"
+        "unknown" -> "状态未知"
+        "" -> when (kind) {
+            NodeKind.SCENE -> "场景"
+            NodeKind.SENSOR -> "只读"
+            else -> "状态未知"
+        }
+        else -> reported.take(24).dropLastWhile(Char::isHighSurrogate)
     }
-    else -> reported.sanitizeForDisplay().take(24)
+    val area = state["area"]?.takeIf { it.isNotBlank() } ?: state["room"]
+    return buildString {
+        append(label)
+        if (!area.isNullOrBlank()) append(" · ").append(area.trim().take(24).dropLastWhile(Char::isHighSurrogate))
+    }.sanitizeForDisplay()
 }
 
-fun PhysicalNode.isOfflineOrUnavailable(): Boolean = state["state"] in setOf("unavailable", "unknown")
+fun PhysicalNode.isOfflineOrUnavailable(): Boolean = when (state["state"]?.trim()?.lowercase()) {
+    "offline", "unavailable", "unknown" -> true
+    else -> false
+}
 
-fun PhysicalNode.hasDuplicateNameIn(nodes: List<PhysicalNode>): Boolean =
-    nodes.count { it.name.trim().equals(name.trim(), ignoreCase = true) } > 1
+internal fun PhysicalNode.isDeviceGroup() = state["group"]?.trim().equals("true", ignoreCase = true)
 
-fun PhysicalNode.reportedLightResult(verb: String, discovered: List<PhysicalNode>): String {
-    val current = discovered.singleOrNull { it.adapterId == adapterId && it.id == id && it.connection == connection }
+private val homeSpaces = Regex("""[\t\p{Zs}]+""")
+
+/** Compare compatibility forms without ever rewriting the ID sent to a device. */
+internal fun String.normalizedDeviceName(): String =
+    Normalizer.normalize(this, Normalizer.Form.NFKC).trim().replace(homeSpaces, " ")
+
+fun PhysicalNode.hasDuplicateNameIn(nodes: List<PhysicalNode>): Boolean {
+    val target = name.normalizedDeviceName()
+    return nodes.count { it.name.normalizedDeviceName().equals(target, ignoreCase = true) } > 1
+}
+
+fun PhysicalNode.reportedLightResult(verb: String, discovered: List<PhysicalNode>): String =
+    reportedPowerResult(verb, discovered, "灯光")
+
+private fun PhysicalNode.reportedPowerResult(verb: String, discovered: List<PhysicalNode>, subject: String): String {
+    val current = discovered.singleOrNull { it.adapterId == adapterId && it.id == id }?.takeIf {
+        it.connection == connection && it.protocol == protocol && it.kind == kind && it.name == name
+    }
     val expected = when (verb) {
         "on", "off" -> verb
         "toggle" -> when (state["state"]) {
@@ -126,17 +152,17 @@ fun PhysicalNode.reportedLightResult(verb: String, discovered: List<PhysicalNode
         }
         else -> null
     }
-    val safeName = name.sanitizeForDisplay()
-    return when {
+    val status = when {
         expected != null && current?.state?.get("state") == expected ->
-            "$safeName · 设备报告${if (expected == "on") "已开启" else "已关闭"}"
-        current?.state?.get("state") == "unavailable" ->
-            "$safeName · 请求已接收，但刷新后设备显示离线不可用，尚未确认灯光状态。"
+            "设备报告${if (expected == "on") "已开启" else "已关闭"}"
         current == null ->
-            "$safeName · 请求已接收，但刷新后未找到设备，尚未确认灯光状态。"
+            "请求已接收，但刷新后未找到${if (subject == "灯光") "设备" else "该设备"}，尚未确认${subject}状态。"
+        current.isOfflineOrUnavailable() ->
+            "请求已接收，但刷新后设备显示${current.stateDisplayLabel()}，尚未确认${subject}状态。"
         else ->
-            "$safeName · 请求已接收，尚未确认灯光状态。"
+            "请求已接收，尚未确认${subject}状态。"
     }
+    return "$name · $status".sanitizeForDisplay()
 }
 
 fun PhysicalNode.reportedDeviceResult(
@@ -144,66 +170,63 @@ fun PhysicalNode.reportedDeviceResult(
     discovered: List<PhysicalNode>,
     fallbackMessage: String = ""
 ): String {
-    val safeName = name.sanitizeForDisplay()
-    return when {
-        protocol == WorldProtocol.HOME_ASSISTANT && kind == NodeKind.SWITCH -> {
-            val current = discovered.singleOrNull {
-                it.adapterId == adapterId && it.id == id && it.connection == connection
-            }
-            val expected = when (verb) {
-                "on", "off" -> verb
-                "toggle" -> when (state["state"]) {
-                    "on" -> "off"
-                    "off" -> "on"
-                    else -> null
-                }
-                else -> null
-            }
-            when {
-                expected != null && current?.state?.get("state") == expected ->
-                    "$safeName · 设备报告${if (expected == "on") "已开启" else "已关闭"}"
-                current?.state?.get("state") == "unavailable" ->
-                    "$safeName · 请求已接收，但刷新后设备显示离线不可用，尚未确认设备状态。"
-                current == null ->
-                    "$safeName · 请求已接收，但刷新后未找到该设备，尚未确认设备状态。"
-                else ->
-                    "$safeName · 请求已接收，尚未确认设备状态。"
-            }
-        }
-        kind == NodeKind.SCENE ->
-            "$safeName · 场景请求已发出（场景无开关状态回读，请以实际设备为准）"
-        else -> {
-            val clean = fallbackMessage.sanitizeForDisplay()
-                .ifBlank { "请求已发出，协议不支持状态回读，请以设备实际状态为准。" }
-            "$safeName · $clean"
-        }
+    if (protocol == WorldProtocol.HOME_ASSISTANT && kind == NodeKind.SWITCH) {
+        return reportedPowerResult(verb, discovered, "设备")
     }
+    val status = when (kind) {
+        NodeKind.SENSOR -> "只读传感器，不支持开关控制，未执行操作。"
+        NodeKind.SCENE -> "场景请求已发出（场景无开关状态回读，请以实际设备为准）"
+        else -> fallbackMessage.ifBlank { "请求已发出，协议不支持状态回读，请以设备实际状态为准。" }
+    }
+    return "$name · $status".sanitizeForDisplay()
 }
 
 fun PhysicalNode.quickVerb(): String? = when {
-    kind == NodeKind.SENSOR -> null
-    state["state"] == "unavailable" || (kind == NodeKind.LIGHT && !canControlLight()) -> null
+    kind == NodeKind.SENSOR || isOfflineOrUnavailable() -> null
     protocol != WorldProtocol.HOME_ASSISTANT -> "toggle"
     kind == NodeKind.SCENE -> "on"
     kind == NodeKind.CLIMATE -> null
     else -> "toggle"
 }
 
+private val deviceVerbs = listOf("打开", "开启", "启动", "关闭", "关掉", "开", "关")
+private const val homePunctuation = "，,。．.！!、：:；;“”‘’\"'「」『』【】[]（）()"
+
+private fun String.trimHomeEdges() = trim { it.isWhitespace() || it in homePunctuation }
+
+internal fun normalizedHomeCommand(text: String): String? {
+    if (text.hasUnsafeTextChars()) return null
+    val input = text.normalizedDeviceName().trimHomeEdges()
+    // Only the complete polite prefix is a request. Keep explicit questions and refusals blocked.
+    val request = input.removePrefix("能不能帮我").trimHomeEdges()
+    if (isQuestionOrRefusal(request)) return null
+    return request.removePrefix("请").trimHomeEdges()
+        .removePrefix("麻烦").trimHomeEdges()
+        .removePrefix("帮我").trimHomeEdges()
+}
+
+internal data class HomeCommand(val word: String, val target: String) {
+    val verb get() = if (word == "关闭" || word == "关掉" || word == "关") "off" else "on"
+
+    fun matches(node: PhysicalNode) = node.name.normalizedDeviceName().equals(target, ignoreCase = true)
+}
+
+/** Use the same target boundaries for previews, duplicate diagnostics and offline notices. */
+internal fun String.homeCommand(): HomeCommand? {
+    val reverse = startsWith("把")
+    val word = deviceVerbs.firstOrNull { if (reverse) endsWith(it) else startsWith(it) } ?: return null
+    val target = if (reverse) removePrefix("把").removeSuffix(word).trimHomeEdges()
+        else removePrefix(word).trimHomeEdges().removePrefix("一下").trimHomeEdges()
+    if (target.isEmpty()) return null
+    return HomeCommand(word, target)
+}
+
 internal fun localDeviceCommand(text: String, nodes: List<PhysicalNode>): Pair<PhysicalNode, String>? {
-    if (isQuestionOrRefusal(text)) return null
-    val command = text.trim().trimEnd('。', '！', '!').removePrefix("请").trim().removePrefix("帮我").trim()
-    val verbs = mapOf("打开" to "on", "开启" to "on", "启动" to "on", "关闭" to "off", "关掉" to "off")
-    val reverse = command.startsWith("把")
-    val word = verbs.keys.firstOrNull {
-        if (reverse) command.endsWith(it) else command.startsWith(it)
-    } ?: return null
-    val name = if (reverse) command.removePrefix("把").removeSuffix(word).trim()
-        else command.removePrefix(word).trim()
-    if (name.isBlank()) return null
-    val node = nodes.singleOrNull { it.name.trim().equals(name, ignoreCase = true) } ?: return null
-    val verb = verbs.getValue(word)
-    if (node.kind == NodeKind.SENSOR || node.state["state"] in setOf("unavailable", "unknown")) return null
-    if (node.kind == NodeKind.LIGHT && !node.canControlLight()) return null
+    val command = normalizedHomeCommand(text)?.homeCommand() ?: return null
+    if (command.word.length == 1) return null // Short forms are for lights only.
+    val node = nodes.singleOrNull(command::matches) ?: return null
+    val verb = command.verb
+    if (node.kind == NodeKind.SENSOR || node.isOfflineOrUnavailable()) return null
     if (node.kind == NodeKind.SCENE && verb != "on") return null
     return node to verb
 }

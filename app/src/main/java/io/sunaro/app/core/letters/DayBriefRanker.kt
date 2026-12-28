@@ -1,7 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.letters
 
-import io.sunaro.app.core.mail.MeetingChangeParser
+import java.text.Normalizer
 import java.time.ZoneId
 
 internal enum class BriefCategory { CHANGED, DECISION, URGENT, CHECKLIST, MAIL }
@@ -18,12 +18,22 @@ internal data class BriefItem(
  * urgent reminders, checklists, and mail subjects so the same topic is not repeated.
  */
 internal object DayBriefRanker {
+    private const val LIMIT = 6
     private val stripPunct = Regex("""[\s\p{P}\p{S}]+""")
+    private val hidden = Regex("""[\p{Cf}\p{Cc}]""")
+    private val spaces = Regex("""\s+""")
+    private val subjectPrefixes = Regex(
+        """^(?:(?:(?:re|fwd?|回复|转发|改期|取消|变更|会议改期|会议取消) *:|【 *(?:改期|取消|会议改期|会议取消|会议变更|变更|通知) *】) *)++""",
+        RegexOption.IGNORE_CASE
+    )
 
-    fun normalizedTopic(text: String): String =
-        MeetingChangeParser.cleanTitle(text)
-            .replace(stripPunct, "")
-            .lowercase()
+    // Compare the full topic. Meeting and brief display titles may be clipped at 80 characters.
+    private fun fullTitle(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC)
+        .replace(hidden, "").trim().replace(spaces, " ").replaceFirst(subjectPrefixes, "")
+
+    fun normalizedTopic(text: String): String = topicKey(fullTitle(text))
+
+    private fun topicKey(title: String) = title.replace(stripPunct, "").lowercase()
 
     private fun safeTake(text: String, limit: Int): String {
         if (text.length <= limit) return text
@@ -68,12 +78,13 @@ internal object DayBriefRanker {
 
         // 3. Urgent / expiring reminders and remaining checklists.
         val urgentCutoff = now + 6L * 3_600_000L
+        val checklistTopics = mutableSetOf<String>()
         for (task in NimAgenda.pending(box.tasks)) {
             val title = if (task.kind == TaskKind.CHECKLIST) {
-                DraftProtocol.pendingItems(task.goal)
+                val remaining = DraftProtocol.pendingItems(task.goal)
                     .filterIndexed { i, _ -> i !in task.checked }
-                    .joinToString("、")
-                    .ifBlank { task.goal }
+                remaining.mapTo(checklistTopics, ::normalizedTopic)
+                remaining.joinToString("、").ifBlank { task.goal }
             } else {
                 task.goal.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { task.goal }
             }
@@ -88,21 +99,27 @@ internal object DayBriefRanker {
             raw += BriefItem(category, title, "$prefix ${safeTake(title, 80)}", taskId = task.id)
         }
 
-        // 4. Deduplicated mail subjects.
-        for (subject in mailSubjects) {
-            val clean = subject.trim()
-            if (clean.isEmpty()) continue
-            val title = MeetingChangeParser.cleanTitle(clean).ifBlank { clean }
-            raw += BriefItem(BriefCategory.MAIL, title, "[来信] ${safeTake(clean, 80)}")
-        }
-
+        // Reserve space for each urgent reminder, even when separate deadlines share a title.
+        // Other sources can fill the remaining slots in the usual presentation order.
         val seen = mutableSetOf<String>()
         val result = mutableListOf<BriefItem>()
-        for (item in raw.sortedBy { it.category.ordinal }) {
+        for (item in raw.sortedBy { if (it.category == BriefCategory.URGENT) -1 else it.category.ordinal }) {
             val topic = normalizedTopic(item.title)
-            if (topic.isNotEmpty() && !seen.add(topic)) continue
+            if (topic.isNotEmpty() && !seen.add(topic) && item.category != BriefCategory.URGENT) continue
             result += item
-            if (result.size >= 6) break
+            if (result.size >= LIMIT) break
+        }
+        result.sortBy { it.category.ordinal }
+
+        // 4. Compare mail against individual pending lines as well as whole local titles.
+        seen += checklistTopics
+        for (subject in mailSubjects) {
+            if (result.size >= LIMIT) break
+            val title = fullTitle(subject)
+            val topic = topicKey(title)
+            if (topic.isEmpty() || !seen.add(topic)) continue
+            val clean = subject.replace(hidden, "").trim()
+            result += BriefItem(BriefCategory.MAIL, safeTake(title, 80), "[来信] ${safeTake(clean, 80)}")
         }
         return result
     }

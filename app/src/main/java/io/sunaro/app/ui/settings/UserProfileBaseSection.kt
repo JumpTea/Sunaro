@@ -22,20 +22,78 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import io.sunaro.app.R
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.core.profile.ProfileLanguage
+import io.sunaro.app.core.profile.ProfileSurface
+import io.sunaro.app.core.profile.UserProfileStore
 import io.sunaro.app.core.profile.ProfileSaveResult
 import io.sunaro.app.core.profile.ProfileSchedulePreset
 import io.sunaro.app.core.profile.ProfileStyle
-import io.sunaro.app.core.profile.ProfileValidationIssue
 import io.sunaro.app.core.profile.UserProfileBase
 import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.panels.ToggleRow
 import io.sunaro.app.ui.theme.SunaroSpace
 import io.sunaro.app.ui.theme.rememberActionHaptic
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun ProfileBaseEditor(store: UserProfileStore, onDismiss: () -> Unit) {
+    val profile by store.state.collectAsStateWithLifecycle()
+    val unreadable by store.unreadable.collectAsStateWithLifecycle()
+    val openingGeneration = remember(store) { profile.generation }
+    UserProfileBaseSheet(profile, unreadable,
+        onSave = { store.save(it, expectedGeneration = openingGeneration) },
+        onClear = { store.clear(expectedGeneration = openingGeneration) },
+        onDismiss = onDismiss)
+}
+
+@Composable
+internal fun ProfileEntitySwitch(
+    store: UserProfileStore, surface: ProfileSurface, name: String, id: String, fingerprint: String
+) {
+    val profile by store.state.collectAsStateWithLifecycle()
+    val policy = profile.sharePolicy
+    val enabled = when (surface) {
+        ProfileSurface.NATIVE_EXTRA -> policy.nativeExtra
+        ProfileSurface.CHARACTER_CARD -> policy.characterCard
+        else -> return
+    }
+    if (!profile.enabled || !enabled) return
+    val snapshot = profile
+    val included = policy.allows(surface, id, fingerprint)
+    val scope = rememberCoroutineScope()
+    var busy by remember(id, fingerprint) { mutableStateOf(false) }
+    var error by remember(id, fingerprint) { mutableStateOf(false) }
+    if (fingerprint.isBlank()) {
+        Text("当前没有可确认的模型，已停止共享。", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    ToggleRow(label = "与$name 共享画像底座", checked = included,
+        subtitle = "仅用于文字对话。模型或角色配置改变后需要重新授权。",
+        onCheckedChange = { checked ->
+            if (!busy) {
+                busy = true
+                scope.launch {
+                    try {
+                        val updated = policy.withEntity(surface, id, fingerprint, checked)
+                        error = withContext(Dispatchers.IO) {
+                            store.save(snapshot.copy(sharePolicy = updated)) !is ProfileSaveResult.Saved
+                        }
+                    } finally { busy = false }
+                }
+            }
+        })
+    if (error) Text("授权没有更新，请检查画像设置后重试。", color = MaterialTheme.colorScheme.error)
+}
 
 @Composable
 internal fun UserProfileBaseSection(
@@ -44,6 +102,7 @@ internal fun UserProfileBaseSection(
     onOpenEditor: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val unavailable = unreadable || !profile.isStructurallyValid()
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -59,23 +118,28 @@ internal fun UserProfileBaseSection(
             )
             Text(
                 when {
-                    unreadable -> "本地画像文件损坏或无法解密，已停止注入。请进入编辑页清空后重新设置。"
-                    !profile.enabled -> "未启用（严格手动开启）。仅存个人基础设定，不含对话历史或任务记忆。"
+                    unavailable -> "本地画像无法读取，已停止共享。请清空后重新设置。"
+                    !profile.enabled -> "当前未启用。仅保存你填写的个人偏好，不含对话历史或任务记忆。"
                     !profile.hasContent() -> "已启用，尚未填写称呼、语言、表达偏好或作息。"
                     else -> profile.populatedFields().joinToString(" · ") { (k, v) -> "$k：$v" }
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (unreadable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (unavailable) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (!unreadable && profile.enabled && profile.activeSurfaceLabels().isNotEmpty()) {
+            if (!unavailable && profile.enabled && profile.hasContent() && profile.activeSurfaceLabels().isNotEmpty()) {
                 Text(
                     "共享范围：${profile.activeSurfaceLabels().joinToString("、")}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(
+                    "以上授权仅用于文字对话。独立 AI 或角色卡配置变化后需重新确认。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             OutlinedButton(onClick = onOpenEditor) {
-                Text(if (unreadable) "处理异常并清空" else "编辑画像底座")
+                Text(if (unavailable) "处理异常并清空" else "编辑画像底座")
             }
         }
     }
@@ -91,26 +155,30 @@ internal fun UserProfileBaseSheet(
     onDismiss: () -> Unit
 ) {
     val tap = rememberActionHaptic()
-    var draft by remember(current.generation, unreadable) { mutableStateOf(current) }
-    var issues by remember { mutableStateOf<List<ProfileValidationIssue>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+    val unavailable = unreadable || !current.isStructurallyValid()
+    // A concurrent clear must never rebase an old draft onto the new version.
+    var draft by remember {
+        mutableStateOf(if (unavailable) UserProfileBase(generation = current.generation) else current)
+    }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val stale = draft.generation != current.generation
 
     fun saveDraft() {
+        if (saving || unavailable || stale) return
         tap()
-        when (val result = onSave(draft)) {
-            is ProfileSaveResult.Saved -> {
-                issues = emptyList()
-                errorMessage = null
-                onDismiss()
-            }
-            is ProfileSaveResult.Invalid -> {
-                issues = result.issues
-                errorMessage = result.issues.firstOrNull()?.message
-            }
-            is ProfileSaveResult.Failed -> {
-                issues = emptyList()
-                errorMessage = result.message
+        val submitted = draft
+        saving = true
+        errorMessage = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { onSave(submitted) }
+            saving = false
+            when (result) {
+                is ProfileSaveResult.Saved -> onDismiss()
+                is ProfileSaveResult.Invalid -> errorMessage = result.issues.firstOrNull()?.message
+                is ProfileSaveResult.Failed -> errorMessage = result.message
             }
         }
     }
@@ -118,76 +186,62 @@ internal fun UserProfileBaseSheet(
     SunaroSheet(
         title = "全局用户画像底座",
         onDismiss = onDismiss,
+        dismissible = !saving,
         stableHeight = true,
         footer = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)
-            ) {
-                OutlinedButton(
-                    onClick = { tap(); confirmClear = true },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("清空画像底座")
+            Column(verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
+                errorMessage?.let { message ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.errorContainer
+                    ) {
+                        Text(
+                            message,
+                            modifier = Modifier.padding(SunaroSpace.sm),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
                 }
-                Button(
-                    onClick = ::saveDraft,
-                    enabled = !unreadable,
-                    modifier = Modifier.weight(1f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)
                 ) {
-                    Text("保存")
-                }
-            }
-        }
-    ) {
-        Text(
-            "仅保存在本机加密文件中，由你手动维护。模型与自动学习无法写入这里，也不会携带对话记录或任务记忆。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        if (unreadable) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.errorContainer
-            ) {
-                Text(
-                    "检测到本地画像文件损坏或无法解密，当前已停止注入。请点击「清空画像底座」恢复。",
-                    modifier = Modifier.padding(SunaroSpace.sm),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                )
-            }
-        }
-
-        if (errorMessage != null) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.errorContainer
-            ) {
-                Column(
-                    modifier = Modifier.padding(SunaroSpace.sm),
-                    verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
-                ) {
-                    Text(
-                        errorMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                    if (issues.size > 1) {
-                        issues.drop(1).forEach { issue ->
-                            Text(
-                                "• ${issue.message}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
+                    OutlinedButton(
+                        onClick = { tap(); confirmClear = true },
+                        enabled = !saving && !stale,
+                        modifier = Modifier.weight(1.5f)
+                    ) {
+                        Text("清空画像底座")
+                    }
+                    Button(
+                        onClick = ::saveDraft,
+                        enabled = !unavailable && !saving && !stale,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("保存")
                     }
                 }
             }
         }
+    ) {
+        if (saving || stale || unavailable) {
+            Text(
+                when {
+                    saving -> "正在更新画像…"
+                    stale -> "画像已更新或清空，请关闭后重新打开。"
+                    else -> "本地画像无法读取，已停止共享。请点击「清空画像底座」恢复。"
+                },
+                color = if (saving) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+            )
+            return@SunaroSheet
+        }
+        Text(
+            "画像在本机加密保存，仅由你填写。启用后，文字对话会把这些偏好发送给你选择的模型，可能包括第三方。语音、临时聊天和后台任务不共享。关闭或清空会停止后续共享，无法撤回已发出的请求。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         ToggleRow(
             label = "启用全局用户画像底座",
@@ -200,10 +254,9 @@ internal fun UserProfileBaseSheet(
             value = draft.preferredName,
             onValueChange = {
                 draft = draft.copy(preferredName = it)
-                issues = emptyList()
                 errorMessage = null
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "称呼" },
             singleLine = true,
             label = { Text("称呼（最多 ${UserProfileBase.MAX_PREFERRED_NAME} 字）") }
         )
@@ -240,7 +293,6 @@ internal fun UserProfileBaseSheet(
             value = draft.expressionNote,
             onValueChange = {
                 draft = draft.copy(expressionNote = it)
-                issues = emptyList()
                 errorMessage = null
             },
             modifier = Modifier.fillMaxWidth(),
@@ -267,7 +319,6 @@ internal fun UserProfileBaseSheet(
             value = draft.routineNote,
             onValueChange = {
                 draft = draft.copy(routineNote = it)
-                issues = emptyList()
                 errorMessage = null
             },
             modifier = Modifier.fillMaxWidth(),
@@ -280,7 +331,6 @@ internal fun UserProfileBaseSheet(
             value = draft.roleHint,
             onValueChange = {
                 draft = draft.copy(roleHint = it)
-                issues = emptyList()
                 errorMessage = null
             },
             modifier = Modifier.fillMaxWidth(),
@@ -291,7 +341,7 @@ internal fun UserProfileBaseSheet(
         HorizontalDivider()
         Text("共享范围控制", style = MaterialTheme.typography.titleMedium)
         Text(
-            "独立新增 AI 与导入的角色卡默认关闭，需你明确授权并选择具体对象后才会生效。",
+            "独立新增 AI 与导入的角色卡默认关闭。保存后到「AI 与角色卡」选择具体对象授权。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -316,30 +366,32 @@ internal fun UserProfileBaseSheet(
             label = "独立新增 AI",
             checked = policy.nativeExtra,
             onCheckedChange = { draft = draft.copy(sharePolicy = policy.copy(nativeExtra = it)) },
-            subtitle = "默认关闭；第三方端点需单独勾选授权对象"
+            subtitle = "默认关闭。需要单独选择接收画像的 AI"
         )
         ToggleRow(
             label = "导入的角色卡",
             checked = policy.characterCard,
             onCheckedChange = { draft = draft.copy(sharePolicy = policy.copy(characterCard = it)) },
-            subtitle = "默认关闭；角色卡包含外部导入设定，需单独勾选授权"
+            subtitle = "默认关闭。需要单独选择可共享的角色卡"
         )
     }
 
-    if (confirmClear) {
+    if (confirmClear && !stale && !saving) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("清空画像底座") },
-            text = { Text("清空后将删除本机加密画像文件并立即停止向各助手注入；不会影响 Nim 或主页的专属记忆。") },
+            text = { Text("将删除本机画像和共享授权，停止后续共享。已发送的请求无法撤回，Nim 和主页的专属记忆会保留。") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         tap()
                         confirmClear = false
-                        if (onClear()) {
-                            onDismiss()
-                        } else {
-                            errorMessage = "清空失败，请重试。"
+                        saving = true
+                        errorMessage = null
+                        scope.launch {
+                            val cleared = withContext(Dispatchers.IO) { onClear() }
+                            saving = false
+                            if (cleared) onDismiss() else errorMessage = "清空失败，请重新打开后重试。"
                         }
                     }
                 ) {

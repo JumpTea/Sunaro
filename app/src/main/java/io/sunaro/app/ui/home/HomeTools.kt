@@ -29,7 +29,7 @@ internal fun FeatureList(
     nodes: List<PhysicalNode>, onPanel: (HomePanel?) -> Unit,
     brief: () -> Unit, mail: () -> Unit, notebook: () -> Unit, gallery: () -> Unit,
     temporary: Boolean, toggleTemporary: (() -> Unit)?, history: () -> Unit,
-    grouped: Boolean = false
+    grouped: Boolean = false, plans: (() -> Unit)? = null
 ) {
         if (grouped) Text("阅读与沟通", style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
@@ -44,6 +44,7 @@ internal fun FeatureList(
             else stringResource(R.string.house_devices, nodes.size)) { onPanel(HomePanel.HOME) }
         if (grouped) Text("个人空间", style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
+        if (plans != null) ToolRow(SunaroIcons.Sparkle, "计划卡包", "翻看计划，引用到主页或 Nim", plans)
         ToolRow(SunaroIcons.Note, stringResource(R.string.home_tools_notes),
             stringResource(R.string.home_tools_notes_info), notebook)
         ToolRow(SunaroIcons.Photo, stringResource(R.string.home_tools_gallery),
@@ -72,7 +73,7 @@ internal fun HomeTools(
     connect: () -> Unit, notebook: () -> Unit, gallery: () -> Unit,
     brief: () -> Unit, mail: () -> Unit,
     temporary: Boolean, toggleTemporary: (() -> Unit)?, history: () -> Unit,
-    run: (PhysicalNode, String) -> Unit
+    plans: (() -> Unit)? = null, run: (PhysicalNode, String) -> Unit
 ) {
     if (panel == HomePanel.MARKET || panel == HomePanel.SAVED || panel == HomePanel.STUDIO) {
         val initialTab = when (panel) {
@@ -89,7 +90,7 @@ internal fun HomeTools(
         SunaroSheet(stringResource(panel.title), onDismiss = { onPanel(null) }) {
             when (panel) {
                 HomePanel.TOOLS -> {
-                    FeatureList(nodes, onPanel, brief, mail, notebook, gallery, temporary, toggleTemporary, history)
+                    FeatureList(nodes, onPanel, brief, mail, notebook, gallery, temporary, toggleTemporary, history, plans = plans)
                 }
                 HomePanel.HOME -> {
                     val tap = rememberActionHaptic()

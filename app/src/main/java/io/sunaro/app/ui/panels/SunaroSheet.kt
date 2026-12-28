@@ -10,13 +10,26 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import io.sunaro.app.R
 import io.sunaro.app.ui.theme.*
 import kotlinx.coroutines.launch
+
+// Keep inner verticalScroll overflow/flings from dragging ModalBottomSheet halfway down or dismissing it.
+private val absorbInnerVerticalScroll = object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+        Offset(0f, available.y)
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        Velocity(0f, available.y)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,6 +90,7 @@ fun SunaroSheet(
             HairlineDivider(Modifier.alpha(if (scroll.canScrollBackward) 1f else 0f))
             Column(
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                    .nestedScroll(absorbInnerVerticalScroll)
                     .verticalScroll(scroll)
                     .padding(horizontal = SunaroSpace.gutter, vertical = SunaroSpace.md),
                 verticalArrangement = Arrangement.spacedBy(SunaroSpace.md)
