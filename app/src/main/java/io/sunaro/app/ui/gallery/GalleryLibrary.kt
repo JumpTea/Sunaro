@@ -25,7 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -39,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.R
 import io.sunaro.app.core.gallery.GalleryAccess
 import io.sunaro.app.core.gallery.GalleryFilterState
+import io.sunaro.app.core.gallery.GallerySemanticRecall
 import io.sunaro.app.core.gallery.MediaItem
 import io.sunaro.app.core.gallery.MediaKind
 import io.sunaro.app.ui.components.ChromeIconButton
@@ -105,29 +108,47 @@ internal fun GalleryLibrary(
     reselect: () -> Unit,
     refresh: () -> Unit,
     busy: Boolean,
+    query: String,
+    matches: List<MediaItem>?,
+    clearSearch: () -> Unit,
     onPreview: (MediaItem) -> Unit
 ) {
     val media by vm.galleryItems.collectAsStateWithLifecycle()
     val loading by vm.galleryLoading.collectAsStateWithLifecycle()
     val failed by vm.galleryFailed.collectAsStateWithLifecycle()
     val selectedIds by vm.gallerySelectedIds.collectAsStateWithLifecycle()
-    val filter by vm.galleryFilter.collectAsStateWithLifecycle()
+    val filters by vm.galleryFilter.collectAsStateWithLifecycle()
+    val searching = query.isNotBlank()
+    val filter = if (searching) GalleryFilterState(kind = filters.kind, bucket = filters.bucket) else filters
     val index by vm.galleryVisionIndex.collectAsStateWithLifecycle()
     val buckets = remember(media, access) {
         media.asSequence().filter { access.allows(it.kind) }
             .map { it.bucketName }.filter { it.isNotBlank() }.distinct().toList()
     }
-    val filtered = remember(media, access, filter) { visibleGalleryItems(media, access, filter) }
+    val candidates = if (searching) matches.orEmpty() else media
+    val visible = remember(candidates, access, filter) { visibleGalleryItems(candidates, access, filter) }
+    val cards = remember(visible, searching, filter.duplicates) {
+        if (searching || filter.duplicates) emptyList() else GallerySemanticRecall.buildRecallCards(visible)
+    }
+    var recallId by remember(cards) { mutableStateOf<String?>(null) }
+    val recall = cards.firstOrNull { it.id == recallId }
+    val filtered = remember(visible, recall) {
+        if (recall == null) visible else {
+            val ids = recall.itemIds.toSet()
+            visible.filter { it.id in ids }
+        }
+    }
     val today = stringResource(R.string.gallery_date_today)
     val yesterday = stringResource(R.string.gallery_date_yesterday)
     val groupLabel = stringResource(R.string.gallery_similar_group)
     val partialLabel = stringResource(R.string.gallery_scope_partial_group)
-    val sections = remember(filtered, filter, today, yesterday, groupLabel, partialLabel) {
-        if (!filter.duplicates) groupMediaByDay(filtered, today, yesterday)
+    val sections = remember(filtered, filter, query, today, yesterday, groupLabel, partialLabel) {
+        if (searching) listOf(GalleryDateSection("search", "按相关度排序", filtered))
+        else if (!filter.duplicates) groupMediaByDay(filtered, today, yesterday)
         else {
-            val visible = filtered.associateBy { it.id }
+            val byId = filtered.associateBy { it.id }
             filter.clusters.mapIndexedNotNull { index, ids ->
-                val members = ids.mapNotNull(visible::get)
+                val members = ids.mapNotNull(byId::get)
                 if (members.isEmpty()) null else GalleryDateSection(
                     "cluster_$index", if (members.size < ids.size) partialLabel.format(index + 1, ids.size)
                         else groupLabel.format(index + 1), members
@@ -141,7 +162,7 @@ internal fun GalleryLibrary(
     val narrowed = filter.kind != null || filter.bucket != null
     val hidden = remember(filtered, selectedIds) { selectedIds.count { id -> filtered.none { it.id == id } } }
     val tap = rememberActionHaptic()
-    LaunchedEffect(filter) {
+    LaunchedEffect(filter, query, recallId) {
         grid.scrollToItem(0)
         if (!narrowed) tabs.scrollToItem(0)
     }
@@ -150,6 +171,8 @@ internal fun GalleryLibrary(
         vm.setGalleryBucketFilter(null)
     }
     val reset = {
+        clearSearch()
+        recallId = null
         clearCategory()
         vm.clearGalleryAiFilter()
     }
@@ -164,7 +187,7 @@ internal fun GalleryLibrary(
                 PillButton(stringResource(R.string.gallery_reselect), reselect, enabled = !busy, haptic = true)
             }
             item {
-                val all = filter == GalleryFilterState()
+                val all = !searching && recall == null && filter == GalleryFilterState()
                 PillButton(stringResource(R.string.gallery_filter_all), reset, Modifier.semantics { this.selected = all },
                     emphasized = all, haptic = !all)
             }
@@ -192,6 +215,9 @@ internal fun GalleryLibrary(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            if (cards.isNotEmpty()) item(key = "recall", span = { GridItemSpan(maxLineSpan) }) {
+                GalleryRecallStrip(cards, visible, thumbnails, recall) { recallId = it?.id }
+            }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -205,10 +231,12 @@ internal fun GalleryLibrary(
                             access.images -> R.string.gallery_scope_images
                             else -> R.string.gallery_scope_videos
                         }, media.size)
-                        Text(filter.aiSummary ?: scope, style = MaterialTheme.typography.bodyMedium)
-                        if (filter.aiSummary != null && !access.full)
+                        Text(if (searching) "本机搜索 · $query" else filter.aiSummary ?: scope,
+                            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium)
+                        if ((searching || filter.aiSummary != null) && !access.full)
                             Text(scope, style = MaterialTheme.typography.bodySmall)
-                        if (narrowed) Text(stringResource(R.string.gallery_scope_visible, filtered.size),
+                        if (narrowed || recall != null) Text(stringResource(R.string.gallery_scope_visible, filtered.size),
                             style = MaterialTheme.typography.labelLarge)
                         if (hidden > 0) Text(stringResource(R.string.gallery_scope_hidden, hidden),
                             style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
@@ -217,9 +245,9 @@ internal fun GalleryLibrary(
                         if (filtered.isNotEmpty() && !filter.duplicates)
                             Text(stringResource(R.string.gallery_select_hint), style = MaterialTheme.typography.bodySmall)
                     }
-                    if (filter.aiSummary != null && filtered.isNotEmpty()) {
+                    if (searching || filter.aiSummary != null && filtered.isNotEmpty()) {
                         ChromeIconButton(SunaroIcons.Close, stringResource(R.string.gallery_clear_filters),
-                            { tap(); reset() }, size = 48.dp)
+                            { tap(); if (searching) clearSearch() else reset() }, size = 48.dp)
                     }
                 }
             }
@@ -230,7 +258,7 @@ internal fun GalleryLibrary(
             if (filtered.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     GalleryEmpty(
-                        loading = loading, failed = failed, noMedia = media.isEmpty(),
+                        loading = loading || searching && matches == null, failed = failed, noMedia = media.isEmpty(),
                         duplicates = filter.duplicates, refresh = refresh, restore = canRestore,
                         reset = if (canRestore) ::clearCategory else reset
                     )

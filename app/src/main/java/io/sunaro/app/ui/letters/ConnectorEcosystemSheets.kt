@@ -7,6 +7,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -17,14 +18,21 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.core.connectors.ConnectorHubOverview
 import io.sunaro.app.core.connectors.ConnectorScopes
+import io.sunaro.app.core.connectors.McpAuditReceipt
+import io.sunaro.app.core.connectors.McpRiskLevel
 import io.sunaro.app.core.connectors.McpServerTile
 import io.sunaro.app.core.connectors.NimConnectorHub
 import io.sunaro.app.core.connectors.OAuthAppTile
 import io.sunaro.app.core.connectors.oauth.ConnectorAction
 import io.sunaro.app.core.connectors.oauth.ConnectorCatalog
 import io.sunaro.app.core.connectors.oauth.ConnectorSetupState
+import io.sunaro.app.core.connectors.oauth.OAuthSessionStatus
+import io.sunaro.app.core.connectors.oauth.OAuthStart
 import io.sunaro.app.core.connectors.remote.RemotePcState
+import io.sunaro.app.core.emanator
+import io.sunaro.app.core.privacy.OutboundPrivacyGateway
 import io.sunaro.app.core.sync.AgentProxyAddress
+import io.sunaro.app.core.sync.ProxyMailGuard
 import io.sunaro.app.ui.panels.PreferenceDetail
 import io.sunaro.app.ui.panels.PreferenceGroup
 import io.sunaro.app.ui.panels.PreferenceIcons
@@ -32,17 +40,15 @@ import io.sunaro.app.ui.panels.PreferenceToggle
 import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.theme.*
 import java.net.URI
+import java.text.DateFormat
+import java.util.Date
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal fun OAuthAppTile.connectionLabel() = when {
-    connected -> "已连接"
-    setupState == ConnectorSetupState.READY -> "可授权"
-    else -> "待配置"
-}
+internal fun OAuthAppTile.connectionLabel() = ConnectorScopes.oauthScope(this).statusLabel
 
 internal fun RemotePcState.bridgeLabel() = when (this) {
     RemotePcState.UNPAIRED -> "未配对"
@@ -58,7 +64,13 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
     var clientId by remember(app.id) { mutableStateOf("") }
     var error by remember(app.id) { mutableStateOf<String?>(null) }
     var saved by remember(app.id) { mutableStateOf(false) }
+    var disconnecting by remember(app.id) { mutableStateOf(false) }
+    val disconnectScope = rememberCoroutineScope()
     val scope = remember(app) { ConnectorScopes.oauthScope(app) }
+    val session = remember(hub, app) { hub.oauth.snapshot(app.id) }
+    val pending = session.status == OAuthSessionStatus.AUTHORIZATION_PENDING
+    val refreshing = session.status == OAuthSessionStatus.REFRESHING
+    LaunchedEffect(hub) { hub.workflows.bindWorkspaceOAuth(hub.oauth) }
     SunaroSheet(app.displayName, dismiss) {
         PreferenceGroup("连接状态") {
             PreferenceDetail(SunaroIcons.Link, scope.statusLabel, app.statusDetail)
@@ -69,7 +81,10 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
             PreferenceDetail(
                 SunaroIcons.Link,
                 "授权状态",
-                scope.reauthHint ?: "默认仅申请最小只读范围；写入操作需逐项审批。"
+                scope.reauthHint ?: when {
+                    app.approvalCount == 0 -> "仅限身份读取，不提供写入操作。"
+                    else -> "此处仅发起只读授权。写入范围与实际操作均需单独批准。"
+                }
             )
         }
         if (connector == null) {
@@ -77,64 +92,98 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
             return@SunaroSheet
         }
         ConnectorSection("应用配置") {
+            ConnectorText(when {
+                !connector.supportsPkce -> "不支持 PKCE。需由受控服务端代理完成授权适配，本机不能直接换取令牌。"
+                connector.requiresBroker -> "支持 PKCE · S256，令牌交换还需受控服务端代理。仅保存 Client ID 无法连接。"
+                else -> "支持 PKCE · S256。浏览器授权后，还需校验回调并完成令牌交换。"
+            })
             connector.setupNotes.forEach { ConnectorText(it) }
-            SelectionContainer { ConnectorText("回调地址\n${ConnectorCatalog.CALLBACK_URI_EXAMPLE}") }
+            if (connector.requiresBroker) {
+                ConnectorText("请在平台后台登记受控代理使用的回调地址，密钥仅保存在服务端。")
+            } else {
+                SelectionContainer { ConnectorText("默认回调示例\n${ConnectorCatalog.CALLBACK_URI_EXAMPLE}") }
+                ConnectorText("请确认平台允许该地址，且应用已配置回调接收入口。仅打开授权页面不会建立连接。")
+            }
             var linkError by remember { mutableStateOf(false) }
             listOf("开发者控制台" to connector.consoleUrl, "官方文档" to connector.documentationUrl)
                 .forEach { (label, url) ->
                     ConnectorButton(label) { linkError = !attempt { browser.openUri(url) } }
                 }
             if (linkError) ConnectorError("无法打开链接，请检查浏览器设置。")
-            ConnectorText("仅填写公开的 Client ID。请勿填写密钥或访问令牌。保存后仍需官方授权。")
-            ConnectorField("Client ID", clientId, KeyboardType.Ascii) {
-                clientId = it
-                saved = false
-                error = null
-            }
-            ConnectorError(error)
-            if (saved) ConnectorText("Client ID 已保存。")
-            ConnectorButton("保存 Client ID", enabled = clientId.isNotBlank()) {
-                val id = clientId.trim()
-                when {
-                    !ConnectorCatalog.isUsableClientId(id) -> error = "请从控制台复制有效的 Client ID（6–512 个字符）。"
-                    attempt {
-                        val setup = hub.configureOAuthClient(app.id, id)
-                        check(setup.state != ConnectorSetupState.NEEDS_CONFIGURATION)
-                    } -> {
-                        clientId = ""
-                        error = null
-                        saved = true
+            if (session.status == OAuthSessionStatus.DISCONNECTED) {
+                val idLabel = when (connector.id) {
+                    ConnectorCatalog.WECHAT_OPEN -> "AppID"
+                    ConnectorCatalog.WECOM -> "CorpID"
+                    else -> "Client ID"
+                }
+                ConnectorText("仅填写公开的 $idLabel。请勿填写密钥或访问令牌。")
+                ConnectorField(idLabel, clientId, KeyboardType.Ascii) {
+                    clientId = it
+                    saved = false
+                    error = null
+                }
+                if (saved) ConnectorText("$idLabel 已保存。")
+                ConnectorButton("保存 $idLabel", enabled = clientId.isNotBlank()) {
+                    val id = clientId.trim()
+                    when {
+                        !ConnectorCatalog.isUsableClientId(id) || !OutboundPrivacyGateway.isSafe(id) ->
+                            error = "请从控制台复制有效的公开 $idLabel（6–512 个字符）。"
+                        attempt {
+                            val setup = hub.configureOAuthClient(app.id, id)
+                            check(setup.state != ConnectorSetupState.NEEDS_CONFIGURATION)
+                        } -> {
+                            clientId = ""
+                            error = null
+                            saved = true
+                        }
+                        else -> error = "配置未保存，请核对 $idLabel 和回调地址后重试。"
                     }
-                    else -> error = "配置未保存，请核对 Client ID 和回调地址后重试。"
                 }
             }
-            if (app.setupState == ConnectorSetupState.READY && (!app.connected || app.needsReauth)) {
-                val authLabel = if (app.needsReauth) "重新授权（PKCE）" else "发起官方 PKCE 授权"
-                ConnectorButton(authLabel) {
+            ConnectorError(error)
+            if (connector.supportsPkce && app.setupState == ConnectorSetupState.READY && !refreshing) {
+                val authLabel = when {
+                    pending -> "重新发起 PKCE 授权"
+                    app.connected || app.needsReauth -> "重新授权（PKCE）"
+                    else -> "发起官方 PKCE 授权"
+                }
+                ConnectorButton(authLabel, enabled = !disconnecting && clientId.isBlank()) {
+                    error = null
                     val outcome = runCatching { hub.beginOAuthAuthorization(app.id) }.getOrNull()
                     when (outcome) {
-                        is io.sunaro.app.core.connectors.oauth.OAuthStart.Ready -> {
+                        is OAuthStart.Ready -> {
                             val opened = attempt { browser.openUri(outcome.request.authorizationUrl) }
                             if (!opened) error = "无法打开授权页面，请检查浏览器设置。"
                         }
-                        is io.sunaro.app.core.connectors.oauth.OAuthStart.NeedsSetup -> {
+                        is OAuthStart.NeedsSetup -> {
                             error = outcome.setup.message
                         }
                         null -> error = "未能发起授权，请确认已配置可用 Client ID 并检查浏览器设置。"
                     }
                 }
             }
-            if (app.connected) {
-                val disconnectScope = rememberCoroutineScope()
-                ConfirmRemoval("断开授权", "断开后将清除本地会话令牌；写入权限立即失效。") {
-                    disconnectScope.launch(Dispatchers.IO) {
-                        runCatching { hub.disconnectOAuth(app.id) }
+            if (disconnecting) ConnectorText("正在断开授权…")
+            else if (session.status != OAuthSessionStatus.DISCONNECTED) {
+                ConfirmRemoval("断开授权", "清除本机会话和待处理的授权请求。请在平台设置中核对远端授权是否已撤销。") {
+                    disconnecting = true
+                    error = null
+                    disconnectScope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { hub.disconnectOAuth(app.id) }
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            error = "未能确认本地授权已清除，请重试并检查平台授权设置。"
+                        } finally {
+                            disconnecting = false
+                        }
                     }
                 }
             }
         }
-        ActionList("只读权限", connector.readOnlyActions)
-        ActionList("需审批权限", connector.approvalActions)
+        val granted = if (session.connected) session.scopes else emptySet()
+        ActionList("只读权限", connector.readOnlyActions, granted)
+        ActionList("需审批权限", connector.approvalActions, granted)
         PreferenceGroup("官方端点") {
             SelectionContainer {
                 Column {
@@ -149,13 +198,14 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
 }
 
 @Composable
-private fun ActionList(title: String, actions: List<ConnectorAction>) {
+private fun ActionList(title: String, actions: List<ConnectorAction>, granted: Set<String>) {
     ConnectorSection("$title · ${actions.size} 项") {
         if (actions.isEmpty()) ConnectorText("没有此类权限。")
         actions.forEachIndexed { index, action ->
             if (index > 0) HorizontalDivider(color = LocalSunaroVisuals.current.materials.hairline)
             Text(action.title, style = MaterialTheme.typography.titleSmall)
             ConnectorText(action.scopes.joinToString(" · "))
+            if (granted.containsAll(action.scopes)) ConnectorText("当前会话已获此范围")
             action.note?.let { ConnectorText(it) }
         }
     }
@@ -170,8 +220,7 @@ internal fun McpManagerSheet(hub: NimConnectorHub, servers: List<McpServerTile>,
     var error by remember { mutableStateOf<String?>(null) }
     var added by remember { mutableStateOf(false) }
     SunaroSheet("自定义 MCP 服务", dismiss) {
-        val auditCount = remember(servers) { hub.mcp.auditReceipts(limit = 64).size }
-        ConnectorText("最近工具调用审计回执：$auditCount 条（所有参数均经隐私与 Schema 校验）")
+        McpAuditHistory(hub, servers)
         servers.forEach { server ->
             key(server.id) { McpService(hub, server) }
         }
@@ -214,6 +263,54 @@ internal fun McpManagerSheet(hub: NimConnectorHub, servers: List<McpServerTile>,
             }
         }
     }
+}
+
+@Composable
+private fun McpAuditHistory(hub: NimConnectorHub, servers: List<McpServerTile>) {
+    var receipts by remember(hub, servers) { mutableStateOf(hub.mcp.auditReceipts(limit = 8)) }
+    val format = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM) }
+    ConnectorSection("最近工具调用 · 脱敏回执") {
+        if (receipts.isEmpty()) ConnectorText("暂无工具调用回执。未通过审批的请求不会进入此记录。")
+        receipts.forEachIndexed { index, receipt ->
+            if (index > 0) HorizontalDivider(color = LocalSunaroVisuals.current.materials.hairline)
+            val risk = when (receipt.risk) {
+                McpRiskLevel.READ_ONLY -> "只读"
+                McpRiskLevel.WRITE -> "写入"
+                McpRiskLevel.HIGH_RISK -> "高风险"
+            }
+            val serverIndex = servers.indexOfFirst { it.id == receipt.serverId }
+            val source = if (serverIndex >= 0) "服务 ${serverIndex + 1}" else "服务已移除"
+            Text("$source · ${format.format(Date(receipt.executedAtMs))} · $risk",
+                style = MaterialTheme.typography.titleSmall)
+            ConnectorText(receipt.auditDescription())
+        }
+        ConnectorButton("刷新最近回执") { receipts = hub.mcp.auditReceipts(limit = 8) }
+    }
+}
+
+private val auditToolName = Regex("[a-zA-Z0-9_.-]{1,80}")
+
+/** McpClient records after approval. Failed receipts can include untrusted schema keys or RPC errors. */
+internal fun McpAuditReceipt.auditDescription(): String {
+    val name = toolName.takeIf { auditToolName.matches(it) && OutboundPrivacyGateway.isSafe(it) }
+        ?: "工具名已隐藏"
+    val approval = if (approvalId.isBlank()) "无审批记录" else "审批已核验"
+    // The receipt has no separate validation flag. Never label an ambiguous failure as a pass.
+    val validationIssue = listOf("缺少必填参数", "参数类型不匹配", "包含潜在敏感信息")
+        .firstOrNull { it in summary }
+    val validation = when {
+        succeeded -> "参数校验通过 · 调用成功"
+        summary == "工具返回错误" -> "参数校验通过 · 调用失败"
+        validationIssue != null -> "参数校验未通过"
+        else -> "校验或调用失败"
+    }
+    val safeSummary = when {
+        validationIssue != null -> validationIssue
+        summary == "调用完成" && succeeded -> summary
+        summary == "工具返回错误" || summary == "调用失败" -> summary
+        else -> "详细信息已隐藏"
+    }
+    return "$name · $approval\n$validation · 回执摘要：$safeSummary"
 }
 
 @Composable
@@ -279,28 +376,71 @@ internal fun RemotePcSheet(hub: NimConnectorHub, overview: ConnectorHubOverview,
 @Composable
 internal fun ProxyMailboxSheet(hub: NimConnectorHub, overview: ConnectorHubOverview, dismiss: () -> Unit) {
     val current = overview.proxyMailboxAddress
+    val mail = LocalContext.current.emanator().mailAccounts
+    val scope = rememberCoroutineScope()
     var address by remember(current) { mutableStateOf(current.orEmpty()) }
     var error by remember(current) { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    var personal by remember(mail) { mutableStateOf<List<String>?>(null) }
+    suspend fun checkDirectory(): List<String>? {
+        checking = true
+        try {
+            val directory = mail.directory(retry = true)
+            personal = directory.accounts.map { it.address }.takeIf { directory.unavailable == 0 }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            personal = null
+        } finally {
+            checking = false
+        }
+        return personal
+    }
+    LaunchedEffect(mail, overview.personalMailboxCount) { checkDirectory() }
+    val conflict = personal?.let { accounts ->
+        address.takeIf { it.isNotBlank() }?.let { ProxyMailGuard.checkIdentityConflict(it, accounts) }
+    }
     fun update(value: String?) {
         if (attempt { hub.setProxyMailbox(value).getOrThrow() }) dismiss()
-        else error = "未能更新代理身份，请检查地址与私人账户是否冲突后重试。"
+        else error = "未能更新代理身份，请检查地址并重试。"
     }
     SunaroSheet("代理邮箱身份", dismiss) {
         PreferenceGroup("当前身份") {
             PreferenceDetail(SunaroIcons.Envelope, current ?: "未设置",
-                "与私人发信账户严格隔离 · 私人账户 ${overview.personalMailboxCount} 个")
+                "与私人发信账户隔离 · 私人账户 ${personal?.size ?: overview.personalMailboxCount} 个")
+        }
+        ConnectorSection("发信保护策略") {
+            ConnectorText("代理邮箱只能收信、回复或转发，不能主动发起新邮件。")
+            ConnectorText("防误切换 · 更换发信身份须单独确认本次预览，修改收件人、主题或正文后须重新审批。")
+            ConnectorText("回执核验 · 发送前检查身份、内容和敏感信息。成功回执缺少消息标识或与预览不符时，结果标记为不确定，不自动重发。")
+            val currentConflict = current?.let { raw -> personal?.let { ProxyMailGuard.checkIdentityConflict(raw, it) } }
+            when {
+                checking -> ConnectorText("正在核对私人邮箱…")
+                personal == null -> {
+                    ConnectorError("私人邮箱未能全部读取，暂不能保存代理身份。请解锁设备后重试。")
+                    ConnectorButton("重新核对") { scope.launch { checkDirectory() } }
+                }
+                currentConflict != null -> ConnectorError(currentConflict)
+                current == null -> ConnectorText("保存前会核对地址，禁止与私人邮箱重复。")
+                else -> ConnectorText("当前代理地址与私人邮箱无冲突。")
+            }
         }
         ConnectorSection("设置代理地址") {
-            ConnectorText("代理身份仅用于独立收信与表单中继，无法直接发起新发信；身份切换须逐次确认并核验回执。")
             ConnectorText("填写已分配的地址，例如 nim+work@example.com。设置身份不会创建邮箱。")
             ConnectorField("代理邮箱", address, KeyboardType.Email) { address = it; error = null }
-            ConnectorError(error)
-            ConnectorButton("保存地址", enabled = address.isNotBlank() && address.trim() != current) {
-                val parsed = AgentProxyAddress.parse(address)
-                if (parsed == null) error = "请使用 nim+别名@域名 格式，检查别名和域名。"
-                else update(parsed.address)
+            val parsed = AgentProxyAddress.parse(address)
+            ConnectorError(error ?: conflict?.takeUnless { parsed?.address == current })
+            ConnectorButton("保存地址", enabled = !checking && personal != null && conflict == null &&
+                parsed != null && parsed.address != current) {
+                val candidate = parsed?.address ?: return@ConnectorButton
+                scope.launch {
+                    val accounts = checkDirectory() ?: return@launch
+                    if (AgentProxyAddress.parse(address)?.address != candidate) return@launch
+                    error = ProxyMailGuard.checkIdentityConflict(candidate, accounts)
+                    if (error == null) update(candidate)
+                }
             }
-            if (current != null) ConfirmRemoval("清除代理地址", "清除后将停用此代理身份，私人账户不受影响。") {
+            if (current != null && !checking) ConfirmRemoval("清除代理地址", "清除后将停用此代理身份，私人账户不受影响。") {
                 update(null)
             }
         }

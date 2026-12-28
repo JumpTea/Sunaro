@@ -1,19 +1,17 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,7 +46,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import io.sunaro.app.ui.theme.rememberActionHaptic
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -86,9 +88,18 @@ fun ChatStream(
     onOlder: (() -> Unit)? = null,
     afterReply: (@Composable () -> Unit)? = null
 ) {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val dismissKeyboard: () -> Unit = {
+        focus.clearFocus()
+        keyboard?.hide()
+    }
+    val transcript = modifier.fillMaxWidth().pointerInput(focus, keyboard) {
+        detectTapGestures(onTap = { dismissKeyboard() })
+    }
     if (lines.isEmpty()) {
         LaunchedEffect(Unit) { onReadingChanged(false) }
-        Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.BottomStart) {
+        Box(modifier = transcript, contentAlignment = Alignment.BottomStart) {
             emptyContent?.invoke()
         }
         return
@@ -98,26 +109,41 @@ fun ChatStream(
     val scope = rememberCoroutineScope()
     val dragged by listState.interactionSource.collectIsDraggedAsState()
     var reading by remember { mutableStateOf(false) }
-    val showScrollToBottom by remember { derivedStateOf { listState.canScrollForward } }
+    val tolerance = with(LocalDensity.current) { 72.dp.roundToPx() }
+    val nearBottom by remember(listState, tolerance) { derivedStateOf {
+        val layout = listState.layoutInfo
+        val last = layout.visibleItemsInfo.lastOrNull()
+        !listState.canScrollForward || (last != null && last.index == layout.totalItemsCount - 1 &&
+            last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset <= tolerance)
+    } }
+    val viewport by remember { derivedStateOf { listState.layoutInfo.viewportSize } }
+    val showScrollToBottom = reading && !nearBottom
     val latestUser = lines.lastOrNull { it.role == ChatRole.USER }?.id
 
     // Only manual scrolling detaches the reader. Stream growth can also make canScrollForward true.
-    LaunchedEffect(dragged, listState.isScrollInProgress, showScrollToBottom) {
-        if (dragged) reading = true
-        else if (!listState.isScrollInProgress && !showScrollToBottom) reading = false
+    LaunchedEffect(dragged) {
+        if (dragged) {
+            reading = true
+            dismissKeyboard()
+        }
+    }
+    LaunchedEffect(dragged, listState.isScrollInProgress, nearBottom) {
+        if (!dragged && !listState.isScrollInProgress && nearBottom) reading = false
     }
     LaunchedEffect(latestUser) { reading = false }
     LaunchedEffect(reading) { onReadingChanged(reading) }
     val tail = lines.last()
-    LaunchedEffect(tail.id, tail.text.length, tail.thinking, afterReply != null, reading, dragged) {
+    // The actual viewport follows IME animation, multiline input and the dock.
+    LaunchedEffect(tail.id, tail.text, tail.thinking, tail.streaming, afterReply != null, viewport, reading, dragged) {
         if (!reading && !dragged) listState.scrollToItem(lines.lastIndex, scrollOffset = Int.MAX_VALUE / 2)
     }
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = transcript) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = SunaroSpace.gutter, end = SunaroSpace.gutter, top = SunaroSpace.lg, bottom = 8.dp),
+            // Keep the entire button hit area outside the scrollable viewport.
+            modifier = Modifier.fillMaxSize().padding(bottom = if (showScrollToBottom) 60.dp else 0.dp),
+            contentPadding = PaddingValues(start = SunaroSpace.gutter, end = SunaroSpace.gutter, top = SunaroSpace.lg, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(SunaroSpace.lg, Alignment.Bottom)
         ) {
             items(items = lines, key = { it.id }) { line ->
@@ -144,6 +170,7 @@ fun ChatStream(
                         },
                         onRetry = onRetry,
                         onHandoff = onHandoff,
+                        onTap = dismissKeyboard,
                         onCopied = onCopied
                     )
                 }
@@ -166,15 +193,9 @@ fun ChatStream(
             )
         }
 
-        AnimatedVisibility(
-            visible = showScrollToBottom,
-            enter = fadeIn(SunaroMotion.enter()),
-            exit = fadeOut(SunaroMotion.exit()),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = SunaroSpace.gutter, bottom = SunaroSpace.md)
-        ) {
+        if (showScrollToBottom) {
             ChromeIconButton(
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = SunaroSpace.gutter, bottom = 12.dp),
                 icon = SunaroIcons.ChevronDown,
                 contentDescription = stringResource(R.string.cd_scroll_to_bottom),
                 container = LocalSunaroVisuals.current.materials.glass,
@@ -184,8 +205,8 @@ fun ChatStream(
                         reading = false
                     }
                 },
-                size = 34.dp,
-                iconSize = 18.dp
+                size = 48.dp,
+                iconSize = 20.dp
             )
         }
     }
@@ -198,6 +219,7 @@ private fun ChatBubble(
     onFeedback: (String?, Feedback) -> Unit,
     onHandoff: (AgentTask) -> Unit,
     onCopied: () -> Unit,
+    onTap: () -> Unit,
     onRetry: ((lineId: String, prompt: String) -> Unit)? = null
 ) {
     val visuals = LocalSunaroVisuals.current
@@ -223,7 +245,7 @@ private fun ChatBubble(
                     .widthIn(max = 440.dp)
                     .clip(SunaroRadius.Lg)
                     .background(visuals.materials.userBubble)
-                    .combinedClickable(onClick = {}, onLongClickLabel = copyLabel, onLongClick = copyAction, hapticFeedbackEnabled = false)
+                    .combinedClickable(onClick = onTap, onLongClickLabel = copyLabel, onLongClick = copyAction, hapticFeedbackEnabled = false)
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 val source = when (line.tags["source"]) {
@@ -245,7 +267,7 @@ private fun ChatBubble(
         return
     }
 
-    if (line.thinking && line.text.isBlank()) {
+    if ((line.thinking || line.streaming) && line.text.isBlank()) {
         HumanTypingIndicator(modifier = Modifier.padding(vertical = 10.dp, horizontal = 2.dp))
         return
     }
@@ -254,7 +276,7 @@ private fun ChatBubble(
         modifier = Modifier
             .widthIn(max = 560.dp)
             .fillMaxWidth()
-            .combinedClickable(onClick = {}, onLongClickLabel = copyLabel, onLongClick = copyAction, hapticFeedbackEnabled = false)
+            .combinedClickable(onClick = onTap, onLongClickLabel = copyLabel, onLongClick = copyAction, hapticFeedbackEnabled = false)
     ) {
         val label = when (line.kind) {
             ChatLineKind.NOTICE -> stringResource(R.string.label_notice_badge)

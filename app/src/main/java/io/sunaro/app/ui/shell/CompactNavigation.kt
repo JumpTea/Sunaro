@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.shell
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.graphicsLayer
@@ -34,16 +35,21 @@ internal val LocalNavigation = compositionLocalOf<MainNavigation?> { null }
 @Composable
 internal fun CompactNavigation() {
     val nav = LocalNavigation.current ?: return
+    if (LocalPageActive.current) {
+        BackHandler(enabled = !nav.folded) { nav.fold(true) }
+    }
     if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) return
     val c = MaterialTheme.colorScheme
     val tap = rememberActionHaptic()
     val expansion by animateFloatAsState(if (nav.folded) 0f else 1f,
         animationSpec = spring(dampingRatio = if (nav.folded) .9f else .49f, stiffness = 440f),
         label = "navigation_expansion")
-    Box(Modifier.fillMaxWidth().height((23f + 37f * expansion.coerceIn(0f, 1f)).dp),
+    // The page already consumes safeDrawing. Leave a gap above the gesture zone
+    // and keep the entire 48 dp target inside the page.
+    Box(Modifier.fillMaxWidth().height((56f + 4f * expansion.coerceIn(0f, 1f)).dp),
         contentAlignment = Alignment.BottomCenter) {
         if (nav.folded) {
-            Box(Modifier.size(48.dp, 23.dp).clip(CircleShape)
+            Box(Modifier.padding(bottom = 8.dp).size(64.dp, 48.dp).clip(CircleShape)
                 .clickable(role = Role.Button, onClickLabel = "展开导航") { tap(); nav.fold(false) }
                 .semantics { contentDescription = "展开导航" }, contentAlignment = Alignment.Center) {
                 SunaroIcon(SunaroIcons.ExpandNav, null, size = 18.dp,

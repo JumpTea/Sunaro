@@ -142,8 +142,8 @@ internal fun AiOptions(vm: SunaroViewModel, persona: HomePersona) {
     },
         style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
-        TextButton({ rename = true }) { Text("改名字") }
-        TextButton({ memory = true }, enabled = book != null) {
+        OutlinedButton({ rename = true }, contentPadding = profilePillPadding) { Text("改名字") }
+        FilledTonalButton({ memory = true }, enabled = book != null, contentPadding = profilePillPadding) {
             Text(if (shared) "共享记忆" else "独立记忆")
         }
         PortraitOptions(vm, persona, profile)

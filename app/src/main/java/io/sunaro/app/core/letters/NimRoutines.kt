@@ -48,7 +48,7 @@ internal enum class RoutineStepKind(val label: String, val autoRunnable: Boolean
 
     // No external step binds an immutable target, connector or payload in this plan format.
     val canTrust: Boolean get() = this == CREATE_NOTE_DRAFT
-    val isBackgroundSafe: Boolean get() = autoRunnable || canTrust
+    val isBackgroundSafe: Boolean get() = (risk == RoutineStepRisk.READ_ONLY && autoRunnable) || canTrust
 }
 
 /**
@@ -212,7 +212,7 @@ internal data class RoutineStep(
     val allowAutoRun: Boolean = kind.autoRunnable
 ) {
     /** Write and external steps may never auto-run, even if persisted JSON requests it. */
-    val effectiveAutoRun: Boolean get() = kind.autoRunnable && allowAutoRun
+    val effectiveAutoRun: Boolean get() = allowAutoRun && kind.autoRunnable && kind.risk == RoutineStepRisk.READ_ONLY
 
     fun normalized(): RoutineStep = copy(allowAutoRun = effectiveAutoRun)
 
@@ -253,7 +253,7 @@ internal data class NimRoutine(
 ) {
     val autoSteps: List<RoutineStep> get() = steps.filter { it.effectiveAutoRun }
     val confirmSteps: List<RoutineStep> get() = steps.filterNot { it.effectiveAutoRun }
-    val writeOrExternalSteps: List<RoutineStep> get() = steps.filterNot { it.kind.autoRunnable }
+    val writeOrExternalSteps: List<RoutineStep> get() = steps.filterNot { it.kind.risk == RoutineStepRisk.READ_ONLY }
 
     fun scheduleDisplayLabel(): String {
         val m = customMinute
@@ -325,11 +325,19 @@ internal data class NimRoutine(
         if (boxPaused || paused || tier !in 1..2 || !valid()) return false
         val normalizedStep = step.normalized()
         if (steps.singleOrNull { it.kind == step.kind }?.normalized() != normalizedStep) return false
-        if (normalizedStep.effectiveAutoRun) return true
-        if (tier != 2 || cloudRevoked || !step.kind.canTrust) return false
-        val grant = trustGrant ?: return false
-        return trustStatus(now, tier, boxPaused, cloudRevoked) == RoutineTrustStatus.ACTIVE &&
-            normalizedStep.kind in grant.trustedStepKinds
+        // This gate is shared by dry runs and the last check before dispatch in NimTools.
+        // A new kind must be reviewed here even if it declares itself auto-runnable.
+        return when (step.kind) {
+            RoutineStepKind.READ_CALENDAR, RoutineStepKind.READ_PENDING_TASKS,
+            RoutineStepKind.READ_MAIL_SUMMARY, RoutineStepKind.READ_MONITORS,
+            RoutineStepKind.READ_SMART_HOME -> normalizedStep.effectiveAutoRun
+            RoutineStepKind.CREATE_NOTE_DRAFT ->
+                tier == 2 && !cloudRevoked && step.kind.canTrust &&
+                    trustGrant?.trustedStepKinds?.contains(step.kind) == true &&
+                    trustStatus(now, tier, boxPaused, cloudRevoked) == RoutineTrustStatus.ACTIVE
+            RoutineStepKind.OPEN_CALENDAR_DRAFT, RoutineStepKind.SEND_MAIL_DRAFT,
+            RoutineStepKind.CONTROL_HOME_DEVICE -> false
+        }
     }
 }
 
@@ -587,9 +595,11 @@ internal object NimRoutines {
                 RoutineStepKind.READ_MAIL_SUMMARY -> count?.let { "按授权读取 $it 个邮箱，含已读新来信" } ?: mailNote
                 RoutineStepKind.READ_SMART_HOME -> smartHomeNote
                 RoutineStepKind.CREATE_NOTE_DRAFT -> "生成本地笔记草稿（${step.kind.rollbackLabel}）"
-                RoutineStepKind.OPEN_CALENDAR_DRAFT -> "打开系统日历草稿（需前台交互）"
-                RoutineStepKind.SEND_MAIL_DRAFT -> "生成邮件回复草稿（${step.kind.rollbackLabel}）"
-                RoutineStepKind.CONTROL_HOME_DEVICE -> "控制智能家居设备（${step.kind.rollbackLabel}）"
+                RoutineStepKind.OPEN_CALENDAR_DRAFT, RoutineStepKind.SEND_MAIL_DRAFT,
+                RoutineStepKind.CONTROL_HOME_DEVICE -> {
+                    confirmLines += "${step.kind.label}（实际运行时需逐次确认）"
+                    continue
+                }
             }
             if (!step.effectiveAutoRun) trustedAutoCount++
             val trust = if (step.effectiveAutoRun) "" else "（已授权）"
@@ -688,6 +698,7 @@ internal object NimRoutines {
         else -> RoutineSchedule.MANUAL_ONLY
     }
 
+    /** An unmatched title grants no reads. Only explicit presets supply default steps. */
     private fun inferSteps(text: String): List<RoutineStep> {
         val steps = mutableListOf<RoutineStep>()
         fun add(kind: RoutineStepKind) {

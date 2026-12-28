@@ -40,7 +40,7 @@ internal fun LensControls(
     ready: Boolean, front: Boolean, canFlip: Boolean, status: LiveStatus?, session: io.sunaro.app.core.vision.LiveVisionSession?,
     paused: Boolean, voice: VoiceLiveState?, review: () -> Unit, flip: () -> Unit, mute: () -> Unit,
     ask: (String) -> Boolean, interrupt: () -> Unit, cameraOff: () -> Unit, pause: () -> Unit, end: () -> Unit,
-    history: (() -> Unit)?, warning: @Composable () -> Unit,
+    history: (() -> Unit)?, warning: @Composable () -> Unit, conversions: @Composable () -> Unit,
     pausedContent: @Composable () -> Unit
 ) {
     var captions by remember { mutableStateOf(true) }
@@ -136,6 +136,7 @@ internal fun LensControls(
                 }
             }
         }
+        conversions()
         if (keyboard && status != null) {
             fun send() {
                 if (ask(question)) {

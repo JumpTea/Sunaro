@@ -191,11 +191,6 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
                 }
                 HorizontalDivider(color = visuals.materials.hairline)
                 ScopeSummaryRow(PreferenceIcons.Clock, ConnectorScopes.calendarScope(calendarGranted))
-                HorizontalDivider(color = visuals.materials.hairline)
-                ScopeSummaryRow(
-                    SunaroIcons.Home,
-                    ConnectorScopes.smartHomeScope(homeEnabled, homeNodes, homeDiscovery)
-                )
             }
         }
         if (!links.loading) {
@@ -214,6 +209,7 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
                 ),
                 canStart = canStart,
                 canRead = canRead,
+                homeScope = ConnectorScopes.smartHomeScope(homeEnabled, homeNodes, homeDiscovery),
                 onAction = { loop ->
                     when (loop) {
                         CoreLoopKind.MAIL -> start(if (links.accounts.isNotEmpty() || links.failed || links.unavailable > 0) "管理邮箱" else "连接邮箱")
@@ -247,7 +243,7 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
                 canStart || paused) { start("管理例行任务") }
         }
         if (hub != null) key(hub) {
-            ConnectorGroups(hub, homeEnabled, homeNodes, homeDiscovery, onReconcileSync) { start("管理智能家居") }
+            ConnectorGroups(hub, onReconcileSync)
         }
         PreferenceGroup("手机上的应用") {
             AppRow(SunaroIcons.Photo, "相册", "选择照片", canRead) { start("选择照片") }
@@ -276,26 +272,12 @@ private sealed interface ConnectorPage {
 @Composable
 private fun ConnectorGroups(
     hub: NimConnectorHub,
-    homeEnabled: Boolean,
-    homeNodes: List<PhysicalNode>,
-    homeDiscovery: DiscoveryState,
-    onReconcileSync: (suspend () -> String)? = null,
-    home: () -> Unit
+    onReconcileSync: (suspend () -> String)? = null
 ) {
     val overview by hub.overview.collectAsStateWithLifecycle()
     var page by remember { mutableStateOf<ConnectorPage?>(null) }
     val close = { page = null }
-    val homeScope = ConnectorScopes.smartHomeScope(homeEnabled, homeNodes, homeDiscovery)
     PreferenceGroup("应用连接器") {
-        AppRow(
-            SunaroIcons.Home,
-            "智能家居",
-            "${homeScope.readScope} · ${homeScope.writeScope}",
-            true,
-            homeScope.statusLabel,
-            homeScope.authState == ConnectorAuthState.CONNECTED,
-            click = home
-        )
         overview.oauthApps.forEach { app ->
             val icon = when (app.id) {
                 ConnectorCatalog.FEISHU, ConnectorCatalog.SLACK -> SunaroIcons.Meet
@@ -530,6 +512,7 @@ private fun AppRow(icon: ImageVector, title: String, hint: String, enabled: Bool
 @Composable
 private fun FiveLoopHealthCard(
     report: FiveLoopHealthReport,
+    homeScope: ConnectorScopeInfo,
     canStart: Boolean = true,
     canRead: Boolean = canStart,
     onAction: (CoreLoopKind) -> Unit = {}
@@ -557,23 +540,34 @@ private fun FiveLoopHealthCard(
                 .semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant.readable(colors, LocalSunaroVisuals.current.isDark))
-            if (!report.paused) {
+            val managingHome = detail.loop == CoreLoopKind.SMART_HOME
+            if (managingHome) {
+                Text("${homeScope.readScope} · ${homeScope.writeScope}", style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant)
+            }
+            // Device settings were always available independently of Nim's execution grants.
+            if (!report.paused || managingHome) {
                 val actionLabel = when (detail.loop) {
                     CoreLoopKind.MAIL -> "打开邮箱设置"
                     CoreLoopKind.CALENDAR -> "查看明天空档"
                     CoreLoopKind.NOTEBOOK -> "待办转笔记"
                     CoreLoopKind.TASKS -> "查看待办"
-                    CoreLoopKind.SMART_HOME -> "打开智能家居"
+                    CoreLoopKind.SMART_HOME -> "管理设备"
                 }
                 val actionEnabled = when (detail.loop) {
                     CoreLoopKind.CALENDAR, CoreLoopKind.TASKS -> canRead
-                    CoreLoopKind.MAIL, CoreLoopKind.NOTEBOOK, CoreLoopKind.SMART_HOME -> canStart
+                    CoreLoopKind.MAIL, CoreLoopKind.NOTEBOOK -> canStart
+                    CoreLoopKind.SMART_HOME -> true
                 }
-                TextButton(
+                FilledTonalButton(
                     onClick = { onAction(detail.loop) },
                     enabled = actionEnabled,
                     modifier = Modifier.padding(top = 2.dp)
-                ) { Text(actionLabel) }
+                ) {
+                    Text(actionLabel)
+                    Spacer(Modifier.width(6.dp))
+                    SunaroIcon(SunaroIcons.ChevronRight, null, size = 16.dp)
+                }
             }
         }
     }

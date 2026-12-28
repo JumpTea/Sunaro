@@ -23,6 +23,7 @@ import io.sunaro.app.core.notebook.NoteContinuity
 import io.sunaro.app.core.brain.AgentIntent
 import io.sunaro.app.core.brain.AgentTool
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.activity.compose.*
 import androidx.compose.foundation.*
@@ -58,7 +59,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     embedded: Boolean = false, onOpenNotebook: () -> Unit = {},
     connector: ConnectorChat = LocalMailConversation.current ?: rememberConnectorChat(vm.core.mailAccounts),
     modelWriter: (suspend (String, io.sunaro.app.core.mail.MailDraft?) -> String?)? = null, back: () -> Unit) {
-    BackHandler(onBack = back)
+    BackHandler(enabled = io.sunaro.app.ui.shell.LocalPageActive.current, onBack = back)
     val tap = rememberActionHaptic()
     val context = LocalContext.current
     val service = vm.core.letters
@@ -156,7 +157,13 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var listening by remember { mutableStateOf(false) }
     var voiceMenu by remember { mutableStateOf(false) }
     var dictate by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    data class PendingChat(val at: Long, val text: String, val before: Letter?, val privateInput: Boolean) {
+        fun recorded(messages: List<Letter>) = messages.lastOrNull { it.mine }?.let {
+            it !== before && it.text == text.trim()
+        } == true
+    }
+    var pending by remember { mutableStateOf<PendingChat?>(null) }
+    var unsent by remember { mutableStateOf<PendingChat?>(null) }
     data class PendingReaction(val text: String, val mark: String, val before: Letter?)
     var reaction by remember { mutableStateOf<PendingReaction?>(null) }
     LaunchedEffect(box.messages, reaction, busy, live?.at) {
@@ -172,6 +179,30 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { voices.stop() }
     var interpreting by remember { mutableStateOf<Job?>(null) }
     var protectedInput by remember { mutableStateOf(false) }
+    fun restore(turn: PendingChat) {
+        if (draft.isEmpty()) {
+            draft = turn.text
+            protectedInput = turn.privateInput
+        } else {
+            // Never replace a newer draft, even if it happens to have identical text.
+            unsent = turn
+        }
+    }
+    // continueChat accepts work before its IO coroutine has saved the user's letter.
+    // Keep the preview until that write wins, including when busy toggles within one frame.
+    LaunchedEffect(pending, interpreting, box.messages) {
+        val turn = pending ?: return@LaunchedEffect
+        if (interpreting != null) return@LaunchedEffect
+        if (!turn.recorded(box.messages)) {
+            service.busy.first { !it }
+            if (pending !== turn) return@LaunchedEffect
+            if (!turn.recorded(service.state.value.messages)) {
+                restore(turn)
+                vm.showBanner("消息未保存，请重试。")
+            }
+        }
+        pending = null
+    }
     var feedback by remember(profileBase.generation, config.destination, config.cloudSince, target, box.paused) {
         mutableStateOf<ConnectorChat.Turn?>(null)
     }
@@ -218,6 +249,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         actions.clear()
         reaction = null
         pending = null
+        unsent = null
         homeRequest = null
         homeWorking?.cancel()
         homeWorking = null
@@ -629,7 +661,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             options = { tools = false; options = true })
     }
     if (options) SunaroSheet(stringResource(R.string.mail_settings), { options = false }) {
-        TextButton({ options = false; center = true }) { Text(stringResource(R.string.nt_center)) }
+        NimToolRow(SunaroIcons.Link, stringResource(R.string.nt_center)) { options = false; center = true }
         val materials = LocalSunaroVisuals.current.materials
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
             val colors = ButtonDefaults.textButtonColors(containerColor = materials.chrome,
@@ -693,11 +725,12 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     Text("Nim · 邮件", Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
                         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     TextButton(back, enabled = !connector.sending, modifier = Modifier.heightIn(min = 48.dp)) { Text("收起邮件") }
-                } else Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                } else Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                    .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     ChromeIconButton(SunaroIcons.Back, stringResource(R.string.mail_back), back, size = 48.dp, iconSize = 20.dp,
                         container = androidx.compose.ui.graphics.Color.Transparent)
                     CompactPartnerHeader(config, box, busy) { activity = "" }
-                    ChromeIconButton(SunaroIcons.Tiles, "应用", {
+                    ChromeIconButton(SunaroIcons.Link, "应用", {
                         tap()
                         focus.clearFocus()
                         keyboard?.hide()
@@ -826,7 +859,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 }) + records + replies + voices.clips.map { clip ->
                         InlineTurn("audio-" + clip.at, clip.at) { VoiceMessageRow(voices, clip, !conversation) }
                     } + listOfNotNull(
-                        pending?.let { (at, text) -> InlineTurn("pending", at) {
+                        pending?.takeUnless { it.recorded(box.messages) }?.let { (at, text) -> InlineTurn("pending", at) {
                             NimBubble(text, true, config.shape)
                             NimWaiting(config.shape)
                         } },
@@ -893,20 +926,36 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     WorkflowProgressCapsule(wf, onClick = { discover = true },
                         modifier = Modifier.padding(vertical = 4.dp))
                 }
+                unsent?.let { turn ->
+                    OutlinedButton({
+                        if (draft.isEmpty()) {
+                            restore(turn)
+                            unsent = null
+                        }
+                    }, enabled = draft.isEmpty()) { Text("恢复未发送的消息") }
+                }
                 LetterComposer(draft, {
                     draft = it
                     protectedInput = it.isNotBlank() && (connector.active || protectedInput)
-                }, conversation || busy || connector.busy || interpreting != null || homeWorking != null, send = {
+                }, conversation || busy || connector.busy || pending != null || interpreting != null || homeWorking != null, send = {
                     val text = draft
-                    if (conversation || text.isBlank() || interpreting != null || connector.busy || busy ||
+                    if (conversation || text.isBlank() || pending != null || interpreting != null || connector.busy || busy ||
                         homeWorking != null || homeRequest != null) return@LetterComposer
                     tap()
                     keyboard?.hide()
                     feedback = null
-                    fun consume() {
+                    val turn = PendingChat(System.currentTimeMillis(), text, box.messages.lastOrNull { it.mine },
+                        protectedInput || connector.active)
+                    var accepted = false
+                    var recording = false
+                    fun clearInput() {
                         focus.clearFocus()
                         draft = ""
                         protectedInput = false
+                    }
+                    fun consume() {
+                        accepted = true
+                        if (pending !== turn) clearInput()
                     }
                     fun respondHere(answer: String) {
                         feedback = ConnectorChat.Turn(text, answer, System.currentTimeMillis())
@@ -1034,6 +1083,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         val proposal = intent?.errand(text)
                         if (proposal != null) {
                             quick(proposal, true)
+                            sourceDraft = text
                             return
                         }
                         if (intent?.tool != AgentTool.CHAT && connector.accept(text, local, intent) { action ->
@@ -1060,9 +1110,11 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             else respondHere("还没有连接聊天模型。仍可查邮件、写信或查看日历。")
                         } else if (recipient != null && service.continueChat(text, recipient, capabilities,
                                 profileGeneration = profileBase.generation)) {
-                            reaction = intent?.argument?.takeIf { intent.tool == AgentTool.CHAT && it.isNotBlank() }
-                                ?.let { PendingReaction(text.trim(), it, box.messages.lastOrNull { line -> line.mine }) }
                             consume()
+                            recording = true
+                            pending = turn
+                            reaction = intent?.argument?.takeIf { intent.tool == AgentTool.CHAT && it.isNotBlank() }
+                                ?.let { PendingReaction(text.trim(), it, turn.before) }
                         }
                         else vm.showBanner("模型忙碌或授权已变化，输入已保留。")
                     }
@@ -1074,28 +1126,37 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         val allowed = connector.captureAllowed
                         val task = turnScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                             try {
+                                withFrameNanos { }
                                 val permissions = connector.capabilities()
                                 if (!allowed()) return@launch
                                 val intent = if (modelIntent != null) modelIntent(safe, permissions + context)
                                     else service.interpret(safe, requireNotNull(recipient), permissions + context)
                                 if (vm.core.profileBase.current.generation != profileAtSend ||
-                                    text != draft || connector.busy || connector.at != stamp || connector.reply !== draftRevision ||
+                                    pending !== turn || connector.busy || connector.at != stamp || connector.reply !== draftRevision ||
                                     recipient != ProjectRecipient.from(vm.settings.value.letters, service.target()) ||
                                     !allowed()) return@launch
                                 if (intent == null && (local != null || io.sunaro.app.core.mail.NimRegistry.default.resolve(
                                         io.sunaro.app.core.mail.NimInput(text, local, connector.rows.indexOf(connector.selected),
                                             connector.rows.size, connector.editing)) != null)) handle(null, permissions)
                                 else if (intent == null) {
-                                    vm.showBanner("模型这次没能判断你的意思，输入已保留。")
+                                    vm.showBanner("模型这次没能判断你的意思，请重试。")
                                 } else handle(intent, permissions)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                vm.showBanner("暂时无法发送，请重试。")
                             } finally {
                                 if (interpreting === coroutineContext[Job]) {
                                     interpreting = null
-                                    pending = null
+                                    if (!recording && pending === turn) {
+                                        pending = null
+                                        if (!accepted) restore(turn)
+                                    }
                                 }
                             }
                         }
-                        pending = System.currentTimeMillis() to text
+                        pending = turn
+                        clearInput()
                         interpreting = task
                         task.start()
                     }

@@ -36,7 +36,7 @@ internal fun GalleryStoryCard(
             Text(stringResource(R.string.gallery_story_preview, draft.title),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        PillButton(stringResource(R.string.gallery_story_save_btn), onSave, enabled = !busy, haptic = true)
+        PillButton(stringResource(R.string.gallery_story_save_btn), { preview = true }, enabled = !busy, haptic = true)
         ChromeIconButton(SunaroIcons.Close, stringResource(R.string.gallery_story_dismiss), onDismiss)
     }
     if (preview) {

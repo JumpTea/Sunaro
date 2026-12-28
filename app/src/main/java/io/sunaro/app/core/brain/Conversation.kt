@@ -534,7 +534,6 @@ class ConversationEngine internal constructor(
             completion?.complete(null)
             return true
         }
-        if (!temporary) sessions.saveLines(sessionId, ownedScope, submitted.dropLast(1))
         _busy.value = true
         if (!current()) {
             completion?.complete(null)
@@ -560,6 +559,14 @@ class ConversationEngine internal constructor(
                 }
             }
             try {
+                // Publish the turn before touching disk. Stop or a session switch may have
+                // already saved a newer snapshot by the time the writer obtains its lock.
+                if (!temporary) {
+                    sessions.saveIfCurrent(sessionId, ownedScope, submitted.dropLast(1)) {
+                        current() && _lines.value === submitted
+                    }
+                }
+                if (!current() || !profileStillValid()) return@launch
                 val online = viaAccount || router.hasCloudModel()
                 val route = if (imported || quote) null else intent ?: if (retryHistory == null && controlDispatcher != null && online)
                     router.inferIntent(text, "当前是主页。", account = viaAccount, deepSeekOnly = persona == HomePersona.WHALE,
@@ -753,7 +760,7 @@ class ConversationEngine internal constructor(
             list.mapNotNull { line ->
                 when {
                     "profileGen" in line.tags -> null
-                    line.thinking && line.text.isBlank() -> null
+                    (line.thinking || line.streaming) && line.text.isBlank() -> null
                     line.streaming || line.thinking -> line.copy(streaming = false, thinking = false)
                     else -> line
                 }

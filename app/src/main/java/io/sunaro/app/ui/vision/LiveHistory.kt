@@ -27,7 +27,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.R
 import io.sunaro.app.core.session.*
-import io.sunaro.app.core.vision.VisionConversionFlow
 import io.sunaro.app.core.voice.SunaroNativeSpeech
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.theme.*
@@ -75,10 +74,7 @@ internal fun LiveHistory(
     var playing by remember { mutableStateOf<LiveMediaRef?>(null) }
     var failed by remember { mutableStateOf<LiveMediaRef?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
-    var convertNote by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var convertTodos by remember { mutableStateOf<List<String>?>(null) }
-    var convertNotice by remember { mutableStateOf<String?>(null) }
-    val nimPaused = vm.core.letters.state.collectAsStateWithLifecycle().value.paused
+    val conversion = remember(id) { VisionConversionState() }
     val index by produceState<ArchiveIndex?>(null, version, id, all) {
         value = withContext(Dispatchers.IO) { archive.index(id, all) }
     }
@@ -117,9 +113,6 @@ internal fun LiveHistory(
                         Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 }
                 LiveStorageNotice(vm)
-                convertNotice?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (showAll in listOf(false, true)) {
                         FilterChip(
@@ -148,12 +141,12 @@ internal fun LiveHistory(
                             )
                             Text(stringResource(if (pick == null) R.string.history_compare_note else R.string.history_pick_note),
                                 style = MaterialTheme.typography.bodySmall, color = LocalSunaroVisuals.current.muted)
-                            if (pick == null && data.records.isNotEmpty()) TextButton(onClick = {
+                            if (pick == null && data.records.isNotEmpty()) OutlinedButton(onClick = {
                                 playing = null
                                 confirm = true
-                            }, enabled = !deleting) {
-                                Text(stringResource(if (all) R.string.history_delete_all else R.string.history_delete_current),
-                                    color = MaterialTheme.colorScheme.error)
+                            }, enabled = !deleting, contentPadding = visionPillPadding,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                                Text(stringResource(if (all) R.string.history_delete_all else R.string.history_delete_current))
                             }
                         }
                         if (data.records.isEmpty()) item {
@@ -166,8 +159,7 @@ internal fun LiveHistory(
                         items(data.records, key = { it.key }) { ref ->
                             HistoryRow(
                                 archive, ref, version, pick, playing == ref, progress, failed == ref,
-                                onSaveNote = { text -> convertNote = VisionConversionFlow.toNoteDraft(text) },
-                                onExtractTodos = { text -> convertTodos = VisionConversionFlow.toChecklistLines(text) }
+                                conversion
                             ) { playing = if (playing == ref) null else ref }
                         }
                     }
@@ -192,59 +184,14 @@ internal fun LiveHistory(
         },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.action_cancel)) } }
     )
-    convertNote?.let { (title, body) ->
-        AlertDialog(
-            onDismissRequest = { convertNote = null },
-            title = { Text("存为本机笔记") },
-            text = { Text("将「$title」保存到笔记本？") },
-            dismissButton = { TextButton({ convertNote = null }) { Text("取消") } },
-            confirmButton = {
-                TextButton({
-                    convertNote = null
-                    scope.launch {
-                        val ok = withContext(Dispatchers.IO) { vm.core.notes.importDraft(title, body) }
-                        convertNotice = if (ok) "已保存到笔记本：$title" else "未能保存到笔记本。"
-                    }
-                }) { Text("确认保存") }
-            }
-        )
-    }
-    convertTodos?.let { lines ->
-        AlertDialog(
-            onDismissRequest = { convertTodos = null },
-            title = { Text("整理为待办清单") },
-            text = {
-                Text(
-                    when {
-                        nimPaused -> "Nim 已暂停，恢复后再保存待办清单。"
-                        lines.isEmpty() -> "未识别到可保存的待办项。"
-                        else -> "将保存 ${lines.size} 项待办到 Nim：\n" + lines.take(6).joinToString("\n") { "• $it" }
-                    }
-                )
-            },
-            dismissButton = { TextButton({ convertTodos = null }) { Text("取消") } },
-            confirmButton = {
-                TextButton(
-                    enabled = !nimPaused && lines.isNotEmpty(),
-                    onClick = {
-                        convertTodos = null
-                        scope.launch {
-                            val ok = withContext(Dispatchers.IO) { vm.core.letters.tasks.saveChecklistLines(lines) }
-                            convertNotice = if (ok) "已保存 ${lines.size} 项待办到 Nim。" else "未能保存待办清单。"
-                        }
-                    }
-                ) { Text("保存清单") }
-            }
-        )
-    }
+    VisionConversionDialog(vm, conversion)
 }
 
 @Composable
 private fun HistoryRow(
     archive: LiveArchive, ref: LiveMediaRef, version: Long,
     pick: ((LiveMediaRef) -> Unit)?, playing: Boolean, progress: Float, failed: Boolean,
-    onSaveNote: ((String) -> Unit)? = null,
-    onExtractTodos: ((String) -> Unit)? = null,
+    conversion: VisionConversionState,
     play: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -261,7 +208,7 @@ private fun HistoryRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(item.title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (item.image == null) {
-                    TextButton(onClick = play) {
+                    FilledTonalButton(onClick = play, contentPadding = visionPillPadding) {
                         Text(stringResource(if (playing) R.string.history_stop else R.string.history_play))
                     }
                 }
@@ -280,12 +227,7 @@ private fun HistoryRow(
             if (failed) Text(stringResource(R.string.history_error_play), color = MaterialTheme.colorScheme.error)
             if (item.text.isNotEmpty()) {
                 Text(item.text, style = MaterialTheme.typography.bodyMedium)
-                if (pick == null && onSaveNote != null && onExtractTodos != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton({ onSaveNote(item.text) }) { Text("存笔记") }
-                        TextButton({ onExtractTodos(item.text) }) { Text("转待办") }
-                    }
-                }
+                if (pick == null) VisionConversionBar(item.text, conversion)
             }
         }
     }

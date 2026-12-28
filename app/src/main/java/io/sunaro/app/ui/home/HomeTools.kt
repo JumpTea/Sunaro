@@ -133,7 +133,10 @@ internal fun HomeTools(
                 }
                 else -> Unit
             }
-            if (panel != HomePanel.TOOLS) TextButton(onClick = { onPanel(HomePanel.TOOLS) }) {
+            if (panel != HomePanel.TOOLS) OutlinedButton(onClick = { onPanel(HomePanel.TOOLS) },
+                modifier = Modifier.fillMaxWidth()) {
+                SunaroIcon(SunaroIcons.Tiles, null, size = 18.dp)
+                Spacer(Modifier.width(SunaroSpace.sm))
                 Text(stringResource(R.string.home_tools_all))
             }
         }

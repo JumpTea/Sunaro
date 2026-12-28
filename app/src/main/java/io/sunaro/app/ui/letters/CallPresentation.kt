@@ -60,19 +60,33 @@ internal fun CallReceipt(summary: String) {
     val duration = lines.firstOrNull()?.substringAfter(" · ") ?: return
     val details = lines.drop(1).filterNot { it == "通话重点 · 本机摘录" }
     var open by remember(summary) { mutableStateOf(false) }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val colors = MaterialTheme.colorScheme
+    val muted = colors.onSurfaceVariant
+    val incomplete = details.isEmpty() || details.first() == "没有完整的对话可供总结"
+    val issue = when {
+        duration == "未接通" -> details.firstOrNull()
+        incomplete -> details.getOrNull(1)
+        else -> null
+    }
+    val (pill, ink) = when {
+        issue != null && !issue.startsWith("已转") && !issue.contains("取消") && !issue.contains("核对") ->
+            colors.errorContainer to colors.onErrorContainer
+        incomplete || duration == "00:00" || duration == "未接通" ->
+            colors.surfaceContainerHigh to colors.onSurface
+        else -> colors.secondaryContainer to colors.onSecondaryContainer
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.heightIn(min = 48.dp).clip(CircleShape)
             .clickable(enabled = details.isNotEmpty(), role = Role.Button,
                 onClickLabel = if (open) "收起通话摘要" else "查看通话摘要") { open = !open },
             verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.clip(CircleShape).background(Color(0xFFC32C40))
+            Row(Modifier.clip(CircleShape).background(pill)
                 .padding(horizontal = 15.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                SunaroIcon(SunaroIcons.Handset, null, size = 15.dp, tint = Color.White)
-                Text("语音通话  " + duration, color = Color.White, style = MaterialTheme.typography.labelLarge)
+                SunaroIcon(SunaroIcons.Handset, null, size = 15.dp, tint = ink)
+                Text("语音通话  " + duration, color = ink, style = MaterialTheme.typography.labelLarge)
             }
         }
         val headline = callHeadline(lines)

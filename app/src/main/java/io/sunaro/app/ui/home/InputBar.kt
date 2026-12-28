@@ -67,7 +67,6 @@ import io.sunaro.app.ui.theme.lensAccent
 import io.sunaro.app.ui.theme.lensSecondary
 import io.sunaro.app.ui.theme.lensSurface
 import io.sunaro.app.ui.theme.SunaroSpace
-import io.sunaro.app.ui.fx.MorphingLoader
 import io.sunaro.app.ui.fx.pressScale
 import io.sunaro.app.ui.theme.SunaroIcon
 import io.sunaro.app.ui.theme.rememberActionHaptic
@@ -110,7 +109,6 @@ internal fun InputBar(
     val editor = remember(drafts, session) { drafts.Editor(session) }
     DisposableEffect(editor) { onDispose { editor.close() } }
     val draft = editor.text
-    val moodTint = visuals.moodColor(mood)
     val canSend = (draft.isNotBlank() || attachment) && !busy
 
     val tap = rememberActionHaptic()
@@ -308,15 +306,6 @@ internal fun InputBar(
             }
         }
         val actionInteraction = remember { MutableInteractionSource() }
-        val btnBg by animateColorAsState(
-            targetValue = when (actionState) {
-                ComposerTrailingAction.STOP -> moodTint.copy(alpha = if (visuals.isDark) 0.22f else 0.16f)
-                ComposerTrailingAction.SEND -> m.ink
-                ComposerTrailingAction.VOICE -> m.ink
-            },
-            animationSpec = SunaroMotion.medium(),
-            label = "composer_action_bg"
-        )
         val voiceDesc = stringResource(R.string.cd_open_voice_live)
         val sendDesc = stringResource(R.string.action_send)
         val stopDesc = stringResource(R.string.action_stop)
@@ -348,7 +337,7 @@ internal fun InputBar(
                 )
                 .pressScale(actionInteraction, pressedScale = 0.94f)
                 .clip(CircleShape)
-                .background(btnBg),
+                .background(m.ink),
             contentAlignment = Alignment.Center
         ) {
             AnimatedContent(
@@ -361,22 +350,12 @@ internal fun InputBar(
                 label = "composer_trailing_icon"
             ) { state ->
                 when (state) {
-                    ComposerTrailingAction.STOP -> {
-                        if (visuals.microFx.morphLoader) {
-                            MorphingLoader(
-                                color = moodTint,
-                                modifier = Modifier.size(16.dp),
-                                size = 16.dp
-                            )
-                        } else {
-                            SunaroIcon(
-                                icon = SunaroIcons.Stop,
-                                contentDescription = null,
-                                tint = moodTint,
-                                size = 16.dp
-                            )
-                        }
-                    }
+                    ComposerTrailingAction.STOP -> SunaroIcon(
+                        icon = SunaroIcons.Stop,
+                        contentDescription = null,
+                        tint = m.onInk,
+                        size = 30.dp
+                    )
                     ComposerTrailingAction.SEND -> SunaroIcon(
                         icon = SunaroIcons.ArrowUp,
                         contentDescription = null,

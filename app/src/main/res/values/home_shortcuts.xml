@@ -2,9 +2,9 @@
 <resources>
     <string name="home_tools_title">工具</string>
     <string name="home_tools_all">所有工具</string>
-    <string name="home_tools_notes">笔记</string>
+    <string name="home_tools_notes">@string/hub_feature_notebook</string>
     <string name="home_tools_notes_info">记录想法、整理内容</string>
-    <string name="home_tools_gallery">图库</string>
+    <string name="home_tools_gallery">@string/hub_feature_gallery</string>
     <string name="home_tools_gallery_info">浏览照片与视频</string>
     <string name="home_tools_market_info">社区扩展与灯光模板</string>
     <string name="home_tools_studio">灯光模板</string>

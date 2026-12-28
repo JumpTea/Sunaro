@@ -91,6 +91,7 @@ internal fun AvatarPicker(vm: SunaroViewModel) {
                 .onFailure { error = "无法打开文件选择器" }
         }, enabled = !busy) { Text(if (busy) "正在读取…" else "导入角色卡") }
     }
+    LocalCardPackPanel(vm, cards, current?.id, enabled = !busy && pending == null)
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     pending?.let { draft ->
         AlertDialog(onDismissRequest = { if (!busy) pending = null },

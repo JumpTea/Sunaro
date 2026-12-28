@@ -190,7 +190,12 @@ internal data class PartnerMemory(
         })
     }
 
-    fun revokeAllSharing(): PartnerMemory = copy(shareHome = false, shareWithHome = false, links = emptyList())
+    /** Drop both directions and every individual grant in one snapshot. Undo restores the prior snapshot. */
+    fun revokeAllSharing(): PartnerMemory = copy(
+        shareHome = false,
+        shareWithHome = false,
+        links = emptyList()
+    )
 
     fun clearByScope(scope: MemoryTaskScope): PartnerMemory = copy(
         saved = saved.filterNot { it.resolvedScope() == scope },
@@ -227,7 +232,11 @@ internal data class PartnerMemory(
     fun select(context: String, facts: List<LongTermFact>): List<String> {
         if (!enabled) return emptyList()
         val words = tokens(context)
-        val shared = if (shareHome) facts.filter(::eligible) else linked(facts).map { it.second }
+        val shared = when {
+            shareHome -> facts.filter(::eligible)
+            links.isNotEmpty() -> linked(facts).map { it.second }
+            else -> emptyList() // Revoked or never granted. Do not even inspect Home facts.
+        }
         val manual = saved.filterNot { it.suggested }.map { it.text }.filter { it.cleanMemoryText() }
         val others = (saved.filter { it.suggested }.map { it.text } + shared.map { it.summary })
             .filter { it.cleanMemoryText() }

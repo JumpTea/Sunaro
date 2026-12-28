@@ -128,11 +128,15 @@ fun NoteListSheet(
             }
         }
         if (repo != null && notes.isNotEmpty()) {
-            TextButton(onClick = {
+            OutlinedButton(onClick = {
                 tap()
                 val md = NoteKnowledgeGraph.exportMarkdownBundle(repo)
                 scope.launch { NoteExporter.shareMarkdownBundle(context, "Sunaro 笔记本导出", md) }
-            }) { Text("打包导出全部笔记（Markdown）") }
+            }, modifier = Modifier.fillMaxWidth()) {
+                SunaroIcon(SunaroIcons.Share, null, size = 18.dp)
+                Spacer(Modifier.width(SunaroSpace.sm))
+                Text("打包导出全部笔记（Markdown）")
+            }
         }
         if (filtered.isEmpty()) {
             Text(

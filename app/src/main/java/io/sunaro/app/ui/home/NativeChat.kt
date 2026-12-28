@@ -49,7 +49,8 @@ internal fun ColumnScope.NativeChat(
     val pending = remember(running) {
         if (running == null) emptyList() else listOf(
             ChatLine(role = ChatRole.USER, text = editor.text.trim()),
-            ChatLine(role = ChatRole.ASSISTANT, text = "", thinking = true)
+            ChatLine(role = ChatRole.ASSISTANT, text = "", thinking = true,
+                tags = mapOf("persona" to HomePersona.NATIVE.name, "companion" to profile.name))
         )
     }
     ChatStream(transcript + privateTurn + pending, onFeedback = { _, _ -> }, onHandoff = {},
@@ -59,14 +60,23 @@ internal fun ColumnScope.NativeChat(
     Row(Modifier.fillMaxWidth().padding(horizontal = SunaroSpace.gutter, vertical = SunaroSpace.sm)
         .lensSurface(LocalSunaroVisuals.current.shapes.input).padding(6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        TextField(editor.text, { if (it.length <= 8000) editor.edit(it); failed = false }, Modifier.weight(1f),
+        // Keep a retry copy in the profile editor until its private/persisted reply succeeds.
+        TextField(if (running == null) editor.text else "", {
+            if (running == null && it.length <= 8000) {
+                editor.edit(it)
+                failed = false
+            }
+        }, Modifier.weight(1f),
             readOnly = running != null, maxLines = 5, placeholder = { Text(stringResource(R.string.home_native_hint)) },
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent
             ))
         if (running != null) {
-            FilledIconButton({ running?.cancel() }) { SunaroIcon(SunaroIcons.Stop, stringResource(R.string.np_stop)) }
+            FilledIconButton({ running?.cancel() },
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = ink.ink, contentColor = ink.onInk)) {
+                SunaroIcon(SunaroIcons.Stop, stringResource(R.string.np_stop), size = 30.dp, tint = ink.onInk)
+            }
         } else {
             FilledIconButton({
                 val input = editor.text

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -44,6 +45,7 @@ import io.sunaro.app.core.letters.RoutineRollbackKind
 import io.sunaro.app.core.letters.RoutineRollbackState
 import io.sunaro.app.core.letters.RoutineRunMode
 import io.sunaro.app.core.letters.RoutineRunRecord
+import io.sunaro.app.core.letters.RoutineSchedule
 import io.sunaro.app.core.letters.RoutineStepKind
 import io.sunaro.app.core.letters.RoutineTrustGrant
 import io.sunaro.app.core.letters.RoutineTrustStatus
@@ -53,6 +55,8 @@ import io.sunaro.app.core.letters.routineWriteAccess
 import io.sunaro.app.core.notebook.NoteRepository
 import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.shell.SunaroViewModel
+import io.sunaro.app.ui.theme.SunaroIcon
+import io.sunaro.app.ui.theme.SunaroIcons
 import io.sunaro.app.ui.theme.SunaroRadius
 import io.sunaro.app.ui.theme.SunaroSpace
 import io.sunaro.app.ui.theme.rememberActionHaptic
@@ -102,6 +106,7 @@ internal fun RoutinePanel(
     var historyId by remember { mutableStateOf<String?>(null) }
     var trustId by remember(access, box.paused, box.routines) { mutableStateOf<String?>(null) }
     var editingId by remember(box.paused) { mutableStateOf<String?>(null) }
+    var newRoutine by remember(box.paused) { mutableStateOf<NimRoutine?>(null) }
     var savingEdit by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     var executing by remember { mutableStateOf(false) }
@@ -112,34 +117,46 @@ internal fun RoutinePanel(
             delay(1_000)
         }
     }
-    val editingRoutine = box.routines.firstOrNull { it.id == editingId }
+    val editingRoutine = newRoutine ?: box.routines.firstOrNull { it.id == editingId }
     if (editingRoutine != null && !box.paused) {
+        val creating = newRoutine != null
         val hadTrust = editingRoutine.trustGrant != null
+        var saveFailed by remember(editingRoutine.id) { mutableStateOf(false) }
         RoutineEditorSheet(
             routine = editingRoutine,
             hasTrust = hadTrust,
             saving = savingEdit,
-            onDismiss = { if (!savingEdit) editingId = null },
+            onDismiss = { if (!savingEdit) { editingId = null; newRoutine = null } },
             onSave = { title, schedule, steps, customMinute ->
                 if (savingEdit) return@RoutineEditorSheet
                 savingEdit = true
                 scope.launch {
                     try {
-                        val ok = tools.updateRoutine(editingRoutine.id, title, schedule, steps, customMinute)
-                        notice = when {
-                            ok && hadTrust -> "已保存修改，原有 7 天信任授权已作废。"
-                            ok -> "已更新例行任务「$title」。"
-                            else -> "未能保存修改，请检查名称是否重复或时间是否有效。"
-                        }
+                        val ok = if (creating) tools.saveRoutine(editingRoutine.copy(
+                            title = title, schedule = schedule, steps = steps,
+                            customMinute = customMinute, createdAt = clock()
+                        )) else tools.updateRoutine(editingRoutine.id, title, schedule, steps, customMinute)
                         if (ok) {
+                            notice = when {
+                                creating -> "已保存例行任务「$title」。"
+                                hadTrust -> "已保存修改，原有 7 天信任授权已作废。"
+                                else -> "已更新例行任务「$title」。"
+                            }
                             preview = null
                             editingId = null
-                        }
+                            newRoutine = null
+                        } else saveFailed = true
                     } finally {
                         savingEdit = false
                     }
                 }
             }
+        )
+        if (saveFailed) AlertDialog(
+            onDismissRequest = { saveFailed = false },
+            title = { Text("未能保存例行任务") },
+            text = { Text("请检查名称是否重复、时间是否有效，或任务数量是否已达上限。") },
+            confirmButton = { TextButton({ saveFailed = false }) { Text("继续编辑") } }
         )
         return
     }
@@ -154,6 +171,13 @@ internal fun RoutinePanel(
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant
         )
         notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.primary) }
+        Button(onClick = {
+            tap()
+            newRoutine = NimRoutine(title = "", schedule = RoutineSchedule.MANUAL_ONLY, steps = emptyList())
+        }, modifier = Modifier.fillMaxWidth(), enabled = !box.paused && box.routines.size < NimRoutines.LIMIT) {
+            SunaroIcon(SunaroIcons.Plus, null, size = 18.dp)
+            Text("新建自定义例行任务", Modifier.padding(start = SunaroSpace.sm))
+        }
         val presets = remember { listOf(NimRoutines.weekdayMorningPreset(clock()), NimRoutines.mailTodoSlotPreset(clock())) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
             presets.forEach { preset ->
@@ -171,7 +195,7 @@ internal fun RoutinePanel(
             }
         }
         if (box.routines.isEmpty()) {
-            Text("还没有保存的例行任务。可点上方预设添加，或说「保存例行任务：工作日早晨汇总会议和待办」。")
+            Text("还没有保存的例行任务。可以自定义步骤和时间，也可以从上方预设开始。")
         }
         box.routines.forEach { routine ->
             val paused = box.paused || routine.paused

@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import io.sunaro.app.core.brain.NativeProfile
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,6 +33,8 @@ import io.sunaro.app.ui.shell.selectPersona
 import io.sunaro.app.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+
+internal val profilePillPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -118,15 +120,15 @@ internal fun PortraitOptions(vm: SunaroViewModel, current: HomePersona, profile:
         if (uri != null && who != null) save(who, targetId, uri)
     }
     val id = profile?.id ?: settings.cardId
-    TextButton(onClick = {
+    OutlinedButton(onClick = {
         targetId = id
         target = current
         runCatching {
             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }.onFailure { target = null; failed = true }
-    }, enabled = !busy) { Text(stringResource(R.string.portrait_select)) }
+    }, enabled = !busy, contentPadding = profilePillPadding) { Text(stringResource(R.string.portrait_select)) }
     if (profile?.thumbnail?.isNotEmpty() ?: (current in v.portraits)) {
-        TextButton(onClick = { save(current, id, null) }, enabled = !busy) {
+        OutlinedButton(onClick = { save(current, id, null) }, enabled = !busy, contentPadding = profilePillPadding) {
             Text(stringResource(R.string.portrait_reset))
         }
     }

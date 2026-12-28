@@ -11,12 +11,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -239,6 +241,8 @@ internal fun CameraConversation(
             }
             val session = state.run
             val status = session?.status?.collectAsStateWithLifecycle()?.value
+            val conversion = remember(session) { VisionConversionState() }
+            val latest = status?.run { caption.ifBlank { question } }.orEmpty()
             if (session != null) FocusOverlay(session.focus)
             LensControls(
                 state.ready, state.front, state.canFlip, status, session, paused = !state.opened,
@@ -262,6 +266,14 @@ internal fun CameraConversation(
                 },
                 history = if (!state.temporary) state::chooseHistory else null,
                 warning = { LiveStorageNotice(vm) },
+                conversions = {
+                    if (latest.isNotBlank()) Surface(
+                        modifier = Modifier.padding(bottom = 6.dp), shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                    ) {
+                        VisionConversionBar(latest, conversion, Modifier.padding(horizontal = 6.dp))
+                    }
+                },
                 ask = { session?.ask(it) == true },
                 interrupt = { if (session == null) vm.core.voiceLive.interruptOrFinishListening() else session.interrupt() },
                 cameraOff = ::cameraOff,
@@ -270,6 +282,7 @@ internal fun CameraConversation(
             ) {
                 LensPaused(state.fault, state.previousRequests, openSettings, configure)
             }
+            VisionConversionDialog(vm, conversion)
             if (state.review && state.ready) {
                 LiveReviewSheet(
                     vm, router, state.voice, state.blockedMic, state.micAllowed(), state.reference,

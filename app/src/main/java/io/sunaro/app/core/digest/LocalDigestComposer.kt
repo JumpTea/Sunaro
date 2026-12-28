@@ -8,6 +8,14 @@ import io.sunaro.app.R
  */
 object LocalDigestComposer {
 
+    /** The empty local digest carries setup guidance for other consumers, not an inbox key point. */
+    internal fun forInbox(digest: Digest, unreadCount: Int): Digest {
+        if (digest.itemCount > 0) return digest.copy(bullets = digest.bullets.filterNot(String::isBlank))
+        val headline = if (unreadCount > 0) "最近 12 小时暂无新动态，下方有 $unreadCount 条更早待处理"
+            else digest.headline
+        return digest.copy(headline = headline, bullets = emptyList())
+    }
+
     fun compose(
         items: List<InfoItem>,
         label: (Int) -> String = { "" },

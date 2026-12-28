@@ -18,9 +18,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.sunaro.app.core.brief.humanizeCalendarName
 import io.sunaro.app.core.letters.*
 import io.sunaro.app.core.mail.MailAccounts
 import io.sunaro.app.ui.panels.SunaroSheet
+import io.sunaro.app.ui.panels.PreferenceIcons
+import io.sunaro.app.ui.theme.SunaroIcon
+import io.sunaro.app.ui.theme.SunaroIcons
 import io.sunaro.app.ui.theme.SunaroRadius
 import io.sunaro.app.ui.theme.SunaroSpace
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +41,16 @@ internal fun morningTime(time: Long?) = time?.takeIf { it > 0 }?.let {
     Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(morningDate)
 } ?: "尚未核对"
 private fun minuteText(minute: Int) = String.format(Locale.ROOT, "%02d:%02d", minute / 60, minute % 60)
-private fun BriefDirectory.label(source: BriefSource): String = choices.firstOrNull { it.source == source }?.label
+// AndroidBriefReader joins display name and account. Keep the grant and its identity unchanged.
+private val BriefChoice.displayLabel: String
+    get() {
+        if (source.kind != BriefKind.CALENDAR) return label
+        val account = label.substringAfter(" · ", "").trim()
+        val name = humanizeCalendarName(label.substringBefore(" · "), account)
+        return if (account.isBlank() || name == account) name else "$name · $account"
+    }
+
+private fun BriefDirectory.label(source: BriefSource): String = choices.firstOrNull { it.source == source }?.displayLabel
     ?: "${source.kind.label} · 暂不可用（${source.key.take(6)}）"
 
 @Composable
@@ -182,7 +195,7 @@ internal fun MorningPanel(
     if (pending != null && foreground) {
         val choice = pending.choice
         SunaroSheet("授权只读", { if (!busy) proposed = null }, dismissible = !busy) {
-            Text(choice.label, style = MaterialTheme.typography.titleMedium)
+            Text(choice.displayLabel, style = MaterialTheme.typography.titleMedium)
             val data = if (choice.source.kind == BriefKind.MAIL) "新邮件正文，包括已在别处读过的来信" else "会议详情和忙闲时间"
             Text("允许 Nim 在后台和锁屏时读取该来源的$data。只在本机处理，原文不会发给模型。")
             BriefHint("首次和中断后最多回看 7 天。建议、时间和来源链接加密保留 7 天。授权持续到撤销、换号或权限失效，每 30 天提示检查。")
@@ -235,8 +248,16 @@ internal fun MorningPanel(
                 briefs.scan(retry = true)
                 if (briefs.state.value.missing.isEmpty()) "已补查。" else "部分来源仍待补查。"
             } }, enabled = enabled && !busy) { Text("补查缺失来源") }
-            TextButton({ manage = !manage }) { Text(if (manage) "收起来源" else "管理来源") }
-            TextButton({ settings = !settings }) { Text(state.minute?.let { "每天 ${minuteText(it)}" } ?: "设置时间") }
+            OutlinedButton({ manage = !manage }) {
+                SunaroIcon(if (manage) SunaroIcons.ChevronDown else SunaroIcons.Link, null, size = 16.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(if (manage) "收起来源" else "管理来源")
+            }
+            FilledTonalButton({ settings = !settings }) {
+                SunaroIcon(PreferenceIcons.Clock, null, size = 16.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(state.minute?.let { "每天 ${minuteText(it)}" } ?: "设置时间")
+            }
         }
         if (settings) {
             BriefHint("按当地时间每天检查一次，22 点到次日 8 点保持安静。通知只显示就绪提示和待确认数量。实际送达受系统调度影响。")
@@ -287,14 +308,14 @@ internal fun MorningPanel(
                 }
                 for (choice in choices.filter { it.source.key !in state.grants }) {
                     OutlinedButton({ proposed = ProposedSource(choice, state.affectedRules(kind, box.routines)) }, enabled = enabled && !busy) {
-                        Text("授权 · ${choice.label}")
+                        Text("授权 · ${choice.displayLabel}")
                     }
                 }
             }
             if (state.needsReview(now)) OutlinedButton({ perform {
                 if (briefs.reviewed(state.grants)) "已检查当前范围。" else "请重新核对来源。"
             } }, enabled = enabled && !busy) { Text("已检查全部来源") }
-            TextButton({ reload++ }) { Text("刷新来源列表") }
+            OutlinedButton({ reload++ }) { Text("刷新来源列表") }
         }
         if (enabled && book != null && foreground) {
             val hasCalendarGrant = state.grants.values.any { it.source.kind == BriefKind.CALENDAR }

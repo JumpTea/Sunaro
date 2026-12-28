@@ -514,6 +514,7 @@ class Fuzz_T49_UiLettersLogic_Test {
             val expected = when {
                 connected -> "已连接"
                 state == ConnectorSetupState.READY -> "可授权"
+                state == ConnectorSetupState.NEEDS_BROKER -> "需服务端代理"
                 else -> "待配置"
             }
             val label = try {

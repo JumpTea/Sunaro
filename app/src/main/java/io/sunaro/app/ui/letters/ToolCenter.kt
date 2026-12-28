@@ -6,7 +6,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -14,11 +17,29 @@ import io.sunaro.app.R
 import io.sunaro.app.core.letters.*
 import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.shell.SunaroViewModel
+import io.sunaro.app.ui.theme.SunaroIcon
+import io.sunaro.app.ui.theme.SunaroIcons
+import io.sunaro.app.ui.theme.SunaroRadius
 import kotlinx.coroutines.*
 import androidx.compose.ui.res.stringArrayResource
 import io.sunaro.app.ui.mail.MailAssistant
 import java.text.DateFormat
 import java.util.Date
+
+@Composable
+internal fun NimToolRow(icon: ImageVector, label: String, expanded: Boolean = false, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = SunaroRadius.Lg,
+        color = colors.surfaceContainer, contentColor = colors.onSurface) {
+        Row(Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SunaroIcon(icon, null, size = 20.dp)
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            SunaroIcon(if (expanded) SunaroIcons.ChevronDown else SunaroIcons.ChevronRight,
+                null, size = 16.dp, tint = colors.onSurfaceVariant)
+        }
+    }
+}
 
 @Composable
 internal fun ToolCenter(vm: SunaroViewModel, draft: String, close: () -> Unit) {
@@ -41,12 +62,14 @@ internal fun ToolCenter(vm: SunaroViewModel, draft: String, close: () -> Unit) {
         else -> SunaroSheet(stringResource(R.string.nt_center), close) {
             if (!box.paused) {
                 Button({ mode = 1 }) { Text(stringResource(R.string.nt_sequence)) }
-                TextButton({ mode = 2 }) { Text(stringResource(R.string.nt_browser)) }
-                TextButton({ mode = 4 }) { Text(stringResource(R.string.nt_direct)) }
-                TextButton({ mode = 3 }) { Text(stringResource(R.string.nt_mail)) }
+                NimToolRow(SunaroIcons.Link, stringResource(R.string.nt_browser)) { mode = 2 }
+                NimToolRow(SunaroIcons.Chat, stringResource(R.string.nt_direct)) { mode = 4 }
+                NimToolRow(SunaroIcons.Envelope, stringResource(R.string.nt_mail)) { mode = 3 }
             } else Text(stringResource(R.string.task_pause_hint))
-            TextButton({ mode = 5 }) { Text("例行任务") }
-            TextButton({ permissions = !permissions }) { Text(stringResource(R.string.nt_permissions)) }
+            NimToolRow(SunaroIcons.History, "例行任务") { mode = 5 }
+            NimToolRow(SunaroIcons.Settings, stringResource(R.string.nt_permissions), permissions) {
+                permissions = !permissions
+            }
             if (!permissions) {
                 MonitorPanel(service, box)
                 return@SunaroSheet
@@ -131,7 +154,11 @@ private fun MonitorPanel(service: LetterBox, box: Mailbox) {
         return
     }
     var expand by remember { mutableStateOf(false) }
-    TextButton({ expand = !expand }) { Text(stringResource(R.string.nw_add_page)) }
+    OutlinedButton({ expand = !expand }, Modifier.fillMaxWidth()) {
+        SunaroIcon(if (expand) SunaroIcons.ChevronDown else SunaroIcons.Plus, null, size = 18.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(R.string.nw_add_page))
+    }
     if (!expand) return
     var price by remember { mutableStateOf("") }
     val default = box.workflow.defaults[ChoiceKind.ALERT]?.selected

@@ -1,6 +1,11 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors.workflow
 
+import io.sunaro.app.core.connectors.oauth.ConnectorCatalog
+import io.sunaro.app.core.connectors.oauth.OAuthSessionManager
+import io.sunaro.app.core.connectors.providers.ConnectorProvider
+import io.sunaro.app.core.connectors.providers.WorkspaceConnectorClient
+import io.sunaro.app.core.connectors.providers.createWorkspaceClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -28,13 +33,24 @@ import java.util.concurrent.ConcurrentHashMap
  *   No resume, repeated approval or checkpoint restore can execute it again. A checkpoint taken
  *   while an approval-gated step was RUNNING is restored as UNKNOWN for the same reason.
  */
-class ConnectorWorkflowEngine(
-    executors: Map<String, WorkflowStepExecutor> = emptyMap(),
-    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val clock: () -> Long = { System.currentTimeMillis() }
+class ConnectorWorkflowEngine internal constructor(
+    executors: Map<String, WorkflowStepExecutor>,
+    dispatcher: CoroutineDispatcher,
+    private val clock: () -> Long,
+    clientFactory: (ConnectorProvider) -> WorkspaceConnectorClient
 ) {
+    constructor(
+        executors: Map<String, WorkflowStepExecutor> = emptyMap(),
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+        clock: () -> Long = System::currentTimeMillis
+    ) : this(executors, dispatcher, clock, { it.createWorkspaceClient(clock) })
+
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val executors = ConcurrentHashMap<String, WorkflowStepExecutor>()
+    private val workspaceClients = ConnectorProvider.entries.associate { provider ->
+        provider.id to lazy { clientFactory(provider).also { check(it.provider == provider) } }
+    }
+    @Volatile private var workspaceSessions: OAuthSessionManager? = null
     private val lock = Any()
     @Volatile
     private var closed = false
@@ -45,7 +61,62 @@ class ConnectorWorkflowEngine(
     val snapshots: StateFlow<Map<String, WorkflowSnapshot>> = _snapshots.asStateFlow()
 
     init {
+        // Only the implemented list operation is automatic. Never infer a write executor from
+        // OAuth scopes or a caller-supplied action name, even for an already approved step.
+        for (provider in ConnectorProvider.entries) {
+            val actionId = when (provider) {
+                ConnectorProvider.FEISHU -> "read-messages"
+                ConnectorProvider.SLACK -> "read-channels"
+                ConnectorProvider.NOTION -> "read-content"
+                ConnectorProvider.GOOGLE_GMAIL -> "read-mail"
+                ConnectorProvider.GOOGLE_CALENDAR -> "read-calendar"
+                ConnectorProvider.GOOGLE_DRIVE -> "read-files"
+                ConnectorProvider.WECHAT_OPEN, ConnectorProvider.WECOM -> "login-identity"
+            }
+            registerExecutor(provider.id, actionId, ::readWorkspace)
+        }
         executors.forEach { (key, executor) -> this.executors[key] = executor }
+    }
+
+    fun resolveClient(connectorId: String): WorkspaceConnectorClient? = workspaceClients[connectorId]?.value
+
+    /** Bind the host's live session store, never a token or a snapshot of a grant. */
+    fun bindWorkspaceOAuth(sessions: OAuthSessionManager) {
+        synchronized(lock) {
+            check(!closed && (workspaceSessions == null || workspaceSessions === sessions))
+            workspaceSessions = sessions
+        }
+    }
+
+    private suspend fun readWorkspace(step: WorkflowStepContext): WorkflowStepResult {
+        val connector = ConnectorCatalog.require(step.connector)
+        val action = connector.readOnlyActions.singleOrNull { it.id == step.action }
+            ?: return WorkflowStepResult.Failure("操作不属于只读范围。")
+        val limit = step.parameters.getOrDefault("limit", "20").toIntOrNull()
+        if (step.parameters.keys.any { it != "limit" } || limit == null || limit !in 1..100) {
+            return WorkflowStepResult.Failure("只读操作只接受 1–100 的条数。")
+        }
+        val sessions = workspaceSessions
+        if (sessions == null || !sessions.setup(connector.id).canBeginAuthorization) {
+            return WorkflowStepResult.Failure(
+                if (connector.requiresBroker) "请先配置服务端代理并授权。" else "请先连接应用并授权。"
+            )
+        }
+        return try {
+            val token = sessions.accessToken(connector.id)
+            val session = sessions.snapshot(connector.id)
+            if (!session.connected || !session.scopes.containsAll(action.scopes)) {
+                return WorkflowStepResult.Failure("缺少只读权限，请重新授权。")
+            }
+            val client = checkNotNull(resolveClient(connector.id))
+            val items = client.listRecentItems(token, limit).getOrThrow()
+            // Checkpoints and events must never include tokens, identifiers or provider text.
+            WorkflowStepResult.Success("${connector.displayName} · 已读取 ${items.size} 项")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            WorkflowStepResult.Failure("读取失败，请检查网络和授权状态。")
+        }
     }
 
     fun registerExecutor(connector: String, action: String, executor: WorkflowStepExecutor) {
@@ -307,6 +378,7 @@ class ConnectorWorkflowEngine(
     /** Releases the engine scope and cancels in-flight coroutines. */
     fun close() {
         closed = true
+        workspaceSessions = null
         scope.cancel()
     }
 

@@ -4,6 +4,7 @@ package io.sunaro.app.ui.letters
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -12,6 +13,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -77,8 +81,17 @@ internal fun ColumnScope.LetterStream(
     } }
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val farFromBottom by remember { derivedStateOf { state.firstVisibleItemIndex > 1 } }
+    val tolerance = with(LocalDensity.current) { 72.dp.roundToPx() }
+    val farFromBottom by remember(state, tolerance) { derivedStateOf {
+        state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > tolerance
+    } }
     val bottom by remember { derivedStateOf { !state.canScrollBackward } }
+    val dragging by state.interactionSource.collectIsDraggedAsState()
+    var reading by remember { mutableStateOf(false) }
+    LaunchedEffect(dragging, state.isScrollInProgress, farFromBottom) {
+        if (dragging) reading = true
+        else if (!state.isScrollInProgress && !farFromBottom) reading = false
+    }
     // Several bubbles can share a millisecond. Keep keys stable when an older message rolls off.
     val keys = remember(messages) {
         val seen = mutableMapOf<Long, Int>()
@@ -94,9 +107,20 @@ internal fun ColumnScope.LetterStream(
     val latest = keys.lastOrNull()
     val newest = timeline.first()
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    LaunchedEffect(anchor, newest.first, newest.second, inline.size, keyboardVisible) {
-        if (keyboardVisible && anchor != "pending") return@LaunchedEffect
-        if (newest.third >= 0 || anchor == null) return@LaunchedEffect
+    // In reverse layout offset zero is the bottom. Never derive follow mode from a
+    // transient position while Compose replaces pending → live → recorded rows.
+    val followNewest = !reading && !dragging
+    val viewport by remember { derivedStateOf { state.layoutInfo.viewportSize } }
+    LaunchedEffect(anchor, newest.first, newest.second, latest, inline.size, keyboardVisible, viewport, followNewest) {
+        if (!followNewest) return@LaunchedEffect
+        if (newest.third >= 0 || anchor == null || newest.second == "pending" || newest.second == "feedback" ||
+            newest.second.startsWith("call-") || newest.second.startsWith("audio-") ||
+            newest.second.startsWith("live-") || newest.second.startsWith("personal-")) {
+            state.scrollToItem(0)
+            return@LaunchedEffect
+        }
+        if (keyboardVisible) return@LaunchedEffect
+        // Explicit connector anchors keep the relevant review controls in view.
         val index = timeline.indexOfFirst { it.second == anchor }
         if (index < 0) return@LaunchedEffect
         withFrameNanos { }
@@ -109,10 +133,6 @@ internal fun ColumnScope.LetterStream(
     val visible by remember(state, latest) { derivedStateOf {
         state.layoutInfo.visibleItemsInfo.any { it.key == latest && it.size > 0 }
     } }
-    val followNewest = remember(latest) { messages.lastOrNull()?.mine == true || (bottom && !state.isScrollInProgress) }
-    LaunchedEffect(latest) {
-        if (latest != null && newest.third >= 0 && followNewest && !state.isScrollInProgress) state.scrollToItem(0)
-    }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     LaunchedEffect(bottom, visible, box.unread, latest, read != null, lifecycle) {
         if (latest != null && bottom && visible && box.unread && lifecycle.isAtLeast(Lifecycle.State.RESUMED))
@@ -132,8 +152,14 @@ internal fun ColumnScope.LetterStream(
         }
     }
     Column(Modifier.weight(1f).fillMaxWidth()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state, reverseLayout = true,
-            contentPadding = PaddingValues(vertical = 12.dp)) {
+        val surface = MaterialTheme.colorScheme.surface
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().clipToBounds().drawWithContent {
+            drawContent()
+            if (state.canScrollForward) {
+                drawRect(Brush.verticalGradient(listOf(surface, surface.copy(alpha = 0f)), endY = 22.dp.toPx()))
+            }
+        }, state = state, reverseLayout = true,
+            contentPadding = PaddingValues(top = 24.dp, bottom = 16.dp)) {
             items(timeline.size, key = { timeline[it].second }) { offset ->
                 val index = timeline[offset].third
                 // Connector rows move with the keyboard and the review anchor. Do not animate
@@ -384,7 +410,7 @@ internal fun LetterComposer(
                         field()
                     }
                 })
-            if (draft.isEmpty() && voice != null) {
+            if (!busy && draft.isEmpty() && voice != null) {
                 SpeechMic(!busy, {
                     beforeListen()
                     listening(true)
@@ -392,12 +418,14 @@ internal fun LetterComposer(
                 }, voice)
             } else FilledIconButton(send, Modifier.size(48.dp), enabled = !busy && draft.isNotBlank(),
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = visuals.materials.ink, contentColor = visuals.materials.onInk
+                    containerColor = visuals.materials.ink, contentColor = visuals.materials.onInk,
+                    disabledContainerColor = if (busy) visuals.materials.ink else colors.surfaceContainerHigh,
+                    disabledContentColor = if (busy) visuals.materials.onInk else colors.onSurfaceVariant
                 )) {
                 if (busy) {
                     val thinking = stringResource(R.string.mail_thinking)
                     CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = thinking },
-                        strokeWidth = 2.dp, color = colors.onSurfaceVariant)
+                        strokeWidth = 2.dp, color = visuals.materials.onInk)
                 } else SunaroIcon(SunaroIcons.ArrowUp, stringResource(R.string.action_send))
             }
         }

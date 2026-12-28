@@ -35,6 +35,7 @@ import io.sunaro.app.core.digest.priority
 import io.sunaro.app.core.digest.isMissedCall
 import io.sunaro.app.core.digest.InfoItem
 import io.sunaro.app.core.digest.InfoSourceKind
+import io.sunaro.app.core.digest.LocalDigestComposer
 import io.sunaro.app.ui.panels.PillButton
 import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.shell.SunaroViewModel
@@ -176,7 +177,9 @@ fun InfoCenterScreen(
             contentPadding = PaddingValues(horizontal = SunaroSpace.lg, vertical = SunaroSpace.sm),
             verticalArrangement = Arrangement.spacedBy(SunaroSpace.md)) {
             if (accessChecked && !searchExpanded && (activeTab == InfoTab.UNHANDLED || items.isEmpty())) {
-                if (items.isNotEmpty()) item { DigestOverview(digest, refreshing, vm::refreshDigest) }
+                if (items.isNotEmpty()) item {
+                    DigestOverview(LocalDigestComposer.forInbox(digest, unhandledCount), refreshing, vm::refreshDigest)
+                }
                 item {
                     BriefStart(items.isEmpty(), notifEnabled, { settingsOpen = true }, onBrief, onMail)
                 }

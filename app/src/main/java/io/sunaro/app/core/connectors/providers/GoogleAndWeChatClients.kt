@@ -13,6 +13,21 @@ import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import java.util.Base64
 
+/** All workspace clients use their pinned production origins. Credentials are supplied per call. */
+internal fun ConnectorProvider.createWorkspaceClient(
+    clock: () -> Long,
+    http: OkHttpClient = defaultConnectorHttpClient()
+): WorkspaceConnectorClient = when (this) {
+    ConnectorProvider.FEISHU -> FeishuWorkspaceClient(http, nowMillis = clock)
+    ConnectorProvider.SLACK -> SlackWorkspaceClient(http, nowMillis = clock)
+    ConnectorProvider.NOTION -> NotionWorkspaceClient(http, nowMillis = clock)
+    ConnectorProvider.GOOGLE_GMAIL -> GoogleGmailConnectorClient(http, nowMillis = clock)
+    ConnectorProvider.GOOGLE_CALENDAR -> GoogleCalendarConnectorClient(http, nowMillis = clock)
+    ConnectorProvider.GOOGLE_DRIVE -> GoogleDriveConnectorClient(http, nowMillis = clock)
+    ConnectorProvider.WECHAT_OPEN -> WeChatOpenConnectorClient(http, nowMillis = clock)
+    ConnectorProvider.WECOM -> WeComConnectorClient(http, nowMillis = clock)
+}
+
 private fun JsonElement?.textOrNull(): String? =
     (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 

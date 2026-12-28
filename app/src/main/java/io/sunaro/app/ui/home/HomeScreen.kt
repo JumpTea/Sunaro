@@ -142,9 +142,11 @@ internal fun HomeScreen(
     val discovery by vm.discovery.collectAsStateWithLifecycle()
     val suggestion by vm.core.conversation.suggestion.collectAsStateWithLifecycle()
     val confirmScope = androidx.compose.runtime.rememberCoroutineScope()
-    var interpreting by remember(session) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var interpreting by remember(session, settings.persona, settings.brain) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // Classification can route to a local tool. Its preview must never enter saved/model history.
+    var preview by remember(session, settings.persona, settings.brain) { mutableStateOf(emptyList<ChatLine>()) }
     androidx.compose.runtime.DisposableEffect(session, settings.persona, settings.brain) {
-        onDispose { interpreting?.cancel(); interpreting = null }
+        onDispose { interpreting?.cancel() }
     }
     suggestion?.let { request ->
         fun resolve(accept: Boolean) {
@@ -166,7 +168,7 @@ internal fun HomeScreen(
 
     var listening by remember(session, settings.persona) { mutableStateOf(false) }
     var readingHistory by remember(session) { mutableStateOf(false) }
-    val chatLines = remember(lines) { lines.withoutHomeGreeting() }
+    val chatLines = remember(lines, preview) { lines.withoutHomeGreeting() + preview }
     var showSpirits by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val openAvatarPicker = {
         showSpirits = true
@@ -195,17 +197,23 @@ internal fun HomeScreen(
         navigation?.select(MainTab.HOME)
         if (toNim) onLetters()
     }
-    val offer = remember(plansEnabled, session, chatLines, busy) {
-        if (plansEnabled && !busy) io.sunaro.app.core.plans.PlanDiscussion.offer(session, chatLines) else null
+    val sending = busy || interpreting != null
+    val offer = remember(plansEnabled, session, chatLines, sending) {
+        if (plansEnabled && !sending) io.sunaro.app.core.plans.PlanDiscussion.offer(session, chatLines) else null
     }
     panel?.let { current ->
-        HomeTools(current, worldNodes, discovery, onPanel = onPanel,
+        HomeTools(current, worldNodes, discovery, onPanel = { next ->
+            if (next == HomePanel.TOOLS && navigation != null) {
+                onPanel(null)
+                navigation.select(MainTab.TOOLS)
+            } else onPanel(next)
+        },
             connect = { onPanel(null); onOpenWorld() },
             brief = { onPanel(null); onBrief(null) },
             mail = { onPanel(null); onMail() },
             notebook = { onPanel(null); onNotebook() },
             gallery = { onPanel(null); onGallery() },
-            temporary = temporary, toggleTemporary = if (busy) null else toggleTemporary,
+            temporary = temporary, toggleTemporary = if (sending) null else toggleTemporary,
             history = { onPanel(null); showHistory = true }, plans = openPlans,
             run = { node, verb -> onPanel(null); vm.triggerWorldNode(node, verb) })
     }
@@ -213,8 +221,9 @@ internal fun HomeScreen(
         if (navigation?.tab == MainTab.TOOLS) inlineMail = null
     }
     if (navigation?.tab == MainTab.TOOLS) {
-        androidx.activity.compose.BackHandler(enabled = panel == null && !showHistory) { navigation.select(MainTab.HOME) }
-        androidx.compose.material3.Surface(Modifier.fillMaxSize().swipeHome(panel == null && !showHistory) { navigation.select(MainTab.HOME) }) {
+        val toolsActive = io.sunaro.app.ui.shell.LocalPageActive.current && panel == null && !showHistory && !showPlans
+        androidx.activity.compose.BackHandler(enabled = toolsActive && navigation.folded) { navigation.select(MainTab.HOME) }
+        androidx.compose.material3.Surface(Modifier.fillMaxSize().swipeHome(toolsActive) { navigation.select(MainTab.HOME) }) {
             Column(Modifier.safeDrawingPadding().padding(horizontal = 18.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -296,7 +305,7 @@ internal fun HomeScreen(
                 )
 
                 val notice = if (!obscured && !keyboardVisible && banner == null && inlineMail == null &&
-                    !readingHistory && !listening && !busy && pendingProposal == null
+                    !readingHistory && !listening && !sending && pendingProposal == null
                 ) LocalHomeNotice.current else null
                 StatusBanner(vm, obscured)
                 if (native) {
@@ -328,11 +337,11 @@ internal fun HomeScreen(
                 }
                 // A transcript needs a dedicated row. EmptyGreeting can use the free space above its title.
                 if (chatLines.isNotEmpty()) notice?.invoke()
-                if (temporary) TemporaryPill(toggleTemporary, enabled = !busy)
+                if (temporary) TemporaryPill(toggleTemporary, enabled = !sending)
                 if (!showVoiceLive) LiveStorageNotice(vm)
 
                 AnimatedVisibility(
-                    visible = pendingProposal != null && !keyboardVisible && !readingHistory && !busy &&
+                    visible = pendingProposal != null && !keyboardVisible && !readingHistory && !sending &&
                         !temporary && banner == null,
                     enter = fadeIn(SunaroMotion.enter()) + slideInVertically(SunaroMotion.enter()) { -it / 3 },
                     exit = fadeOut(SunaroMotion.exit()) + slideOutVertically(SunaroMotion.exit()) { -it / 3 }
@@ -360,7 +369,7 @@ internal fun HomeScreen(
                     } else ChatStream(
                         lines = chatLines,
                         afterReply = if (offer == null) null else ({ PlanPrompt(vm, offer) { showPlans = true } }),
-                        onOlder = if (earlier && !busy) vm.core.conversation::loadEarlier else null,
+                        onOlder = if (earlier && !sending) vm.core.conversation::loadEarlier else null,
                         onReadingChanged = { readingHistory = it },
                         onFeedback = vm::feedback,
                         onNoticeFeedback = vm::feedbackOnNotice,
@@ -422,7 +431,7 @@ internal fun HomeScreen(
                     drafts = vm.homeDrafts,
                     modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 760.dp),
                     mood = mood,
-                    busy = busy || interpreting != null,
+                    busy = sending,
                     onSend = { text ->
                         if (attachments.loading) return@InputBar false
                         if (attachments.item != null) return@InputBar attachments.submit(vm, text)
@@ -468,51 +477,64 @@ internal fun HomeScreen(
                         else if (safe != null) {
                             val account = vm.core.brain.usesAccountForChat()
                             val grant = vm.settings.value
+                            fun current() = vm.activeSessionId.value == session && !vm.busy.value &&
+                                grant.persona == vm.settings.value.persona && grant.brain == vm.settings.value.brain &&
+                                account == vm.core.brain.usesAccountForChat() && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
                             val job = confirmScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                                var accepted = false
                                 try {
+                                    // Let Editor.submit finish clearing the accepted draft first.
+                                    androidx.compose.runtime.withFrameNanos { }
+                                    if (!current()) return@launch
                                     val intent = vm.core.conversation.interpretHome(session, safe)
-                                    if (vm.activeSessionId.value != session || vm.busy.value ||
-                                        grant.persona != vm.settings.value.persona || grant.brain != vm.settings.value.brain ||
-                                        account != vm.core.brain.usesAccountForChat() || vm.homeDrafts[session] != original ||
-                                        !lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                                    if (!current()) return@launch
                                     if (intent == null) {
-                                        vm.showBanner("这次没能判断你的意思，输入已保留。")
+                                        vm.showBanner("这次没能判断你的意思，请重试。")
                                         return@launch
                                     }
-                                    vm.homeDrafts.submit(session, original) { input ->
-                                        val task = intent.errand(input)
-                                        when {
-                                            intent.tool == AgentTool.BRIEF -> { onOpenInfoCenter(); true }
-                                            intent.plan(0, -1) != null || task != null -> {
-                                                if (!canViewAgenda) {
-                                                    vm.showBanner(context.getString(R.string.home_mail_personal))
-                                                    false
-                                                } else if (task != null) {
-                                                    focus.clearFocus()
-                                                    errand = original to task
-                                                    false
-                                                } else {
-                                                    focus.clearFocus()
-                                                    if (intent.plan(0, -1) is io.sunaro.app.core.mail.NimPlan.Mail ||
-                                                        intent.tool == AgentTool.RESTORE) inlineMail = input to intent
-                                                    else onNimQuery(input, intent)
-                                                    true
-                                                }
-                                            }
-                                            safe != input -> {
-                                                vm.showBanner("地址留在本机。请说明要用这个地址做什么。")
-                                                false
-                                            }
-                                            else -> vm.sendDraft(session, input, intent)
+                                    val task = intent.errand(text)
+                                    val plan = intent.plan(0, -1)
+                                    accepted = when {
+                                        intent.tool == AgentTool.BRIEF -> { onOpenInfoCenter(); true }
+                                        (plan != null || task != null) && !canViewAgenda -> {
+                                            vm.showBanner(context.getString(R.string.home_mail_personal))
+                                            false
                                         }
+                                        task != null -> {
+                                            focus.clearFocus()
+                                            errand = original to task
+                                            false
+                                        }
+                                        plan != null -> {
+                                            focus.clearFocus()
+                                            if (plan is io.sunaro.app.core.mail.NimPlan.Mail ||
+                                                intent.tool == AgentTool.RESTORE) inlineMail = text to intent
+                                            else onNimQuery(text, intent)
+                                            true
+                                        }
+                                        safe != text -> {
+                                            vm.showBanner("地址留在本机。请说明要用这个地址做什么。")
+                                            false
+                                        }
+                                        else -> vm.sendDraft(session, text, intent)
                                     }
                                 } finally {
-                                    if (interpreting === coroutineContext[kotlinx.coroutines.Job]) interpreting = null
+                                    if (interpreting === coroutineContext[kotlinx.coroutines.Job]) {
+                                        if (!accepted && vm.settings.value.persona == grant.persona &&
+                                            vm.homeDrafts[session].isEmpty()) vm.homeDrafts.edit(session, original)
+                                        preview = emptyList()
+                                        interpreting = null
+                                    }
                                 }
                             }
+                            preview = listOf(
+                                ChatLine(role = ChatRole.USER, text = text),
+                                ChatLine(role = ChatRole.ASSISTANT, text = "", thinking = true,
+                                    tags = mapOf("companion" to grant.persona.signature()))
+                            )
                             interpreting = job
                             job.start()
-                            false
+                            true
                         } else {
                             val request = if (!personal) null else
                                 LocalInitiative.checklist(text, false) { context.getString(it) }

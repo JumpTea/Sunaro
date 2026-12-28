@@ -25,7 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
@@ -44,7 +46,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.R
 import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.gallery.GalleryAction
+import io.sunaro.app.core.gallery.GallerySemanticRecall
+import io.sunaro.app.core.gallery.GallerySkillContext
 import io.sunaro.app.core.gallery.MediaItem
+import io.sunaro.app.core.gallery.SearchGallerySkill
 import io.sunaro.app.core.session.SessionMeta
 import io.sunaro.app.core.session.SessionScope
 import io.sunaro.app.ui.components.ChromeIconButton
@@ -57,6 +62,7 @@ import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.panels.VisionBrainSettingsSection
 import io.sunaro.app.ui.share.SessionShareSheet
 import io.sunaro.app.ui.shell.SunaroViewModel
+import io.sunaro.app.ui.shell.clearGalleryAiFilter
 import io.sunaro.app.ui.shell.confirmGalleryReview
 import io.sunaro.app.ui.shell.deleteGallerySession
 import io.sunaro.app.ui.shell.dismissGalleryReview
@@ -85,8 +91,10 @@ import io.sunaro.app.ui.shell.switchGallerySession
 import io.sunaro.app.ui.shell.toggleGallerySelect
 import io.sunaro.app.ui.shell.togglePinGallerySession
 import io.sunaro.app.ui.theme.SunaroIcons
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val galleryWindowSaver = Saver<GalleryWindow, Boolean>(
     save = { it.requesting },
@@ -115,6 +123,8 @@ fun GalleryScreen(vm: SunaroViewModel, onBack: () -> Unit) {
     var denied by rememberSaveable { mutableStateOf(false) }
     var refreshJob by remember { mutableStateOf<Job?>(null) }
     var window by rememberSaveable(stateSaver = galleryWindowSaver) { mutableStateOf(GalleryWindow()) }
+    var search by remember(activeId) { mutableStateOf("") }
+    var recordSearch by remember(activeId) { mutableStateOf(false) }
 
     fun reload() {
         if (!window.visible) return
@@ -155,6 +165,8 @@ fun GalleryScreen(vm: SunaroViewModel, onBack: () -> Unit) {
         reload()
         onPauseOrDispose {
             window = window.pause()
+            recordSearch = false
+            search = ""
             refreshJob?.cancel()
             preview = null
             vm.leaveGallery()
@@ -170,15 +182,62 @@ fun GalleryScreen(vm: SunaroViewModel, onBack: () -> Unit) {
         previousUserId = lastUser?.id
     }
 
+    // Use the gallery's own routing so duplicate scans and selected-photo questions still
+    // follow their existing paths. Typing and tapping memories never submit a prompt.
+    val selection by vm.gallerySelectedIds.collectAsStateWithLifecycle()
+    val media by vm.galleryItems.collectAsStateWithLifecycle()
+    val index by vm.galleryVisionIndex.collectAsStateWithLifecycle()
+    val accessible = remember(media, access) { media.filter { access.allows(it.kind) } }
+    val selected = remember(accessible, selection) { accessible.filter { it.id in selection } }
+    fun isSearch(prompt: String) = prompt.isNotBlank() && vm.core.gallerySkills.resolve(
+        GallerySkillContext(prompt, selected, accessible, emptyMap())
+    ) is SearchGallerySkill
+    // Selecting a result should keep the query that produced it until the text changes.
+    val typing = remember(input, activeId) { input.trim().takeIf(::isSearch).orEmpty() }
+    val query = typing.ifEmpty { search }
+    val matches = if (window.visible && access.any && query.isNotEmpty()) key(accessible, index, query) {
+        val snapshot = index
+        produceState<List<MediaItem>?>(null) {
+            value = withContext(Dispatchers.Default) { GallerySemanticRecall.search(accessible, snapshot, query) }
+        }.value
+    } else null
+    // Only a deliberate submission gets the usual local transcript, using the same ranked result as the grid.
+    LaunchedEffect(recordSearch, query, matches) {
+        if (recordSearch && matches != null && query == search) {
+            recordSearch = false
+            if (window.visible && access == vm.galleryAccess() && media == vm.galleryItems.value &&
+                activeId == vm.galleryActiveSessionId.value) {
+                vm.core.galleryConversation.appendLocal(activeId, query,
+                    context.getString(R.string.gallery_search_result, accessible.size, matches.size), showResults = true)
+            }
+        }
+    }
+    fun clearSearch() {
+        recordSearch = false
+        search = ""
+        if (typing.isNotEmpty()) input = ""
+    }
     fun ask(prompt: String, only: MediaItem? = null) {
         focus.clearFocus()
-        vm.sendGalleryPrompt(prompt, only)
+        recordSearch = false
+        if (only != null || (prompt != typing && !isSearch(prompt))) {
+            search = ""
+            vm.sendGalleryPrompt(prompt, only)
+            return
+        }
+        if (!window.visible || !access.any || access != vm.galleryAccess()) return
+        vm.clearGalleryAiFilter()
+        chat = false
+        search = prompt
+        input = ""
+        recordSearch = true
     }
     fun back() {
         when {
             preview != null -> preview = null
             cordOpen -> cordOpen = false
             chat -> chat = false
+            query.isNotEmpty() -> clearSearch()
             else -> onBack()
         }
     }
@@ -221,7 +280,7 @@ fun GalleryScreen(vm: SunaroViewModel, onBack: () -> Unit) {
             } else {
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     if (chat) ChatStream(lines, vm::feedback, {}, modifier = Modifier.fillMaxSize())
-                    else GalleryLibrary(vm, access, request, ::reload, busy) { preview = it }
+                    else GalleryLibrary(vm, access, request, ::reload, busy, query, matches, ::clearSearch) { preview = it }
                 }
                 GalleryNoticeCard(vm) { showVisionSheet = true }
                 draft?.let { story ->
@@ -248,11 +307,8 @@ fun GalleryScreen(vm: SunaroViewModel, onBack: () -> Unit) {
     }
 
     if (access.any && window.visible) preview?.let { item ->
-        val index by vm.galleryVisionIndex.collectAsStateWithLifecycle()
-        val ids by vm.gallerySelectedIds.collectAsStateWithLifecycle()
-        val media by vm.galleryItems.collectAsStateWithLifecycle()
-        if (item in media) GalleryMediaViewer(
-            item, index.current(item), item.id in ids, enabled = !busy,
+        if (item in accessible) GalleryMediaViewer(
+            item, index.current(item), item.id in selection, enabled = !busy,
             onToggleSelect = { vm.toggleGallerySelect(item.id) },
             onAskAbout = {
                 preview = null
@@ -261,8 +317,7 @@ fun GalleryScreen(vm: SunaroViewModel, onBack: () -> Unit) {
         )
     }
     if (access.any && window.visible) review?.let { plan ->
-        val current by vm.galleryItems.collectAsStateWithLifecycle()
-        if (!reviewIsVisible(plan.sessionId, activeId, plan.items, current, access)) {
+        if (!reviewIsVisible(plan.sessionId, activeId, plan.items, media, access)) {
             LaunchedEffect(plan) { vm.dismissGalleryReview(plan) }
             return@let
         }

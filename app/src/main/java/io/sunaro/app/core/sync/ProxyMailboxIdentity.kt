@@ -1,8 +1,10 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.sync
 
+import io.sunaro.app.core.privacy.OutboundPrivacyGateway
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import java.util.Collections
 import java.util.Locale
 import java.util.UUID
 
@@ -68,7 +70,8 @@ class AgentProxyAddress private constructor(
             if (at <= MARKER.length || at != value.lastIndexOf('@')) return null
             val alias = value.substring(MARKER.length, at)
             val domain = value.substring(at + 1)
-            if (!ALIAS_PATTERN.matches(alias) || ".." in alias || !isValidDomain(domain)) return null
+            if (!ALIAS_PATTERN.matches(alias) || ".." in alias || domain != canonicalDomain(domain) ||
+                !isValidDomain(domain)) return null
             return AgentProxyAddress(value, alias, domain)
         }
 
@@ -80,7 +83,7 @@ class AgentProxyAddress private constructor(
             val cleanAlias = alias.trim().lowercase(Locale.ROOT)
             val cleanDomain = domain.trim().lowercase(Locale.ROOT)
             require(ALIAS_PATTERN.matches(cleanAlias) && ".." !in cleanAlias) { "Invalid proxy alias" }
-            require(isValidDomain(cleanDomain)) { "Invalid proxy domain" }
+            require(cleanDomain == canonicalDomain(cleanDomain) && isValidDomain(cleanDomain)) { "Invalid proxy domain" }
             val canonical = "$MARKER$cleanAlias@$cleanDomain"
             require(canonical.length <= MAX_EMAIL_LENGTH) { "Proxy address is too long" }
             return AgentProxyAddress(canonical, cleanAlias, cleanDomain)
@@ -245,7 +248,9 @@ sealed interface ApprovalResult {
     data class Rejected(val code: ApprovalDenial, val message: String) : ApprovalResult
 }
 
-enum class ApprovalDenial { UNKNOWN_PREVIEW, NOT_AWAITING_APPROVAL, DIGEST_MISMATCH, CONSENT_REQUIRED, CONSENT_MISMATCH }
+enum class ApprovalDenial {
+    UNKNOWN_PREVIEW, NOT_AWAITING_APPROVAL, DIGEST_MISMATCH, CONSENT_REQUIRED, CONSENT_MISMATCH, IDENTITY_CONFLICT
+}
 
 enum class PreviewState { PREVIEW, APPROVED, SENDING, SENT, FAILED, UNCERTAIN, CANCELLED }
 
@@ -345,7 +350,8 @@ data class SendPermit(
 data class TransportResult(
     val status: DispatchStatus,
     val providerMessageId: String = "",
-    val detail: String = ""
+    val detail: String = "",
+    val evidence: DispatchEvidence? = null
 )
 
 fun interface OutboundMailTransport {
@@ -384,6 +390,8 @@ class ProxyMailboxIdentity(
     accounts: Collection<PersonalAccount>,
     routingRules: List<RoutingRule> = emptyList(),
     private val defaultOutbound: PersonalAccount? = accounts.singleOrNull(),
+    // The mail directory may include addresses that cannot be constructed as PersonalAccount.
+    private val personalEmails: () -> Collection<String> = { emptyList() },
     private val clock: () -> Long = { System.currentTimeMillis() }
 ) {
     private val registeredProxies: Set<AgentProxyAddress> = proxies.toSet()
@@ -392,6 +400,14 @@ class ProxyMailboxIdentity(
         routingRules.sortedWith(compareByDescending<RoutingRule> { it.priority }.thenBy { it.id })
     private val lock = Any()
     private val previews = LinkedHashMap<String, SendPreview>()
+
+    constructor(
+        proxies: Collection<AgentProxyAddress>,
+        accounts: Collection<PersonalAccount>,
+        routingRules: List<RoutingRule>,
+        defaultOutbound: PersonalAccount?,
+        clock: () -> Long
+    ) : this(proxies, accounts, routingRules, defaultOutbound, { emptyList() }, clock)
 
     init {
         require(registeredProxies.isNotEmpty() || registeredAccounts.isNotEmpty()) {
@@ -402,10 +418,26 @@ class ProxyMailboxIdentity(
         }
     }
 
+    private fun identityConflict(origin: MailIdentity?, sender: MailIdentity): String? {
+        val proxies = listOfNotNull(origin, sender).filterIsInstance<MailIdentity.Proxy>().distinct()
+        if (proxies.isEmpty()) return null
+        val addresses = try {
+            registeredAccounts.map { it.address } + personalEmails()
+        } catch (cancelled: java.util.concurrent.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return "无法核对私人邮箱，请稍后重试。"
+        }
+        return proxies.firstNotNullOfOrNull { ProxyMailGuard.checkIdentityConflict(it.address, addresses) }
+    }
+
     fun route(request: RouteRequest): RouteResult {
         val inbound = request.inbound
         if ((request.purpose == MailPurpose.REPLY || request.purpose == MailPurpose.FORWARD) && inbound == null) {
             return RouteResult.Denied(DenialCode.INBOUND_REQUIRED, "Reply or forward requires the inbound message")
+        }
+        if (request.purpose == MailPurpose.NEW_OUTBOUND && inbound != null) {
+            return RouteResult.Denied(DenialCode.INVALID_MESSAGE, "请使用回复或转发，以便核对原始收信身份。")
         }
         val recipients = request.normalizedTo
         if (recipients == null) {
@@ -435,7 +467,10 @@ class ProxyMailboxIdentity(
         if (matched?.denyReason != null) {
             return RouteResult.Denied(DenialCode.RULE_DENIED, matched.denyReason)
         }
-        val candidate: MailIdentity = matched?.preferredIdentity ?: origin
+        val candidate: MailIdentity = matched?.preferredIdentity ?: request.requestedIdentity ?: origin
+        if (request.purpose != MailPurpose.NEW_OUTBOUND && request.requestedIdentity != null &&
+            candidate != request.requestedIdentity
+        ) return RouteResult.Denied(DenialCode.RULE_DENIED, "指定的发信身份与路由规则冲突，请重新核对。")
         if (!isRegistered(candidate)) {
             return RouteResult.Denied(DenialCode.UNKNOWN_IDENTITY, "The routed identity is not registered here")
         }
@@ -446,6 +481,7 @@ class ProxyMailboxIdentity(
             )
         }
 
+        identityConflict(origin, candidate)?.let { return RouteResult.Denied(DenialCode.RULE_DENIED, it) }
         val switched = candidate != origin
         val reason = when {
             matched?.preferredIdentity != null && switched ->
@@ -453,6 +489,7 @@ class ProxyMailboxIdentity(
                     "${describeIdentity(origin)}; explicit confirmation is required"
             matched?.preferredIdentity != null ->
                 "Routing rule ${matched.id} kept ${describeIdentity(candidate)}"
+            switched -> "The requested sender differs from the receiving identity; explicit confirmation is required"
             request.purpose == MailPurpose.NEW_OUTBOUND ->
                 "New outbound mail uses the configured personal sending account"
             inbound?.formRelay == true ->
@@ -486,11 +523,13 @@ class ProxyMailboxIdentity(
         if (body.length > MAX_PREVIEW_BODY_LENGTH) {
             return PreviewResult.Denied(DenialCode.INVALID_MESSAGE, "Message body is too large")
         }
-        val routed = when (val result = route(request)) {
+        // Use one frozen recipient list for routing rules, digest, approval and transport.
+        val recipients = request.normalizedTo?.let { Collections.unmodifiableList(it) }
+            ?: return PreviewResult.Denied(DenialCode.INVALID_MESSAGE, "Recipient address is invalid")
+        val routed = when (val result = route(request.copy(to = recipients))) {
             is RouteResult.Denied -> return PreviewResult.Denied(result.code, result.message)
             is RouteResult.Routed -> result.decision
         }
-        val recipients = requireNotNull(request.normalizedTo)
         val inReplyTo = if (request.purpose == MailPurpose.REPLY) request.inbound?.messageId else null
         return synchronized(lock) {
             val now = clock()
@@ -561,32 +600,13 @@ class ProxyMailboxIdentity(
                     "Approval digest does not match the reviewed preview"
                 )
             }
+            identityConflict(preview.origin, preview.identity)?.let {
+                return@synchronized ApprovalResult.Rejected(ApprovalDenial.IDENTITY_CONFLICT, it)
+            }
             val now = clock()
-            if (preview.consentRequired) {
-                if (consent == null) {
-                    return@synchronized ApprovalResult.Rejected(
-                        ApprovalDenial.CONSENT_REQUIRED,
-                        "Switching sender identity requires explicit consent bound to this preview"
-                    )
-                }
-                val matches = consent.previewId == preview.id &&
-                    consent.previewDigest == preview.digest &&
-                    consent.from == preview.origin &&
-                    consent.to == preview.identity &&
-                    consent.explicitUserApproval &&
-                    consent.confirmedAt >= preview.createdAt &&
-                    consent.confirmedAt <= now
-                if (!matches) {
-                    return@synchronized ApprovalResult.Rejected(
-                        ApprovalDenial.CONSENT_MISMATCH,
-                        "Identity switch consent does not match this preview, digest or identities"
-                    )
-                }
-            } else if (consent != null) {
-                return@synchronized ApprovalResult.Rejected(
-                    ApprovalDenial.CONSENT_MISMATCH,
-                    "This preview does not switch identity; unexpected consent was supplied"
-                )
+            ProxyMailGuard.checkSwitchConsent(preview, consent, now)?.let { return@synchronized it }
+            if (previews[previewId] !== preview) {
+                return@synchronized ApprovalResult.Rejected(ApprovalDenial.NOT_AWAITING_APPROVAL, "预览已变更，请重新核对。")
             }
             val token = UUID.randomUUID().toString()
             val approval = PreviewApproval(
@@ -641,6 +661,7 @@ class ProxyMailboxIdentity(
                     approval.permitToken.toByteArray(Charsets.UTF_8),
                     permit.approvalToken.toByteArray(Charsets.UTF_8)
                 ) &&
+                approval.approvedAt == permit.approvedAt &&
                 approval.digest == permit.digest &&
                 preview.digest == permit.digest &&
                 preview.operationId == permit.operationId &&
@@ -659,7 +680,24 @@ class ProxyMailboxIdentity(
                     message = "Preview is ${preview.state}; refusing to send again"
                 )
             }
-            reserved = preview.copy(state = PreviewState.SENDING, stateChangedAt = clock())
+            val conflict = identityConflict(preview.origin, permit.identity)
+            val switchFailure = ProxyMailGuard.checkSwitchConsent(preview, approval.consent, approval.approvedAt)
+            val check = ProxyMailGuard.verifyBeforeDispatch(
+                preview, permit.identity.address, preview.to, preview.subject, preview.body,
+                switchConsentConfirmed = approval.consent != null && switchFailure == null
+            )
+            if (conflict != null || switchFailure != null || !check.verified) {
+                return DispatchResult.Blocked(
+                    preview.id, preview.state, null, conflict ?: switchFailure?.message ?: check.issues.joinToString("；")
+                )
+            }
+            // A host-supplied directory or clock may have synchronously cancelled the preview.
+            val sendingAt = clock()
+            val current = previews.getValue(preview.id)
+            if (current !== preview) {
+                return DispatchResult.Blocked(preview.id, current.state, current.receipt, "预览已变更，已阻止重复发送。")
+            }
+            reserved = preview.copy(state = PreviewState.SENDING, stateChangedAt = sendingAt)
             previews[preview.id] = checkNotNull(reserved)
         }
         val inFlight = checkNotNull(reserved)
@@ -676,14 +714,21 @@ class ProxyMailboxIdentity(
         var rethrow: Throwable? = null
         val outcome: Pair<DispatchReceipt, PreviewState> = try {
             val result = transport.send(inFlight)
-            val at = clock()
-            val receipt = DispatchReceipt(result.status, result.providerMessageId, result.detail, at)
-            val state = when (result.status) {
-                DispatchStatus.ACCEPTED -> PreviewState.SENT
-                DispatchStatus.REJECTED -> PreviewState.FAILED
-                DispatchStatus.UNCERTAIN -> PreviewState.UNCERTAIN
+            val check = ProxyMailGuard.verifyDispatchReceipt(inFlight, result)
+            if (!check.verified) {
+                // The transport may already have delivered it. Never retry or retain untrusted receipt fields.
+                uncertain(check.issues.joinToString("；"))
+            } else {
+                val receipt = DispatchReceipt(
+                    result.status, result.providerMessageId, OutboundPrivacyGateway.redact(result.detail).text.take(512), clock()
+                )
+                val state = when (result.status) {
+                    DispatchStatus.ACCEPTED -> PreviewState.SENT
+                    DispatchStatus.REJECTED -> PreviewState.FAILED
+                    DispatchStatus.UNCERTAIN -> PreviewState.UNCERTAIN
+                }
+                receipt to state
             }
-            receipt to state
         } catch (e: java.util.concurrent.CancellationException) {
             rethrow = e
             uncertain("transport cancelled")

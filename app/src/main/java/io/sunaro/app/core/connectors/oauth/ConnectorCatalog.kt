@@ -263,6 +263,10 @@ object ConnectorCatalog {
         "access_type" to "offline",
         "include_granted_scopes" to "true",
     )
+    private const val GOOGLE_SETUP =
+        "启用对应的 Google API，并核对客户端类型与允许的回调。PKCE 使用 S256，Android 端不能假定平台接受示例自定义 URI。"
+    private const val GOOGLE_GRANTS =
+        "本次只请求读取权限。Google 可能合并以前授予的权限，可在 Google 账号中检查并撤销旧授权。"
 
     val feishu = OAuthConnector(
         id = FEISHU,
@@ -361,7 +365,7 @@ object ConnectorCatalog {
         id = GOOGLE_GMAIL,
         displayName = "Google Workspace · Gmail",
         provider = "Google Workspace",
-        summary = "只读访问 Gmail 邮件；发送邮件需逐项审批。",
+        summary = "只读列出 Gmail 邮件。发送权限需单独审批，本次连接不申请草稿或发送权限。",
         authorizationEndpoint = GOOGLE_AUTHORIZE,
         tokenEndpoint = GOOGLE_TOKEN,
         revocationEndpoint = GOOGLE_REVOKE,
@@ -375,19 +379,21 @@ object ConnectorCatalog {
             readOnly("read-mail", "读取邮件（只读）", "https://www.googleapis.com/auth/gmail.readonly"),
         ),
         approvalActions = listOf(
-            approval("send-mail", "发送邮件", "https://www.googleapis.com/auth/gmail.send", note = "仅授予发送能力，不申请 gmail.modify 等宽泛权限。"),
+            approval("send-mail", "发送邮件", "https://www.googleapis.com/auth/gmail.send",
+                note = "gmail.send 仅用于发送。创建云端草稿需另行授权 gmail.compose，当前连接不申请该权限。"),
         ),
         consoleUrl = "https://console.cloud.google.com/apis/credentials",
         documentationUrl = "https://developers.google.com/identity/protocols/oauth2/native-app",
         setupNotes = listOf(
-            "Android / 已安装应用属于公共客户端，使用 PKCE，无需在 APK 内置 Client Secret。",
+            GOOGLE_SETUP,
+            GOOGLE_GRANTS,
             "授权链接固定附带 access_type=offline，以便首次授权返回 refresh_token。",
         ),
     )
 
     val googleCalendar = OAuthConnector(
         id = GOOGLE_CALENDAR,
-        displayName = "Google Workspace · 日历",
+        displayName = "Google Calendar · 日历",
         provider = "Google Workspace",
         summary = "只读访问 Google 日历与日程；创建或修改日程需逐项审批。",
         authorizationEndpoint = GOOGLE_AUTHORIZE,
@@ -408,14 +414,15 @@ object ConnectorCatalog {
         consoleUrl = "https://console.cloud.google.com/apis/credentials",
         documentationUrl = "https://developers.google.com/identity/protocols/oauth2/native-app",
         setupNotes = listOf(
-            "Android / 已安装应用属于公共客户端，使用 PKCE，无需在 APK 内置 Client Secret。",
+            GOOGLE_SETUP,
+            GOOGLE_GRANTS,
             "仅写日程使用 calendar.events，不申请删除日历或修改 ACL 的完整 calendar Scope。",
         ),
     )
 
     val googleDrive = OAuthConnector(
         id = GOOGLE_DRIVE,
-        displayName = "Google Workspace · 云端硬盘",
+        displayName = "Google Drive · 云端硬盘",
         provider = "Google Workspace",
         summary = "只读访问 Google Drive 文件；仅对应用创建或用户选定的文件申请写入。",
         authorizationEndpoint = GOOGLE_AUTHORIZE,
@@ -436,14 +443,15 @@ object ConnectorCatalog {
         consoleUrl = "https://console.cloud.google.com/apis/credentials",
         documentationUrl = "https://developers.google.com/identity/protocols/oauth2/native-app",
         setupNotes = listOf(
-            "Android / 已安装应用属于公共客户端，使用 PKCE，无需在 APK 内置 Client Secret。",
+            GOOGLE_SETUP,
+            GOOGLE_GRANTS,
             "写操作使用最小范围的 drive.file，而不是完整 drive 或 drive.readonly 之外的宽泛权限。",
         ),
     )
 
     val wechatOpen = OAuthConnector(
         id = WECHAT_OPEN,
-        displayName = "微信开放平台",
+        displayName = "微信开放平台 · WeChat Open",
         provider = "Tencent WeChat Open Platform",
         summary = "微信开放平台网站应用扫码登录与身份识别；OAuth 凭证不授予内容写入能力。",
         authorizationEndpoint = "https://open.weixin.qq.com/connect/qrconnect",
@@ -474,7 +482,7 @@ object ConnectorCatalog {
         id = WECOM,
         displayName = "企业微信 WeCom",
         provider = "Tencent WeCom",
-        summary = "企业成员网页授权并读取成员身份；消息发送等写操作需应用级凭证并单独审批。",
+        summary = "仅通过服务端代理读取企业成员身份，不读取聊天记录，也不提供消息发送权限。",
         authorizationEndpoint = "https://open.weixin.qq.com/connect/oauth2/authorize",
         tokenEndpoint = "https://qyapi.weixin.qq.com/cgi-bin/auth/getuserinfo",
         revocationEndpoint = null,
@@ -618,10 +626,10 @@ object ConnectorCatalog {
 
     private fun onboarding(connector: OAuthConnector, state: ConnectorSetupState): ConnectorOnboarding {
         val scopes = connector.readOnlyScopes.joinToString(connector.scopeSeparator)
-        val scopeStep = if (connector.scopeParameterName == null) {
-            "在开发者后台能力页只勾选只读能力：$scopes；写能力默认关闭，逐项批准后再开启。"
-        } else {
-            "授权时仅申请只读 Scope：$scopes；写操作默认不申请，需逐项批准后追加。"
+        val scopeStep = when {
+            connector.approvalActions.isEmpty() -> "仅申请只读范围 $scopes，本连接器不提供写入操作。"
+            connector.scopeParameterName == null -> "在开发者后台能力页只勾选只读能力 $scopes，写能力默认关闭。"
+            else -> "默认只请求读取范围 $scopes，写入权限需逐项批准。"
         }
         val statusStep = when (state) {
             ConnectorSetupState.NEEDS_CONFIGURATION ->
@@ -633,7 +641,8 @@ object ConnectorCatalog {
         }
         val steps = buildList {
             add("打开 ${connector.consoleUrl}，创建或选择用于 Sunaro 的 OAuth 应用。")
-            add("在开发者后台登记回调地址：${CALLBACK_URI_EXAMPLE}（必须与 App 实际接收回调的 URI 完全一致）。")
+            add(if (connector.requiresBroker) "在开发者后台登记受控代理适配的回调地址。"
+                else "登记平台允许且本应用可接收的回调地址。示例 $CALLBACK_URI_EXAMPLE 仅供核对。")
             add(scopeStep)
             add("只把 Client ID 填入本机配置；不要把 Client Secret、App Secret 或令牌写入源码、APK 或日志。")
             add(statusStep)
@@ -659,6 +668,9 @@ object ConnectorCatalog {
         if (candidate.length !in 6..512) return false
         if (candidate.any { it.code !in 0x21..0x7E }) return false
         val lower = candidate.lowercase()
+        if (lower.startsWith("gocspx-") || lower.startsWith("ya29.") || lower.startsWith("xox") ||
+            lower.startsWith("sk-") || lower.startsWith("ghp_") || lower.startsWith("github_pat_") ||
+            "client_secret" in lower || "access_token" in lower || "refresh_token" in lower) return false
         if (lower in placeholderClientIds) return false
         if (lower.startsWith("your_") || lower.startsWith("your-") || lower.startsWith("replace")) return false
         if ("placeholder" in lower || "changeme" in lower) return false

@@ -76,6 +76,21 @@ internal fun rememberGalleryThumbnails(): ImageLoader {
 }
 
 @Composable
+internal fun galleryThumbnailRequest(item: MediaItem): ImageRequest {
+    val context = LocalContext.current
+    val edgePx = with(LocalDensity.current) { 112.dp.roundToPx().coerceAtMost(224) }
+    return remember(context, item, edgePx) {
+        ImageRequest.Builder(context)
+            .data(item.contentUri)
+            .memoryCacheKey("${item.contentUri}:${item.dateModifiedSec}:${item.sizeBytes}")
+            .size(edgePx)
+            .allowHardware(false)
+            .precision(Precision.EXACT)
+            .build()
+    }
+}
+
+@Composable
 internal fun GalleryGridTile(
     thumbnails: ImageLoader,
     item: MediaItem,
@@ -85,7 +100,6 @@ internal fun GalleryGridTile(
     onPreview: () -> Unit,
     onToggleSelect: () -> Unit
 ) {
-    val context = LocalContext.current
     val visuals = LocalSunaroVisuals.current
     val tap = rememberActionHaptic()
     val toggle: () -> Unit = {
@@ -99,16 +113,7 @@ internal fun GalleryGridTile(
     val colors = MaterialTheme.colorScheme
     var failed by remember(item) { mutableStateOf(false) }
     // Keep the center outside the 48 dp selection target. Bound the decode even on high-density screens.
-    val edgePx = with(LocalDensity.current) { 112.dp.roundToPx().coerceAtMost(224) }
-    val thumbRequest = remember(context, item, edgePx) {
-        ImageRequest.Builder(context)
-            .data(item.contentUri)
-            .memoryCacheKey("${item.contentUri}:${item.dateModifiedSec}:${item.sizeBytes}")
-            .size(edgePx)
-            .allowHardware(false)
-            .precision(Precision.EXACT)
-            .build()
-    }
+    val thumbRequest = galleryThumbnailRequest(item)
 
     Box(
         modifier = Modifier

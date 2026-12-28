@@ -80,16 +80,20 @@ fun SunaroRoot(
     var folded by rememberSaveable { mutableStateOf(true) }
     var importText by remember { mutableStateOf<String?>(null) }
     var previous by rememberSaveable { mutableStateOf(ShellPhase.HOME) }
+    var previousTools by rememberSaveable { mutableStateOf(false) }
     fun showTool(target: ShellPhase, text: String? = null) {
+        previousTools = phase == ShellPhase.HOME && toolsPage
         previous = when {
             phase == ShellPhase.INFO_CENTER -> phase
             phase == ShellPhase.LETTERS && target == ShellPhase.NOTEBOOK -> ShellPhase.LETTERS
             else -> ShellPhase.HOME
         }
         importText = text
+        toolsPage = false
         phase = target
     }
     fun closeTool() {
+        toolsPage = previous == ShellPhase.HOME && previousTools
         phase = previous
     }
     LaunchedEffect(phase) {
@@ -138,6 +142,8 @@ fun SunaroRoot(
         openAgenda = launchTarget == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_AGENDA
         if (destination != null) {
             previous = ShellPhase.HOME
+            previousTools = false
+            toolsPage = false
             if (config.onboardingCompleted) {
                 pendingDesk = null
                 phase = destination
@@ -245,7 +251,7 @@ fun SunaroRoot(
                     onOpenSettings = { openWorld = false; phase = ShellPhase.SETTINGS },
                     onOpenWorld = { openWorld = true; phase = ShellPhase.SETTINGS },
                     onOpenNotebook = { showTool(ShellPhase.NOTEBOOK) },
-                    onOpenGallery = { phase = ShellPhase.GALLERY },
+                    onOpenGallery = { showTool(ShellPhase.GALLERY) },
                     onOpenInfoCenter = { phase = ShellPhase.INFO_CENTER },
                     onBrief = { showTool(ShellPhase.BRIEF, it) },
                     onMail = { showTool(ShellPhase.MAIL) },
@@ -264,7 +270,7 @@ fun SunaroRoot(
                 )
                 ShellPhase.GALLERY -> GalleryScreen(
                     vm = vm,
-                    onBack = { phase = ShellPhase.HOME }
+                    onBack = ::closeTool
                 )
                 ShellPhase.SETTINGS -> settingsState.SaveableStateProvider("settings") {
                     SettingsScreen(

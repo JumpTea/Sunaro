@@ -48,8 +48,8 @@ internal fun ComposerProjects(
         return
     }
     SunaroSheet(stringResource(R.string.nim_inbox_tools), dismiss) {
-        TextButton(center) { Text(stringResource(R.string.nt_center)) }
-        if (connected && !paused) TextButton(conversation) { Text(stringResource(R.string.nt_call)) }
+        NimToolRow(SunaroIcons.Link, stringResource(R.string.nt_center), onClick = center)
+        if (connected && !paused) NimToolRow(SunaroIcons.Handset, stringResource(R.string.nt_call), onClick = conversation)
         if (!connected && draft.isNotBlank()) Text(stringResource(R.string.nim_local_help),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!paused && !full) {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import io.sunaro.app.ui.components.SimpleMarkdownView
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -79,8 +80,15 @@ internal fun NimBubble(text: String, mine: Boolean, shape: Int, modifier: Modifi
                 .padding(horizontal = 15.dp, vertical = 11.dp)) {
                 if (content != null) {
                     Box(Modifier.semantics(mergeDescendants = true) { stateDescription = speaker }) { content() }
-                } else Text(text, Modifier.semantics { stateDescription = speaker },
-                        style = MaterialTheme.typography.bodyLarge, color = if (mine) c.onPrimary else c.onSurface)
+                } else if (mine) {
+                    Text(text, Modifier.semantics { stateDescription = speaker },
+                        style = MaterialTheme.typography.bodyLarge, color = c.onPrimary)
+                } else {
+                    SelectionContainer {
+                        SimpleMarkdownView(markdown = text, textColor = c.onSurface,
+                            modifier = Modifier.semantics { stateDescription = speaker })
+                    }
+                }
             }
             if (actions != null && key != null) {
                 MessageActions(actions, key, menu) { menu = false }

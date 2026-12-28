@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.panels
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,13 +49,28 @@ fun SunaroSheet(
     val scope = rememberCoroutineScope()
     val dismiss by rememberUpdatedState(onDismiss)
     var closing by remember { mutableStateOf(false) }
+    fun close() {
+        if (!canDismiss || closing) return
+        closing = true
+        scope.launch {
+            try {
+                sheetState.hide()
+                if (!sheetState.isVisible && canDismiss) dismiss()
+            } finally {
+                closing = false
+            }
+        }
+    }
     ModalBottomSheet(
-        onDismissRequest = { if (canDismiss) onDismiss() },
+        onDismissRequest = { if (canDismiss && !closing) dismiss() },
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = canDismiss),
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(topStart = SunaroRadius.xl, topEnd = SunaroRadius.xl)
     ) {
+        // Handle dispatcher Back in the sheet window, before the underlying page or dock.
+        BackHandler(onBack = ::close)
         Column(
             Modifier.fillMaxWidth()
                 .then(if (stableHeight) Modifier.fillMaxHeight() else Modifier)
@@ -73,17 +89,7 @@ fun SunaroSheet(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                IconButton(enabled = dismissible && !closing, onClick = {
-                    closing = true
-                    scope.launch {
-                        try {
-                            sheetState.hide()
-                            if (!sheetState.isVisible) dismiss()
-                        } finally {
-                            closing = false
-                        }
-                    }
-                }) {
+                IconButton(enabled = dismissible && !closing, onClick = ::close) {
                     SunaroIcon(SunaroIcons.Close, stringResource(R.string.action_close))
                 }
             }
