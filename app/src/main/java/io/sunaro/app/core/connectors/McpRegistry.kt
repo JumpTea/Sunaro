@@ -59,6 +59,12 @@ class McpRegistry(
 
     fun serverIds(): List<String> = synchronized(lock) { configs.keys.toList() }
 
+    fun auditReceipts(serverId: String? = null, limit: Int = 20): List<McpAuditReceipt> = synchronized(lock) {
+        val list = if (serverId != null) clients[serverId]?.auditLog?.recent(limit).orEmpty()
+        else clients.values.flatMap { it.auditLog.recent(limit) }.sortedByDescending { it.executedAtMs }
+        list.take(limit.coerceAtLeast(0))
+    }
+
     fun listServers(): List<McpServerSummary> = synchronized(lock) {
         configs.values.map { summaryLocked(it) }
     }

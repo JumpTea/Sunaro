@@ -154,7 +154,8 @@ class McpClient(
     private val transport: McpHttpTransport = OkHttpMcpTransport(),
     limits: McpLimits = McpLimits(),
     val approvals: McpApprovalAuthority = McpApprovalAuthority(),
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    val auditLog: McpAuditLog = McpAuditLog()
 ) {
     private val validated: ValidatedEndpoint = McpServerConfigValidator.validate(serverConfig)
     val config: McpServerConfig = serverConfig
@@ -220,6 +221,12 @@ class McpClient(
         if (failure != null) {
             throw McpException.ApprovalInvalid(failure, serverId, toolName, tool.risk)
         }
+        val argIssues = McpArgumentValidator.validate(tool, arguments)
+        if (argIssues.isNotEmpty()) {
+            val detail = argIssues.joinToString("；") { "${it.field}: ${it.reason}" }
+            auditLog.record(serverId, toolName, tool.risk, approval.tokenId, clock(), succeeded = false, summary = detail)
+            throw McpException.InvalidResponse(serverId, "参数校验未通过：$detail")
+        }
         val params = buildJsonObject {
             put("name", toolName)
             put("arguments", arguments)
@@ -229,16 +236,41 @@ class McpClient(
             ensureInitializedLocked()
             session ?: throw McpException.InvalidResponse(serverId, "session not established")
         }
-        val outcome = sendRpc(
-            method = McpProtocol.METHOD_TOOLS_CALL,
-            params = params,
-            id = id,
-            sessionIdOverride = established.sessionId,
-            protocolOverride = established.protocolVersion
-        )
-        val result = outcome.result as? JsonObject
-            ?: throw McpException.InvalidResponse(serverId, "tools/call result must be an object")
-        return parseToolResult(result)
+        return try {
+            val outcome = sendRpc(
+                method = McpProtocol.METHOD_TOOLS_CALL,
+                params = params,
+                id = id,
+                sessionIdOverride = established.sessionId,
+                protocolOverride = established.protocolVersion
+            )
+            val result = outcome.result as? JsonObject
+                ?: throw McpException.InvalidResponse(serverId, "tools/call result must be an object")
+            val parsed = parseToolResult(result)
+            auditLog.record(
+                serverId = serverId,
+                toolName = toolName,
+                risk = tool.risk,
+                approvalId = approval.tokenId,
+                executedAtMs = clock(),
+                succeeded = !parsed.isError,
+                summary = if (parsed.isError) "工具返回错误" else "调用完成"
+            )
+            parsed
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            auditLog.record(
+                serverId = serverId,
+                toolName = toolName,
+                risk = tool.risk,
+                approvalId = approval.tokenId,
+                executedAtMs = clock(),
+                succeeded = false,
+                summary = e.message ?: "调用失败"
+            )
+            throw e
+        }
     }
 
     suspend fun healthCheck(): McpHealth {

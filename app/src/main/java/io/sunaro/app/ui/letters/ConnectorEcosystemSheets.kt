@@ -170,6 +170,8 @@ internal fun McpManagerSheet(hub: NimConnectorHub, servers: List<McpServerTile>,
     var error by remember { mutableStateOf<String?>(null) }
     var added by remember { mutableStateOf(false) }
     SunaroSheet("自定义 MCP 服务", dismiss) {
+        val auditCount = remember(servers) { hub.mcp.auditReceipts(limit = 64).size }
+        ConnectorText("最近工具调用审计回执：$auditCount 条（所有参数均经隐私与 Schema 校验）")
         servers.forEach { server ->
             key(server.id) { McpService(hub, server) }
         }
