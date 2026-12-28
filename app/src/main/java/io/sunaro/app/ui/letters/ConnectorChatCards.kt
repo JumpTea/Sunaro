@@ -1,0 +1,450 @@
+// Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+package io.sunaro.app.ui.letters
+
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import io.sunaro.app.core.hub.AndroidContextPort
+import io.sunaro.app.core.mail.AccountHeader
+import io.sunaro.app.core.mail.CalendarWindow
+import io.sunaro.app.core.mail.MailAccounts
+import io.sunaro.app.core.mail.MailBody
+import io.sunaro.app.core.mail.MeetingChangeKind
+import io.sunaro.app.core.mail.MeetingMatch
+import io.sunaro.app.core.mail.NimPlan
+import io.sunaro.app.core.mail.replyOrigin
+import java.time.ZoneId
+
+internal val LocalMailConversation = staticCompositionLocalOf<ConnectorChat?> { null }
+
+@Composable
+internal fun rememberConnectorChat(accounts: MailAccounts): ConnectorChat {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    val chat = remember(accounts, context) {
+        val port = AndroidContextPort(context)
+        val styles = context.getSharedPreferences("nim_reply_style", android.content.Context.MODE_PRIVATE)
+        ConnectorChat(accounts, scope, { port.calendarPermission }, port::busyDuring).apply {
+            readSlots = port::calendarSlots
+            useStyle(styles.getBoolean("brief", false)) { value -> styles.edit { putBoolean("brief", value) } }
+        }
+    }
+    return chat
+}
+
+internal class InlineTurn(val key: String, val at: Long, val content: @Composable () -> Unit)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.letters.LetterBox,
+    calendar: CalendarHandoff, shape: Int, agenda: () -> Unit, pickPhoto: () -> Unit,
+    manage: () -> Unit, openNote: (CaptureReceipt.Note) -> Unit): List<InlineTurn> {
+    var calendarRequest by remember { mutableStateOf<CalendarWindow?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (calendarRequest != null && calendarRequest === chat.pending) chat.permission(granted)
+        calendarRequest = null
+    }
+    val request = chat.pending
+    LaunchedEffect(request, chat.busy) {
+        if (request != null && !chat.busy && calendarRequest == null) {
+            calendarRequest = request
+            try { permission.launch(Manifest.permission.READ_CALENDAR) }
+            catch (_: RuntimeException) { calendarRequest = null; chat.permission(false) }
+        }
+    }
+    if (!chat.active) {
+        val receipt = chat.handoffReceipt ?: return emptyList()
+        val items = mutableListOf(InlineTurn("handoff", receipt.at) { HandoffReceipt(receipt, shape) })
+        if (chat.manage) items += InlineTurn("manage", saturatedPlusOne(receipt.at)) {
+            TextButton(manage) { Text(manageLabel(chat)) }
+        }
+        return items
+    }
+    val row = chat.selected
+    val draft = chat.reply
+    val origin = row?.replyOrigin(chat.body)?.takeIf { chat.captureAllowed() }
+    val items = mutableListOf<InlineTurn>()
+    fun item(key: String, at: Long = chat.at, content: @Composable () -> Unit) {
+        items.add(InlineTurn(key, at, content))
+    }
+    chat.handoffReceipt?.let { receipt ->
+        item("handoff", receipt.at) { HandoffReceipt(receipt, shape) }
+    }
+    chat.history.forEach { turn ->
+        item("history-" + turn.at, turn.at) {
+            NimBubble(turn.ask, true, shape)
+            val brief = turn.brief
+            if (brief != null) BriefHistoryCard(brief, shape)
+            else if (turn.answer.isNotEmpty()) NimBubble(turn.answer, false, shape)
+        }
+    }
+    if (chat.question != "有新邮件" || chat.summary.isEmpty()) item("question") {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AnimatedContent(if (chat.manage && draft == null) clipText(chat.question, 64) else chat.question, transitionSpec = {
+                (slideInHorizontally(spring(.72f, 400f)) { it / 4 } + fadeIn()) togetherWith
+                    (slideOutVertically(spring(stiffness = 600f)) { -it / 2 } + fadeOut())
+            }, label = "question") { NimBubble(it, it != "有新邮件", shape) }
+            if (draft == null || chat.busy || chat.incomplete) NimStatus(chat, shape)
+            chat.meeting?.let { MeetingLink(chat, it, service, calendar) }
+            chat.meetingChange?.let { change ->
+                MeetingChangeCard(chat, change, service, shape)
+            }
+            val receipt = chat.captureReceipt
+            if (chat.tool == NimPlan.Agenda || receipt == CaptureReceipt.Checklist)
+                OutlinedButton(agenda) { Text("处理待办") }
+            if (receipt is CaptureReceipt.Note)
+                OutlinedButton({ openNote(receipt) }, enabled = !chat.busy) { Text("查看笔记") }
+            chat.pendingSlot?.let { plan ->
+                SlotPlanCard(chat, plan, shape)
+            }
+            if (chat.tool == NimPlan.Photo) Button(pickPhoto) { Text("从系统相册选择") }
+            chat.photo?.let { uri ->
+                var failed by remember(uri) { mutableStateOf(false) }
+                val context = LocalContext.current
+                val image = remember(uri) { ImageRequest.Builder(context).data(uri)
+                    .diskCachePolicy(CachePolicy.DISABLED).memoryCachePolicy(CachePolicy.DISABLED).build() }
+                if (failed) Text("无法读取所选照片，请重新选择。")
+                else AsyncImage(image, "所选照片", Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                    onError = { failed = true })
+            }
+        }
+    }
+    chat.choices.forEachIndexed { index, account ->
+        item("account-" + account.id) { TextButton({ chat.select(listOf(account)) }) { Text("第" + (index + 1) + "个 · " + account.address) } }
+    }
+    if (!chat.writing && chat.choices.size in 2..3) item("combine") {
+        TextButton({ chat.select(chat.choices) }) { Text("合并查看") }
+    }
+    chat.pending?.let { window ->
+        item("grant") {
+            Text("正在请求读取" + window.label + "的日历忙闲")
+        }
+    }
+    if (chat.time.isNotEmpty() && draft == null && chat.tool != NimPlan.Brief) item("time") { NimBubble("日历 · " + chat.time, false, shape) }
+    if (chat.manage) item("manage") {
+        TextButton(manage) { Text(manageLabel(chat)) }
+    }
+    if (chat.captureAllowed() && chat.replacing) item("replace") {
+        Text("另写一封将放弃未保存的原稿，收件人和发送确认都将重置。")
+        Row {
+            TextButton({ chat.switchDraft(false) }) { Text("保留原稿") }
+            Button({ chat.switchDraft(true) }) { Text("另写一封") }
+        }
+    }
+    if (draft != null && !chat.incomplete) item("draft") { DraftCard(chat, draft, shape) }
+    if ((chat.tool == NimPlan.Meeting || chat.tool == NimPlan.Capture) && draft == null && row != null && chat.body != null) {
+        item("meeting-original") {
+            var expanded by remember(row) { mutableStateOf(false) }
+            TextButton({ expanded = !expanded }, Modifier.padding(start = 44.dp)) {
+                Text(if (expanded) "收起原信" else "核对原信")
+            }
+            if (expanded) OriginalLetter(row, chat.body, showTitle = true)
+        }
+    } else if (chat.summary.isNotEmpty() && draft == null) {
+        if (chat.tool != NimPlan.Brief) item("summary") { NimBubble(if (chat.question == "有新邮件") "有新邮件 · " + chat.summary else chat.summary, false, shape) }
+        val multiple = chat.rows.any { it.account.id != chat.rows.first().account.id }
+        var expanded by remember(chat.rows) { mutableStateOf(false) }
+        // Never change the numbers used by follow-up requests, even when a row is collapsed.
+        val visible = when {
+            row != null -> listOf(chat.rows.indexOf(row)).filter { it >= 0 }
+            expanded -> chat.rows.indices.toList()
+            else -> chat.rows.indices.take(3)
+        }
+        visible.forEachIndexed { position, index ->
+            val entry = chat.rows[index]
+            item("mail-$index") {
+                MailListItem(entry, index, multiple, !chat.busy, position == 0, position == visible.lastIndex) {
+                    if (entry === row) chat.listMail() else chat.choose(entry)
+                }
+                if (entry === row) {
+                    OriginalLetter(entry, chat.body, showTitle = false)
+                    if (!chat.busy && chat.body == null) {
+                        TextButton({ chat.choose(entry) }) { Text("重新读取") }
+                    }
+                    if (origin != null && !chat.busy) {
+                        ReplySuggestions(chat)
+                    }
+                    FlowRow {
+                        if (origin != null && !chat.busy) {
+                            TextButton({ chat.prepare("") }) { Text("拟一封回复") }
+                        }
+                        if (!chat.busy && chat.body != null && chat.captureAllowed()) {
+                            TextButton({ chat.accept("把这封邮件存为笔记", null) }) { Text("存笔记") }
+                            TextButton({ chat.accept("提取这封邮件的待办", null) }) { Text("提取待办") }
+                        }
+                        TextButton(chat::listMail, enabled = !chat.busy) { Text("收起原信") }
+                    }
+                }
+            }
+        }
+        if (chat.rows.size > 3 && row == null) item("mail-expand") {
+            TextButton({ expanded = !expanded }, Modifier.padding(start = 40.dp)) {
+                Text(if (expanded) "收起列表" else "查看其余 ${chat.rows.size - 3} 封")
+            }
+        }
+    }
+    return items
+}
+
+private fun manageLabel(chat: ConnectorChat): String =
+    if (chat.summary.startsWith("还没有") || chat.message.startsWith("还没有") ||
+        chat.message.contains("未绑定") || chat.handoffReceipt?.status?.contains("未绑定") == true) "连接邮箱"
+    else "邮箱与草稿"
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MeetingChangeCard(
+    chat: ConnectorChat,
+    pending: PendingMeetingChange,
+    service: io.sunaro.app.core.letters.LetterBox,
+    shape: Int
+) {
+    val context = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    fun openCalendar() = chat.openChangedCalendar(pending) { draft ->
+        if (lifecycle.currentState != androidx.lifecycle.Lifecycle.State.RESUMED || !chat.captureAllowed() || service.state.value.paused) false
+        else try {
+            context.startActivity(draft.intent())
+            true
+        } catch (_: RuntimeException) { false }
+    }
+    val fmt = remember(pending.zone) {
+        java.time.format.DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm")
+    }
+    fun formatTime(at: Long) = java.time.Instant.ofEpochMilli(at).atZone(pending.zone).format(fmt)
+    val change = pending.change
+    val isReschedule = change.kind == MeetingChangeKind.RESCHEDULE
+    val text = buildString {
+        append(if (isReschedule) "会议改期 · ${change.title}" else "会议取消 · ${change.title}")
+        pending.selectedTask?.let { task ->
+            val oldAt = task.scheduled.takeIf { it > 0L } ?: task.due
+            if (oldAt > 0L) append("\n原提醒：${formatTime(oldAt)}")
+        }
+        change.oldStart?.let { append("\n原会议：${formatTime(it)}") }
+        change.newStart?.let { append("\n新会议：${formatTime(it)}") }
+        if (isReschedule && pending.newDue != null) {
+            append("\n新提醒：${formatTime(pending.newDue)}（提前 ${pending.leadMinutes ?: 15} 分钟）")
+        }
+        when {
+            pending.status.isNotEmpty() -> append("\n${pending.status}")
+            pending.match is MeetingMatch.None -> append("\n未找到匹配的已有本机提醒。")
+            pending.match is MeetingMatch.Ambiguous && pending.selectedTask == null ->
+                append("\n找到 ${pending.match.candidates.size} 条同名提醒，请先选择要${if (isReschedule) "更新" else "取消"}哪一条：")
+        }
+    }
+    NimBubble(text, false, shape)
+    if (!chat.captureAllowed()) return
+    val match = pending.match
+    if (match is MeetingMatch.Ambiguous && pending.selectedTask == null && !pending.applied) {
+        Column(
+            Modifier.fillMaxWidth().padding(start = 44.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            match.candidates.forEach { candidate ->
+                val whenAt = candidate.scheduled.takeIf { it > 0L } ?: candidate.due
+                val label = if (whenAt > 0L) "${formatTime(whenAt)} · ${candidate.goal}" else candidate.goal
+                OutlinedButton(
+                    onClick = { chat.chooseMeetingCandidate(candidate) },
+                    enabled = !chat.busy
+                ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            TextButton({ chat.dismissMeetingChange() }, enabled = !chat.busy) { Text("忽略变更") }
+        }
+        return
+    }
+    FlowRow(
+        Modifier.fillMaxWidth().padding(start = 44.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        val selected = pending.selectedTask
+        if (selected != null && !pending.applied) {
+            Button(
+                onClick = {
+                    chat.applyMeetingChange(pending) { approved ->
+                        val target = approved.selectedTask ?: return@applyMeetingChange false
+                        if (isReschedule) {
+                            val due = approved.newDue ?: return@applyMeetingChange false
+                            service.tasks.rescheduleMeetingReminder(target, due)
+                        } else {
+                            service.tasks.cancelMeetingReminder(target)
+                        }
+                    }
+                },
+                enabled = !chat.busy
+            ) {
+                Text(if (isReschedule) "确认更新原提醒" else "确认取消原提醒")
+            }
+            if (isReschedule && change.newStart != null) {
+                OutlinedButton(
+                    onClick = ::openCalendar,
+                    enabled = !chat.busy
+                ) { Text("核对新日历草稿") }
+            }
+            TextButton({ chat.dismissMeetingChange() }, enabled = !chat.busy) {
+                Text(if (isReschedule) "保留原提醒" else "忽略变更")
+            }
+        } else if (match is MeetingMatch.None && !pending.applied) {
+            if (isReschedule && change.newStart != null) {
+                OutlinedButton(
+                    onClick = ::openCalendar,
+                    enabled = !chat.busy
+                ) { Text("在日历中核对新时间") }
+            }
+            TextButton({ chat.dismissMeetingChange() }, enabled = !chat.busy) { Text("关闭") }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SlotPlanCard(chat: ConnectorChat, plan: PendingSlotPlan, shape: Int) {
+    val context = LocalContext.current
+    val body = buildString {
+        append("后续空档 · 第 ${plan.itemIndex + 1} 项「${plan.itemTitle}」")
+        plan.query?.let { append("\n目标时段：${it.label} · ${it.durationLabel()}") }
+        val slot = plan.slot
+        if (slot != null && !plan.conflict && plan.query != null) {
+            val endText = io.sunaro.app.core.letters.NimFollowups.time(slot.endAt, plan.zone).substringAfterLast(' ')
+            append("\n建议时间：${io.sunaro.app.core.letters.NimFollowups.time(slot.startAt, plan.zone)}–$endText")
+        }
+        if (plan.status.isNotEmpty()) append("\n${plan.status}")
+    }
+    NimBubble(body, false, shape)
+    FlowRow(
+        Modifier.fillMaxWidth().padding(start = 44.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (plan.conflict) {
+            OutlinedButton({ chat.nextSlotForPlan() }, enabled = !chat.busy) { Text("重新找空档") }
+        } else if (plan.slot != null && !plan.handedOff && plan.calendarStep() != null) {
+            OutlinedButton({
+                chat.openSlotCalendarDraft { draft ->
+                    try {
+                        context.startActivity(draft.intent())
+                        true
+                    } catch (_: RuntimeException) {
+                        false
+                    }
+                }
+            }, enabled = !chat.busy) { Text("核对日历草稿") }
+            TextButton({ chat.nextSlotForPlan() }, enabled = !chat.busy) { Text("换时间") }
+        }
+        if (!plan.handedOff) {
+            TextButton({ chat.cancelSlotPlan() }, enabled = !chat.busy) { Text("取消后续") }
+        }
+    }
+}
+
+@Composable
+private fun BriefHistoryCard(brief: BriefSnapshot, shape: Int) {
+    NimBubble("今日简报\n" + brief.text(), false, shape)
+}
+
+@Composable
+private fun HandoffReceipt(receipt: HandoffEnvelope, shape: Int) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        NimBubble("交接回执\n" + receipt.text(), false, shape)
+        if (receipt.kind == HandoffKind.EXTERNAL) {
+            Text("仅交接，结果请在对应应用中确认", Modifier.padding(start = 44.dp, end = 8.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun MailListItem(entry: AccountHeader, index: Int, multiple: Boolean, enabled: Boolean, first: Boolean, last: Boolean, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val stamp = remember(entry) {
+        entry.sentAt?.let { java.time.Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("M/d HH:mm")) }.orEmpty()
+    }
+    val top = if (first) 18.dp else 9.dp
+    val bottom = if (last) 18.dp else 9.dp
+    val indent = if (androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width >=
+        with(androidx.compose.ui.platform.LocalDensity.current) { 360.dp.roundToPx() }) 44.dp else 4.dp
+    Row(Modifier.fillMaxWidth().padding(start = indent).clip(RoundedCornerShape(top, top, bottom, bottom))
+        .background(colors.surface.copy(alpha = .94f))
+        .clickable(enabled = enabled, onClickLabel = "查看原信", onClick = open)
+        .padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.background(colors.primaryContainer, RoundedCornerShape(10.dp)).size(28.dp),
+            contentAlignment = Alignment.Center) {
+            Text((index + 1).toString(), style = MaterialTheme.typography.titleSmall, color = colors.onPrimaryContainer)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(entry.header.from, Modifier.weight(1f).padding(end = 8.dp), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                Text(stamp, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            Text(entry.header.subject.ifBlank { "无主题" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall)
+            if (multiple) Text(entry.account.address, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+internal fun OriginalLetter(row: AccountHeader, body: MailBody?, showTitle: Boolean = true) {
+    Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+        SelectionContainer {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (showTitle || row.header.subject.length > 16) Text(row.header.subject.ifBlank { "无主题" }, style = MaterialTheme.typography.titleLarge)
+                Text(row.header.from + "\n" + row.header.date + "\n收件箱 · " + row.account.address,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (body != null) {
+                    HorizontalDivider()
+                    Text(body.text?.takeIf { it.isNotBlank() } ?: "没有可显示的正文。", style = MaterialTheme.typography.bodyLarge)
+                    if (body.firstPartOnly) Text("仅显示首段 MIME 正文，未读取其他部分。", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
