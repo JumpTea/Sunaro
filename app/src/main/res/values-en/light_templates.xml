@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="template_invalid">Choose a UTF-8 v1 JSON single-light template up to 2 KB.</string>
+    <string name="template_loading">Reading template…</string>
+    <string name="template_cancel">Cancel import</string>
+    <string name="template_read_error">Cannot read file. Check permissions or select again.</string>
+    <string name="template_download_error">Download failed. Check link and network.</string>
+    <string name="template_privacy">Exports name and action only. Check the name for personal details. Choose a light each time.</string>
+    <string name="template_execution">Preview · %1$s</string>
+    <string name="template_connect">Connect lights</string>
+    <string name="template_no_lights">No available Home Assistant lights. Check connection and refresh.</string>
+    <string name="template_guide">Select a light and check its name and ID. Preview leaves devices unchanged.</string>
+    <string name="template_confirm">Confirm %1$s “%2$s”</string>
+    <string name="template_reselect">Deselect</string>
+    <string name="template_bad_title">Use 1–24 visible characters without hidden formatting or controls.</string>
+</resources>

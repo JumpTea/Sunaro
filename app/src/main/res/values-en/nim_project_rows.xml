@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_project_ongoing">Unfinished · %1$d</string>
+    <string name="nim_project_done">Complete · %1$d</string>
+    <string name="nim_project_state">%1$s · %2$s</string>
+    <string name="nim_project_receipt">Computer receipt</string>
+    <string name="nim_project_lookup">Allow search for “%1$s”?</string>
+    <string name="nim_project_sources">Choose from %1$d sources before continuing.</string>
+    <string name="nim_project_read">Review results and decide on changes.</string>
+    <string name="nim_project_access">Model or access changed. Check inbox settings or decline and pause the project.</string>
+</resources>

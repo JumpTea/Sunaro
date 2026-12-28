@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="local_hello">Hi! What’s on your mind?</string>
+    <string name="local_requires_model">Connect a model first. Original content unchanged.</string>
+    <string name="local_intro">I’m Sunaro’s AI assistant.</string>
+    <string name="local_handoff">DSH-GO can help. Review what you’ll share first.</string>
+    <string name="local_offline">Only local features are available. Try a message digest or connect AI in Settings.</string>
+    <string name="local_controls">Try “Turn on eye comfort” or “Set volume to 50%”.</string>
+    <string name="local_controls_safe">Phone settings unchanged.</string>
+    <string name="local_world">Name your light or choose one in Smart home.</string>
+    <string name="local_focus">Need focus time? Try “Remind me in 25 minutes to rest”.</string>
+    <string name="local_trip">Check your departure time before leaving. Safe travels!</string>
+    <string name="local_interview">Good luck! Think of one example that shows your strengths before going in.</string>
+    <string name="local_bed">Good night. Set a reminder now if you have morning plans.</string>
+    <string name="local_welcome">You’re welcome.</string>
+    <string name="local_kind">If something’s on your mind, write it down and come back later.</string>
+    <string name="local_info">Tap the bell at the top right for message summaries or recent missed calls.</string>
+    <string name="local_capabilities">I can organize messages, make lists, set reminders and control connected lights. Try “Make a checklist: milk, eggs, bread”.</string>
+    <string name="local_gallery">Search by date and compare photos locally. Connect a vision model for descriptions.</string>
+    <string name="local_proposal">I’ll wait for confirmation.</string>
+</resources>

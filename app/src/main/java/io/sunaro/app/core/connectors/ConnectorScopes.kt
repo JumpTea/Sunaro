@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import io.sunaro.app.core.connectors.oauth.ConnectorSetupState
 import io.sunaro.app.core.mail.MailAccount
 import io.sunaro.app.core.mail.MailCheck
@@ -39,31 +41,31 @@ object ConnectorScopes {
     ): ConnectorScopeInfo {
         if (failed || (accounts.isEmpty() && unavailable > 0)) {
             return ConnectorScopeInfo(
-                title = "邮箱",
+                title = uiString(R.string.ui_scope_mail),
                 authState = ConnectorAuthState.NEEDS_REAUTH,
-                statusLabel = "需重新授权",
-                readScope = "能读：暂不可读",
-                writeScope = "能写：暂不可写",
-                reauthHint = "本机凭证暂不可读，请解锁设备后重试或重新授权。"
+                statusLabel = uiString(R.string.ui_scope_reauthorization_required),
+                readScope = uiString(R.string.ui_scope_read_access_unavailable),
+                writeScope = uiString(R.string.ui_scope_write_access_unavailable),
+                reauthHint = uiString(R.string.ui_scope_cannot_read_local_credentials_unlock)
             )
         }
         if (accounts.isEmpty()) {
             return ConnectorScopeInfo(
-                title = "邮箱",
+                title = uiString(R.string.ui_scope_mail),
                 authState = ConnectorAuthState.DISCONNECTED,
-                statusLabel = "未连接",
-                readScope = "能读：未连接邮箱",
-                writeScope = "能写：未开启发信"
+                statusLabel = uiString(R.string.ui_scope_disconnected),
+                readScope = uiString(R.string.ui_scope_no_inbox_connected),
+                writeScope = uiString(R.string.ui_scope_sending_disabled)
             )
         }
         val active = accounts.filterNot { it.paused }
         if (active.isEmpty()) {
             return ConnectorScopeInfo(
-                title = "邮箱",
+                title = uiString(R.string.ui_scope_mail),
                 authState = ConnectorAuthState.PAUSED,
-                statusLabel = "已暂停",
-                readScope = "能读：已暂停读取",
-                writeScope = "能写：已暂停发信"
+                statusLabel = uiString(R.string.ui_scope_paused),
+                readScope = uiString(R.string.ui_scope_reading_paused),
+                writeScope = uiString(R.string.ui_scope_sending_paused)
             )
         }
         val canRead = active.any { it.incoming == MailCheck.OK }
@@ -75,52 +77,52 @@ object ConnectorScopes {
             it.incoming != MailCheck.OK || it.outgoing != MailCheck.OK
         }
         val (authState, statusLabel) = when {
-            rejected -> ConnectorAuthState.NEEDS_REAUTH to "需重新授权"
+            rejected -> ConnectorAuthState.NEEDS_REAUTH to uiString(R.string.ui_scope_reauthorization_required)
             canRead && canWrite && !networkIssue && active.size == accounts.size ->
-                ConnectorAuthState.CONNECTED to "正常"
-            else -> ConnectorAuthState.LIMITED to "部分受限"
+                ConnectorAuthState.CONNECTED to uiString(R.string.ui_scope_ready)
+            else -> ConnectorAuthState.LIMITED to uiString(R.string.ui_scope_limited)
         }
         return ConnectorScopeInfo(
-            title = "邮箱",
+            title = uiString(R.string.ui_scope_mail),
             authState = authState,
             statusLabel = statusLabel,
-            readScope = if (canRead) "能读：已验证收件箱" else "能读：收信未通过",
-            writeScope = if (canWrite) "能写：发信草稿与逐次确认发送" else "能写：发信未授权",
-            reauthHint = if (rejected) "存在授权被拒或不可读账号，请重新授权邮箱。" else null
+            readScope = if (canRead) uiString(R.string.ui_scope_verified_inbox_access) else uiString(R.string.ui_scope_inbox_verification_failed),
+            writeScope = if (canWrite) uiString(R.string.ui_scope_draft_send_with_confirmation) else uiString(R.string.ui_scope_no_permission_send),
+            reauthHint = if (rejected) uiString(R.string.ui_scope_reauthorize_rejected_unreadable_mail_accounts) else null
         )
     }
 
     internal fun mailAccountScopeLabel(account: MailAccount): String {
-        if (account.paused) return "已暂停 · 不可读/不可写"
+        if (account.paused) return uiString(R.string.ui_scope_paused_no_read_write_access)
         val incoming = when (account.incoming) {
-            MailCheck.OK -> "可读收件箱"
-            MailCheck.REJECTED -> "收信需重新授权"
-            else -> "收信受限"
+            MailCheck.OK -> uiString(R.string.ui_scope_inbox_readable)
+            MailCheck.REJECTED -> uiString(R.string.ui_scope_reauthorize_incoming_mail)
+            else -> uiString(R.string.ui_scope_limited_inbox_access)
         }
         val outgoing = when (account.outgoing) {
-            MailCheck.OK -> "可写发信(需确认)"
-            MailCheck.REJECTED -> "发信需重新授权"
-            else -> "发信受限"
+            MailCheck.OK -> uiString(R.string.ui_scope_send_with_confirmation)
+            MailCheck.REJECTED -> uiString(R.string.ui_scope_reauthorize_outgoing_mail)
+            else -> uiString(R.string.ui_scope_sending_limited)
         }
         return "$incoming · $outgoing"
     }
 
     fun calendarScope(hasReadPermission: Boolean): ConnectorScopeInfo = if (hasReadPermission) {
         ConnectorScopeInfo(
-            title = "日历",
+            title = uiString(R.string.ui_scope_calendar),
             authState = ConnectorAuthState.CONNECTED,
-            statusLabel = "只读已授权",
-            readScope = "能读：系统日历忙闲与日程",
-            writeScope = "能写：仅跳转系统日历填草稿，由你保存"
+            statusLabel = uiString(R.string.ui_scope_read_access_granted),
+            readScope = uiString(R.string.ui_scope_read_events_availability),
+            writeScope = uiString(R.string.ui_scope_edit_drafts_calendar_save_manually)
         )
     } else {
         ConnectorScopeInfo(
-            title = "日历",
+            title = uiString(R.string.ui_scope_calendar),
             authState = ConnectorAuthState.NEEDS_REAUTH,
-            statusLabel = "需授日历权限",
-            readScope = "能读：未授系统日历读权限",
-            writeScope = "能写：仅跳转系统日历填草稿",
-            reauthHint = "查空档与防冲突前需先授予系统日历读权限。"
+            statusLabel = uiString(R.string.ui_scope_calendar_access_required),
+            readScope = uiString(R.string.ui_scope_no_permission_read_calendar),
+            writeScope = uiString(R.string.ui_scope_open_drafts_calendar_only),
+            reauthHint = uiString(R.string.ui_scope_allow_calendar_access_find_openings)
         )
     }
 
@@ -134,42 +136,42 @@ object ConnectorScopes {
         val haFail = discovery.failures[WorldProtocol.HOME_ASSISTANT]
         return when {
             haFail in setOf(DiscoveryIssue.TOKEN, DiscoveryIssue.ACCESS) -> ConnectorScopeInfo(
-                title = "智能家居",
+                title = uiString(R.string.ui_scope_smart_home),
                 authState = ConnectorAuthState.NEEDS_REAUTH,
-                statusLabel = "需重新授权",
-                readScope = "能读：凭证失效，无法读取设备",
-                writeScope = "能写：已锁定，重连后逐次确认控制",
+                statusLabel = uiString(R.string.ui_scope_reauthorization_required),
+                readScope = uiString(R.string.ui_scope_credentials_expired_cannot_read_devices),
+                writeScope = uiString(R.string.ui_scope_control_locked_reconnect_confirm_each),
                 reauthHint = discovery.homeAssistantMessage()
             )
             haFail != null -> ConnectorScopeInfo(
-                title = "智能家居",
+                title = uiString(R.string.ui_scope_smart_home),
                 authState = ConnectorAuthState.OFFLINE,
-                statusLabel = "连接异常",
-                readScope = "能读：刷新失败（上次缓存 ${nodes.size} 台）",
-                writeScope = "能写：离线期间不执行控制",
+                statusLabel = uiString(R.string.ui_scope_connection_error),
+                readScope = uiString(R.string.ui_scope_refresh_failed_cached_devices, nodes.size),
+                writeScope = uiString(R.string.ui_scope_device_controls_unavailable_offline),
                 reauthHint = discovery.homeAssistantMessage()
             )
             !homeEnabled && nodes.isEmpty() -> ConnectorScopeInfo(
-                title = "智能家居",
+                title = uiString(R.string.ui_scope_smart_home),
                 authState = ConnectorAuthState.DISCONNECTED,
-                statusLabel = "未连接",
-                readScope = "能读：未连接家居设备",
-                writeScope = "能写：连接后逐次确认控制"
+                statusLabel = uiString(R.string.ui_scope_disconnected),
+                readScope = uiString(R.string.ui_scope_no_devices_connected),
+                writeScope = uiString(R.string.ui_scope_confirm_each_action_after_connecting)
             )
             offline > 0 || dupGroups > 0 -> ConnectorScopeInfo(
-                title = "智能家居",
+                title = uiString(R.string.ui_scope_smart_home),
                 authState = ConnectorAuthState.LIMITED,
-                statusLabel = if (offline > 0) "部分离线" else "有同名设备",
-                readScope = "能读：已发现 ${nodes.size} 台（离线 $offline 台" +
-                    (if (dupGroups > 0) " · 同名 $dupGroups 组" else "") + "）",
-                writeScope = "能写：灯光/开关/场景逐次确认并回读校验"
+                statusLabel = if (offline > 0) uiString(R.string.ui_scope_partially_offline) else uiString(R.string.ui_scope_duplicate_names),
+                readScope = uiString(R.string.ui_scope_devices_found_offline, nodes.size, offline,
+                    if (dupGroups > 0) uiString(R.string.ui_scope_duplicate_name_groups, dupGroups) else ""),
+                writeScope = uiString(R.string.ui_scope_confirm_each_light_switch_scene)
             )
             else -> ConnectorScopeInfo(
-                title = "智能家居",
+                title = uiString(R.string.ui_scope_smart_home),
                 authState = ConnectorAuthState.CONNECTED,
-                statusLabel = "已连接",
-                readScope = "能读：已发现 ${nodes.size} 台设备状态",
-                writeScope = "能写：灯光/开关/场景逐次确认并回读校验"
+                statusLabel = uiString(R.string.ui_scope_connected),
+                readScope = uiString(R.string.ui_scope_read_status_devices, nodes.size),
+                writeScope = uiString(R.string.ui_scope_confirm_each_light_switch_scene)
             )
         }
     }
@@ -182,17 +184,18 @@ object ConnectorScopes {
             else -> ConnectorAuthState.DISCONNECTED
         }
         val statusLabel = when {
-            tile.needsReauth -> "需重新授权"
-            tile.connected -> "已连接"
-            tile.statusLabel in setOf("等待授权", "正在刷新授权") -> tile.statusLabel
-            tile.setupState == ConnectorSetupState.READY -> "可授权"
-            tile.setupState == ConnectorSetupState.NEEDS_BROKER -> "需服务端代理"
-            else -> "待配置"
+            tile.needsReauth -> uiString(R.string.ui_scope_reauthorization_required)
+            tile.connected -> uiString(R.string.ui_scope_connected)
+            tile.statusLabel == "等待授权" -> uiString(R.string.ui_oauth_pending)
+            tile.statusLabel == "正在刷新授权" -> uiString(R.string.ui_oauth_refreshing)
+            tile.setupState == ConnectorSetupState.READY -> uiString(R.string.ui_scope_ready_authorize)
+            tile.setupState == ConnectorSetupState.NEEDS_BROKER -> uiString(R.string.ui_scope_server_proxy_required)
+            else -> uiString(R.string.ui_scope_setup_needed)
         }
-        val readScope = "能读：只读能力 ${tile.readOnlyCount.coerceAtLeast(0)} 项"
-        val writeScope = if (tile.approvalCount > 0) "能写：${tile.approvalCount} 项（均需逐项审批）"
-            else "能写：不含写入权限"
-        val reauthHint = if (tile.needsReauth) "授权已过期或被吊销，请重新授权。" else null
+        val readScope = uiString(R.string.ui_scope_read_only_actions, tile.readOnlyCount.coerceAtLeast(0))
+        val writeScope = if (tile.approvalCount > 0) uiString(R.string.ui_scope_write_actions_requiring_individual_approval, tile.approvalCount)
+            else uiString(R.string.ui_scope_no_write_access)
+        val reauthHint = if (tile.needsReauth) uiString(R.string.ui_scope_authorization_expired_revoked_reauthorize) else null
         return ConnectorScopeInfo(
             title = tile.displayName,
             authState = authState,

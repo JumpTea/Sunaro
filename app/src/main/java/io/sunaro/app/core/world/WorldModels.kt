@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.world
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import kotlinx.serialization.Serializable
 import java.text.Normalizer
 
@@ -53,8 +55,10 @@ data class WorldAction(
 }
 
 @Serializable
-enum class LampOperation(val label: String, val verb: String) {
-    ON("打开灯光", "on"), OFF("关闭灯光", "off")
+enum class LampOperation(private val labelRes: Int, val verb: String) {
+    ON(R.string.ui_device_turn_on_light, "on"), OFF(R.string.ui_device_turn_off_light, "off");
+
+    val label get() = uiString(labelRes)
 }
 
 fun PhysicalNode.isAvailableLamp() = protocol == WorldProtocol.HOME_ASSISTANT && canControlLight()
@@ -93,21 +97,21 @@ fun PhysicalNode.protocolDisplayName(): String = when (protocol) {
     WorldProtocol.HOME_ASSISTANT -> "Home Assistant"
     WorldProtocol.MQTT -> "MQTT"
     WorldProtocol.WEBHOOK -> "Webhook"
-    WorldProtocol.BLE -> "蓝牙"
+    WorldProtocol.BLE -> uiString(R.string.ui_device_bluetooth)
     WorldProtocol.NFC -> "NFC"
 }
 
 fun PhysicalNode.stateDisplayLabel(): String {
     val reported = state["state"].orEmpty().trim()
     val label = when (reported.lowercase()) {
-        "on" -> "已开启"
-        "off" -> "已关闭"
-        "offline", "unavailable" -> "离线不可用"
-        "unknown" -> "状态未知"
+        "on" -> uiString(R.string.ui_device_on)
+        "off" -> uiString(R.string.ui_device_off)
+        "offline", "unavailable" -> uiString(R.string.ui_device_unavailable_offline)
+        "unknown" -> uiString(R.string.ui_device_unknown_state)
         "" -> when (kind) {
-            NodeKind.SCENE -> "场景"
-            NodeKind.SENSOR -> "只读"
-            else -> "状态未知"
+            NodeKind.SCENE -> uiString(R.string.ui_device_scene)
+            NodeKind.SENSOR -> uiString(R.string.ui_health_read_only)
+            else -> uiString(R.string.ui_device_unknown_state)
         }
         else -> reported.take(24).dropLastWhile(Char::isHighSurrogate)
     }

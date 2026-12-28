@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_note_choose">Choose a notebook excerpt</string>
+    <string name="nim_note_search">Search local note titles</string>
+    <string name="nim_note_empty">No matching notes</string>
+    <string name="nim_note_changed">Note changed or unreadable. Select again.</string>
+    <string name="nim_note_scope">Hold to select up to 4,000 characters or use a full short note. Replaces editable name and body below. Confirm the project before sending. Later changes to the note stay separate.</string>
+    <string name="nim_note_whole">Use full text · %1$d characters</string>
+    <string name="nim_note_selection">Use selection · %1$d characters</string>
+    <string name="nim_note_back">Choose another note</string>
+    <string name="nim_note_replace">Compare and replace note</string>
+    <string name="nim_note_equal">Identical text. No replacement needed.</string>
+    <string name="nim_note_delta">Changed section shown. First %1$d and last %2$d lines unchanged.</string>
+    <string name="nim_note_removed">Original</string>
+    <string name="nim_note_added">Replace with</string>
+    <string name="nim_note_none">(empty)</string>
+    <string name="nim_note_review">Replace entire body</string>
+    <string name="nim_note_warning">Replace all text in “%1$s” with this result and references. Title unchanged. Stops if original changes. Undo in Notebook until restart.</string>
+    <string name="nim_note_undo">Replaced. Open note to undo before restarting.</string>
+</resources>

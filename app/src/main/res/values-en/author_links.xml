@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="author_section_title">About and credits</string>
+    <string name="author_name">Softea</string>
+    <string name="author_credit">Original founder · GitHub @JumpTea</string>
+    <string name="author_badge">Open source author</string>
+    <string name="author_about_title">About Sunaro and contributors</string>
+    <string name="author_about_tagline">Android intelligence hub · Nim connects apps to coordinate mail, calendars and notes</string>
+    <string name="author_about_version_fmt">CalVer %1$s</string>
+    <string name="author_about_build_channel_official">Sunaro Test · Pre-Alpha</string>
+    <string name="author_about_build_channel_dev">Sunaro Dev · Pre-Alpha</string>
+    <string name="author_about_founder_title">Original founder</string>
+    <string name="author_about_founder_body">Softea · GitHub @JumpTea</string>
+    <string name="author_about_contributors_title">Contributors and thanks</string>
+    <string name="author_about_contributors_body">Sunaro’s core is licensed under GNU AGPL-3.0 and retains credit for its founder and contributors. GitHub pull requests are welcome. Merged contributions appear in CONTRIBUTORS.md and future release credits.</string>
+    <string name="author_about_thanks_title">Special thanks</string>
+    <string name="author_about_thanks_body">Thanks to Chimney (DSH-GO) and the AndroidX, Kotlin, Jetpack Compose, OkHttp, Coil, Vosk, JNA and Shizuku communities.</string>
+    <string name="author_about_distinction">Official prereleases come only from @JumpTea’s GitHub repository. Third-party builds should use their own name and icon and retain applicable credits and license notices.</string>
+    <string name="author_github">GitHub</string>
+    <string name="author_github_handle">\@JumpTea</string>
+    <string name="author_bilibili">Bilibili</string>
+    <string name="author_bilibili_handle">Profile</string>
+    <string name="author_x">X</string>
+    <string name="author_x_hint">Profile</string>
+    <string name="author_open_error">Cannot open profile. Check browser settings.</string>
+</resources>

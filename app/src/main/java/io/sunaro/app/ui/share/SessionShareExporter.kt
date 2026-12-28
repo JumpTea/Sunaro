@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.share
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -223,7 +225,7 @@ object SessionShareExporter {
             }
             visible.forEachIndexed { index, line ->
                 if (index > 0) append("\n\n")
-                val who = if (line.role == ChatRole.USER) "我" else singleLine(line.authorName)
+                val who = if (line.role == ChatRole.USER) uiString(R.string.ui_session_share_exporter_me) else singleLine(line.authorName)
                 val clean = MoodTagParser.stripAll(line.text).second
                 append(who).append("：").append(clean)
             }
@@ -235,9 +237,9 @@ object SessionShareExporter {
         val visible = lines.filter { it.kind == ChatLineKind.TEXT && it.text.isNotBlank() }
         return buildString {
             append("# ").append(singleLine(meta.title)).append('\n')
-            append("> Sunaro 对话导出 · ").append(dateStr).append("\n\n")
+            append(uiString(R.string.ui_session_share_exporter_sunaro_chat_export)).append(dateStr).append("\n\n")
             visible.forEach { line ->
-                val who = if (line.role == ChatRole.USER) "### 我" else "### ${singleLine(line.authorName)}"
+                val who = if (line.role == ChatRole.USER) uiString(R.string.ui_session_share_exporter_me_2) else "### ${singleLine(line.authorName)}"
                 val clean = MoodTagParser.stripAll(line.text).second
                 append(who).append('\n').append(clean).append("\n\n")
             }

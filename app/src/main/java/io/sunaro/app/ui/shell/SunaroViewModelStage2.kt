@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.shell
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
 import io.sunaro.app.core.brain.ChatLine
 import io.sunaro.app.core.notebook.NoteDocument
 import io.sunaro.app.core.notebook.NoteEditProposal
@@ -33,7 +35,7 @@ fun SunaroViewModel.redoNote() = core.notes.redo()
 fun SunaroViewModel.togglePinNote(id: String) = core.notes.togglePin(id)
 fun SunaroViewModel.deleteNote(id: String) = core.notes.deleteNote(id)
 
-fun SunaroViewModel.sendNotebookPrompt(text: String, label: String = "AI 建议") = core.notebookAgent.ask(text, label)
+fun SunaroViewModel.sendNotebookPrompt(text: String, label: String = uiString(R.string.ui_sunaro_view_model_stage2_ai_suggestion)) = core.notebookAgent.ask(text, label)
 fun SunaroViewModel.runNotebookSkill(skillId: String) = core.notebookAgent.runSkill(skillId)
 fun SunaroViewModel.clearNotebookNotice() = core.notebookAgent.clearNotice()
 fun SunaroViewModel.stopNotebookPrompt() = core.notebookAgent.stop()

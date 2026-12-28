@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -66,7 +67,7 @@ internal fun ToolCenter(vm: SunaroViewModel, draft: String, close: () -> Unit) {
                 NimToolRow(SunaroIcons.Chat, stringResource(R.string.nt_direct)) { mode = 4 }
                 NimToolRow(SunaroIcons.Envelope, stringResource(R.string.nt_mail)) { mode = 3 }
             } else Text(stringResource(R.string.task_pause_hint))
-            NimToolRow(SunaroIcons.History, "例行任务") { mode = 5 }
+            NimToolRow(SunaroIcons.History, uiString(R.string.ui_connected_apps_routines)) { mode = 5 }
             NimToolRow(SunaroIcons.Settings, stringResource(R.string.nt_permissions), permissions) {
                 permissions = !permissions
             }
@@ -138,7 +139,7 @@ private fun MonitorPanel(service: LetterBox, box: Mailbox) {
             if (summary.before.isNotEmpty()) Text(stringResource(R.string.nw_before, summary.before))
             Text(stringResource(R.string.nw_after))
             Text(if (monitor.change == "−") stringResource(R.string.nt_removed) else monitor.change)
-            Text("来源：${monitor.url}", style = MaterialTheme.typography.labelSmall,
+            Text(uiString(R.string.ui_tool_center_source, monitor.url), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton({ scope.launch { failed = !service.tools.monitor(monitor, monitor.acknowledged()) } }) {
                 Text(stringResource(R.string.nt_seen))
@@ -171,7 +172,7 @@ private fun MonitorPanel(service: LetterBox, box: Mailbox) {
     DraftField(url, stringResource(R.string.article_address), 640) { url = it }
     DraftField(keyword, stringResource(R.string.nt_keyword), 80) { keyword = it }
     Text(
-        "22:00–08:00 静默不打扰；支持逗号分隔多个关键词在本机判定变化。",
+        uiString(R.string.ui_tool_center_quiet_from_22_00_08),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )

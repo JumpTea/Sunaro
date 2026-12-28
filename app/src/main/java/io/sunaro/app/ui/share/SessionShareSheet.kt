@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.share
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -159,7 +160,7 @@ fun SessionShareSheet(
         )
         if (exporting) {
             Text(
-                text = "正在生成分享文件…",
+                text = uiString(R.string.ui_session_share_sheet_preparing_share_file),
                 style = MaterialTheme.typography.labelMedium,
                 color = visuals.muted
             )

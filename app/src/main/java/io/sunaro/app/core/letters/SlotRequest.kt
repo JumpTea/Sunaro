@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.letters
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import io.sunaro.app.core.mail.TemporalSemantics
 import java.time.Instant
 import java.time.LocalDate
@@ -34,12 +36,14 @@ internal fun LocalDateTime.uniqueEpochMillis(zone: ZoneId): Long? {
     return runCatching { toInstant(offset).toEpochMilli() }.getOrNull()
 }
 
-internal enum class DayPart(val label: String, val startHour: Int, val endHour: Int) {
-    MORNING("上午", 8, 12),
-    NOON("中午", 12, 14),
-    AFTERNOON("下午", 12, 18),
-    EVENING("晚上", 18, 22),
-    ALL_DAY("全天", 8, 22)
+internal enum class DayPart(private val labelRes: Int, val startHour: Int, val endHour: Int) {
+    MORNING(R.string.ui_slot_morning, 8, 12),
+    NOON(R.string.ui_slot_noon, 12, 14),
+    AFTERNOON(R.string.ui_slot_afternoon, 12, 18),
+    EVENING(R.string.ui_slot_evening, 18, 22),
+    ALL_DAY(R.string.ui_slot_all_day, 8, 22);
+
+    val label get() = uiString(labelRes)
 }
 
 internal sealed interface SlotSwitch {
@@ -55,11 +59,13 @@ internal data class SlotQuery(
     val durationMinutes: Int,
     val zone: ZoneId
 ) {
-    fun durationLabel(): String = when (durationMinutes) {
-        30 -> "半小时"
-        60 -> "一小时"
-        else -> "${durationMinutes} 分钟"
-    }
+    fun durationLabel(): String = slotDuration(durationMinutes)
+}
+
+private fun slotDuration(durationMinutes: Int): String = when (durationMinutes) {
+    30 -> uiString(R.string.ui_slot_30_minutes)
+    60 -> uiString(R.string.ui_slot_1_hour)
+    else -> uiString(R.string.ui_slot_minutes, durationMinutes)
 }
 
 internal data class SlotSpec(
@@ -73,20 +79,19 @@ internal data class SlotSpec(
 ) {
     fun summary(): String {
         val day = when {
-            dayOffset == 0 -> "今天"
-            dayOffset == 1 -> "明天"
-            dayOffset == 2 -> "后天"
-            monthDay != null -> "${monthDay.first}月${monthDay.second}日"
-            weekday != null -> (if (nextWeek) "下周" else "本周") + WEEKDAY_LABELS.getOrNull(weekday - 1).orEmpty()
-            else -> "今天"
+            dayOffset == 0 -> uiString(R.string.ui_slot_today)
+            dayOffset == 1 -> uiString(R.string.ui_slot_tomorrow)
+            dayOffset == 2 -> uiString(R.string.ui_slot_day_after_tomorrow)
+            monthDay != null -> uiString(R.string.ui_slot_month_day, monthDay.first, monthDay.second)
+            weekday != null -> uiString(
+                if (nextWeek) R.string.ui_slot_next_week else R.string.ui_slot_this_week,
+                WEEKDAY_LABELS.getOrNull(weekday - 1)?.let { uiString(it) }.orEmpty()
+            )
+            else -> uiString(R.string.ui_slot_today)
         }
-        val partText = if (part == DayPart.ALL_DAY) "" else part.label
-        val durText = when (durationMinutes) {
-            30 -> "半小时"
-            60 -> "一小时"
-            else -> "${durationMinutes} 分钟"
-        }
-        return "$day$partText · $durText"
+        val dayPart = if (part == DayPart.ALL_DAY) day else uiString(R.string.ui_slot_day_part, day, part.label)
+        val durText = slotDuration(durationMinutes)
+        return "$dayPart · $durText"
     }
 
     fun resolve(now: Long, zone: ZoneId): SlotQuery? {
@@ -114,18 +119,26 @@ internal data class SlotSpec(
         if (end - start < durationMinutes * LetterPolicy.MINUTE) return null
 
         val dayLabel = when (date) {
-            today -> "今天"
-            today.plusDays(1) -> "明天"
-            today.plusDays(2) -> "后天"
-            else -> "${date.monthValue}月${date.dayOfMonth}日"
+            today -> uiString(R.string.ui_slot_today)
+            today.plusDays(1) -> uiString(R.string.ui_slot_tomorrow)
+            today.plusDays(2) -> uiString(R.string.ui_slot_day_after_tomorrow)
+            else -> uiString(R.string.ui_slot_month_day, date.monthValue, date.dayOfMonth)
         }
-        val partLabel = if (part == DayPart.ALL_DAY) " " else "${part.label} "
+        val dayPart = if (part == DayPart.ALL_DAY) dayLabel else uiString(R.string.ui_slot_day_part, dayLabel, part.label)
         val range = "%02d:00–%02d:00".format(part.startHour, part.endHour)
-        return SlotQuery("$dayLabel$partLabel$range", start, end, durationMinutes, zone)
+        return SlotQuery("$dayPart $range", start, end, durationMinutes, zone)
     }
 
     companion object {
-        private val WEEKDAY_LABELS = listOf("一", "二", "三", "四", "五", "六", "日")
+        private val WEEKDAY_LABELS = listOf(
+            R.string.ui_slot_monday,
+            R.string.ui_slot_tuesday,
+            R.string.ui_slot_wednesday,
+            R.string.ui_slot_thursday,
+            R.string.ui_slot_friday,
+            R.string.ui_slot_saturday,
+            R.string.ui_slot_sunday
+        )
     }
 }
 
@@ -167,9 +180,33 @@ internal object SlotParser {
         }
     }
 
+    private val englishSlot = Regex(
+        """(?i)(?:please +)?(?:am +i +free|when +am +i +free|find +(?:an? +)?""" +
+            """(?:([1-9][0-9]{0,2})[ -]?(minutes?|mins?|hours?|hrs?) +)?(?:free +)?slot) +""" +
+            """(today|tomorrow)(?: +(morning|afternoon|evening))?[?.!]?"""
+    )
+
+    internal fun english(input: String): SlotSpec? {
+        if (input.length > 120 || input.any(Char::isISOControl)) return null
+        val (count, unit, day, period) = englishSlot.matchEntire(input.trim().lowercase())?.destructured ?: return null
+        val minutes = (count.toIntOrNull() ?: 30) * if (unit.startsWith('h')) 60 else 1
+        if (minutes !in 15..240) return null
+        val part = when (period) {
+            "morning" -> DayPart.MORNING
+            "afternoon" -> DayPart.AFTERNOON
+            "evening" -> DayPart.EVENING
+            else -> DayPart.ALL_DAY
+        }
+        return SlotSpec(dayOffset = if (day == "today") 0 else 1, part = part,
+            durationMinutes = minutes, explicitDateOrDuration = true)
+    }
+
     private fun parseCore(input: String, requireExplicit: Boolean): SlotSpec? {
         val raw = input.trim()
         if (raw.isEmpty() || raw.length > 120) return null
+        english(input)?.let { return it }
+        if (raw.startsWith("find ", true) || raw.startsWith("am i free", true) ||
+            raw.startsWith("when am i", true) || raw.startsWith("please find", true)) return null
         val text = raw.replace(" ", "")
         if (timezoneCue.containsMatchIn(text) || TemporalSemantics.range.containsMatchIn(text)) return null
 

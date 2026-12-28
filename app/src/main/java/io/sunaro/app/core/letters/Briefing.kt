@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.letters
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import io.sunaro.app.core.mail.AccountHeader
 import io.sunaro.app.core.mail.MailBody
 import kotlinx.serialization.Serializable
@@ -19,8 +21,10 @@ internal fun briefingDigest(vararg fields: Any?): String {
 }
 
 @Serializable
-internal enum class BriefKind(val step: RoutineStepKind, val label: String) {
-    MAIL(RoutineStepKind.READ_MAIL_SUMMARY, "邮箱"), CALENDAR(RoutineStepKind.READ_CALENDAR, "日历")
+internal enum class BriefKind(val step: RoutineStepKind, private val labelRes: Int) {
+    MAIL(RoutineStepKind.READ_MAIL_SUMMARY, R.string.ui_scope_mail), CALENDAR(RoutineStepKind.READ_CALENDAR, R.string.ui_scope_calendar);
+
+    val label get() = uiString(labelRes)
 }
 
 @Serializable

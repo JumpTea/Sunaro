@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
+import io.sunaro.app.uiString
 import io.sunaro.app.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
@@ -31,20 +32,20 @@ internal fun FeatureList(
     temporary: Boolean, toggleTemporary: (() -> Unit)?, history: () -> Unit,
     grouped: Boolean = false, plans: (() -> Unit)? = null
 ) {
-        if (grouped) Text("阅读与沟通", style = MaterialTheme.typography.titleSmall,
+        if (grouped) Text(stringResource(R.string.ui_home_tools_reading_messages), style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
         ToolRow(SunaroIcons.Note, stringResource(R.string.brief_title),
             stringResource(R.string.brief_manual), brief)
         ToolRow(SunaroIcons.Chat, stringResource(R.string.brief_mails),
             stringResource(R.string.brief_mail_hint), mail)
-        if (grouped) Text("设备与连接", style = MaterialTheme.typography.titleSmall,
+        if (grouped) Text(stringResource(R.string.ui_home_tools_devices_connections), style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
         ToolRow(SunaroIcons.Home, stringResource(R.string.item_world),
             if (nodes.isEmpty()) stringResource(R.string.house_discover)
             else stringResource(R.string.house_devices, nodes.size)) { onPanel(HomePanel.HOME) }
-        if (grouped) Text("个人空间", style = MaterialTheme.typography.titleSmall,
+        if (grouped) Text(stringResource(R.string.ui_home_tools_personal_space), style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
-        if (plans != null) ToolRow(SunaroIcons.Sparkle, "计划卡包", "翻看计划，引用到主页或 Nim", plans)
+        if (plans != null) ToolRow(SunaroIcons.Sparkle, uiString(R.string.ui_home_tools_plan_cards), uiString(R.string.ui_home_tools_browse_plans_quote_them_home), plans)
         ToolRow(SunaroIcons.Note, stringResource(R.string.home_tools_notes),
             stringResource(R.string.home_tools_notes_info), notebook)
         ToolRow(SunaroIcons.Photo, stringResource(R.string.home_tools_gallery),
@@ -250,7 +251,7 @@ internal fun LightChoices(
     Text(stringResource(R.string.house_pick, action), style = MaterialTheme.typography.bodyMedium)
     if (hasDuplicates) {
         Text(
-            "发现同名灯具，请核对下方协议、设备 ID 与当前状态后再选择。",
+            uiString(R.string.ui_home_tools_several_lights_share_name_check),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error
         )
@@ -283,7 +284,7 @@ internal fun LightChoices(
             contentPadding = PaddingValues(SunaroSpace.md)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
                 Text(stringResource(R.string.house_action, action, node.name.sanitizeForDisplay()), style = MaterialTheme.typography.titleSmall)
-                Text("${node.protocolDisplayName()} · ${node.id.sanitizeForDisplay()} · 当前${node.stateDisplayLabel()}", style = MaterialTheme.typography.bodySmall)
+                Text(uiString(R.string.ui_home_tools_currently, node.protocolDisplayName(), node.id.sanitizeForDisplay(), node.stateDisplayLabel()), style = MaterialTheme.typography.bodySmall)
             }
         }
     }

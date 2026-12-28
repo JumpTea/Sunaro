@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.gallery
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,8 +37,8 @@ fun groupMediaByDay(
 ): List<GalleryDateSection> {
     if (items.isEmpty()) return emptyList()
     val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-    val thisYearFmt = SimpleDateFormat("M月d日", Locale.getDefault())
-    val fullFmt = SimpleDateFormat("yyyy年M月d日", Locale.getDefault())
+    val thisYearFmt = SimpleDateFormat(uiString(R.string.ui_gallery_timeline_components_mmm_d), Locale.getDefault())
+    val fullFmt = SimpleDateFormat(uiString(R.string.ui_gallery_timeline_components_mmm_d_yyyy), Locale.getDefault())
 
     val cal = Calendar.getInstance()
     val currentYear = cal.get(Calendar.YEAR)

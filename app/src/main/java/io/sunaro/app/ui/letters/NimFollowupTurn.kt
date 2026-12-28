@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -40,28 +43,28 @@ internal fun automaticFollowup(service: LetterBox, box: Mailbox, config: LetterA
     val at = remember(hint.task) { now }
     return InlineTurn("followup-" + hint.task.id, at) {
         val title = LetterPolicy.excerpt(hint.title)
-        val detail = if (hint.task.kind == TaskKind.CHECKLIST) "清单上还剩$title。" else "「$title」还没标记完成。"
-        NimBubble(if (notify) detail else "$detail\n通知未开启，提醒仅在 Nim 中显示。", false, config.shape)
+        val detail = if (hint.task.kind == TaskKind.CHECKLIST) uiString(R.string.ui_nim_followup_turn_still_list, title) else uiString(R.string.ui_nim_followup_turn_still_open, title)
+        NimBubble(if (notify) detail else uiString(R.string.ui_nim_followup_turn_nnotifications_off_reminders_appear_only, detail), false, config.shape)
         FlowRow(Modifier.padding(start = 44.dp), horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
             if (hint.task.kind == TaskKind.REMINDER && !hint.task.handled) {
                 TextButton(onClick = {
                     scope.launch {
                         if (service.tasks.act(hint.task, ErrandAction.Done)) hidden = true
                     }
-                }) { Text("已完成") }
+                }) { Text(stringResource(R.string.ui_connector_inline_cards_completed)) }
             }
             TextButton(onClick = {
                 scope.launch {
                     if (service.tasks.act(hint.task, if (hint.task.kind == TaskKind.CHECKLIST)
                             ErrandAction.CheckLater else ErrandAction.Later)) hidden = true
                 }
-            }) { Text("10 分钟后提醒") }
-            TextButton(onClick = open) { Text("查看待办") }
+            }) { Text(stringResource(R.string.ui_nim_followup_turn_remind_10_minutes)) }
+            TextButton(onClick = open) { Text(stringResource(R.string.ui_connected_apps_view_tasks)) }
             TextButton(onClick = {
                 scope.launch {
                     if (service.tasks.dismissFollowup(hint.task)) hidden = true
                 }
-            }) { Text("不再提示") }
+            }) { Text(stringResource(R.string.ui_nim_followup_turn_dismiss)) }
         }
     }
 }
@@ -70,10 +73,11 @@ internal fun automaticFollowup(service: LetterBox, box: Mailbox, config: LetterA
 internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engine: ProactiveFollowupEngine,
     service: LetterBox, box: Mailbox, config: LetterAccess, open: () -> Unit) {
     if (box.paused) {
-        NimBubble("Nim 已暂停，恢复后再跟进。", false, config.shape)
+        NimBubble(uiString(R.string.ui_nim_followup_turn_resume_nim_follow_up), false, config.shape)
         return
     }
-    val calendar = "空档" in turn.ask.filterNot { it.isWhitespace() }
+    // The follow-up command payload is independent of the displayed chip label.
+    val calendar = "空档" in turn.ask.filterNot { it.isWhitespace() } || SlotParser.english(turn.ask) != null
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val state by lifecycle.currentStateAsState()
     val zone = ZoneId.systemDefault()
@@ -87,7 +91,7 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
         val query = spec?.resolve(now, zone)
         if (calendar && (spec == null || query == null)) {
             if (service.state.value.paused || service.state.value.tasks != box.tasks) return@LaunchedEffect
-            note = "未能确定日期或时长，请说明如“明天下午半小时”。"
+            note = uiString(R.string.ui_nim_followup_turn_specify_date_duration_such_as)
             items = NimFollowups.requested(engine, box, now, zone, null, false)
             return@LaunchedEffect
         }
@@ -101,11 +105,11 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
         val plan = NimFollowups.requested(engine, box, now, zone, slots, read, if (useCustom) query else null)
         note = when {
             !calendar -> ""
-            !read -> if (useCustom) "${query.label}没有适合预留${query.durationLabel()}的待办，未读取日历。"
-                else "今天没有适合预留一小时的待办，未读取日历。"
-            slots == null -> "没有可核对的日历忙闲，暂时无法判断空档。"
-            plan.none { it.slot != null } -> if (useCustom) "${query.label}暂时没有合适的${query.durationLabel()}安排建议。"
-                else "今天暂时没有合适的一小时安排建议。"
+            !read -> if (useCustom) uiString(R.string.ui_nim_followup_turn_no_suitable_task_calendar_left, query.label, query.durationLabel())
+                else uiString(R.string.ui_nim_followup_turn_no_suitable_hour_long_task)
+            slots == null -> uiString(R.string.ui_nim_followup_turn_no_calendar_data_check_availability)
+            plan.none { it.slot != null } -> if (useCustom) uiString(R.string.ui_nim_followup_turn_no_suitable_suggestion, query.label, query.durationLabel())
+                else uiString(R.string.ui_nim_followup_turn_no_suitable_hour_long_suggestion)
             else -> ""
         }
         items = plan
@@ -120,25 +124,25 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
     var status by remember(turn, first, refresh) { mutableStateOf("") }
     var retry by remember(turn, first, refresh) { mutableStateOf(false) }
     NimBubble(buildString {
-        if (first == null) append("目前没有未处理的提醒、清单或七天内到期的提醒。")
+        if (first == null) append(uiString(R.string.ui_nim_followup_turn_no_pending_reminders_checklists_reminders))
         for (item in suggestions) {
             if (isNotEmpty()) append("\n")
             val task = item.task
             val label = when {
-                task.kind == TaskKind.CHECKLIST -> "清单还剩"
-                task.awaitsUser -> "待确认"
+                task.kind == TaskKind.CHECKLIST -> uiString(R.string.ui_nim_followup_turn_still_list_2)
+                task.awaitsUser -> uiString(R.string.ui_nim_followup_turn_awaiting_review)
                 else -> NimFollowups.time(task.due, zone)
             }
             append(label + " · " + LetterPolicy.sanitize(item.title, 90))
             item.slot?.takeUnless { retry }?.let {
                 val end = NimFollowups.time(it.endAt, zone).substringAfterLast(' ')
-                append("\n可以先留出 ${NimFollowups.time(it.startAt, zone)}–$end。")
+                append(uiString(R.string.ui_nim_followup_turn_nyou_could_set_aside, NimFollowups.time(it.startAt, zone), end))
             }
-            if (task.checklistCheckAt > 0) append("\n已设好剩余项提醒，${NimFollowups.time(task.checklistCheckAt, zone)} 再看。")
+            if (task.checklistCheckAt > 0) append(uiString(R.string.ui_nim_followup_turn_nreminder_set_remaining_items_at, NimFollowups.time(task.checklistCheckAt, zone)))
         }
         if (note.isNotEmpty()) append("\n$note")
         if (status.isNotEmpty()) append("\n$status")
-        if (first?.task?.awaitsUser == true && !notify) append("\n通知未开启，提醒仅在 Nim 中显示。")
+        if (first?.task?.awaitsUser == true && !notify) append(uiString(R.string.ui_meeting_return_nnotifications_off_reminders_appear_only))
     }, false, config.shape)
     if (first == null) return
     val scope = rememberCoroutineScope()
@@ -155,7 +159,7 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
     FlowRow(Modifier.fillMaxWidth().padding(start = 44.dp),
         horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
         if (retry) {
-            OutlinedButton(onClick = { refresh++ }, enabled = !working) { Text("重新找空档") }
+            OutlinedButton(onClick = { refresh++ }, enabled = !working) { Text(stringResource(R.string.ui_connector_chat_cards_search_again)) }
         } else if (step != null && status.isEmpty()) {
             OutlinedButton(onClick = {
                 if (working) return@OutlinedButton
@@ -169,18 +173,18 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
                                 lifecycle.currentState != Lifecycle.State.RESUMED || ZoneId.systemDefault() != zone -> {
                                 retry = true
                                 if (busy != null && CalendarRead.busy(busy, slot.startAt, slot.endAt))
-                                    "这段时间已有安排，未打开日历。"
-                                else "现在无法核实这个空档，未打开日历。"
+                                    uiString(R.string.ui_connector_calendar_you_have_plans_then_calendar)
+                                else uiString(R.string.ui_connector_calendar_cannot_verify_opening_calendar_stayed)
                             }
                             else -> {
-                                val draft = PhoneAction.Draft(step, "日历", step.text)
+                                val draft = PhoneAction.Draft(step, uiString(R.string.ui_connected_apps_calendar), step.text)
                                 chat.armExternalHandoff(draft)
                                 try {
                                     context.startActivity(draft.intent())
                                     draft.result
                                 } catch (_: RuntimeException) {
                                     chat.disarmHandoff()
-                                    "未能打开日历。"
+                                    uiString(R.string.ui_nim_followup_turn_cannot_open_calendar)
                                 }
                             }
                         }
@@ -188,7 +192,7 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
                         working = false
                     }
                 }
-            }, enabled = !working) { Text("核对日历草稿") }
+            }, enabled = !working) { Text(stringResource(R.string.ui_connector_chat_cards_review_calendar_draft)) }
         } else if (action != null) {
             if (task.awaitsUser && task.kind == TaskKind.REMINDER && !task.handled) {
                 OutlinedButton(onClick = {
@@ -196,24 +200,24 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
                     working = true
                     scope.launch {
                         try {
-                            if (!service.tasks.act(task, ErrandAction.Done)) status = "这项待办已变化，请重新核对。"
+                            if (!service.tasks.act(task, ErrandAction.Done)) status = uiString(R.string.ui_nim_followup_turn_task_changed_review_again)
                         } finally {
                             working = false
                         }
                     }
-                }, enabled = !working) { Text("已完成") }
+                }, enabled = !working) { Text(stringResource(R.string.ui_connector_inline_cards_completed)) }
             }
             OutlinedButton(onClick = {
                 if (working) return@OutlinedButton
                 working = true
                 scope.launch {
                     try {
-                        if (!service.tasks.act(task, action)) status = "这项待办已变化，请重新核对。"
+                        if (!service.tasks.act(task, action)) status = uiString(R.string.ui_nim_followup_turn_task_changed_review_again)
                     } finally {
                         working = false
                     }
                 }
-            }, enabled = !working) { Text(if (suggestions.size > 1) "首项 10 分钟后提醒" else "10 分钟后提醒") }
+            }, enabled = !working) { Text(if (suggestions.size > 1) uiString(R.string.ui_nim_followup_turn_remind_about_first_item_10) else uiString(R.string.ui_nim_followup_turn_remind_10_minutes)) }
         }
         if (task.awaitsUser && !task.followupDismissed) {
             TextButton(onClick = {
@@ -221,13 +225,13 @@ internal fun FollowupAnswer(turn: ConnectorChat.Turn, chat: ConnectorChat, engin
                 working = true
                 scope.launch {
                     try {
-                        if (!service.tasks.dismissFollowup(task)) status = "这项待办已变化，请重新核对。"
+                        if (!service.tasks.dismissFollowup(task)) status = uiString(R.string.ui_nim_followup_turn_task_changed_review_again)
                     } finally {
                         working = false
                     }
                 }
-            }, enabled = !working) { Text("不再提示") }
+            }, enabled = !working) { Text(stringResource(R.string.ui_nim_followup_turn_dismiss)) }
         }
-        TextButton(onClick = open) { Text("查看待办") }
+        TextButton(onClick = open) { Text(stringResource(R.string.ui_connected_apps_view_tasks)) }
     }
 }

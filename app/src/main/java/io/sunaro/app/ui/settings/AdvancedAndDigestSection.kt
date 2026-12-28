@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.settings
 
+import io.sunaro.app.uiString
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -127,7 +128,7 @@ internal fun DigestAndSourcesSection(vm: SunaroViewModel) {
         }
         HairlineDivider()
         Text(
-            text = if (notifEnabled) "通知监听已开启 · 实时捕捉消息摘要" else "尚未开启通知监听权限",
+            text = if (notifEnabled) uiString(R.string.ui_advanced_and_digest_section_notification_access_live_message_summaries) else uiString(R.string.ui_advanced_and_digest_section_notification_access_off),
             style = MaterialTheme.typography.labelSmall,
             color = if (notifEnabled) visuals.telemetry else visuals.muted
         )
@@ -229,7 +230,7 @@ internal fun PartnerAndAdvancedSection(vm: SunaroViewModel) {
                 text = stringResource(R.string.action_save_dshgo_pkg),
                 onClick = {
                     vm.setDshGoPackage(customPkg)
-                    vm.showBanner("已保存 DSH-GO 包名设置")
+                    vm.showBanner(uiString(R.string.ui_advanced_and_digest_section_dsh_go_package_name_saved))
                 }
             )
         }

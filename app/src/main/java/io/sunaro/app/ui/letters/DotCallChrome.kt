@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -139,22 +142,22 @@ internal fun CollapsedCallPill(palette: CallPalette, muted: Boolean, connected: 
         contentAlignment = Alignment.TopCenter
     ) {
         val state = when {
-            muted -> "麦克风已静音"
-            connected -> "通话中"
-            else -> "正在连接"
+            muted -> uiString(R.string.ui_dot_call_chrome_microphone_muted)
+            connected -> uiString(R.string.ui_dot_call_chrome_call)
+            else -> uiString(R.string.ui_dot_call_chrome_connecting)
         }
         Row(
             Modifier.heightIn(min = 48.dp).clip(CircleShape)
                 .background(Brush.horizontalGradient(listOf(palette.start, palette.end)))
                 .border(1.dp, palette.ink.copy(alpha = 0.16f), CircleShape)
-                .clickable(role = Role.Button, onClickLabel = "展开通话", onClick = onExpand)
+                .clickable(role = Role.Button, onClickLabel = uiString(R.string.ui_dot_call_chrome_expand_call), onClick = onExpand)
                 .semantics { stateDescription = state }
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             SunaroIcon(SunaroIcons.Handset, null, tint = palette.ink, size = 18.dp)
-            Text(if (muted) "已静音 · $elapsed" else "返回通话 · $elapsed", color = palette.ink,
+            Text(if (muted) uiString(R.string.ui_dot_call_chrome_muted, elapsed) else uiString(R.string.ui_dot_call_chrome_return_call, elapsed), color = palette.ink,
                 style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -290,7 +293,7 @@ private fun CallTopBar(palette: CallPalette, routeLabel: String, canSwitchRoute:
         ) {
             SunaroIcon(SunaroIcons.ChevronDown, null, size = 20.dp)
             Spacer(Modifier.width(4.dp))
-            Text(if (compactLabel) "收起" else "收起通话", style = MaterialTheme.typography.labelLarge,
+            Text(if (compactLabel) uiString(R.string.ui_capture_sheet_collapse) else uiString(R.string.ui_dot_call_chrome_minimize_call), style = MaterialTheme.typography.labelLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
@@ -303,20 +306,20 @@ private fun CallTopBar(palette: CallPalette, routeLabel: String, canSwitchRoute:
 @Composable
 private fun RouteBadge(palette: CallPalette, routeLabel: String, canSwitch: Boolean, onSwitch: () -> Unit) {
     val interaction = if (canSwitch)
-        Modifier.clickable(role = Role.Button, onClickLabel = "切换音频路由", onClick = onSwitch)
+        Modifier.clickable(role = Role.Button, onClickLabel = uiString(R.string.ui_dot_call_chrome_switch_audio_output), onClick = onSwitch)
     else Modifier
     Row(
         Modifier.heightIn(min = 48.dp).clip(CircleShape).background(palette.control)
             .border(1.dp, palette.controlEdge, CircleShape).then(interaction)
             .semantics(mergeDescendants = true) {
-                contentDescription = "音频路由：$routeLabel"
+                contentDescription = uiString(R.string.ui_dot_call_chrome_audio_output, routeLabel)
             }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         SunaroIcon(SunaroIcons.Waveform, null, size = 16.dp, tint = palette.controlInk)
-        Text("音频路由 · $routeLabel", style = MaterialTheme.typography.labelMedium, color = palette.controlInk,
+        Text(uiString(R.string.ui_dot_call_chrome_audio_route, routeLabel), style = MaterialTheme.typography.labelMedium, color = palette.controlInk,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics {})
     }
 }
@@ -330,7 +333,7 @@ private fun CallIdentity(palette: CallPalette, shape: Int, active: Boolean, conn
         Text("Nim", style = MaterialTheme.typography.headlineMedium, color = palette.ink,
             fontWeight = FontWeight.SemiBold, maxLines = 1)
         if (started) {
-            Text(if (connected) elapsed else "正在连接…", style = MaterialTheme.typography.titleMedium,
+            Text(if (connected) elapsed else uiString(R.string.ui_dot_call_chrome_connecting_2), style = MaterialTheme.typography.titleMedium,
                 color = palette.ink, maxLines = 1)
             if (engineLabel != null) Text(engineLabel, style = MaterialTheme.typography.labelMedium,
                 color = palette.ink.copy(alpha = 0.88f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -383,20 +386,20 @@ private fun CallDetails(palette: CallPalette, started: Boolean, muted: Boolean, 
             textAlign = TextAlign.Center
         )
         if (transcript.isNotBlank()) {
-            CallCaptionCard("你", transcript, palette, compact)
+            CallCaptionCard(uiString(R.string.ui_dot_call_chrome_you), transcript, palette, compact)
             if (started) {
                 TextButton(
                     onClick = onEditText,
                     modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.textButtonColors(contentColor = palette.ink)
-                ) { Text("转文字核对") }
+                ) { Text(stringResource(R.string.ui_dot_call_chrome_review_transcript)) }
             }
         }
         if (reply.isNotBlank()) CallCaptionCard("Nim", reply, palette, compact)
         if (started) {
             when {
                 muted -> Text(
-                    "麦克风已静音", style = MaterialTheme.typography.bodyMedium, color = palette.ink,
+                    uiString(R.string.ui_dot_call_chrome_microphone_muted), style = MaterialTheme.typography.bodyMedium, color = palette.ink,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                 )
@@ -425,10 +428,10 @@ private fun CallDetails(palette: CallPalette, started: Boolean, muted: Boolean, 
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("模型聊天已关闭", style = MaterialTheme.typography.titleMedium,
+                    Text(stringResource(R.string.ui_dot_call_chrome_model_chat_off), style = MaterialTheme.typography.titleMedium,
                         color = palette.controlInk, fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center)
-                    Text("也可在 Nim 设置中恢复", style = MaterialTheme.typography.bodyMedium,
+                    Text(stringResource(R.string.ui_dot_call_chrome_you_can_also_resume_nim), style = MaterialTheme.typography.bodyMedium,
                         color = palette.controlInk.copy(alpha = 0.80f), textAlign = TextAlign.Center)
                     Button(onClick = onRestoreModel, modifier = Modifier.heightIn(min = 50.dp),
                         shape = CircleShape, colors = ButtonDefaults.buttonColors(
@@ -436,19 +439,19 @@ private fun CallDetails(palette: CallPalette, started: Boolean, muted: Boolean, 
                         )) {
                         SunaroIcon(SunaroIcons.Sparkle, null, size = 18.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text("恢复模型聊天", textAlign = TextAlign.Center)
+                        Text(stringResource(R.string.ui_dot_call_chrome_resume_model_chat), textAlign = TextAlign.Center)
                     }
                 }
-                CallSetup.RequestMic -> DotPillButton("重新请求麦克风", palette, onRequestMic)
+                CallSetup.RequestMic -> DotPillButton(uiString(R.string.ui_dot_call_chrome_request_microphone_access_again), palette, onRequestMic)
                 CallSetup.Connecting -> if (statusText == null) Text(
-                    "正在连接…", style = MaterialTheme.typography.bodyMedium, color = palette.ink
+                    uiString(R.string.ui_dot_call_chrome_connecting_2), style = MaterialTheme.typography.bodyMedium, color = palette.ink
                 )
                 null -> Unit
             }
             TextButton(
                 onClick = onClose, modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.textButtonColors(contentColor = palette.ink)
-            ) { Text("返回聊天") }
+            ) { Text(stringResource(R.string.ui_dot_call_chrome_back_chat)) }
         }
     }
 }
@@ -493,20 +496,20 @@ private fun DotCallControls(palette: CallPalette, routeLabel: String, canSwitch:
         verticalAlignment = Alignment.Top
     ) {
         if (canSwitch) DotAction(
-            label = routeLabel, description = "切换音频路由，当前$routeLabel",
-            icon = if (routeLabel == "听筒") SunaroIcons.Handset else SunaroIcons.Waveform,
+            label = routeLabel, description = uiString(R.string.ui_dot_call_chrome_switch_audio_output_currently, routeLabel),
+            icon = if (routeLabel == uiString(R.string.ui_call_audio_and_session_earpiece)) SunaroIcons.Handset else SunaroIcons.Waveform,
             enabled = true, container = palette.control, content = palette.controlInk,
             edge = palette.controlEdge, slot = slot, palette = palette, onClick = onSwitch
         )
         DotAction(
-            label = "挂断", description = "挂断通话", icon = SunaroIcons.Handset, enabled = true,
+            label = uiString(R.string.ui_call_presentation_hang_up), description = uiString(R.string.ui_dot_call_chrome_end_call), icon = SunaroIcons.Handset, enabled = true,
             container = palette.danger, content = palette.onDanger,
             edge = palette.onDanger.copy(alpha = 0.62f), slot = slot, palette = palette,
             hangUp = true, onClick = onHangUp
         )
         DotAction(
-            label = if (muted) "恢复" else "静音",
-            description = if (muted) "恢复麦克风" else "静音麦克风",
+            label = if (muted) uiString(R.string.ui_call_presentation_resume) else uiString(R.string.ui_call_presentation_mute),
+            description = if (muted) uiString(R.string.ui_dot_call_chrome_unmute_microphone) else uiString(R.string.ui_dot_call_chrome_mute_microphone),
             icon = if (muted) SunaroIcons.Play else SunaroIcons.Mic, enabled = canToggle,
             container = if (muted) palette.controlInk else palette.control,
             content = if (muted) palette.control.copy(alpha = 1f) else palette.controlInk,

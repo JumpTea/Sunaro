@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,7 +42,7 @@ internal fun PlanPrompt(vm: SunaroViewModel, offer: PlanOffer, open: () -> Unit)
     val scope = rememberCoroutineScope()
     var deciding by remember(offer) { mutableStateOf(false) }
     if (shelf.cards.any { it.id == offer.id }) {
-        TextButton(onClick = open) { Text("已存入计划卡包  ›") }
+        TextButton(onClick = open) { Text(stringResource(R.string.ui_plan_collection_saved_plan_cards)) }
         return
     }
     if (!shelf.pending(offer)) return
@@ -50,19 +53,19 @@ internal fun PlanPrompt(vm: SunaroViewModel, offer: PlanOffer, open: () -> Unit)
             val ok = withContext(Dispatchers.IO) {
                 deck.resolve(offer, accept) { vm.core.conversation.currentPlan(offer) }
             }
-            if (!ok) vm.showBanner("计划已变化或暂时无法保存，请重新核对。")
+            if (!ok) vm.showBanner(uiString(R.string.ui_plan_collection_plan_changed_could_not_be))
             deciding = false
         }
     }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(20.dp))
         .background(MaterialTheme.colorScheme.surfaceContainerLow)) {
         PlanIllustration(PlanArt.from(offer.title + "\n" + offer.body), Modifier.fillMaxWidth().height(88.dp))
-        Text("要把「${offer.title}」整理成卡片吗？", Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp),
+        Text(uiString(R.string.ui_plan_collection_create_card, offer.title), Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp),
             style = MaterialTheme.typography.titleSmall)
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { choose(false) }, enabled = !deciding) { Text("先不用") }
-            FilledTonalButton(onClick = { choose(true) }, enabled = !deciding) { Text("同意制卡") }
+            TextButton(onClick = { choose(false) }, enabled = !deciding) { Text(stringResource(R.string.ui_plan_collection_not_now)) }
+            FilledTonalButton(onClick = { choose(true) }, enabled = !deciding) { Text(stringResource(R.string.ui_plan_collection_create_card_2)) }
         }
     }
 }
@@ -112,18 +115,18 @@ internal fun PlanCollection(vm: SunaroViewModel, session: String, dismiss: () ->
         val accepted = if (toNim) vm.core.letters.sendPlan(card) else vm.core.conversation.sendPlan(session, card)
         if (accepted) sent(toNim) else {
             submitted = false
-            error = if (toNim) "Nim 忙碌或未连接模型，卡片未发送。" else "主页会话已切换或正在回复，卡片未发送。"
+            error = if (toNim) uiString(R.string.ui_plan_collection_nim_busy_has_no_model) else uiString(R.string.ui_plan_collection_home_chat_changed_still_replying)
         }
     }
     Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().widthIn(max = 720.dp).padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = ::back) { Text(if (card == null && !settings) "关闭" else "返回") }
-                    Text(if (settings) "卡片插画" else "计划卡包", style = MaterialTheme.typography.titleMedium,
+                    TextButton(onClick = ::back) { Text(if (card == null && !settings) uiString(R.string.ui_plan_collection_close) else uiString(R.string.ui_plan_collection_back)) }
+                    Text(if (settings) uiString(R.string.ui_plan_collection_card_artwork) else uiString(R.string.ui_home_tools_plan_cards), style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f))
-                    if (!settings && card == null) TextButton({ settings = true }) { Text("插画设置") }
-                    if (card != null) TextButton({ removing = true }) { Text("删除") }
+                    if (!settings && card == null) TextButton({ settings = true }) { Text(stringResource(R.string.ui_plan_collection_artwork_settings)) }
+                    if (card != null) TextButton({ removing = true }) { Text(stringResource(R.string.ui_plan_collection_delete)) }
                 }
                 if (settings) PainterEditor(deck) { settings = false }
                 else key(selection) {
@@ -131,8 +134,8 @@ internal fun PlanCollection(vm: SunaroViewModel, session: String, dismiss: () ->
                         contentPadding = PaddingValues(vertical = 12.dp)) {
                         if (shelf.cards.isEmpty()) item {
                             PlanIllustration(PlanArt.from("旅行"), Modifier.fillMaxWidth().aspectRatio(2.15f).clip(RoundedCornerShape(24.dp)))
-                            Text("和主页聊聊你的下一份计划", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
-                            Text("聊出具体安排时，点「同意制卡」就会收在这里。", style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.ui_plan_collection_talk_through_next_plan_home), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 18.dp))
+                            Text(stringResource(R.string.ui_plan_collection_once_you_have_plan_tap), style = MaterialTheme.typography.bodyMedium)
                         }
                         items(if (card == null) shelf.cards else listOf(card), key = { it.id }) { entry ->
                             val interactive = if (card == null) Modifier.clickable { selection = entry.id } else Modifier
@@ -154,8 +157,8 @@ internal fun PlanCollection(vm: SunaroViewModel, session: String, dismiss: () ->
                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                     if (card != null) Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton({ quote(false) }, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) { Text("引用到主页") }
-                            Button({ quote(true) }, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) { Text("引用到 Nim") }
+                            FilledTonalButton({ quote(false) }, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) { Text(stringResource(R.string.ui_plan_collection_quote_home)) }
+                            Button({ quote(true) }, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) { Text(stringResource(R.string.ui_plan_collection_quote_nim)) }
                         }
                         OutlinedButton({
                             todoFeedback = ""
@@ -164,7 +167,7 @@ internal fun PlanCollection(vm: SunaroViewModel, session: String, dismiss: () ->
                                 .joinToString("\n")
                                 .take(600)
                             convertingTodos = true
-                        }, Modifier.fillMaxWidth()) { Text("转为待办清单") }
+                        }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.ui_plan_collection_convert_checklist)) }
                     }
                 }
             }
@@ -176,27 +179,27 @@ internal fun PlanCollection(vm: SunaroViewModel, session: String, dismiss: () ->
             val problem = draft.problem()
             AlertDialog(
                 onDismissRequest = { convertingTodos = false },
-                title = { Text("转为待办清单") },
+                title = { Text(stringResource(R.string.ui_plan_collection_convert_checklist)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("每行一件待办，确认后保存到 Nim，原计划卡保持不变。", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.ui_plan_collection_enter_one_task_per_line), style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(
                             todoDraftText,
                             { todoDraftText = it },
                             Modifier.fillMaxWidth(),
                             minLines = 3,
                             maxLines = 8,
-                            label = { Text("待办事项") }
+                            label = { Text(stringResource(R.string.ui_plan_collection_tasks)) }
                         )
                         if (problem != null) {
                             Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
                         if (nimPaused) {
-                            Text("Nim 已暂停，恢复后再保存待办清单。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            Text(stringResource(R.string.ui_plan_collection_resume_nim_save_checklist), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
                     }
                 },
-                dismissButton = { TextButton({ convertingTodos = false }) { Text("取消") } },
+                dismissButton = { TextButton({ convertingTodos = false }) { Text(stringResource(R.string.ui_plan_collection_cancel)) } },
                 confirmButton = {
                     TextButton(
                         enabled = !nimPaused && problem == null,
@@ -207,22 +210,22 @@ internal fun PlanCollection(vm: SunaroViewModel, session: String, dismiss: () ->
                                 val saved = withContext(Dispatchers.IO) {
                                     vm.core.letters.tasks.saveChecklistLines(lines)
                                 }
-                                if (saved) todoFeedback = "已将 ${lines.size} 项内容保存到 Nim 待办。"
-                                else error = "未能保存清单，请检查待办数量或暂停状态。"
+                                if (saved) todoFeedback = uiString(R.string.ui_plan_collection_saved_tasks_nim, lines.size)
+                                else error = uiString(R.string.ui_plan_collection_could_not_save_check_task)
                             }
                         }
-                    ) { Text("保存清单") }
+                    ) { Text(stringResource(R.string.ui_plan_collection_save_checklist)) }
                 }
             )
         }
-        if (removing && card != null) AlertDialog(onDismissRequest = { removing = false }, title = { Text("删除这张计划卡？") },
-            text = { Text("原会话和已经发出的引用会保留。") }, dismissButton = { TextButton({ removing = false }) { Text("取消") } },
+        if (removing && card != null) AlertDialog(onDismissRequest = { removing = false }, title = { Text(stringResource(R.string.ui_plan_collection_delete_plan_card)) },
+            text = { Text(stringResource(R.string.ui_plan_collection_original_chat_any_quotes_you)) }, dismissButton = { TextButton({ removing = false }) { Text(stringResource(R.string.ui_plan_collection_cancel)) } },
             confirmButton = { TextButton({
                 removing = false
                 scope.launch {
-                    if (withContext(Dispatchers.IO) { deck.remove(card) }) selection = null else error = "删除失败，请重试。"
+                    if (withContext(Dispatchers.IO) { deck.remove(card) }) selection = null else error = uiString(R.string.ui_plan_collection_could_not_delete_try_again)
                 }
-            }) { Text("删除卡片") } })
+            }) { Text(stringResource(R.string.ui_plan_collection_delete_card)) } })
     }
 }
 
@@ -245,15 +248,15 @@ private fun PainterEditor(deck: PlanCards, done: () -> Unit) {
         }
     }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text(if (selected.isBlank()) "当前使用本机插画" else "优先使用 $selected", style = MaterialTheme.typography.titleMedium) }
-        item { Text("制卡时只发送场景、光线等画面描述。绘图可能产生服务费。未配置或出图失败时保留本机插画。支持返回 Base64 图片的 OpenAI 兼容接口。") }
+        item { Text(if (selected.isBlank()) uiString(R.string.ui_plan_collection_using_local_artwork) else uiString(R.string.ui_plan_collection_prefer, selected), style = MaterialTheme.typography.titleMedium) }
+        item { Text(stringResource(R.string.ui_plan_collection_only_visual_details_such_as)) }
         item { OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), singleLine = true, enabled = !saving,
-            label = { Text("绘图接口完整地址") }, placeholder = { Text("https://…/v1/images/generations") }) }
-        item { OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), singleLine = true, enabled = !saving, label = { Text("绘图模型名称") }) }
+            label = { Text(stringResource(R.string.ui_plan_collection_full_image_endpoint_url)) }, placeholder = { Text("https://…/v1/images/generations") }) }
+        item { OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), singleLine = true, enabled = !saving, label = { Text(stringResource(R.string.ui_plan_collection_image_model_name)) }) }
         item { OutlinedTextField(secret, { secret = it }, Modifier.fillMaxWidth(), singleLine = true, enabled = !saving,
-            label = { Text("绘图 API 密钥") }, visualTransformation = PasswordVisualTransformation()) }
-        if (error) item { Text("未能保存，请检查 HTTPS 地址、模型名称和密钥。", color = MaterialTheme.colorScheme.error) }
-        item { Button({ apply(false) }, Modifier.fillMaxWidth(), enabled = !saving) { Text("保存并用于新卡") } }
-        if (selected.isNotBlank()) item { TextButton({ apply(true) }, enabled = !saving) { Text("移除配置，改用本机插画") } }
+            label = { Text(stringResource(R.string.ui_plan_collection_image_api_key)) }, visualTransformation = PasswordVisualTransformation()) }
+        if (error) item { Text(stringResource(R.string.ui_plan_collection_could_not_save_check_https), color = MaterialTheme.colorScheme.error) }
+        item { Button({ apply(false) }, Modifier.fillMaxWidth(), enabled = !saving) { Text(stringResource(R.string.ui_plan_collection_save_new_cards)) } }
+        if (selected.isNotBlank()) item { TextButton({ apply(true) }, enabled = !saving) { Text(stringResource(R.string.ui_plan_collection_remove_settings_use_local_artwork)) } }
     }
 }

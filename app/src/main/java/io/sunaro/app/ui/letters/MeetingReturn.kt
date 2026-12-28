@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,23 +36,23 @@ internal fun MeetingReturn(ticket: PendingMeeting, workflow: MeetingWorkflow, sh
     val waiting = shown?.pendingApproval != null
     var message by remember(ticket, shown?.revision) { mutableStateOf("") }
     val status = when {
-        shown?.isTerminal == true -> "本次核对已结束，未添加新提醒。请检查已有提醒，或重新打开原信。"
-        !waiting -> if (shown?.activeStepIds?.contains("remind") == true) "正在添加本机提醒…" else "正在核对日历…"
+        shown?.isTerminal == true -> uiString(R.string.ui_meeting_return_review_ended_no_reminder_added)
+        !waiting -> if (shown?.activeStepIds?.contains("remind") == true) uiString(R.string.ui_meeting_return_adding_local_reminder) else uiString(R.string.ui_meeting_return_checking_calendar)
         else -> when (shown?.step("check")?.output) {
-            CalendarMatch.ONE.name -> "日历里有一条相同标题和时间的安排。"
-            CalendarMatch.MANY.name -> "找到了多条相同安排，请核对后再确认。"
-            CalendarMatch.NONE.name -> "没找到完全匹配的日程，请核对是否按原时间保存。"
-            else -> "无法核实保存结果，请你核对日程。"
+            CalendarMatch.ONE.name -> uiString(R.string.ui_meeting_return_calendar_has_an_event_same)
+            CalendarMatch.MANY.name -> uiString(R.string.ui_meeting_return_multiple_matches_check_them_before)
+            CalendarMatch.NONE.name -> uiString(R.string.ui_meeting_return_no_exact_match_check_whether)
+            else -> uiString(R.string.ui_meeting_return_cannot_verify_result_check_calendar)
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
         NimBubble(buildString {
             appendLine(ticket.title)
-            appendLine("${ticket.time(ticket.start)} 开始 · 提前 ${ticket.lead} 分钟")
+            appendLine(uiString(R.string.ui_meeting_return_starts_minutes_early, ticket.time(ticket.start), ticket.lead))
             append(status)
             if (waiting) {
-                append("\n确认后，${ticket.time(ticket.due)} 提醒你。")
-                if (!notifyUser) append("\n通知未开启，提醒仅在 Nim 中显示。")
+                append(uiString(R.string.ui_meeting_return_nafter_confirmation_reminder_will_appear, ticket.time(ticket.due)))
+                if (!notifyUser) append(uiString(R.string.ui_meeting_return_nnotifications_off_reminders_appear_only))
             }
             if (message.isNotEmpty()) append("\n$message")
         }, false, shape)
@@ -57,17 +60,17 @@ internal fun MeetingReturn(ticket: PendingMeeting, workflow: MeetingWorkflow, sh
             horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
             if (waiting) {
                 Button(onClick = {
-                    if (!workflow.confirm(ticket, shown)) message = "这次确认已失效，请检查已有提醒。"
+                    if (!workflow.confirm(ticket, shown)) message = uiString(R.string.ui_meeting_return_confirmation_expired_check_existing_reminders)
                 }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Text("已按原时间保存，添加提醒")
+                    Text(stringResource(R.string.ui_meeting_return_saved_at_original_time_add))
                 }
             }
             if (waiting || shown?.isTerminal == true) TextButton(onClick = {
                 scope.launch {
-                    if (!board.dropMeeting(ticket)) message = "状态已变化，请重新核对。"
+                    if (!board.dropMeeting(ticket)) message = uiString(R.string.ui_meeting_return_status_changed_review_again)
                 }
             }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (waiting) "不提醒" else "关闭")
+                Text(if (waiting) uiString(R.string.ui_meeting_return_skip_reminder) else uiString(R.string.ui_connector_chat_cards_close))
             }
         }
     }

@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.onboarding
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,17 +37,17 @@ internal fun ModelOption(vm: SunaroViewModel, access: LetterAccess) {
         ) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.initiative_model) + " · 已关闭",
+                Text(stringResource(R.string.initiative_model) + uiString(R.string.ui_model_option_off),
                     style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
                 Text(
-                    if (target == null) "请先连接模型，再回到这里确认开启。"
-                    else "Nim 不会使用模型聊天或主动跟进。恢复前，你可以核对将使用的模型。",
+                    if (target == null) uiString(R.string.ui_model_option_connect_model_return_confirm)
+                    else uiString(R.string.ui_model_option_nim_won_t_chat_through),
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
                 )
                 if (target != null) {
                     var restore by remember(target, access) { mutableStateOf(false) }
                     FilledTonalButton({ restore = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("恢复模型聊天")
+                        Text(stringResource(R.string.ui_model_option_resume_model_chat))
                     }
                     if (restore) ModelGrantDialog(vm, access, target, joint = false) { restore = false }
                 }

@@ -59,6 +59,14 @@ internal object LocalInitiative {
             !LetterPolicy.wellFormed(line)) return null
         if (negative.containsMatchIn(line) || refuse.containsMatchIn(line) ||
             LetterPolicy.sensitive(line) || "提醒" in line) return null
+        val template = when (line.lowercase().removePrefix("please ").removePrefix("make a ")) {
+            "packing checklist", "travel checklist" -> R.string.nim_travel_check
+            "shopping checklist" -> R.string.nim_shopping_check
+            "interview checklist" -> R.string.nim_interview_check
+            "meeting checklist" -> R.string.nim_meeting_check
+            else -> null
+        }
+        if (template != null) return NimErrand(TaskKind.CHECKLIST, strings(template))
         if (!explicit.containsMatchIn(line) && !(allowPlans && plan.containsMatchIn(line))) return null
         if ("清单" in line && !line.endsWith("清单")) return null
         return supplies(line)?.let { NimErrand(TaskKind.CHECKLIST, strings(it)) }

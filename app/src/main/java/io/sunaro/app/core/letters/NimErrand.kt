@@ -49,9 +49,32 @@ internal data class NimErrand(
                     .atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
             }.getOrNull()?.takeIf { it > 0L } ?: Long.MAX_VALUE
 
+        private val englishReminder = Regex(
+            """(?i)(?:please +)?remind +me +in +([1-9][0-9]{0,4}) +(mins?|minutes?|hrs?|hours?|days?) +to +(.+)"""
+        )
+        private val englishList = Regex("""(?i)(?:please +)?(?:create|make|add) +(?:a +)?(?:checklist|to-?do list) *: *(.+)""")
+
         fun from(text: String, now: Long, zone: ZoneId = ZoneId.systemDefault()): NimErrand? {
             val user = text.trim()
             if (user.isEmpty() || user.length > 600 || cautious.containsMatchIn(user)) return null
+            if (text.length <= 600 && !text.any(LetterPolicy::unsafeChar) && LetterPolicy.wellFormed(text)) {
+                englishReminder.matchEntire(user)?.destructured?.let { (count, unit, action) ->
+                    if (LetterPolicy.sensitive(action) || Regex("""(?i)\b(?:remind me|if|unless|instead)\b""").containsMatchIn(action)) return null
+                    val minutes = count.toInt() * when (unit.lowercase().first()) {
+                        'd' -> 1440
+                        'h' -> 60
+                        else -> 1
+                    }
+                    if (minutes !in 1..31 * 1440) return null
+                    val due = runCatching { Math.addExact(now, minutes * LetterPolicy.MINUTE) }.getOrNull() ?: return null
+                    return NimErrand(TaskKind.REMINDER, action.trim(), due)
+                }
+                englishList.matchEntire(user)?.let {
+                    val items = it.groupValues[1].trim()
+                    if (items.isBlank() || LetterPolicy.sensitive(items)) return null
+                    return NimErrand(TaskKind.CHECKLIST, items)
+                }
+            }
             val list = check.find(user)
             if (list != null) return NimErrand(TaskKind.CHECKLIST, user.drop(list.value.length).trim())
             val cleaned = user.replaceFirst(polite, "").trim()

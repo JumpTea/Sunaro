@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="receipt_source_title">Computer receipt excerpt · Unverified</string>
+    <string name="receipt_source_row">Computer receipt · %1$s</string>
+    <string name="receipt_complete">Reviewed · Mark complete</string>
+    <string name="receipt_review">Review plaintext export</string>
+    <string name="receipt_back">Back to editing</string>
+    <string name="receipt_import">Accept for review</string>
+    <string name="receipt_discard">Discard preview and keep pending task</string>
+    <string name="receipt_preview">Receipt preview · %1$d characters</string>
+    <string name="receipt_deadline">%1$s · Valid until %2$s</string>
+    <string name="receipt_validated">ID and original file digest checked. Acceptance consumes the ID without starting projects, visiting links or contacting models.</string>
+    <string name="receipt_read_error">Choose a readable local JSON file.</string>
+    <string name="receipt_write_error">Incomplete write. Check space and permissions. Delete leftover plaintext copies before exporting again.</string>
+    <string name="receipt_rollback_error">Write failed. Task pending. Revoke receipt and delete leftover plaintext before exporting again.</string>
+    <string name="receipt_expired">Expired or clocks differ. Check both clocks, revoke and export again.</string>
+    <string name="receipt_version">Version mismatch. Regenerate with a protocol 1 desktop tool.</string>
+    <string name="receipt_format">Invalid receipt. Use the original UTF-8 JSON file.</string>
+    <string name="receipt_size">Receipt exceeds 32 KiB. Split material and export again.</string>
+    <string name="receipt_output">Receipt empty, over 12,000 characters or invalid. Review and regenerate.</string>
+    <string name="receipt_mismatch">ID or digest mismatch. Choose the current receipt and leave exported files unchanged.</string>
+    <string name="receipt_invalid">Use 1–4,000 plain text characters per source. Remove invalid characters.</string>
+    <string name="receipt_obsolete">Already received, revoked or changed. Check the task before importing again.</string>
+    <string name="receipt_done">Receipt received. Open the project below to review.</string>
+    <string name="receipt_cancel_info">Revocation blocks this ID. Delete external plaintext copies manually.</string>
+    <string name="receipt_confirm_cancel">Confirm revocation</string>
+</resources>

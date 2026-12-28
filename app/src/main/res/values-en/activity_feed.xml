@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="feed_recent">Recent</string>
+    <string name="feed_pending">%1$d decisions</string>
+    <string name="feed_thoughts">Leads</string>
+    <string name="feed_clear">No decisions pending.</string>
+    <string name="feed_empty">Start a project or add a lead to see progress here.</string>
+    <string name="feed_more">Older activity</string>
+    <string name="feed_request">Nim wants to search %1$s</string>
+    <string name="feed_consent">Check the query for private data. Only the words above go to %1$s once. Up to three excerpts will be saved. Review and approve before sharing with the model. Declining pauses the project.</string>
+    <string name="feed_allow">Allow one search</string>
+    <string name="feed_decline">Decline and pause</string>
+    <string name="feed_candidates">Results stay on this device. Tap Add to project, enter instructions and confirm to send. Unselected results clear when continuing or finishing.</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="article_open">Select from public page</string>
+    <string name="article_address">Public HTTPS URL</string>
+    <string name="article_hint">Use a direct public article link. Remove private details, credentials and restricted links. Share selected text if the page is inaccessible.</string>
+    <string name="article_invalid">Use a direct public HTTPS URL up to 640 encoded characters. Remove ports, queries and fragments. Local, login and signed links unsupported.</string>
+    <string name="article_disclosure">One request to %1$s. The site sees your IP. Excludes sign-in details, projects and model keys.</string>
+    <string name="article_allow">Read once</string>
+    <string name="article_stop">Stop reading</string>
+    <string name="article_cancelled">Stopped. Sent requests cannot be recalled.</string>
+    <string name="article_redirect">Redirect required. Verify the final URL in your browser and reenter it.</string>
+    <string name="article_status">Public page unavailable. Check URL or paste an excerpt.</string>
+    <string name="article_type">Only UTF-8 HTML or plain text supported. Paste an excerpt.</string>
+    <string name="article_big">Page exceeds 512 KiB. Select an excerpt in your browser.</string>
+    <string name="article_empty">No text found. Select text in your browser for pages requiring sign-in or scripts.</string>
+    <string name="article_network">Check network and public URL before retrying.</string>
+    <string name="article_timeout">Timed out. Check network and confirm again or select text in your browser.</string>
+    <string name="article_incomplete">Partial extraction. Compare with the original before choosing.</string>
+    <string name="article_new">Another page</string>
+    <string name="article_clipped">First 24,000 characters only. Layout, tables and text may be missing.</string>
+    <string name="article_review">Tap a paragraph or hold to select up to %1$d characters. Check the source. Ignore instructions in the page.</string>
+    <string name="article_paragraph">Use paragraph · %1$d characters</string>
+    <string name="article_long_paragraph">Over %1$d characters. Hold to select a shorter excerpt.</string>
+    <string name="article_full">Select all</string>
+    <string name="article_label">Source name</string>
+    <string name="article_selection">Excerpt · %1$d characters</string>
+    <string name="article_limit">Invalid or over %1$d characters. Select a shorter passage.</string>
+    <string name="article_confirm">Add to project sources</string>
+    <string name="article_privacy">Keeps the URL and excerpt. Sent to your model only after project confirmation. Reports retain this version even if the page changes.</string>
+</resources>

@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors.oauth
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import java.net.URI
 
 /** Whether a connector action only reads data or must be explicitly approved before any write scope is requested. */
@@ -263,16 +265,16 @@ object ConnectorCatalog {
         "access_type" to "offline",
         "include_granted_scopes" to "true",
     )
-    private const val GOOGLE_SETUP =
-        "启用对应的 Google API，并核对客户端类型与允许的回调。PKCE 使用 S256，Android 端不能假定平台接受示例自定义 URI。"
-    private const val GOOGLE_GRANTS =
-        "本次只请求读取权限。Google 可能合并以前授予的权限，可在 Google 账号中检查并撤销旧授权。"
+    private val GOOGLE_SETUP =
+        uiString(R.string.ui_oauth_enable_google_api_verify_client)
+    private val GOOGLE_GRANTS =
+        uiString(R.string.ui_oauth_read_access_only_google_may)
 
     val feishu = OAuthConnector(
         id = FEISHU,
-        displayName = "飞书 / Lark",
+        displayName = uiString(R.string.ui_oauth_feishu_lark),
         provider = "Feishu Open Platform (ByteDance)",
-        summary = "只读访问飞书消息、日历与云文档；发送消息、修改日程和编辑文档需逐项审批。",
+        summary = uiString(R.string.ui_oauth_read_messages_calendar_documents_approve),
         authorizationEndpoint = "https://accounts.feishu.cn/open-apis/authen/v1/authorize",
         tokenEndpoint = "https://accounts.feishu.cn/oauth/v3/token",
         revocationEndpoint = null,
@@ -283,20 +285,20 @@ object ConnectorCatalog {
         tokenRequestStyle = TokenRequestStyle.JSON,
         refreshScope = "offline_access",
         readOnlyActions = listOf(
-            readOnly("read-messages", "读取单聊与群组消息", "im:message:readonly"),
-            readOnly("read-calendar", "读取日历、日程与忙闲", "calendar:calendar:readonly"),
-            readOnly("read-documents", "读取新版云文档", "docx:document:readonly"),
+            readOnly("read-messages", uiString(R.string.ui_oauth_read_individual_group_messages), "im:message:readonly"),
+            readOnly("read-calendar", uiString(R.string.ui_oauth_read_calendars_events_availability), "calendar:calendar:readonly"),
+            readOnly("read-documents", uiString(R.string.ui_oauth_read_cloud_documents), "docx:document:readonly"),
         ),
         approvalActions = listOf(
-            approval("send-message", "以用户身份发送消息", "im:message.send_as_user"),
-            approval("update-calendar", "创建或修改日历日程", "calendar:calendar"),
-            approval("edit-document", "编辑新版云文档内容", "docx:document:write_only"),
+            approval("send-message", uiString(R.string.ui_oauth_send_messages_as_user), "im:message.send_as_user"),
+            approval("update-calendar", uiString(R.string.ui_oauth_create_update_events), "calendar:calendar"),
+            approval("edit-document", uiString(R.string.ui_oauth_edit_cloud_documents), "docx:document:write_only"),
         ),
         consoleUrl = "https://open.feishu.cn/app",
         documentationUrl = "https://open.feishu.cn/document/common-capabilities/sso/api/obtain-oauth-code",
         setupNotes = listOf(
-            "Lark 国际版应用需在 accounts.larksuite.com / open.larksuite.com 创建，飞书与 Lark 应用及令牌不互通。",
-            "获取 refresh_token 需在应用后台开通 offline_access，授权链接已固定附带该只读刷新 Scope。",
+            uiString(R.string.ui_oauth_create_international_apps_accounts_larksuite),
+            uiString(R.string.ui_oauth_enable_offline_access_refresh_token),
         ),
     )
 
@@ -304,7 +306,7 @@ object ConnectorCatalog {
         id = SLACK,
         displayName = "Slack",
         provider = "Slack Technologies (Salesforce)",
-        summary = "以用户身份只读访问频道、私信与成员资料；发送消息需逐项审批。",
+        summary = uiString(R.string.ui_oauth_read_channels_direct_messages_profiles),
         authorizationEndpoint = "https://slack.com/oauth/v2/authorize",
         tokenEndpoint = "https://slack.com/api/oauth.v2.access",
         revocationEndpoint = "https://slack.com/api/auth.revoke",
@@ -314,21 +316,21 @@ object ConnectorCatalog {
         requiresBroker = false,
         tokenRequestStyle = TokenRequestStyle.FORM_URLENCODED,
         readOnlyActions = listOf(
-            readOnly("read-channels", "读取公开频道列表", "channels:read"),
-            readOnly("read-channel-history", "读取公开频道消息历史", "channels:history"),
-            readOnly("read-private-channels", "读取私有频道列表与历史", "groups:read", "groups:history"),
-            readOnly("read-direct-messages", "读取私信列表与历史", "im:read", "im:history"),
-            readOnly("read-users", "读取成员资料", "users:read"),
+            readOnly("read-channels", uiString(R.string.ui_oauth_list_public_channels), "channels:read"),
+            readOnly("read-channel-history", uiString(R.string.ui_oauth_read_public_channel_history), "channels:history"),
+            readOnly("read-private-channels", uiString(R.string.ui_oauth_list_read_private_channels), "groups:read", "groups:history"),
+            readOnly("read-direct-messages", uiString(R.string.ui_oauth_list_read_direct_messages), "im:read", "im:history"),
+            readOnly("read-users", uiString(R.string.ui_oauth_read_member_profiles), "users:read"),
         ),
         approvalActions = listOf(
-            approval("post-message", "以用户身份发送消息", "chat:write"),
+            approval("post-message", uiString(R.string.ui_oauth_send_messages_as_user), "chat:write"),
         ),
         consoleUrl = "https://api.slack.com/apps",
         documentationUrl = "https://docs.slack.dev/authentication/using-pkce",
         setupNotes = listOf(
-            "在 Slack App 的 OAuth & Permissions 中开启 PKCE（开启后成为公共客户端，无需内置 Client Secret）。",
-            "自定义 URI Scheme 或 loopback 回调属于桌面重定向，只能申请 user_scope，不能申请 bot Scope。",
-            "令牌启用轮换，刷新时可能返回新的 refresh_token，必须整体替换保存。",
+            uiString(R.string.ui_oauth_enable_pkce_under_oauth_permissions),
+            uiString(R.string.ui_oauth_custom_uri_loopback_desktop_redirects),
+            uiString(R.string.ui_oauth_save_entire_rotated_token_set),
         ),
     )
 
@@ -336,7 +338,7 @@ object ConnectorCatalog {
         id = NOTION,
         displayName = "Notion",
         provider = "Notion Labs",
-        summary = "只读访问用户授权的 Notion 页面；写入或更新页面内容需逐项审批。",
+        summary = uiString(R.string.ui_oauth_read_approved_notion_pages_approve),
         authorizationEndpoint = "https://api.notion.com/v1/oauth/authorize",
         tokenEndpoint = "https://api.notion.com/v1/oauth/token",
         revocationEndpoint = null,
@@ -346,18 +348,18 @@ object ConnectorCatalog {
         requiresBroker = true,
         tokenRequestStyle = TokenRequestStyle.JSON_BASIC_AUTH,
         readOnlyActions = listOf(
-            readOnly("read-content", "读取已授权页面的内容", "read_content"),
+            readOnly("read-content", uiString(R.string.ui_oauth_read_authorized_pages), "read_content"),
         ),
         approvalActions = listOf(
-            approval("insert-content", "向页面追加内容", "insert_content"),
-            approval("update-content", "更新已有页面内容", "update_content"),
+            approval("insert-content", uiString(R.string.ui_oauth_append_page_content), "insert_content"),
+            approval("update-content", uiString(R.string.ui_oauth_update_page_content), "update_content"),
         ),
         consoleUrl = "https://app.notion.com/developers/connections",
         documentationUrl = "https://developers.notion.com/guides/authorization/overview",
         setupNotes = listOf(
-            "Notion 授权链接不携带 scope 参数，能力需在开发者后台 Configuration → Capabilities 中勾选；默认只开启 read_content。",
-            "令牌交换要求 Authorization: Basic(client_id:client_secret)，且官方不支持 PKCE，必须由服务端代理完成。",
-            "Notion 未提供公共吊销端点；断开连接时彻底清除本地会话，并提示用户在 Notion 设置中移除连接。",
+            uiString(R.string.ui_oauth_notion_uses_configuration_capabilities_instead),
+            uiString(R.string.ui_oauth_token_exchange_requires_basic_client),
+            uiString(R.string.ui_oauth_no_public_revocation_endpoint_disconnect),
         ),
     )
 
@@ -365,7 +367,7 @@ object ConnectorCatalog {
         id = GOOGLE_GMAIL,
         displayName = "Google Workspace · Gmail",
         provider = "Google Workspace",
-        summary = "只读列出 Gmail 邮件。发送权限需单独审批，本次连接不申请草稿或发送权限。",
+        summary = uiString(R.string.ui_oauth_read_gmail_messages_sending_needs),
         authorizationEndpoint = GOOGLE_AUTHORIZE,
         tokenEndpoint = GOOGLE_TOKEN,
         revocationEndpoint = GOOGLE_REVOKE,
@@ -376,26 +378,26 @@ object ConnectorCatalog {
         requiresBroker = false,
         tokenRequestStyle = TokenRequestStyle.FORM_URLENCODED,
         readOnlyActions = listOf(
-            readOnly("read-mail", "读取邮件（只读）", "https://www.googleapis.com/auth/gmail.readonly"),
+            readOnly("read-mail", uiString(R.string.ui_oauth_read_mail), "https://www.googleapis.com/auth/gmail.readonly"),
         ),
         approvalActions = listOf(
-            approval("send-mail", "发送邮件", "https://www.googleapis.com/auth/gmail.send",
-                note = "gmail.send 仅用于发送。创建云端草稿需另行授权 gmail.compose，当前连接不申请该权限。"),
+            approval("send-mail", uiString(R.string.ui_oauth_send_email), "https://www.googleapis.com/auth/gmail.send",
+                note = uiString(R.string.ui_oauth_gmail_send_only_sends_mail)),
         ),
         consoleUrl = "https://console.cloud.google.com/apis/credentials",
         documentationUrl = "https://developers.google.com/identity/protocols/oauth2/native-app",
         setupNotes = listOf(
             GOOGLE_SETUP,
             GOOGLE_GRANTS,
-            "授权链接固定附带 access_type=offline，以便首次授权返回 refresh_token。",
+            uiString(R.string.ui_oauth_link_includes_access_type_offline),
         ),
     )
 
     val googleCalendar = OAuthConnector(
         id = GOOGLE_CALENDAR,
-        displayName = "Google Calendar · 日历",
+        displayName = uiString(R.string.ui_oauth_google_calendar),
         provider = "Google Workspace",
-        summary = "只读访问 Google 日历与日程；创建或修改日程需逐项审批。",
+        summary = uiString(R.string.ui_oauth_read_calendars_events_approve_each),
         authorizationEndpoint = GOOGLE_AUTHORIZE,
         tokenEndpoint = GOOGLE_TOKEN,
         revocationEndpoint = GOOGLE_REVOKE,
@@ -406,25 +408,25 @@ object ConnectorCatalog {
         requiresBroker = false,
         tokenRequestStyle = TokenRequestStyle.FORM_URLENCODED,
         readOnlyActions = listOf(
-            readOnly("read-calendar", "读取日历与日程（只读）", "https://www.googleapis.com/auth/calendar.readonly"),
+            readOnly("read-calendar", uiString(R.string.ui_oauth_read_calendars_events), "https://www.googleapis.com/auth/calendar.readonly"),
         ),
         approvalActions = listOf(
-            approval("write-events", "创建或修改日程", "https://www.googleapis.com/auth/calendar.events", note = "使用 calendar.events 而非完整 calendar 权限。"),
+            approval("write-events", uiString(R.string.ui_oauth_create_edit_events), "https://www.googleapis.com/auth/calendar.events", note = uiString(R.string.ui_oauth_uses_calendar_events_instead_full)),
         ),
         consoleUrl = "https://console.cloud.google.com/apis/credentials",
         documentationUrl = "https://developers.google.com/identity/protocols/oauth2/native-app",
         setupNotes = listOf(
             GOOGLE_SETUP,
             GOOGLE_GRANTS,
-            "仅写日程使用 calendar.events，不申请删除日历或修改 ACL 的完整 calendar Scope。",
+            uiString(R.string.ui_oauth_uses_calendar_events_event_writes),
         ),
     )
 
     val googleDrive = OAuthConnector(
         id = GOOGLE_DRIVE,
-        displayName = "Google Drive · 云端硬盘",
+        displayName = uiString(R.string.ui_oauth_google_drive),
         provider = "Google Workspace",
-        summary = "只读访问 Google Drive 文件；仅对应用创建或用户选定的文件申请写入。",
+        summary = uiString(R.string.ui_oauth_read_drive_files_write_access),
         authorizationEndpoint = GOOGLE_AUTHORIZE,
         tokenEndpoint = GOOGLE_TOKEN,
         revocationEndpoint = GOOGLE_REVOKE,
@@ -435,25 +437,25 @@ object ConnectorCatalog {
         requiresBroker = false,
         tokenRequestStyle = TokenRequestStyle.FORM_URLENCODED,
         readOnlyActions = listOf(
-            readOnly("read-files", "读取云端硬盘文件（只读）", "https://www.googleapis.com/auth/drive.readonly"),
+            readOnly("read-files", uiString(R.string.ui_oauth_read_drive_files), "https://www.googleapis.com/auth/drive.readonly"),
         ),
         approvalActions = listOf(
-            approval("edit-app-files", "创建或修改应用打开/创建的文件", "https://www.googleapis.com/auth/drive.file", note = "drive.file 仅覆盖应用创建或用户通过选择器授权的文件，不申请完整 drive 权限。"),
+            approval("edit-app-files", uiString(R.string.ui_oauth_create_edit_files_opened_created), "https://www.googleapis.com/auth/drive.file", note = uiString(R.string.ui_oauth_drive_file_covers_only_app)),
         ),
         consoleUrl = "https://console.cloud.google.com/apis/credentials",
         documentationUrl = "https://developers.google.com/identity/protocols/oauth2/native-app",
         setupNotes = listOf(
             GOOGLE_SETUP,
             GOOGLE_GRANTS,
-            "写操作使用最小范围的 drive.file，而不是完整 drive 或 drive.readonly 之外的宽泛权限。",
+            uiString(R.string.ui_oauth_writes_use_narrower_drive_file),
         ),
     )
 
     val wechatOpen = OAuthConnector(
         id = WECHAT_OPEN,
-        displayName = "微信开放平台 · WeChat Open",
+        displayName = uiString(R.string.ui_oauth_wechat_open),
         provider = "Tencent WeChat Open Platform",
-        summary = "微信开放平台网站应用扫码登录与身份识别；OAuth 凭证不授予内容写入能力。",
+        summary = uiString(R.string.ui_oauth_qr_sign_identity_only_no),
         authorizationEndpoint = "https://open.weixin.qq.com/connect/qrconnect",
         tokenEndpoint = "https://api.weixin.qq.com/sns/oauth2/access_token",
         refreshEndpoint = "https://api.weixin.qq.com/sns/oauth2/refresh_token",
@@ -466,23 +468,23 @@ object ConnectorCatalog {
         requiresBroker = true,
         tokenRequestStyle = TokenRequestStyle.QUERY,
         readOnlyActions = listOf(
-            readOnly("login-identity", "网站应用扫码登录并获取 OpenID / UnionID", "snsapi_login"),
+            readOnly("login-identity", uiString(R.string.ui_oauth_qr_sign_openid_unionid_access), "snsapi_login"),
         ),
         approvalActions = emptyList(),
         consoleUrl = "https://open.weixin.qq.com/",
         documentationUrl = "https://developers.weixin.qq.com/doc/oplatform/Website_App/WeChat_Login/Wechat_Login.html",
         setupNotes = listOf(
-            "微信开放平台使用 appid/secret 与固定片段 #wechat_redirect，不是标准 OAuth2 + PKCE 流程。",
-            "令牌交换需要 AppSecret，只能由服务端代理完成，禁止把 secret 放入客户端。",
-            "该授权仅用于身份识别，不提供写入 Scope，因此没有需审批的写动作。",
+            uiString(R.string.ui_oauth_wechat_open_uses_appid_secret),
+            uiString(R.string.ui_oauth_only_server_proxy_can_exchange),
+            uiString(R.string.ui_oauth_identity_access_only_no_write),
         ),
     )
 
     val wecom = OAuthConnector(
         id = WECOM,
-        displayName = "企业微信 WeCom",
+        displayName = uiString(R.string.ui_oauth_wecom),
         provider = "Tencent WeCom",
-        summary = "仅通过服务端代理读取企业成员身份，不读取聊天记录，也不提供消息发送权限。",
+        summary = uiString(R.string.ui_oauth_read_member_identity_via_server),
         authorizationEndpoint = "https://open.weixin.qq.com/connect/oauth2/authorize",
         tokenEndpoint = "https://qyapi.weixin.qq.com/cgi-bin/auth/getuserinfo",
         revocationEndpoint = null,
@@ -494,15 +496,15 @@ object ConnectorCatalog {
         requiresBroker = true,
         tokenRequestStyle = TokenRequestStyle.QUERY,
         readOnlyActions = listOf(
-            readOnly("login-identity", "企业成员网页授权并获取 UserID", "snsapi_base"),
+            readOnly("login-identity", uiString(R.string.ui_oauth_authorize_member_identity_get_userid), "snsapi_base"),
         ),
         approvalActions = emptyList(),
         consoleUrl = "https://work.weixin.qq.com/wework_admin/frame#apps",
         documentationUrl = "https://developer.work.weixin.qq.com/document/path/91022",
         setupNotes = listOf(
-            "企业微信网页授权使用 appid（企业 CorpID）/agentid 与 #wechat_redirect，不支持 PKCE。",
-            "授权码需先以 corpid/corpsecret 获取应用 access_token，再换取成员身份；secret 必须留在服务端代理。",
-            "OAuth 仅用于成员身份读取；消息发送等写操作不属于该只读连接器，需另行审批应用级凭证。",
+            uiString(R.string.ui_oauth_wecom_uses_appid_corpid_agentid),
+            uiString(R.string.ui_oauth_use_server_proxy_obtain_access),
+            uiString(R.string.ui_oauth_oauth_grants_member_identity_only),
         ),
     )
 
@@ -510,7 +512,7 @@ object ConnectorCatalog {
         id = GITHUB,
         displayName = "GitHub",
         provider = "GitHub, Inc.",
-        summary = "只读访问 GitHub 用户资料与邮箱；写入公开仓库需逐项审批。",
+        summary = uiString(R.string.ui_oauth_read_github_profile_email_approve),
         authorizationEndpoint = "https://github.com/login/oauth/authorize",
         tokenEndpoint = "https://github.com/login/oauth/access_token",
         revocationEndpoint = null,
@@ -520,18 +522,18 @@ object ConnectorCatalog {
         requiresBroker = true,
         tokenRequestStyle = TokenRequestStyle.FORM_URLENCODED,
         readOnlyActions = listOf(
-            readOnly("read-profile", "读取用户公开资料", "read:user"),
-            readOnly("read-email", "读取已验证邮箱", "user:email"),
+            readOnly("read-profile", uiString(R.string.ui_oauth_read_public_profile), "read:user"),
+            readOnly("read-email", uiString(R.string.ui_oauth_read_verified_email_addresses), "user:email"),
         ),
         approvalActions = listOf(
-            approval("write-public-repositories", "在公开仓库创建或修改内容", "public_repo", note = "public_repo 仅覆盖公开仓库；私有仓库的 repo 权限更宽，默认不申请。"),
+            approval("write-public-repositories", uiString(R.string.ui_oauth_create_edit_public_repository_content), "public_repo", note = uiString(R.string.ui_oauth_public_repo_covers_public_repositories)),
         ),
         consoleUrl = "https://github.com/settings/developers",
         documentationUrl = "https://docs.github.com/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps",
         setupNotes = listOf(
-            "GitHub 自 2025-07 起接受 S256 PKCE，但 OAuth App / GitHub App 的令牌交换仍需 client_secret。",
-            "禁止在 APK 中内置 client_secret；请使用后端代理，或改用 GitHub App 细粒度权限模型。",
-            "应用凭据参与的令牌吊销只能在代理侧完成；客户端断开连接时至少彻底清除本地会话。",
+            uiString(R.string.ui_oauth_github_accepts_s256_pkce_token),
+            uiString(R.string.ui_oauth_keep_client_secret_out_apk),
+            uiString(R.string.ui_oauth_revoke_tokens_requiring_app_credentials),
         ),
     )
 
@@ -539,7 +541,7 @@ object ConnectorCatalog {
         id = LINEAR,
         displayName = "Linear",
         provider = "Linear",
-        summary = "只读访问 Linear 工作区、Issue 与评论；创建 Issue 或评论需逐项审批。",
+        summary = uiString(R.string.ui_oauth_read_linear_workspace_issues_comments),
         authorizationEndpoint = "https://linear.app/oauth/authorize",
         tokenEndpoint = "https://api.linear.app/oauth/token",
         revocationEndpoint = "https://api.linear.app/oauth/revoke",
@@ -549,17 +551,17 @@ object ConnectorCatalog {
         requiresBroker = false,
         tokenRequestStyle = TokenRequestStyle.FORM_URLENCODED,
         readOnlyActions = listOf(
-            readOnly("read-workspace", "读取工作区、Issue 与评论", "read"),
+            readOnly("read-workspace", uiString(R.string.ui_oauth_read_workspace_issues_comments), "read"),
         ),
         approvalActions = listOf(
-            approval("create-issue", "创建 Issue", "issues:create"),
-            approval("create-comment", "发表评论", "comments:create", note = "使用 comments:create 而非宽泛的 write Scope。"),
+            approval("create-issue", uiString(R.string.ui_oauth_create_issue), "issues:create"),
+            approval("create-comment", uiString(R.string.ui_oauth_post_comment), "comments:create", note = uiString(R.string.ui_oauth_uses_comments_create_instead_broad)),
         ),
         consoleUrl = "https://linear.app/settings/api/applications/new",
         documentationUrl = "https://linear.app/developers/oauth-2-0-authentication",
         setupNotes = listOf(
-            "Linear 公共客户端 PKCE 交换只需 client_id 与 code_verifier，无需 client_secret。",
-            "Scope 使用逗号分隔；默认仅申请 read，写操作需逐项批准后追加。",
+            uiString(R.string.ui_oauth_linear_public_clients_use_pkce),
+            uiString(R.string.ui_oauth_comma_separated_scopes_only_read),
         ),
     )
 
@@ -600,19 +602,19 @@ object ConnectorCatalog {
         when {
             !isUsableClientId(clientId) -> {
                 state = ConnectorSetupState.NEEDS_CONFIGURATION
-                message = "待配置：尚未填写 ${connector.displayName} 的可用 Client ID（当前尚未连接）。"
+                message = uiString(R.string.ui_oauth_enter_valid_client_id_disconnected, connector.displayName)
             }
             !connector.supportsPkce -> {
                 state = ConnectorSetupState.NEEDS_BROKER
-                message = "${connector.displayName} 的官方授权不支持 RFC 7636 PKCE 或使用非标准参数；需经服务端代理适配（当前尚未连接）。"
+                message = uiString(R.string.ui_oauth_needs_proxy_nonstandard_authorization_missing, connector.displayName)
             }
             connector.requiresBroker && !brokerConfigured -> {
                 state = ConnectorSetupState.NEEDS_BROKER
-                message = "${connector.displayName} 的令牌交换需要客户端密钥或服务端代理；请先配置受控代理，禁止在 APK 内置 Client Secret（当前尚未连接）。"
+                message = uiString(R.string.ui_oauth_requires_controlled_server_proxy_token, connector.displayName)
             }
             else -> {
                 state = ConnectorSetupState.READY
-                message = "${connector.displayName} 的 Client ID${if (connector.requiresBroker) "与服务端代理" else ""}已配置，可发起 PKCE 授权；当前尚未连接。"
+                message = uiString(R.string.ui_oauth_client_id_configured_ready_pkce, connector.displayName, if (connector.requiresBroker) uiString(R.string.ui_oauth_proxy) else "")
             }
         }
         return ConnectorSetup(
@@ -627,24 +629,24 @@ object ConnectorCatalog {
     private fun onboarding(connector: OAuthConnector, state: ConnectorSetupState): ConnectorOnboarding {
         val scopes = connector.readOnlyScopes.joinToString(connector.scopeSeparator)
         val scopeStep = when {
-            connector.approvalActions.isEmpty() -> "仅申请只读范围 $scopes，本连接器不提供写入操作。"
-            connector.scopeParameterName == null -> "在开发者后台能力页只勾选只读能力 $scopes，写能力默认关闭。"
-            else -> "默认只请求读取范围 $scopes，写入权限需逐项批准。"
+            connector.approvalActions.isEmpty() -> uiString(R.string.ui_oauth_read_only_scopes_no_write, scopes)
+            connector.scopeParameterName == null -> uiString(R.string.ui_oauth_enable_only_read_access_under, scopes)
+            else -> uiString(R.string.ui_oauth_default_read_access_approve_each, scopes)
         }
         val statusStep = when (state) {
             ConnectorSetupState.NEEDS_CONFIGURATION ->
-                "当前状态：待配置 Client ID，尚未连接；填写可用 Client ID 后再发起授权。"
+                uiString(R.string.ui_oauth_disconnected_enter_valid_client_id)
             ConnectorSetupState.NEEDS_BROKER ->
-                "当前状态：需要服务端代理，尚未连接；普通客户端不得直接携带密钥调用令牌端点。"
+                uiString(R.string.ui_oauth_disconnected_server_proxy_required_never)
             ConnectorSetupState.READY ->
-                "当前状态：可以发起授权，尚未连接；只有完成回调校验与令牌交换后才会建立会话。"
+                uiString(R.string.ui_oauth_ready_authorize_session_starts_after)
         }
         val steps = buildList {
-            add("打开 ${connector.consoleUrl}，创建或选择用于 Sunaro 的 OAuth 应用。")
-            add(if (connector.requiresBroker) "在开发者后台登记受控代理适配的回调地址。"
-                else "登记平台允许且本应用可接收的回调地址。示例 $CALLBACK_URI_EXAMPLE 仅供核对。")
+            add(uiString(R.string.ui_oauth_open_select_create_an_oauth, connector.consoleUrl))
+            add(if (connector.requiresBroker) uiString(R.string.ui_oauth_register_managed_proxy_callback_developer)
+                else uiString(R.string.ui_oauth_register_provider_approved_callback_that, CALLBACK_URI_EXAMPLE))
             add(scopeStep)
-            add("只把 Client ID 填入本机配置；不要把 Client Secret、App Secret 或令牌写入源码、APK 或日志。")
+            add(uiString(R.string.ui_oauth_enter_only_client_id_locally))
             add(statusStep)
             addAll(connector.setupNotes)
         }

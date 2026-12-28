@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="batch_open">Choose local sources</string>
+    <string name="batch_explain">Select 1–6 UTF-8 text, Markdown, DOCX, XLSX, PPTX or text PDFs (Android 15+). Up to 128 KiB extracted each. May read cached cells, formulas and charts without running formulas. Check hidden data and external references.</string>
+    <string name="batch_name">Source %1$d</string>
+    <string name="batch_file">File %1$d</string>
+    <string name="batch_size">%1$s · %2$d characters</string>
+    <string name="batch_review">Review names and text. Only checked items enter the draft. Confirmation sends content without filenames or paths to the model.</string>
+    <string name="batch_title">Review sources</string>
+    <string name="batch_page">Hold to select text. Defaults to the current page. Go back to review other files.</string>
+    <string name="batch_choose">Use text · %1$d characters</string>
+    <string name="batch_edit">Full text or excerpt</string>
+    <string name="batch_review_long">Select an excerpt</string>
+    <string name="batch_long">Multiple pages. Choose up to 4,000 characters.</string>
+    <string name="batch_cancel">Stop reading</string>
+    <string name="batch_add">Add %1$d sources</string>
+    <string name="batch_bad_selection">Choose 1–6 different local text files.</string>
+    <string name="batch_changed">Project, materials or access changed. Nothing added. Review again.</string>
+    <string name="batch_title_error">Enter valid names up to 100 characters for selected sources.</string>
+    <string name="batch_none">Select a usable source.</string>
+    <string name="batch_missing">Choose an excerpt for each long document or deselect it.</string>
+    <string name="batch_duplicate">Duplicate content. Deselect duplicates or choose different excerpts.</string>
+    <string name="draft_too_long">Over by %1$d characters. Shorten the text to continue. Original kept.</string>
+</resources>

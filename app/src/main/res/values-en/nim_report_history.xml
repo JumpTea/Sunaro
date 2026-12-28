@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_history_title">Compare with current result</string>
+    <string name="nim_history_previous">Previous version</string>
+    <string name="nim_history_earlier">%1$d versions ago</string>
+    <string name="nim_history_current">Current result</string>
+    <string name="nim_history_same">Identical text. Check sources separately.</string>
+    <string name="nim_history_grouped">Long changes grouped. Some text may be unchanged.</string>
+    <string name="nim_history_expand">Both full versions</string>
+    <string name="nim_history_collapse">Hide full text</string>
+    <string name="nim_history_removed">%1$s · Removed</string>
+    <string name="nim_history_added">%1$s · Added</string>
+    <string name="nim_history_no_removed">Nothing removed</string>
+    <string name="nim_history_no_added">Nothing added</string>
+    <string name="nim_history_spacing">Whitespace</string>
+    <string name="nim_history_plus">＋</string>
+    <string name="nim_history_minus">−</string>
+</resources>

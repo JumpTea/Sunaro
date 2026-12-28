@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="research_title">Research sources · %1$d selected</string>
+    <string name="research_append">Additional sources · %1$d new</string>
+    <string name="research_remaining">Room for %1$d sources and %2$d characters</string>
+    <string name="research_info">Add up to %1$d distinct sources totaling %2$d characters. Confirmation sends selected content and references with each step.</string>
+    <string name="research_reserved">Reserved %1$d sources and %2$d characters for further searches.</string>
+    <string name="research_full">Manual source limit reached.</string>
+    <string name="research_exceeded">Limit exceeded. Remove sources or reduce automatic search sites.</string>
+    <string name="research_label">Local source name</string>
+    <string name="research_excerpt">Paste or import up to 4,000 characters</string>
+    <string name="research_add">Add to project</string>
+    <string name="research_remove">Remove source</string>
+    <string name="research_scope">Only these terms go to selected public sites once each. Sites see your IP. Encyclopedia language follows the query. English recommended for papers. Chats, goals and files excluded.</string>
+    <string name="research_words">Public search terms</string>
+    <string name="research_wiki">Wikipedia</string>
+    <string name="research_arxiv">arXiv</string>
+    <string name="research_search">Confirm search</string>
+    <string name="research_stop">Stop search</string>
+    <string name="research_error">%1$s search failed. Check network or retry later.</string>
+    <string name="research_empty">No usable excerpts. Try different keywords.</string>
+    <string name="research_verify">Tap cards to view excerpts. Numbers identify sources only. Verify claims against originals.</string>
+    <string name="research_missing">Automatic progress stopped. Citations missing, incomplete or mismatched. Add instructions and regenerate.</string>
+    <string name="research_open">Open original in browser</string>
+    <string name="research_browser_error">Browser unavailable. Copy the URL above.</string>
+    <string name="research_grant">Allow one automatic search round</string>
+    <string name="research_grant_info">After confirmation, Nim can send each site its terms once if steps remain. The next model step receives the terms and up to three new excerpts per site. Project step fees apply. Otherwise search manually.</string>
+    <string name="research_pending">One search allowed · %1$s · %2$s</string>
+    <string name="research_used">Search grant used · %1$s · %2$s</string>
+    <string name="research_room">Reserve one source and 2,400 characters for searches.</string>
+    <string name="research_over">Duplicate or excess material. Shorten excerpts or remove sources.</string>
+    <string name="research_retry">Search failed. Add sources and instructions manually.</string>
+    <string name="research_no_more">No new sources. Change keywords and add manually.</string>
+    <string name="research_pair">Compare with %1$s</string>
+    <string name="research_pair_info">Each site receives only its own query once. The model sees both queries and up to six sources. If one fails, the gap is noted and the other site’s results are used.</string>
+    <string name="research_pair_room">Reserve two sources and 3,600 characters to compare sites.</string>
+    <string name="research_private">Remove private data, links and hidden characters from queries.</string>
+    <string name="research_site_words">%1$s search terms</string>
+    <string name="research_report">Search history</string>
+    <string name="research_failed_site">Search failed</string>
+    <string name="research_empty_site">No new sources</string>
+    <string name="research_site_result">%1$s · %2$s\n%3$s</string>
+</resources>

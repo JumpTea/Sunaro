@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,43 +103,43 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
     val colors = MaterialTheme.colorScheme
     val visuals = LocalSunaroVisuals.current
     val status = when {
-        links.loading -> MailLinkStatus("检查中", "正在核对本机已保存的邮箱账号…", LinkTone.NEUTRAL)
-        links.failed -> MailLinkStatus("受限", "暂时无法读取邮箱凭证，请解锁设备后重试或重新授权。", LinkTone.LIMITED)
-        links.accounts.isEmpty() && links.unavailable > 0 -> MailLinkStatus("受限",
-            "有 ${links.unavailable} 个账号凭证暂不可读，请解锁设备后重试。", LinkTone.LIMITED)
-        links.accounts.isEmpty() -> MailLinkStatus("未连接",
-            "还没有绑定真实邮箱账号。目前仅支持 QQ 邮箱和 163 邮箱。", LinkTone.NEUTRAL)
+        links.loading -> MailLinkStatus(uiString(R.string.ui_connected_apps_checking), uiString(R.string.ui_connected_apps_checking_saved_mail_accounts_device), LinkTone.NEUTRAL)
+        links.failed -> MailLinkStatus(uiString(R.string.ui_connected_apps_limited), uiString(R.string.ui_connected_apps_cannot_read_mail_credentials_unlock), LinkTone.LIMITED)
+        links.accounts.isEmpty() && links.unavailable > 0 -> MailLinkStatus(uiString(R.string.ui_connected_apps_limited),
+            uiString(R.string.ui_connected_apps_cannot_read_credentials_accounts_unlock, links.unavailable), LinkTone.LIMITED)
+        links.accounts.isEmpty() -> MailLinkStatus(uiString(R.string.ui_connected_apps_disconnected),
+            uiString(R.string.ui_connected_apps_no_mail_accounts_linked_qq), LinkTone.NEUTRAL)
         links.accounts.all { !it.paused && it.incoming == MailCheck.OK && it.outgoing == MailCheck.OK } && links.unavailable == 0 ->
-            MailLinkStatus("正常", "收信和发信验证均已通过；状态来自本机上次验证，不代表实时在线。", LinkTone.OK)
+            MailLinkStatus(uiString(R.string.ui_connected_apps_ready), uiString(R.string.ui_connected_apps_sending_receiving_passed_last_local), LinkTone.OK)
         else -> {
             val healthy = links.accounts.count { !it.paused && it.incoming == MailCheck.OK && it.outgoing == MailCheck.OK }
             val paused = links.accounts.count { it.paused }
             val detail = when {
-                links.unavailable > 0 -> "有 ${links.unavailable} 个账号凭证暂不可读；其余可用账号仍可正常使用。"
-                healthy > 0 -> "部分受限 · $healthy/${links.accounts.size} 个账号收信与发信均通过。"
-                paused == links.accounts.size -> "邮箱已暂停，恢复后才能读取或发送。"
-                else -> "存在未通过的收信或发信授权，请查看下方账号明细。"
+                links.unavailable > 0 -> uiString(R.string.ui_connected_apps_credentials_unavailable_accounts_other_accounts, links.unavailable)
+                healthy > 0 -> uiString(R.string.ui_connected_apps_limited_accounts_passed_both_mail, healthy, links.accounts.size)
+                paused == links.accounts.size -> uiString(R.string.ui_connected_apps_mail_paused_resume_read_send)
+                else -> uiString(R.string.ui_connected_apps_some_accounts_lack_permission_send)
             }
-            MailLinkStatus("受限", detail, LinkTone.LIMITED)
+            MailLinkStatus(uiString(R.string.ui_connected_apps_limited), detail, LinkTone.LIMITED)
         }
     }
-    SunaroSheet("应用", dismiss) {
+    SunaroSheet(uiString(R.string.ui_connected_apps_apps), dismiss) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(when {
-                paused -> "Nim 已暂停，仍可管理例行任务。"
-                canStart -> "直接发消息，Nim 会选用合适的应用。"
-                else -> "先完成当前操作，再开始新任务。"
+                paused -> uiString(R.string.ui_connected_apps_nim_paused_you_can_still)
+                canStart -> uiString(R.string.ui_connected_apps_send_message_nim_will_pick)
+                else -> uiString(R.string.ui_connected_apps_finish_current_action_before_starting)
             },
                 Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            IconButton(settings) { SunaroIcon(SunaroIcons.Settings, "Nim 设置") }
+            IconButton(settings) { SunaroIcon(SunaroIcons.Settings, uiString(R.string.ui_connected_apps_nim_settings)) }
         }
-        PreferenceGroup("连接状态") {
+        PreferenceGroup(uiString(R.string.ui_connected_apps_connection_status)) {
             Column(Modifier.fillMaxWidth()) {
                 val statusInk = status.tone.tint().readable(colors, visuals.isDark)
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)
                     .semantics(mergeDescendants = true) {
-                        stateDescription = "邮箱${status.label}"
+                        stateDescription = uiString(R.string.ui_connected_apps_mail, status.label)
                         liveRegion = LiveRegionMode.Polite
                     },
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -150,7 +152,7 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("邮箱", Modifier.align(Alignment.CenterVertically),
+                            Text(stringResource(R.string.ui_connected_apps_mail_2), Modifier.align(Alignment.CenterVertically),
                                 style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
                             Box(Modifier.align(Alignment.CenterVertically)) {
                                 StatusPill(status.label, status.tone, statusInk)
@@ -186,7 +188,7 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
                     ) {
                         SunaroIcon(SunaroIcons.Envelope, null, size = 16.dp)
                         Spacer(Modifier.width(SunaroSpace.sm))
-                        Text(if (manage) "管理邮箱" else "连接邮箱")
+                        Text(if (manage) uiString(R.string.ui_connected_apps_manage_mail) else uiString(R.string.ui_connected_apps_connect_mail))
                     }
                 }
                 HorizontalDivider(color = visuals.materials.hairline)
@@ -221,40 +223,40 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
                 }
             )
         }
-        PreferenceGroup("常用") {
-            if (onMorning != null) AppRow(PreferenceIcons.Clock, "本机晨报", "选择邮箱、日历和提醒时间", true) { onMorning() }
-            AppRow(SunaroIcons.Sun, "今日简报", "一起看日程、来信和待办", canRead) { start("今天有什么要处理？") }
-            AppRow(SunaroIcons.Envelope, "邮箱", when {
-                links.loading -> "检查连接中…"
-                links.failed || links.unavailable > 0 -> "检查邮箱授权"
-                inbox == true -> "查看今天的邮件"
-                links.accounts.any { it.paused } && links.accounts.none { !it.paused && it.incoming == MailCheck.OK } -> "邮箱已暂停"
-                links.accounts.isNotEmpty() -> "检查收信授权"
-                else -> "连接邮箱"
+        PreferenceGroup(uiString(R.string.ui_connected_apps_frequently_used)) {
+            if (onMorning != null) AppRow(PreferenceIcons.Clock, uiString(R.string.ui_connected_apps_morning_brief), uiString(R.string.ui_connected_apps_choose_mail_accounts_calendars_reminder), true) { onMorning() }
+            AppRow(SunaroIcons.Sun, uiString(R.string.ui_connected_apps_daily_brief), uiString(R.string.ui_connected_apps_see_schedule_mail_tasks_together), canRead) { start("今天有什么要处理？") }
+            AppRow(SunaroIcons.Envelope, uiString(R.string.ui_connected_apps_mail_2), when {
+                links.loading -> uiString(R.string.ui_connected_apps_checking_connection)
+                links.failed || links.unavailable > 0 -> uiString(R.string.ui_connected_apps_check_mail_access)
+                inbox == true -> uiString(R.string.ui_connected_apps_view_today_emails)
+                links.accounts.any { it.paused } && links.accounts.none { !it.paused && it.incoming == MailCheck.OK } -> uiString(R.string.ui_connected_apps_mail_paused)
+                links.accounts.isNotEmpty() -> uiString(R.string.ui_connected_apps_check_inbox_access)
+                else -> uiString(R.string.ui_connected_apps_connect_mail)
             }, if (inbox == true) canRead else canStart && inbox != null) { start(if (inbox == true) "今天有哪些邮件？" else "连接邮箱") }
-            if (sender == true) AppRow(SunaroIcons.Note, "写邮件", "从一封新草稿开始", canStart) { start("写邮件") }
+            if (sender == true) AppRow(SunaroIcons.Note, uiString(R.string.ui_connected_apps_compose_email), uiString(R.string.ui_connected_apps_start_new_draft), canStart) { start("写邮件") }
             else if (!links.loading && (links.accounts.isNotEmpty() || links.failed || links.unavailable > 0))
-                AppRow(SunaroIcons.Note, "写邮件",
-                    if (links.failed || links.unavailable > 0) "检查邮箱授权" else "需要发信授权", canStart) { start("连接邮箱") }
-            AppRow(PreferenceIcons.Clock, "日历", "明天下午有哪些空档？", canRead) { start("明天下午有哪些空档？") }
-            AppRow(SunaroIcons.Check, "待办", "还有什么没完成？", canRead) { start("还剩什么") }
-            AppRow(SunaroIcons.History, "例行任务",
-                if (paused) "查看流程或撤销授权" else "保存、试跑与管理重复流程",
+                AppRow(SunaroIcons.Note, uiString(R.string.ui_connected_apps_compose_email),
+                    if (links.failed || links.unavailable > 0) uiString(R.string.ui_connected_apps_check_mail_access) else uiString(R.string.ui_connected_apps_sending_permission_required), canStart) { start("连接邮箱") }
+            AppRow(PreferenceIcons.Clock, uiString(R.string.ui_connected_apps_calendar), uiString(R.string.ui_connected_apps_when_am_i_free_tomorrow), canRead) { start("明天下午有哪些空档？") }
+            AppRow(SunaroIcons.Check, uiString(R.string.ui_connected_apps_tasks), uiString(R.string.ui_connected_apps_what_still_unfinished), canRead) { start("还剩什么") }
+            AppRow(SunaroIcons.History, uiString(R.string.ui_connected_apps_routines),
+                if (paused) uiString(R.string.ui_connected_apps_view_workflows_revoke_access) else uiString(R.string.ui_connected_apps_save_test_manage_recurring_workflows),
                 canStart || paused) { start("管理例行任务") }
         }
         if (hub != null) key(hub) {
             ConnectorGroups(hub, onReconcileSync)
         }
-        PreferenceGroup("手机上的应用") {
-            AppRow(SunaroIcons.Photo, "相册", "选择照片", canRead) { start("选择照片") }
-            AppRow(SunaroIcons.Note, "文件", "预览文档、PDF 或文本", canRead) { start("选择文件") }
-            AppRow(SunaroIcons.Search, "地图", "地图搜索 附近的咖啡店", canStart) { edit("地图搜索 附近的咖啡店") }
-            AppRow(PreferenceIcons.Clock, "时钟", "倒计时 15 分钟", canStart) { edit("倒计时 15 分钟") }
-            AppRow(SunaroIcons.Chat, "短信", "填写号码和内容，在短信应用发送", canStart) { edit("发短信给 ") }
-            AppRow(SunaroIcons.Handset, "电话", "填写号码后打开拨号盘", canStart) { edit("拨号 ") }
-            AppRow(SunaroIcons.Link, "更多工具", "任务与监测 · 本机授权，不是账号连接", true, click = more)
+        PreferenceGroup(uiString(R.string.ui_connected_apps_apps_phone)) {
+            AppRow(SunaroIcons.Photo, uiString(R.string.ui_connected_apps_photos), uiString(R.string.ui_connected_apps_choose_photo), canRead) { start("选择照片") }
+            AppRow(SunaroIcons.Note, uiString(R.string.ui_connected_apps_files), uiString(R.string.ui_connected_apps_preview_documents_pdfs_text), canRead) { start("选择文件") }
+            AppRow(SunaroIcons.Search, uiString(R.string.ui_connected_apps_maps), uiString(R.string.ui_connected_apps_find_nearby_coffee_shops), canStart) { edit("地图搜索 附近的咖啡店") }
+            AppRow(PreferenceIcons.Clock, uiString(R.string.ui_connected_apps_clock), uiString(R.string.ui_connected_apps_set_15_minute_timer), canStart) { edit("倒计时 15 分钟") }
+            AppRow(SunaroIcons.Chat, uiString(R.string.ui_connected_apps_messages), uiString(R.string.ui_connected_apps_enter_number_message_then_send), canStart) { edit("发短信给 ") }
+            AppRow(SunaroIcons.Handset, uiString(R.string.ui_connected_apps_phone), uiString(R.string.ui_connected_apps_enter_number_open_dialer), canStart) { edit("拨号 ") }
+            AppRow(SunaroIcons.Link, uiString(R.string.ui_connected_apps_more_tools), uiString(R.string.ui_connected_apps_tasks_monitoring_local_permissions_only), true, click = more)
         }
-        Text("状态来自本机已保存的账号与系统授权，不代表在线或消息已送达。",
+        Text(stringResource(R.string.ui_connected_apps_status_reflects_saved_accounts_system),
             Modifier.padding(horizontal = SunaroSpace.xs),
             style = MaterialTheme.typography.labelSmall,
             color = colors.onSurfaceVariant.readable(colors, visuals.isDark))
@@ -277,7 +279,7 @@ private fun ConnectorGroups(
     val overview by hub.overview.collectAsStateWithLifecycle()
     var page by remember { mutableStateOf<ConnectorPage?>(null) }
     val close = { page = null }
-    PreferenceGroup("应用连接器") {
+    PreferenceGroup(uiString(R.string.ui_connected_apps_app_connectors)) {
         overview.oauthApps.forEach { app ->
             val icon = when (app.id) {
                 ConnectorCatalog.FEISHU, ConnectorCatalog.SLACK -> SunaroIcons.Meet
@@ -306,31 +308,31 @@ private fun ConnectorGroups(
             }
         }
     }
-    PreferenceGroup("自定义 MCP 与远程能力") {
+    PreferenceGroup(uiString(R.string.ui_connected_apps_custom_mcp_remote_access)) {
         val servers = overview.mcpServers
         val enabled = servers.filter { it.enabled }
         val healthy = enabled.count { it.healthy == true }
         val health = when {
-            servers.isEmpty() -> "待配置"
-            enabled.isEmpty() -> "已停用"
-            enabled.all { it.healthy == null } -> "待检查"
-            else -> "$healthy/${enabled.size} 健康"
+            servers.isEmpty() -> uiString(R.string.ui_connected_apps_setup_needed)
+            enabled.isEmpty() -> uiString(R.string.ui_connected_apps_disabled)
+            enabled.all { it.healthy == null } -> uiString(R.string.ui_connected_apps_unchecked)
+            else -> uiString(R.string.ui_connected_apps_healthy, healthy, enabled.size)
         }
-        AppRow(SunaroIcons.Tiles, "自定义 MCP 服务",
-            "已配置 ${servers.size} 个 · 启用 ${enabled.size} 个\n能读/能写按服务端工具核验 · 写操作需审批",
+        AppRow(SunaroIcons.Tiles, uiString(R.string.ui_connected_apps_custom_mcp_servers),
+            uiString(R.string.ui_connected_apps_configured_enabled_nread_write_access, servers.size, enabled.size),
             true, health, healthy > 0 && healthy == enabled.size) { page = ConnectorPage.Mcp }
-        AppRow(SunaroIcons.Keyboard, "远程电脑桥接",
-            "审计记录 ${overview.remotePcAuditCount} 条 · 仅配对后逐次审批执行",
+        AppRow(SunaroIcons.Keyboard, uiString(R.string.ui_connected_apps_remote_pc_bridge),
+            uiString(R.string.ui_connected_apps_audit_entries_pair_first_approve, overview.remotePcAuditCount),
             true, overview.remotePcState.bridgeLabel(), overview.remotePcState == RemotePcState.CONNECTED) {
             page = ConnectorPage.Remote
         }
         val mailbox = overview.proxyMailboxAddress
-        AppRow(SunaroIcons.Envelope, "代理邮箱身份",
-            listOfNotNull(mailbox, "独立发信身份 · 与私人邮箱严格隔离").joinToString("\n"),
-            true, if (mailbox == null) "待配置" else "已配置", mailbox != null) { page = ConnectorPage.Proxy }
-        AppRow(PreferenceIcons.Cloud, "跨设备加密同步",
-            "端到端加密同步状态 · 不传邮件全文与私钥 · 待同步 ${overview.syncPendingCount} 条",
-            true, if (overview.syncEnabled) "已开启" else "已关闭", overview.syncEnabled) { page = ConnectorPage.Sync }
+        AppRow(SunaroIcons.Envelope, uiString(R.string.ui_connected_apps_proxy_mail_identity),
+            listOfNotNull(mailbox, uiString(R.string.ui_connected_apps_separate_sending_identity_isolated_from)).joinToString("\n"),
+            true, if (mailbox == null) uiString(R.string.ui_connected_apps_setup_needed) else uiString(R.string.ui_connected_apps_configured), mailbox != null) { page = ConnectorPage.Proxy }
+        AppRow(PreferenceIcons.Cloud, uiString(R.string.ui_connected_apps_encrypted_device_sync),
+            uiString(R.string.ui_connected_apps_end_end_encrypted_status_sync, overview.syncPendingCount),
+            true, if (overview.syncEnabled) uiString(R.string.ui_connected_apps_on) else uiString(R.string.ui_connected_apps_off), overview.syncEnabled) { page = ConnectorPage.Sync }
     }
     when (val current = page) {
         is ConnectorPage.OAuth -> {
@@ -375,11 +377,11 @@ private fun AccountLinkRow(account: MailAccount) {
     val visuals = LocalSunaroVisuals.current
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
         stateDescription = when {
-            account.paused -> "已暂停"
-            account.incoming == MailCheck.OK && account.outgoing == MailCheck.OK -> "收信和发信正常"
-            account.incoming == MailCheck.OK -> "仅收信通过"
-            account.outgoing == MailCheck.OK -> "仅发信通过"
-            else -> "收信或发信受限"
+            account.paused -> uiString(R.string.ui_connected_apps_paused)
+            account.incoming == MailCheck.OK && account.outgoing == MailCheck.OK -> uiString(R.string.ui_connected_apps_sending_receiving_verified)
+            account.incoming == MailCheck.OK -> uiString(R.string.ui_connected_apps_receiving_only)
+            account.outgoing == MailCheck.OK -> uiString(R.string.ui_connected_apps_sending_only)
+            else -> uiString(R.string.ui_connected_apps_limited_mail_access)
         }
     }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(account.address, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall,
@@ -387,15 +389,15 @@ private fun AccountLinkRow(account: MailAccount) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (account.paused) {
-                InfoPill("已暂停", SunaroIcons.Pause, colors.onSurfaceVariant.readable(colors, visuals.isDark),
+                InfoPill(uiString(R.string.ui_connected_apps_paused), SunaroIcons.Pause, colors.onSurfaceVariant.readable(colors, visuals.isDark),
                     colors.surfaceVariant.copy(alpha = if (visuals.isDark) .55f else .7f),
                     colors.outlineVariant.copy(alpha = .5f))
             } else {
-                ChannelPill("收信", account.incoming)
-                ChannelPill("发信", account.outgoing)
+                ChannelPill(uiString(R.string.ui_connected_apps_incoming), account.incoming)
+                ChannelPill(uiString(R.string.ui_connected_apps_outgoing), account.outgoing)
             }
         }
-        if (account.paused) Text("暂停中不读取或发送，恢复后再核对状态。",
+        if (account.paused) Text(stringResource(R.string.ui_connected_apps_mail_stays_paused_until_you),
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant.readable(colors, visuals.isDark))
         else Text(ConnectorScopes.mailAccountScopeLabel(account),
@@ -522,7 +524,7 @@ private fun FiveLoopHealthCard(
     val detail = selected?.let { report[it] } ?: report.loops.firstOrNull {
         it.status == CoreLoopStatus.NEEDS_REAUTH || it.status == CoreLoopStatus.PARTIAL_OFFLINE
     } ?: report.loops.firstOrNull { it.status == CoreLoopStatus.NEEDS_AUTH } ?: report[CoreLoopKind.MAIL]
-    PreferenceGroup("核心五链路状态") {
+    PreferenceGroup(uiString(R.string.ui_connected_apps_core_feature_status)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 report.loops.forEach { item ->
@@ -548,11 +550,11 @@ private fun FiveLoopHealthCard(
             // Device settings were always available independently of Nim's execution grants.
             if (!report.paused || managingHome) {
                 val actionLabel = when (detail.loop) {
-                    CoreLoopKind.MAIL -> "打开邮箱设置"
-                    CoreLoopKind.CALENDAR -> "查看明天空档"
-                    CoreLoopKind.NOTEBOOK -> "待办转笔记"
-                    CoreLoopKind.TASKS -> "查看待办"
-                    CoreLoopKind.SMART_HOME -> "管理设备"
+                    CoreLoopKind.MAIL -> uiString(R.string.ui_connected_apps_open_mail_settings)
+                    CoreLoopKind.CALENDAR -> uiString(R.string.ui_connected_apps_tomorrow_openings)
+                    CoreLoopKind.NOTEBOOK -> uiString(R.string.ui_connected_apps_save_tasks_as_note)
+                    CoreLoopKind.TASKS -> uiString(R.string.ui_connected_apps_view_tasks)
+                    CoreLoopKind.SMART_HOME -> uiString(R.string.ui_connected_apps_manage_devices)
                 }
                 val actionEnabled = when (detail.loop) {
                     CoreLoopKind.CALENDAR, CoreLoopKind.TASKS -> canRead

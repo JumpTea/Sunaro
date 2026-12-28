@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.panels
 
+import io.sunaro.app.uiString
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
@@ -59,7 +60,7 @@ fun DigestPanel(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f)
                 )
             }
-            val modeLabel = if (digest.mode.equals("CLOUD", ignoreCase = true)) "云端提炼" else "本地整理"
+            val modeLabel = if (digest.mode.equals("CLOUD", ignoreCase = true)) uiString(R.string.ui_digest_panel_cloud_summary) else uiString(R.string.ui_digest_panel_local_summary)
             Text(
                 text = stringResource(R.string.digest_count_fmt, digest.itemCount, modeLabel),
                 style = MaterialTheme.typography.labelSmall,

@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.mail
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import io.sunaro.app.core.letters.SlotParser
 import io.sunaro.app.core.letters.SlotSpec
 
@@ -22,16 +24,16 @@ internal class CaptureCommand private constructor(
     val fromAgenda get() = origin == CaptureOrigin.AGENDA
     val inputProblem get() = when (quickBlocked(content)) {
         null, MailBlock.EMPTY -> null
-        MailBlock.TOO_LONG -> "笔记内容过长，请分段保存。"
-        else -> "内容包含敏感信息或不可见字符，请修改后再试。"
+        MailBlock.TOO_LONG -> uiString(R.string.ui_capture_label_too_long)
+        else -> uiString(R.string.ui_capture_label_unsafe)
     }
     fun index(selected: Int, count: Int) = ordinal?.let { NimConnectors.mailIndex(it, selected, count) }
     val label get() = when {
-        followUpSlot != null -> "整理邮件待办并找空档"
-        fromAgenda -> "把剩余待办存成笔记"
-        !fromMail -> "记笔记"
-        kind == CaptureKind.NOTE -> "把邮件存为笔记"
-        else -> "整理邮件待办"
+        followUpSlot != null -> uiString(R.string.ui_capture_label_tasks_slot)
+        fromAgenda -> uiString(R.string.ui_capture_label_agenda)
+        !fromMail -> uiString(R.string.ui_capture_label_note)
+        kind == CaptureKind.NOTE -> uiString(R.string.ui_capture_label_save_mail)
+        else -> uiString(R.string.ui_capture_label_tasks)
     }
 
     companion object {
@@ -86,9 +88,26 @@ internal class CaptureCommand private constructor(
             return FollowUpSlotPlan(itemIndex, spec) to false
         }
 
+        private val mailCapture = Regex(
+            """(?i)(?:please +)?(extract +(?:to-?dos|tasks) +from|save) +(?:the +)?([a-z]{3,7}) +(?:email|mail)( +as +(?:a +)?note)?[.!]?"""
+        )
+        private val agendaCapture = Regex(
+            """(?i)(?:please +)?save +(?:my +)?(?:unfinished|remaining|pending) +(?:tasks|to-?dos) +as +(?:a +)?note[.!]?"""
+        )
+
         fun parse(input: String): CaptureCommand? {
             val raw = input.trim()
             if (raw.length < 3) return null
+            if (input.length <= 240 && !input.any(Char::isISOControl)) {
+                if (agendaCapture.matches(raw)) return CaptureCommand(CaptureKind.NOTE, CaptureOrigin.AGENDA)
+                mailCapture.matchEntire(raw)?.destructured?.let { (action, word, suffix) ->
+                    val note = action.equals("save", true)
+                    if (note != suffix.isNotEmpty()) return null
+                    val ordinal = if (word.equals("this", true)) "" else
+                        ((NimConnectors.englishOrdinal(word) ?: return null) + 1).toString()
+                    return CaptureCommand(if (note) CaptureKind.NOTE else CaptureKind.CHECKLIST, CaptureOrigin.MAIL, ordinal)
+                }
+            }
             directNote.find(raw)?.let { match ->
                 val rest = raw.substring(match.value.length)
                 if (rest.isEmpty() || rest in setOf("。", "！", "!")) {

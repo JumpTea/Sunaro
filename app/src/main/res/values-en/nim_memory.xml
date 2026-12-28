@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_guidance_local">Instructions stored locally until you review and authorize sending with Nim chats and proactive thinking.</string>
+    <string name="nim_guidance_confirm">Save and allow sending to %1$s</string>
+    <string name="nim_guidance_keep">Update local draft only</string>
+    <string name="nim_guidance_clear">Clear instructions</string>
+    <string name="nim_memory_replace_info">Review these preferences before replacing them.</string>
+    <string name="nim_memory_replace">Replace old preferences</string>
+    <string name="nim_memory_undo">Undo last memory change</string>
+    <string name="nim_memory_stale">Record updated. Cancel and reselect.</string>
+    <string name="nim_memories">Nim’s memory</string>
+    <string name="nim_suggested_count">%1$d memories to review</string>
+    <string name="nim_memory_setup">Nim uses confirmed preferences in chats and proactive thinking. Select and authorize a model in Settings first.</string>
+    <string name="nim_memory_info">Up to three relevant preferences go to %1$s per Nim chat or proactive request. Projects use selected copies only. Changing or revoking model access clears this page.</string>
+    <string name="nim_memory_use">Use saved memories</string>
+    <string name="nim_memory_use_info">Off keeps records but stops extraction and recall. Recent chats, instructions and separately authorized leads remain available.</string>
+    <string name="nim_memory_learn">Remember preferences automatically</string>
+    <string name="nim_memory_learn_info">Detect and save explicit preferences locally from new Nim messages. Conflicts and full storage require review. Disabling clears suggestions and keeps learned memories.</string>
+    <string name="nim_memory_pending">From your Nim message · Pending</string>
+    <string name="nim_memory_count">Saved and linked · %1$d/16</string>
+    <string name="nim_memory_text">What should Nim remember? Up to 160 characters</string>
+    <string name="nim_memory_save">Remember</string>
+    <string name="nim_memory_check">Review and edit</string>
+    <string name="nim_memory_ignore">Ignore</string>
+    <string name="nim_memory_add">Add memory</string>
+    <string name="nim_memory_edit">Correct</string>
+    <string name="nim_memory_forget">Forget</string>
+    <string name="nim_memory_shared">Link Sunaro long-term memory</string>
+    <string name="nim_memory_off">Home memory sharing off. No access.</string>
+    <string name="nim_memory_link_info">Use current Home preferences and short manual memories as needed. Off allows individually linked items only. Pausing Home memory leaves Nim memory unchanged.</string>
+    <string name="nim_memory_pick">Choose existing memory</string>
+    <string name="nim_memory_no_facts">No short memories to link.</string>
+    <string name="nim_memory_link">Let Nim use this</string>
+    <string name="nim_memory_unlink">Unlink</string>
+    <string name="nim_memory_reset">Clear Nim memories</string>
+    <string name="nim_memory_reset_info">Delete these memories, links and suggestions. Disable learning and recall. Original chats, projects, instructions, leads and Sunaro memories remain. Sent requests cannot be recalled.</string>
+    <string name="nim_memory_failed">Check duplicates, memory limit, model access and storage.</string>
+    <string name="nim_memory_auto_share">Follow Home memory updates</string>
+    <string name="nim_memory_preview">Available memories · %1$d</string>
+    <string name="nim_memory_learned">Learned automatically · %1$s</string>
+    <string name="nim_memory_source">Selected memory</string>
+    <string name="nim_memory_matches">Relevant memories · %1$d</string>
+    <string name="nim_memory_snapshot">Copies to project sources and sends with project authorization. Later edits or deletion of the original leave copies unchanged.</string>
+</resources>

@@ -89,8 +89,10 @@ internal object NimAgenda {
             "提醒和清单|清单还剩什么|还差什么没带|还有什么事没做)(?:吗|呢)?[？?。！!]*$"
     )
 
+    private val english = Regex("""(?i)(?:please +)?(?:(?:show(?: +me)?|list|check) +)?(?:my +)?(?:to-?dos|tasks|reminders|pending +tasks|to-?do +list)[?.!]?""")
+
     fun requested(input: String): Boolean =
-        input.length <= 50 && ask.matches(input.trim().replace(" ", ""))
+        input.length <= 50 && (ask.matches(input.trim().replace(" ", "")) || english.matches(input.trim()))
 
     fun pending(tasks: List<AgentTaskState>): List<AgentTaskState> = tasks.asSequence()
         .filter { task -> task.awaitsUser || (!task.offline && !task.handled && task.kind == TaskKind.REMINDER &&

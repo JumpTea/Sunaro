@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.shell
 
+import io.sunaro.app.uiString
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import io.sunaro.app.R
@@ -56,7 +57,7 @@ fun SunaroViewModel.triggerDreamNow() {
     viewModelScope.launch {
         val result = withContext(Dispatchers.IO) { core.dreamer.dream(trigger = "manual") }
         result.onSuccess { record -> postBanner(record.summary) }
-            .onFailure { err -> postBanner(err.message ?: "记忆整理未完成") }
+            .onFailure { err -> postBanner(err.message ?: uiString(R.string.ui_sunaro_view_model_sessions_memory_cleanup_incomplete)) }
     }
 }
 

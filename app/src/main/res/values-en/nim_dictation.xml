@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_dictation">On-device dictation</string>
+    <string name="nim_dictation_summary">Speak, check the text and append to your draft</string>
+    <string name="nim_dictation_notice">Dictated by %1$s. Sunaro discards audio. Appending changes only the draft.</string>
+    <string name="nim_dictation_unavailable">Requires Android 12+ with on-device recognition. Keep typing instead.</string>
+    <string name="nim_dictation_permission">Allow microphone access</string>
+    <string name="nim_dictation_denied">Microphone permission denied. Keep typing or enable in system settings later.</string>
+    <string name="nim_dictation_start">Start dictation</string>
+    <string name="nim_dictation_wait">Preparing microphone…</string>
+    <string name="nim_dictation_listening">Speak a sentence. Pause to finish.</string>
+    <string name="nim_dictation_processing">Recognizing…</string>
+    <string name="nim_dictation_interrupted">Dictation stopped. Draft kept. Restart or type.</string>
+    <string name="nim_dictation_empty">Couldn’t hear you. Move closer and repeat.</string>
+    <string name="nim_dictation_busy">Microphone or recognition service busy. Try later.</string>
+    <string name="nim_dictation_language">Language unsupported. Check offline language packs or type.</string>
+    <string name="nim_dictation_failed">Recognition failed. Retry later or type.</string>
+    <string name="nim_dictation_edit">Review and edit transcript</string>
+    <string name="nim_dictation_full">Use valid text. Keep the combined draft within 600 characters.</string>
+    <string name="nim_dictation_conflict">Draft changed. Dictation won’t overwrite it. Go back and check.</string>
+    <string name="nim_dictation_append">Append to draft · %1$d characters total</string>
+    <string name="nim_dictation_cancel">Cancel dictation</string>
+    <string name="nim_dictation_keyboard">Back to typing</string>
+    <string name="nim_speech_missing">Enable speech recognition in system settings first.</string>
+    <string name="nim_speech_ambiguous">Choose a default recognition service in system settings.</string>
+    <string name="nim_speech_probe_failed">Cannot check speech services. Try later.</string>
+    <string name="nim_speech_network">Speech connection failed. Check network and retry.</string>
+    <string name="nim_tts_missing">Offline playback unavailable. Check speech engine and language pack.</string>
+    <string name="nim_speech_changed">Speech service changed. Confirm again.</string>
+    <string name="nim_speech_rejected">System speech denied recognition despite microphone permission. Try local Chinese dictation.</string>
+    <string name="nim_mic_muted">Microphone muted by system. Check quick settings.</string>
+    <string name="nim_mic_unavailable">Cannot record. Check microphone settings or end other calls.</string>
+    <string name="nim_mic_silent">No microphone signal. Check microphone switch and Bluetooth input.</string>
+    <string name="nim_model_failed">Offline Chinese recognition failed. Check free space.</string>
+    <string name="nim_local_listening">Local Chinese dictation · Speak now</string>
+</resources>

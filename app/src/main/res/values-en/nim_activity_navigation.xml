@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_awaiting_count">%1$s · %2$d items</string>
+    <string name="nim_activity_projects">Projects and results</string>
+    <string name="nim_activity_begin">Try a local checklist</string>
+    <string name="nim_activity_local">Open Projects and results. Tap “%1$s”, select checklist and enter tasks and time. Runs locally.</string>
+    <string name="nim_activity_open_recent">Recent activity</string>
+    <string name="nim_activity_resume">%1$s and projects</string>
+    <string name="nim_thought_help">Joint thinking uses new authorized chats and may cost money. Review access in Nim settings.</string>
+    <string name="nim_thought_expand">Show lead</string>
+    <string name="nim_thought_collapse">Hide lead</string>
+    <string name="nim_thought_ask">Expand to see why. Continue thinking or mark resolved.</string>
+    <string name="nim_thought_response">Previous suggestion</string>
+    <string name="nim_earlier_count">%1$s · %2$d more</string>
+    <string name="nim_earlier_top">Back to top</string>
+    <string name="nim_activity_forget_title">Forget this lead?</string>
+    <string name="nim_activity_forget_detail">Removes the lead. Received messages remain.</string>
+</resources>

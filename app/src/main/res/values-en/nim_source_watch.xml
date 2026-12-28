@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="watch_title">Track citation updates</string>
+    <string name="watch_intro">Choose a source. Nim writes only when a newer version appears. Keeps the latest reviewed update per source.</string>
+    <string name="watch_from">Reviewed version %1$d. Alerts resume with newer versions.</string>
+    <string name="watch_previous">Compare reviewed [S%1$d] · Version %2$d</string>
+    <string name="watch_hide_previous">Hide [S%1$d] comparison</string>
+    <string name="watch_replace">Mark reviewed to replace the previous excerpt for this source. Original report unchanged.</string>
+    <string name="watch_letter">A cited source changed. Open the project to compare excerpts.</string>
+    <string name="watch_choice">[S%1$d] %2$s</string>
+    <string name="watch_scope">Only public ID %2$s goes to %1$s per check. No reports, queries, personal data or model calls. Stops on update, failure or revocation. Sent requests cannot be recalled.</string>
+    <string name="watch_every_day">Daily</string>
+    <string name="watch_every_week">Weekly</string>
+    <string name="watch_times">Up to %1$d checks</string>
+    <string name="watch_first">First check around %1$s. System delays possible. Stop anytime.</string>
+    <string name="watch_start">Confirm tracking</string>
+    <string name="watch_checking">Checking version…</string>
+    <string name="watch_next">Next check %1$s · %2$d left</string>
+    <string name="watch_stop">Stop tracking</string>
+    <string name="watch_stopped">Tracking stopped.</string>
+    <string name="watch_same">Checked %1$s. Version unchanged. Round complete.</string>
+    <string name="watch_unavailable">Tracking stopped. Check permission and reschedule to continue.</string>
+    <string name="watch_paused">Paused. Access and expiry rechecked on resume.</string>
+    <string name="watch_changed">Version %1$d → %2$d</string>
+    <string name="watch_excerpt_same">Saved excerpt unchanged. Other content may differ.</string>
+    <string name="watch_removed">Previous excerpt</string>
+    <string name="watch_added">New excerpt</string>
+    <string name="watch_read">Reviewed</string>
+    <string name="watch_original">Report citation · %1$s</string>
+    <string name="watch_revision">New version · %1$s</string>
+    <string name="watch_compare">Start project with both excerpts</string>
+    <string name="watch_goal">Compare two excerpts from one source. Separate new information from claims requiring verification.</string>
+    <string name="watch_on">Tracking</string>
+    <string name="watch_notice">Original report and references stay unchanged. Edit the new goal or remove sources before confirming.</string>
+</resources>

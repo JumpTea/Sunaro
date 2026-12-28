@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.mail
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import io.sunaro.app.core.letters.DayBriefRanker
 import io.sunaro.app.core.letters.NimAgenda
 import io.sunaro.app.core.letters.Mailbox
@@ -167,15 +169,15 @@ private fun String.safeTake(limit: Int): String {
 /** Read only the requested surface. No model access, discovery scan or device command. */
 internal fun NimPlan.localResult(box: Mailbox, deviceNames: () -> List<String>): String = when (val action = this) {
     NimPlan.Agenda -> DayBriefRanker.formatTasksSummary(box, System.currentTimeMillis())
-    NimPlan.Photo -> "仅预览你选中的一张照片。"
+    NimPlan.Photo -> uiString(R.string.ui_result_previewing_selected_photo_only)
     NimPlan.Devices -> deviceNames().let { nodes ->
-        if (nodes.isEmpty()) "还没有发现设备。可在「应用 → 智能家居」连接或刷新。"
-        else "上次发现 · 非实时状态\n" + nodes.take(12).joinToString("\n") { "• " + it }
+        if (nodes.isEmpty()) uiString(R.string.ui_result_no_devices_found_connect_refresh)
+        else uiString(R.string.ui_result_last_discovery_status_may_have) + nodes.take(12).joinToString("\n") { "• " + it }
     }
-    is NimPlan.Search -> if (action.query.isBlank()) "请输入关键词，例如“本地搜索 会议”。"
-    else if (box.paused) "本机记录暂不可用。"
+    is NimPlan.Search -> if (action.query.isBlank()) uiString(R.string.ui_result_enter_local_search_term)
+    else if (box.paused) uiString(R.string.ui_result_local_records_unavailable)
     else (box.messages.asReversed().asSequence().map { it.text } + box.tasks.asSequence().map { it.goal })
         .filter { it.contains(action.query, true) }.distinct().take(8)
-        .joinToString("\n") { "• " + it.safeTake(120) }.ifEmpty { "Nim 消息和任务中没有匹配内容。" }
-    else -> "此操作暂不可用。"
+        .joinToString("\n") { "• " + it.safeTake(120) }.ifEmpty { uiString(R.string.ui_result_no_matching_nim_messages_tasks) }
+    else -> uiString(R.string.ui_result_action_unavailable)
 }

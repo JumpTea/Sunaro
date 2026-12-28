@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_compose_tools">Project tools</string>
+    <string name="nim_compose_draft">New project from draft</string>
+    <string name="nim_compose_blank">Start blank</string>
+    <string name="nim_compose_new">New project</string>
+    <string name="nim_compose_types">Set a reminder, create a checklist or ask Nim to research</string>
+    <string name="nim_compose_review">Edit goals and choose sources next. Confirmation starts the project. Cloud models may charge fees. Original draft stays in the composer.</string>
+</resources>

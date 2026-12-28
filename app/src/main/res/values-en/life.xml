@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="welcome_appearance">Change theme</string>
+    <string name="welcome_hi">How can I help?</string>
+    <string name="welcome_digest">Summarize messages</string>
+    <string name="welcome_remind">Ask Nim to remind me</string>
+    <string name="welcome_lights">Try turning on a light</string>
+    <string name="welcome_start">Get started</string>
+    <string name="welcome_local">No sign-in required. Grant access as needed.</string>
+    <string name="life_digest">Message digest</string>
+    <string name="life_digest_hint">Highlights and tasks</string>
+    <string name="life_home_hint">Try a light</string>
+    <string name="life_talk">What would you like to do?</string>
+    <string name="life_quiet">%1$d messages to read</string>
+    <string name="life_agenda">%1$d tasks left</string>
+</resources>

@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,15 +81,15 @@ fun MailFormPreviewCard(
     stateLabel: String, statusNote: String, modifier: Modifier = Modifier
 ) {
     ConnectorPanel(modifier) {
-        ConnectorTag("仅本机预览 · 不自动提交")
+        ConnectorTag(uiString(R.string.ui_connector_inline_cards_local_preview_only_no_automatic))
         ConnectorHeading(title)
-        if (!deadline.isNullOrBlank()) Text("截止时间：$deadline", style = MaterialTheme.typography.bodyMedium)
-        if (!location.isNullOrBlank()) Text("地点：$location", style = MaterialTheme.typography.bodyMedium)
+        if (!deadline.isNullOrBlank()) Text(uiString(R.string.ui_connector_inline_cards_deadline, deadline), style = MaterialTheme.typography.bodyMedium)
+        if (!location.isNullOrBlank()) Text(uiString(R.string.ui_connector_inline_cards_location, location), style = MaterialTheme.typography.bodyMedium)
         for ((name, value) in fields) {
             Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
                 horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
                 Text(name, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                Text(value.ifBlank { "未填写" }, Modifier.weight(2f), style = MaterialTheme.typography.bodyMedium)
+                Text(value.ifBlank { uiString(R.string.ui_connector_inline_cards_unspecified) }, Modifier.weight(2f), style = MaterialTheme.typography.bodyMedium)
             }
         }
         Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
@@ -108,7 +111,7 @@ fun TripItineraryCard(
 ) {
     ConnectorPanel(modifier) {
         ConnectorHeading(title)
-        conflicts.forEach { ConnectorTag("行程冲突：$it", warning = true) }
+        conflicts.forEach { ConnectorTag(uiString(R.string.ui_connector_inline_cards_travel_conflict, it), warning = true) }
         Column {
             segments.forEachIndexed { index, segment ->
                 Row(Modifier.height(IntrinsicSize.Min).semantics(mergeDescendants = true) {},
@@ -130,7 +133,7 @@ fun TripItineraryCard(
                 }
             }
         }
-        missingInfo.forEach { Text("待补充：$it", style = MaterialTheme.typography.bodyMedium) }
+        missingInfo.forEach { Text(uiString(R.string.ui_connector_inline_cards_missing, it), style = MaterialTheme.typography.bodyMedium) }
     }
 }
 
@@ -143,33 +146,33 @@ fun ProactiveFollowupStrip(
     ConnectorPanel(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
             SunaroIcon(SunaroIcons.Sparkle, null)
-            ConnectorHeading("空档建议")
+            ConnectorHeading(uiString(R.string.ui_connector_inline_cards_suggested_opening))
         }
-        Text("仅在你确认后执行", style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.ui_connector_inline_cards_runs_only_after_confirmation), style = MaterialTheme.typography.bodySmall)
         suggestions.take(3).forEach { item ->
             key(item.id) {
                 val urgency = when (item.urgency) {
-                    FollowupUrgency.CRITICAL -> "紧急"
-                    FollowupUrgency.HIGH -> "优先"
-                    FollowupUrgency.NORMAL -> "一般"
+                    FollowupUrgency.CRITICAL -> uiString(R.string.ui_connector_inline_cards_urgent)
+                    FollowupUrgency.HIGH -> uiString(R.string.ui_connector_inline_cards_priority)
+                    FollowupUrgency.NORMAL -> uiString(R.string.ui_connector_inline_cards_normal)
                 }
                 val action = when (item.action) {
-                    FollowupAction.VIEW_ORIGINAL -> "查看原文"
-                    FollowupAction.DRAFT_REPLY -> "起草回复"
-                    FollowupAction.ADD_CALENDAR_DRAFT -> "起草日程"
-                    FollowupAction.SNOOZE -> "稍后提醒"
-                    FollowupAction.IGNORE -> "忽略建议"
+                    FollowupAction.VIEW_ORIGINAL -> uiString(R.string.ui_connector_inline_cards_view_source)
+                    FollowupAction.DRAFT_REPLY -> uiString(R.string.ui_connector_inline_cards_draft_reply)
+                    FollowupAction.ADD_CALENDAR_DRAFT -> uiString(R.string.ui_connector_inline_cards_draft_event)
+                    FollowupAction.SNOOZE -> uiString(R.string.ui_connector_inline_cards_remind_later)
+                    FollowupAction.IGNORE -> uiString(R.string.ui_connector_inline_cards_dismiss_suggestion)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
                     ConnectorTag(urgency, item.urgency != FollowupUrgency.NORMAL)
                     Text(item.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                     IconButton(onClick = { onDismiss(item.id) }, modifier = Modifier.size(48.dp)) {
-                        SunaroIcon(SunaroIcons.Close, "关闭建议：${item.title}")
+                        SunaroIcon(SunaroIcons.Close, uiString(R.string.ui_connector_inline_cards_dismiss_suggestion_2, item.title))
                     }
                 }
                 Text(item.reason, style = MaterialTheme.typography.bodyMedium)
                 OutlinedButton(onClick = { onAction(item) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("确认$action")
+                    Text(uiString(R.string.ui_connector_ecosystem_sheets_confirm, action))
                 }
             }
         }
@@ -183,21 +186,21 @@ fun ConnectorApprovalCard(
 ) {
     val materials = LocalSunaroVisuals.current.materials
     ConnectorPanel(modifier) {
-        ConnectorTag("外部操作 · $riskLabel", warning = true)
+        ConnectorTag(uiString(R.string.ui_connector_inline_cards_external_action, riskLabel), warning = true)
         ConnectorHeading(actionTitle)
-        Text("目标：$targetLabel", style = MaterialTheme.typography.labelLarge)
+        Text(uiString(R.string.ui_connector_inline_cards_target, targetLabel), style = MaterialTheme.typography.labelLarge)
         Text(summary, style = MaterialTheme.typography.bodyMedium)
-        Text("操作指纹：$digestShort", style = MaterialTheme.typography.bodySmall)
+        Text(uiString(R.string.ui_connector_inline_cards_action_fingerprint, digestShort), style = MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
             horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
             val button = Modifier.weight(1f).heightIn(min = 48.dp)
             OutlinedButton(onClick = onReject, enabled = !busy, modifier = button,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
-                Text("拒绝")
+                Text(stringResource(R.string.ui_connector_inline_cards_reject))
             }
             Button(onClick = onApprove, enabled = !busy, modifier = button,
                 colors = ButtonDefaults.buttonColors(containerColor = materials.ink, contentColor = materials.onInk)) {
-                Text(if (busy) "处理中" else "批准")
+                Text(if (busy) uiString(R.string.ui_connector_inline_cards_processing) else uiString(R.string.ui_connector_inline_cards_approve))
             }
         }
     }
@@ -210,29 +213,29 @@ fun WorkflowProgressCapsule(
     val running = snapshot.activeStepIds.size
     val waiting = snapshot.waitingApprovalStepIds.size
     val status = when (snapshot.state) {
-        WorkflowState.PENDING -> "待开始"
+        WorkflowState.PENDING -> uiString(R.string.ui_connector_inline_cards_pending)
         WorkflowState.RUNNING, WorkflowState.WAITING_APPROVAL -> buildList {
-            if (running > 0) add("$running 步运行中")
-            if (waiting > 0) add("$waiting 步待审批")
-            else if (snapshot.state == WorkflowState.WAITING_APPROVAL) add("待审批")
-            if (isEmpty() && snapshot.state == WorkflowState.RUNNING) add("运行中")
+            if (running > 0) add(uiString(R.string.ui_connector_inline_cards_steps_running, running))
+            if (waiting > 0) add(uiString(R.string.ui_connector_inline_cards_steps_awaiting_approval, waiting))
+            else if (snapshot.state == WorkflowState.WAITING_APPROVAL) add(uiString(R.string.ui_connector_inline_cards_awaiting_approval))
+            if (isEmpty() && snapshot.state == WorkflowState.RUNNING) add(uiString(R.string.ui_connector_inline_cards_running))
         }.joinToString(" · ")
-        WorkflowState.PAUSED -> "已暂停"
-        WorkflowState.COMPLETED -> "已完成"
-        WorkflowState.FAILED -> "失败"
-        WorkflowState.BLOCKED -> "已阻塞"
-        WorkflowState.CANCELLED -> "已取消"
+        WorkflowState.PAUSED -> uiString(R.string.ui_connected_apps_paused)
+        WorkflowState.COMPLETED -> uiString(R.string.ui_connector_inline_cards_completed)
+        WorkflowState.FAILED -> uiString(R.string.ui_connector_inline_cards_failed)
+        WorkflowState.BLOCKED -> uiString(R.string.ui_connector_inline_cards_blocked)
+        WorkflowState.CANCELLED -> uiString(R.string.ui_connector_inline_cards_canceled)
     }
     val ink = MaterialTheme.colorScheme.onSurface
     Row(
         modifier.connectorSurface(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = "查看工作流详情", onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = uiString(R.string.ui_connector_inline_cards_view_workflow_details), onClick = onClick)
             .heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite }
             .padding(horizontal = SunaroSpace.lg, vertical = SunaroSpace.sm),
         horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(snapshot.title.ifBlank { "工作流" }, Modifier.weight(1f, fill = false), color = ink,
+        Text(snapshot.title.ifBlank { uiString(R.string.ui_connector_inline_cards_workflow) }, Modifier.weight(1f, fill = false), color = ink,
             style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(status, color = ink, style = MaterialTheme.typography.labelLarge)
         SunaroIcon(SunaroIcons.ChevronRight, null, tint = ink)

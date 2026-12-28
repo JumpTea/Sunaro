@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="theme_gallery_back">Back to previous theme</string>
+    <string name="theme_gallery_apply">Apply “%1$s”</string>
+    <string name="theme_gallery_dusk_preview">Previewing Dusk. Applying follows the system and currently shows Daylight.</string>
+    <string name="theme_gallery_day_preview">Previewing Daylight. Applying follows the system and currently shows Dusk.</string>
+</resources>

@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,7 +35,7 @@ internal fun PhoneAction.open(launch: (Intent) -> Unit): LaunchOutcome = try {
     launch(intent())
     LaunchOutcome(true, if (this is PhoneAction.Map) "$result：$place" else result + "。")
 } catch (_: RuntimeException) {
-    LaunchOutcome(false, "没有可用的" + label + "应用，未完成操作。")
+    LaunchOutcome(false, uiString(R.string.ui_phone_launch_no_available) + label + uiString(R.string.ui_phone_launch_app_action_incomplete))
 }
 
 /** Claim a request once, outside the scrolling list. Recomposition and history must never re-launch it. */
@@ -65,11 +68,11 @@ internal fun PhoneLaunch(chat: ConnectorChat, manage: () -> Unit) {
             } catch (_: RuntimeException) {
                 choosing = false
                 chat.disarmHandoff()
-                chat.message = "文件选择器不可用。"
+                chat.message = uiString(R.string.ui_phone_launch_file_picker_unavailable)
             }
             NimPlan.ConnectMail -> {
                 chat.armAccountHandoff()
-                chat.message = "可以在这里连接或管理邮箱。"
+                chat.message = uiString(R.string.ui_phone_launch_connect_manage_mail_here)
                 manage()
             }
             else -> Unit
@@ -108,7 +111,7 @@ internal fun MeetingLink(chat: ConnectorChat, action: PhoneAction.Draft, service
                 var opened = false
                 try {
                     if (service.state.value.paused) {
-                        chat.message = "Nim 已暂停，未打开日历。"
+                        chat.message = uiString(R.string.ui_connector_calendar_nim_paused_calendar_stayed_closed)
                         return@launch
                     }
                     if (!chat.verifyMeeting(action)) return@launch
@@ -119,7 +122,7 @@ internal fun MeetingLink(chat: ConnectorChat, action: PhoneAction.Draft, service
                         ticket = pending
                         calendar.inFlight = pending.id
                         if (!service.tasks.holdMeeting(pending)) {
-                            if (chat.meeting === action) chat.message = "未打开日历。请先检查待确认的日程、已有提醒或任务数量。"
+                            if (chat.meeting === action) chat.message = uiString(R.string.ui_phone_launch_calendar_stayed_closed_check_pending)
                             return@launch
                         }
                         if (!chat.verifyMeeting(action) || service.state.value.meeting != pending) return@launch
@@ -129,7 +132,7 @@ internal fun MeetingLink(chat: ConnectorChat, action: PhoneAction.Draft, service
                     val launched = if (lead == null) action.open(context::startActivity) else action.open(calendar.open)
                     opened = launched.started
                     if (opened) chat.consumeMeeting(action) else chat.disarmHandoff()
-                    chat.message = if (opened && lead != null) "已打开日历草稿。" else launched.message
+                    chat.message = if (opened && lead != null) uiString(R.string.ui_phone_launch_event_draft_opened) else launched.message
                 } finally {
                     if (!opened) ticket?.let {
                         withContext(NonCancellable) { service.tasks.dropMeeting(it) }
@@ -141,11 +144,11 @@ internal fun MeetingLink(chat: ConnectorChat, action: PhoneAction.Draft, service
         }
     }, modifier = Modifier.padding(start = 44.dp).heightIn(min = 48.dp),
         enabled = chat.meeting === action && !chat.busy && !checking && !blocked && calendar.inFlight == null) {
-        Text("在日历中核对")
+        Text(stringResource(R.string.ui_phone_launch_review_calendar))
     }
-    Text(if (blocked) "请先确认或取消上一场会议的提醒。"
-        else if (chat.meetingLead == null) "仅交接草稿，需在日历中保存"
-        else "本机会加密暂存会议标题和时间，最长 15 分钟。如已授权，返回时会核对日历。",
+    Text(if (blocked) uiString(R.string.ui_phone_launch_confirm_cancel_previous_reminder_first)
+        else if (chat.meetingLead == null) uiString(R.string.ui_phone_launch_draft_only_save_calendar)
+        else uiString(R.string.ui_phone_launch_meeting_title_time_are_encrypted),
         Modifier.padding(start = 44.dp, end = 8.dp),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

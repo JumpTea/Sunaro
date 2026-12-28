@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.settings
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -93,7 +96,7 @@ internal fun LocalCardPackPanel(
     val picker = rememberLauncherForActivityResult(OpenPack) { uri ->
         if (uri != null) {
             open = true
-            work("无法导入。请选择 1 MB 以内、版本和校验和正确的本地 JSON 卡包。") {
+            work(uiString(R.string.ui_local_card_pack_panel_choose_local_json_card_pack)) {
                 val pack = withContext(Dispatchers.IO) { resolver.readPack(uri) }
                 if (pack.skills.isNotEmpty()) skills = withContext(Dispatchers.IO) { library.readSkills() }
                 incoming = pack
@@ -105,63 +108,63 @@ internal fun LocalCardPackPanel(
         outgoing = null
         if (uri != null) {
             open = true
-            if (payload == null) notice = "导出已中断，请重新选择内容。"
-            else work("未能写入卡包，请检查保存位置。") {
+            if (payload == null) notice = uiString(R.string.ui_local_card_pack_panel_export_interrupted_choose_content_again)
+            else work(uiString(R.string.ui_local_card_pack_panel_cannot_write_card_pack_check)) {
                 withContext(Dispatchers.IO) {
                     require(uri.scheme == ContentResolver.SCHEME_CONTENT)
                     requireNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(payload.toByteArray()) }
                 }
-                notice = "已导出本地卡包。"
+                notice = uiString(R.string.ui_local_card_pack_panel_local_card_pack_exported)
             }
         }
     }
 
-    ModelDisclosure("角色卡包导入/导出", SunaroIcons.Chat, open, enabled = enabled && !busy) { open = it }
+    ModelDisclosure(uiString(R.string.ui_local_card_pack_panel_import_export_character_packs), SunaroIcons.Chat, open, enabled = enabled && !busy) { open = it }
     if (!open) return
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = {
             try {
                 picker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
             } catch (_: RuntimeException) {
-                notice = "无法打开文件选择器。"
+                notice = uiString(R.string.ui_local_card_pack_panel_cannot_open_file_picker)
             }
-        }, enabled = enabled && !busy, contentPadding = profilePillPadding) { Text("导入本地卡包") }
+        }, enabled = enabled && !busy, contentPadding = profilePillPadding) { Text(stringResource(R.string.ui_local_card_pack_panel_import_local_pack)) }
         FilledTonalButton(onClick = {
-            work("无法读取本机技能描述。") {
+            work(uiString(R.string.ui_local_card_pack_panel_cannot_read_local_skill_descriptions)) {
                 skills = withContext(Dispatchers.IO) { library.readSkills() }
-                if (cards.isEmpty() && skills.isEmpty()) notice = "还没有可导出的自定义角色或技能描述。"
+                if (cards.isEmpty() && skills.isEmpty()) notice = uiString(R.string.ui_local_card_pack_panel_no_custom_characters_skills_export)
                 else exporting = true
             }
-        }, enabled = enabled && !busy, contentPadding = profilePillPadding) { Text("导出本地卡包") }
+        }, enabled = enabled && !busy, contentPadding = profilePillPadding) { Text(stringResource(R.string.ui_local_card_pack_panel_export_local_pack)) }
     }
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
     val pending = incoming
     if (pending == null && !exporting) return
-    val pack = pending ?: LocalCardPack(packName = "Sunaro 本地卡包", cards = cards, skills = skills)
+    val pack = pending ?: LocalCardPack(packName = uiString(R.string.ui_local_card_pack_panel_sunaro_local_pack), cards = cards, skills = skills)
     PackReview(pack, importing = pending != null, cards, skills, currentId,
         dismiss = { incoming = null; exporting = false },
         confirm = { selected ->
             if (busy || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@PackReview
             if (pending != null) {
                 incoming = null
-                val failed = "未能全部导入。请检查同名条目、32 项上限和存储，重试时会跳过已保存的内容。"
+                val failed = uiString(R.string.ui_local_card_pack_panel_partial_import_check_duplicates_32)
                 work(failed) {
                     val ok = withContext(Dispatchers.IO) { library.addReviewed(selected) }
-                    notice = if (ok) "已导入 " + selected.cards.size + " 张角色卡和 " +
-                        selected.skills.size + " 条技能描述，当前 AI 保持不变。" else failed
+                    notice = if (ok) uiString(R.string.ui_local_card_pack_panel_imported) + selected.cards.size + uiString(R.string.ui_local_card_pack_panel_character_cards) +
+                        selected.skills.size + uiString(R.string.ui_local_card_pack_panel_skill_descriptions_current_ai_unchanged) else failed
                 }
             } else {
                 exporting = false
-                work("无法导出。请检查所选内容大小和文件选择器。") {
+                work(uiString(R.string.ui_local_card_pack_panel_export_failed_check_selection_size)) {
                     val raw = withContext(Dispatchers.Default) {
                         LocalCardPackArchive.export(selected.packName, selected.cards, selected.skills)
                     }
                     if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                         outgoing = raw
                         creator.launch("Sunaro-cards.json")
-                    } else notice = "导出已中断，请重试。"
+                    } else notice = uiString(R.string.ui_local_card_pack_panel_export_interrupted_retry)
                 }
             }
         })
@@ -190,25 +193,25 @@ private fun PackReview(
         existingSkills.size + chosenSkills.size > 32)
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text(if (importing) "导入本地卡包" else "导出本地卡包") },
+        title = { Text(if (importing) uiString(R.string.ui_local_card_pack_panel_import_local_pack) else uiString(R.string.ui_local_card_pack_panel_export_local_pack)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (importing) "仅导入本地角色与技能描述，不授予任何工具或自动执行权限"
-                    else "导出所选角色设定、开场白和技能描述。文件为明文 JSON，不包含头像、记忆或模型配置。",
+                Text(if (importing) uiString(R.string.ui_local_card_pack_panel_import_local_characters_skill_descriptions)
+                    else uiString(R.string.ui_local_card_pack_panel_export_selected_characters_greetings_skills),
                     style = MaterialTheme.typography.bodyMedium)
-                if (overLimit) Text("角色卡和技能描述各限 32 项，请减少选择。", color = MaterialTheme.colorScheme.error)
+                if (overLimit) Text(stringResource(R.string.ui_local_card_pack_panel_select_up_32_character_cards), color = MaterialTheme.colorScheme.error)
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     Text(pack.packName, style = MaterialTheme.typography.titleSmall)
-                    if (importing) Text("同名条目将跳过。以后主动使用角色时，设定会发给所选模型。",
+                    if (importing) Text(stringResource(R.string.ui_local_card_pack_panel_duplicate_names_skipped_character_settings),
                         style = MaterialTheme.typography.bodySmall)
                     for (card in pack.cards) {
-                        PackChoice("角色 · " + card.name, card in availableCards, card in chosenCards,
+                        PackChoice(uiString(R.string.ui_local_card_pack_panel_character) + card.name, card in availableCards, card in chosenCards,
                             listOf(card.character, card.greeting).filter(String::isNotBlank).joinToString("\n")) {
                             chosenCards = if (it) chosenCards + card else chosenCards - card
                         }
                     }
                     for (skill in pack.skills) {
-                        PackChoice("技能描述 · " + skill.name, skill in availableSkills, skill in chosenSkills,
+                        PackChoice(uiString(R.string.ui_local_card_pack_panel_skill) + skill.name, skill in availableSkills, skill in chosenSkills,
                             listOf(skill.description, skill.promptTemplate).filter(String::isNotBlank).joinToString("\n")) {
                             chosenSkills = if (it) chosenSkills + skill else chosenSkills - skill
                         }
@@ -216,13 +219,13 @@ private fun PackReview(
                 }
             }
         },
-        dismissButton = { TextButton(dismiss) { Text("取消") } },
+        dismissButton = { TextButton(dismiss) { Text(stringResource(R.string.ui_local_card_pack_panel_cancel)) } },
         confirmButton = {
             FilledTonalButton(
                 enabled = !overLimit && (chosenCards.isNotEmpty() || chosenSkills.isNotEmpty()),
                 onClick = { confirm(pack.copy(cards = pack.cards.filter { it in chosenCards },
                     skills = pack.skills.filter { it in chosenSkills })) }
-            ) { Text(if (importing) "确认导入" else "选择保存位置") }
+            ) { Text(if (importing) uiString(R.string.ui_local_card_pack_panel_confirm_import) else uiString(R.string.ui_local_card_pack_panel_choose_destination)) }
         }
     )
 }
@@ -232,7 +235,7 @@ private fun PackChoice(label: String, enabled: Boolean, checked: Boolean, body: 
     Row(Modifier.fillMaxWidth().toggleable(checked, enabled, Role.Checkbox, change),
         verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.padding(10.dp))
-        Text(if (enabled) label else "$label（同名）", style = MaterialTheme.typography.titleSmall)
+        Text(if (enabled) label else uiString(R.string.ui_local_card_pack_panel_duplicate, label), style = MaterialTheme.typography.titleSmall)
     }
     if (checked) Text(body, style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))

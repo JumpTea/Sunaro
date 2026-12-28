@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="hub_follow">Ongoing follow-up</string>
+    <string name="hub_follow_scope">Uses new notifications only. Matches updates or named items from the same source to flag reminders, changes, completion and conflicts. Kept in memory until you choose encrypted local storage.</string>
+    <string name="hub_calendar_scene">Organize by availability</string>
+    <string name="hub_calendar_scope">With permission, check up to 128 busy periods today and over the next three days. Only start and end times are read locally. Routine alerts are grouped while busy and expanded afterward.</string>
+    <string name="hub_calendar_permission">Request calendar read access</string>
+    <string name="hub_calendar_denied">Calendar integration stays off. Other features remain available.</string>
+    <string name="hub_missed">Missed call count</string>
+    <string name="hub_missed_scope">Counts unread calls missed in the past 24 hours after activation. No names, numbers, recordings or model requests.</string>
+    <string name="hub_calls_disabled">Requires existing call log permission. Otherwise, notification categories can still flag missed calls.</string>
+    <string name="hub_local_context">Local calendar and calls</string>
+    <string name="hub_calendar_unknown">Availability unknown</string>
+    <string name="hub_free">Calendar clear</string>
+    <string name="hub_busy_to">Busy until %1$s</string>
+    <string name="hub_busy">Calendar busy</string>
+    <string name="hub_free_again">Busy period ended. Routine alerts reviewed.</string>
+    <string name="hub_call_count">%1$d unseen missed calls</string>
+    <string name="hub_calls_unknown">Missed call count unavailable</string>
+    <string name="hub_media">Media controls</string>
+    <string name="hub_playback_detail">Confirm each pause or resume request. Playback never resumes automatically.</string>
+    <string name="hub_playback_unavailable">Playback changed or unavailable. Check your player.</string>
+    <string name="hub_playback_confirm">Android chooses the player. Resuming may play sound immediately. Verify playback after requesting.</string>
+    <string name="hub_media_sent">Media key sent. Check playback.</string>
+    <string name="hub_pause_music">Pause media</string>
+    <string name="hub_play">Resume playback</string>
+    <string name="hub_changes">%1$d updates · %2$s</string>
+    <string name="hub_first">New item</string>
+    <string name="hub_moved_tag">Possibly rescheduled</string>
+    <string name="hub_nudge">Possible follow-up</string>
+    <string name="hub_finished">Possibly complete</string>
+    <string name="hub_closed">Possibly canceled</string>
+    <string name="hub_updated">New progress</string>
+    <string name="hub_moved">%1$s → %2$s</string>
+    <string name="hub_overlap_busy">Calendar busy then</string>
+    <string name="hub_overlap_notice">Another task mentions this time</string>
+    <string name="hub_overlap_both">Conflicts with another task and a calendar event</string>
+    <string name="hub_saved_title">Saved tasks</string>
+    <string name="hub_saved_note">Only confirmed versions are kept. Turning off follow-up keeps saved items.</string>
+    <string name="hub_show_saved">View local copies</string>
+    <string name="hub_hide_saved">Hide saved items</string>
+    <string name="hub_cipher_error">Cannot decrypt. Unlock your phone and retry. Original file kept.</string>
+    <string name="hub_no_saved">No saved tasks</string>
+    <string name="hub_saved_ok">Encrypted on this device</string>
+    <string name="hub_delete_task">Delete this task</string>
+    <string name="hub_purge">Clear saved tasks</string>
+    <string name="hub_delete_note">Permanently deletes local copies only. Info Center notifications remain.</string>
+    <string name="hub_save">Encrypt and save this version</string>
+    <string name="hub_save_confirmation">Save the title, excerpt and last five changes locally. Updates matching items. Up to 24 tasks, without replacing unrelated items.</string>
+    <string name="hub_changes_title">Change history</string>
+</resources>

@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import io.sunaro.app.core.world.*
 
 /** Resolve only explicit local requests. Neither imported text nor model output is executed. */
@@ -13,6 +15,14 @@ internal sealed interface NimHome {
 
     companion object {
         fun parse(text: String, nodes: List<PhysicalNode>): NimHome? {
+            when (text.trim(' ').lowercase().removePrefix("please ").trimEnd('.', '!')) {
+                "manage smart home", "open smart home" -> return Manage
+                "list smart home devices", "show smart home devices", "list my smart home devices" -> return ListDevices
+            }
+            englishSystemPlan(text)?.let { return describeAction(it, nodes)?.let(::Device) }
+            englishLightPlan(text, nodes)?.let {
+                return if (it.options.isEmpty()) Missing else Lights(LightConfirmation(it.options, it.operation))
+            }
             val input = normalizedHomeCommand(text) ?: return null
             when (input) {
                 "连接智能家居", "管理智能家居", "智能家居", "连接家居", "连接家庭设备", "打开智能家居" -> return Manage
@@ -41,7 +51,7 @@ internal sealed interface NimHome {
             val counts = nodes.groupingBy { it.name.normalizedDeviceName().lowercase() }.eachCount()
             return nodes.map { node ->
                 val duplicate = counts.getValue(node.name.normalizedDeviceName().lowercase()) > 1
-                val suffix = if (duplicate) " · 同名设备" else ""
+                val suffix = if (duplicate) uiString(R.string.ui_device_duplicate_name) else ""
                 "${node.name} · ${node.stateDisplayLabel()} · ${node.protocolDisplayName()} (${node.id})$suffix"
                     .sanitizeForDisplay()
             }
@@ -69,12 +79,12 @@ internal sealed interface NimHome {
                 val list = offlineLights.take(3).joinToString("、") {
                     "${it.name}（${it.id} · ${it.stateDisplayLabel()}）"
                 }
-                val hint = discovery.homeAssistantMessage() ?: "请检查设备供电或网络后在「应用 → 智能家居」刷新设备。"
-                return "找到 ${offlineLights.size} 盏灯但当前离线或状态未知（$list），未执行操作。$hint".sanitizeForDisplay()
+                val hint = discovery.homeAssistantMessage() ?: uiString(R.string.ui_device_check_power_network_then_refresh)
+                return uiString(R.string.ui_device_found_lights_offline_an_unknown, offlineLights.size, list, hint).sanitizeForDisplay()
             }
             val issue = discovery.homeAssistantMessage()
-            return if (issue != null) "没找到可用的灯。$issue".sanitizeForDisplay()
-            else "没找到可用的灯。可以在「应用 → 智能家居」连接或刷新设备。"
+            return if (issue != null) uiString(R.string.ui_device_no_available_lights, issue).sanitizeForDisplay()
+            else uiString(R.string.ui_device_no_lights_available_connect_refresh)
         }
 
         fun issueNotice(
@@ -90,21 +100,21 @@ internal sealed interface NimHome {
                 val details = matches.take(4).joinToString("、") {
                     "${it.protocolDisplayName()} ${it.id}（${it.stateDisplayLabel()}）"
                 }
-                return ("发现多台同名设备「${command.target}」（共 ${matches.size} 台：$details），" +
-                    "未自动执行。请先在「应用 → 智能家居」按设备 ID 核对或重命名后再操作。").sanitizeForDisplay()
+                return (uiString(R.string.ui_device_multiple_devices_named_devices, command.target, matches.size, details) +
+                    uiString(R.string.ui_device_no_action_taken_check_ids)).sanitizeForDisplay()
             }
             val node = matches.single()
             if (node.kind == NodeKind.SENSOR) {
-                return ("「${node.name}」是只读传感器（当前状态：${node.stateDisplayLabel()}），" +
-                    "不支持开关控制，未执行操作。").sanitizeForDisplay()
+                return (uiString(R.string.ui_device_is_read_only_sensor_state, node.name, node.stateDisplayLabel()) +
+                    uiString(R.string.ui_device_switching_unavailable_no_action_taken)).sanitizeForDisplay()
             }
             if (node.isOfflineOrUnavailable() ||
                 (node.kind == NodeKind.SWITCH && node.protocol == WorldProtocol.HOME_ASSISTANT &&
                     node.state["state"] !in setOf("on", "off"))
             ) {
-                val hint = discovery.homeAssistantMessage() ?: "请检查设备供电或网络后在「应用 → 智能家居」刷新设备。"
-                return ("「${node.name}」当前${node.stateDisplayLabel()}" +
-                    "（${node.protocolDisplayName()} · ${node.id}），未执行操作。$hint").sanitizeForDisplay()
+                val hint = discovery.homeAssistantMessage() ?: uiString(R.string.ui_device_check_power_network_then_refresh)
+                return (uiString(R.string.ui_device_is_currently, node.name, node.stateDisplayLabel()) +
+                    uiString(R.string.ui_device_no_action_taken, node.protocolDisplayName(), node.id, hint)).sanitizeForDisplay()
             }
             return null
         }

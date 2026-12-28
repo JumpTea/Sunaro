@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.panels
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -56,7 +57,7 @@ fun EvolutionSection(vm: SunaroViewModel) {
         )
 
         PillButton(
-            text = if (synthesizing) "正在生成提案…" else stringResource(R.string.action_synthesize_rule),
+            text = if (synthesizing) uiString(R.string.ui_evolution_section_generating_proposal) else stringResource(R.string.action_synthesize_rule),
             emphasized = true,
             enabled = !synthesizing,
             onClick = vm::synthesizeRule,
@@ -226,7 +227,7 @@ fun EvolutionSection(vm: SunaroViewModel) {
 private fun formatRuleConditionHuman(rule: ReflexRule, formattedThreshold: String): String {
     val cond = rule.condition
     return when (rule.topic) {
-        Topics.WORLD_NFC_TAG -> "轻触 NFC 场景贴纸"
+        Topics.WORLD_NFC_TAG -> uiString(R.string.ui_evolution_section_tap_nfc_scene_tag)
         else -> "${cond.key} ${opSymbol(cond.op)} $formattedThreshold"
     }
 }

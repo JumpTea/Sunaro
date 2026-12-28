@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.settings
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -125,7 +126,7 @@ fun MemoryDreamSection(vm: SunaroViewModel) {
 
                 profile.traits.entries.forEach { (key, trait) ->
                     MemoryChipRow(
-                        category = "偏好",
+                        category = uiString(R.string.ui_memory_dream_section_preferences),
                         text = "${trait.value} (${(trait.confidence * 100).toInt()}%)",
                         onForget = { vm.removeMemoryTrait(key) }
                     )
@@ -140,7 +141,7 @@ fun MemoryDreamSection(vm: SunaroViewModel) {
                 )
                 profile.routines.forEach { routine ->
                     MemoryChipRow(
-                        category = routine.windowHint.ifBlank { "节律" },
+                        category = routine.windowHint.ifBlank { uiString(R.string.ui_memory_dream_section_rhythm) },
                         text = "${routine.label} (${(routine.confidence * 100).toInt()}%)",
                         onForget = { vm.removeMemoryRoutine(routine.label) }
                     )
@@ -210,9 +211,9 @@ private fun MemoryChipRow(
 }
 
 private fun localizeMemoryCategory(category: String): String = when (category.trim().lowercase(Locale.ROOT)) {
-    "preference" -> "偏好"
-    "habit" -> "习惯"
-    "goal" -> "目标"
-    "context" -> "背景"
+    "preference" -> uiString(R.string.ui_memory_dream_section_preferences)
+    "habit" -> uiString(R.string.ui_memory_dream_section_habits)
+    "goal" -> uiString(R.string.ui_memory_dream_section_goals)
+    "context" -> uiString(R.string.ui_memory_dream_section_background)
     else -> category
 }

@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
@@ -299,7 +300,7 @@ internal fun NimDictationSheet(
         val focused = window.isWindowFocused
         LaunchedEffect(focused) { if (!focused) interrupt() }
         fun foreground() = window.isWindowFocused && lifecycle.currentState == Lifecycle.State.RESUMED
-        Text(stringResource(R.string.nim_dictation_notice, route.cloud?.listenOrigin ?: "本机"))
+        Text(stringResource(R.string.nim_dictation_notice, route.cloud?.listenOrigin ?: uiString(R.string.ui_nim_dictation_sheet_local)))
         message?.let {
             Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }

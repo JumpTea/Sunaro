@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="retry_local_brief">No action or sharing. Tap + → Excerpt analysis and paste your text.</string>
+    <string name="retry_local_mail">No action or sharing. Tap + → Email.</string>
+    <string name="retry_local_nim">No action or sharing. Open Nim to manage reminders and checklists.</string>
+    <string name="retry_local_command">Old command skipped without sharing. Enter it again if needed.</string>
+</resources>

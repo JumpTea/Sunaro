@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
+import io.sunaro.app.uiString
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -253,7 +254,7 @@ internal fun InputBar(
 
         val name = LocalSunaroVisuals.current.chatLabel
         val placeholderText = when {
-            attachment -> "想了解这个附件的什么？"
+            attachment -> uiString(R.string.ui_input_bar_what_would_you_like_know)
             temporary -> stringResource(R.string.home_temporary_hint)
             visuals.nativeMode -> stringResource(R.string.home_native_hint)
             else -> stringResource(R.string.input_placeholder, name)
@@ -305,7 +306,7 @@ internal fun InputBar(
                 onListening(true)
                 route = speech.route(context)
             }, modifier = Modifier.size(48.dp)) {
-                SunaroIcon(SunaroIcons.Mic, "主页语音输入", size = 22.dp, tint = lensSecondary())
+                SunaroIcon(SunaroIcons.Mic, uiString(R.string.ui_input_bar_voice_input_home), size = 22.dp, tint = lensSecondary())
             }
         }
         val actionInteraction = remember { MutableInteractionSource() }

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="group_look">Appearance</string>
+    <string name="group_assistant">Assistant</string>
+    <string name="group_phone">Devices and connections</string>
+    <string name="item_theme">Theme</string>
+    <string name="desc_theme">Warm monochrome, themes and startup animation</string>
+    <string name="item_effects">Glow and visual effects</string>
+    <string name="desc_effects">Breathing, mood colors and scan lines</string>
+    <string name="item_wallpaper">Colors and wallpaper</string>
+    <string name="desc_wallpaper">Custom backgrounds, import and export</string>
+    <string name="item_model">Chat and models</string>
+    <string name="desc_model">DeepSeek sign-in, models and replies</string>
+    <string name="item_voice">Live voice</string>
+    <string name="desc_voice">Recognition, speech and call mode</string>
+    <string name="item_memory">Memory and rules</string>
+    <string name="desc_memory">Cross-chat memory and smart scenes</string>
+    <string name="item_digest">Notifications and digests</string>
+    <string name="desc_digest">Sources, scheduled summaries and transcription</string>
+    <string name="item_comfort">Eye comfort and display</string>
+    <string name="desc_comfort">Warmth, dimming and overlays</string>
+    <string name="item_system">Sound and haptics</string>
+    <string name="desc_system">Media volume, Do Not Disturb and vibration</string>
+    <string name="item_world">Smart home</string>
+    <string name="desc_world">Connect devices and choose a default light</string>
+    <string name="item_advanced">Companions and extensions</string>
+    <string name="desc_advanced">DSH-GO and advanced options</string>
+    <string name="spirit_title">AI and character cards</string>
+    <string name="switch_spirit">%1$s, switch AI or character</string>
+    <string name="avatar_summary">Add AI, rename, change avatars, manage memory and import cards</string>
+    <string name="toggle_meet_opening">Startup animation</string>
+    <string name="opening_disable">Skip animation on future launches</string>
+    <string name="opening_dismiss">Dismiss tip and keep animation</string>
+    <string name="toggle_meet_opening_note">Play Encounter on launcher startup. Tap to skip.</string>
+</resources>

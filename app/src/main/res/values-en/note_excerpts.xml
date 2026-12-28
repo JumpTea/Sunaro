@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="note_extract_points">Extract highlights</string>
+    <string name="note_extract_points_hint">Extract important sentences locally and preview before using.</string>
+    <string name="note_extract_tasks">Find tasks</string>
+    <string name="note_extract_tasks_hint">List unfinished tasks and skip checked items.</string>
+    <string name="note_clean_spaces">Tidy spacing</string>
+    <string name="note_clean_spaces_hint">Remove repeated blank lines and trailing spaces. Preserve wording.</string>
+    <string name="note_local_hint">Try Extract highlights or Find tasks. Process up to 24,000 characters locally.</string>
+    <string name="note_connect_hint">Connect a writing model for polishing or continuation. Highlights, tasks and spacing work locally.</string>
+    <string name="note_local_review_help">Processed locally. Append keeps original. Replace rewrites the entire note. Undo available.</string>
+    <string name="note_local_dismiss">Discard suggestion</string>
+</resources>

@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import android.media.AudioManager
 import android.media.ToneGenerator
 import androidx.compose.animation.core.*
@@ -79,14 +82,14 @@ internal fun CallReceipt(summary: String) {
         horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.heightIn(min = 48.dp).clip(CircleShape)
             .clickable(enabled = details.isNotEmpty(), role = Role.Button,
-                onClickLabel = if (open) "收起通话摘要" else "查看通话摘要") { open = !open },
+                onClickLabel = if (open) uiString(R.string.ui_call_presentation_collapse_call_summary) else uiString(R.string.ui_call_presentation_view_call_summary)) { open = !open },
             verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.clip(CircleShape).background(pill)
                 .padding(horizontal = 15.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 SunaroIcon(SunaroIcons.Handset, null, size = 15.dp, tint = ink)
-                Text("语音通话  " + duration, color = ink, style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.ui_call_presentation_voice_call) + duration, color = ink, style = MaterialTheme.typography.labelLarge)
             }
         }
         val headline = callHeadline(lines)
@@ -136,8 +139,8 @@ internal fun CallControls(route: String, switch: (() -> Unit)?, hangUp: () -> Un
     Row(Modifier.widthIn(max = 440.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.Top) {
         if (switch != null) ActionCircle(route, SunaroIcons.Waveform, true, action = switch)
-        ActionCircle("挂断", SunaroIcons.Handset, true, end = true, action = hangUp)
-        ActionCircle(if (muted) "恢复" else "静音", if (muted) SunaroIcons.Play else SunaroIcons.Mic,
+        ActionCircle(uiString(R.string.ui_call_presentation_hang_up), SunaroIcons.Handset, true, end = true, action = hangUp)
+        ActionCircle(if (muted) uiString(R.string.ui_call_presentation_resume) else uiString(R.string.ui_call_presentation_mute), if (muted) SunaroIcons.Play else SunaroIcons.Mic,
             canToggle, action = toggle)
     }
 }

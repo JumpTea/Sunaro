@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.letters
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import io.sunaro.app.core.evolution.LongTermFact
 import kotlinx.serialization.Serializable
 import java.security.MessageDigest
@@ -57,11 +59,13 @@ internal data class WorkGuidance(
 internal fun Mailbox.currentGuidance() = if (workGuidance == WorkGuidance()) WorkGuidance(guidance) else workGuidance
 
 @Serializable
-internal enum class MemorySource(val key: String, val label: String) {
-    MANUAL("manual", "来自手动添加"),
-    LEARNED("learned", "来自对话学习"),
-    REVIEWED("reviewed", "来自对话学习（已确认）"),
-    EDITED_LEARNED("edited_learned", "来自对话学习（已修改）");
+internal enum class MemorySource(val key: String, private val labelRes: Int) {
+    MANUAL("manual", R.string.ui_memory_added_manually),
+    LEARNED("learned", R.string.ui_memory_learned_from_chat),
+    REVIEWED("reviewed", R.string.ui_memory_learned_from_chat_confirmed),
+    EDITED_LEARNED("edited_learned", R.string.ui_memory_learned_from_chat_edited);
+
+    val label get() = uiString(labelRes)
 
     companion object {
         fun fromKey(key: String): MemorySource? = entries.firstOrNull { it.key == key }
@@ -69,11 +73,13 @@ internal enum class MemorySource(val key: String, val label: String) {
 }
 
 @Serializable
-internal enum class MemoryTaskScope(val key: String, val label: String) {
-    GENERAL("general", "对话与回复"),
-    MAIL("mail", "邮件与拟稿"),
-    AGENDA("agenda", "日程与待办"),
-    RESEARCH("research", "研究与项目");
+internal enum class MemoryTaskScope(val key: String, private val labelRes: Int) {
+    GENERAL("general", R.string.ui_memory_chat_replies),
+    MAIL("mail", R.string.ui_memory_mail_drafts),
+    AGENDA("agenda", R.string.ui_memory_calendar_tasks),
+    RESEARCH("research", R.string.ui_memory_research_projects);
+
+    val label get() = uiString(labelRes)
 
     companion object {
         private val mailCue = Regex("邮件|发信|收件|回信|拟稿|抄送|主题|mail|email", RegexOption.IGNORE_CASE)

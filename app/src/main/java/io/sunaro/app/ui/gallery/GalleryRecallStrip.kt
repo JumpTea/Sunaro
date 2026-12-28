@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.gallery
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -32,14 +35,14 @@ internal fun GalleryRecallStrip(
     Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton({ expanded = !expanded }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Text("本机回忆", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.ui_gallery_recall_strip_device), style = MaterialTheme.typography.titleSmall)
                 SunaroIcon(if (expanded) SunaroIcons.ChevronDown else SunaroIcons.ChevronRight,
-                    if (expanded) "收起" else "展开", size = 18.dp)
+                    if (expanded) uiString(R.string.ui_gallery_recall_strip_collapse) else uiString(R.string.ui_gallery_recall_strip_expand), size = 18.dp)
             }
             if (active != null) {
                 Text(active.title, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton({ onChoose(null) }) { Text("清除") }
+                TextButton({ onChoose(null) }) { Text(stringResource(R.string.ui_gallery_recall_strip_clear)) }
             }
         }
         if (expanded) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -62,7 +65,7 @@ internal fun GalleryRecallStrip(
                         Column {
                             Text(card.title.substringAfter(" · "), style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(card.title.substringBefore(" · ") + " · " + card.itemIds.size + " 项",
+                            Text(card.title.substringBefore(" · ") + " · " + card.itemIds.size + uiString(R.string.ui_gallery_recall_strip_items),
                                 style = MaterialTheme.typography.bodySmall)
                         }
                     }

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="ns_sources">Companion inbox · %1$d alert sources</string>
+    <string name="ns_source_info">Nim counts possible tasks, events, changes and coinciding times locally from new alerts over the past day. Excludes chat history and models. Revoking removes hints only. Info Center and project copies remain.</string>
+    <string name="ns_apply">Save selection (%1$d)</string>
+    <string name="ns_clear">Disable all sources</string>
+    <string name="ns_digest">Local hints · %1$d possible tasks, %2$d events, %3$d changes, %4$d cross-app overlaps. Tap to collapse.</string>
+    <string name="ns_search">Search notifications, tasks or changes</string>
+    <string name="ns_thread">Show %1$d related alerts</string>
+    <string name="ns_fold">Hide %1$d related alerts</string>
+    <string name="ns_mark">Verified in app · Mark handled</string>
+    <string name="ns_undo">Undo marking</string>
+    <string name="ns_reply_info">Enable notification reading in Info Center. Authorize an app for 30 days to view and draft replies. Revoke under Tool access. Groups use app and conversation ID or title. Only active one-to-one alerts support replies. Check recipient before sending and verify in the original app.</string>
+    <string name="ns_slack">View Slack</string>
+    <string name="ns_sms">View texts</string>
+    <string name="ns_copy">Only selected text is copied. Confirming sends it to the project model. Initial access lasts 30 days. Revoking also turns off companion alerts. Remove copies separately.</string>
+    <string name="ns_context">Use as drafting context</string>
+    <string name="ns_draft">Draft from “%1$s”</string>
+    <string name="ns_cancelled">Thanks for the update.</string>
+    <string name="ns_changed">I saw the change. Could you confirm the latest arrangements?</string>
+    <string name="ns_meeting">Thanks. I’ll check my calendar.</string>
+    <string name="ns_task">Thanks. I’ll review the requirements.</string>
+    <string name="ns_urgent">Thanks. When do you need this by?</string>
+    <string name="ns_received">Received, thank you.</string>
+    <string name="ns_recheck">Just checking, has %1$s changed to %2$s?</string>
+    <string name="ns_when">Thanks. Is the time %1$s?</string>
+    <string name="ns_previous">Are we still going with %1$s?</string>
+    <string name="ns_search_sources">Filter temporary hints locally</string>
+    <string name="ns_search_filter">Source, keyword or category</string>
+    <string name="ns_no_match">No matching hints</string>
+</resources>

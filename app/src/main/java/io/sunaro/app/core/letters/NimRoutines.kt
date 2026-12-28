@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.letters
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import kotlinx.serialization.Serializable
 import java.security.MessageDigest
 import java.text.DateFormat
@@ -9,27 +11,31 @@ import java.util.Date
 import java.util.UUID
 
 @Serializable
-internal enum class RoutineSchedule(val label: String) {
-    WEEKDAY_MORNING("工作日早晨 08:30"),
-    DAILY_MORNING("每天早晨 08:30"),
-    DAILY_EVENING("每天傍晚 18:30"),
-    MANUAL_ONLY("仅手动触发")
+internal enum class RoutineSchedule(private val labelRes: Int) {
+    WEEKDAY_MORNING(R.string.ui_routine_weekdays_08_30),
+    DAILY_MORNING(R.string.ui_routine_daily_08_30),
+    DAILY_EVENING(R.string.ui_routine_daily_18_30),
+    MANUAL_ONLY(R.string.ui_routine_manual_only);
+
+    val label get() = uiString(labelRes)
 }
 
 @Serializable
 internal enum class RoutineStepRisk { READ_ONLY, LOCAL_WRITE, EXTERNAL_EFFECT }
 
 @Serializable
-internal enum class RoutineStepKind(val label: String, val autoRunnable: Boolean) {
-    READ_CALENDAR("核对未来七天的会议与忙闲", true),
-    READ_PENDING_TASKS("汇总未完成待办与提醒", true),
-    READ_MAIL_SUMMARY("提取新来信的待办与会议变化", true),
-    READ_MONITORS("检查已跟踪的变化", true),
-    READ_SMART_HOME("查看智能家居状态", true),
-    CREATE_NOTE_DRAFT("整理为本地笔记草稿", false),
-    OPEN_CALENDAR_DRAFT("安排空档并打开日历草稿", false),
-    SEND_MAIL_DRAFT("生成邮件回复草稿", false),
-    CONTROL_HOME_DEVICE("控制智能家居设备", false);
+internal enum class RoutineStepKind(private val labelRes: Int, val autoRunnable: Boolean) {
+    READ_CALENDAR(R.string.ui_routine_check_meetings_availability_seven_days, true),
+    READ_PENDING_TASKS(R.string.ui_routine_summarize_pending_tasks_reminders, true),
+    READ_MAIL_SUMMARY(R.string.ui_routine_extract_tasks_meeting_changes_from, true),
+    READ_MONITORS(R.string.ui_routine_check_tracked_changes, true),
+    READ_SMART_HOME(R.string.ui_routine_check_smart_home_status, true),
+    CREATE_NOTE_DRAFT(R.string.ui_routine_create_local_note_draft, false),
+    OPEN_CALENDAR_DRAFT(R.string.ui_routine_find_slot_open_an_event, false),
+    SEND_MAIL_DRAFT(R.string.ui_routine_draft_an_email_reply, false),
+    CONTROL_HOME_DEVICE(R.string.ui_routine_control_smart_home_device, false);
+
+    val label get() = uiString(labelRes)
 
     val risk: RoutineStepRisk
         get() = when (this) {
@@ -40,10 +46,10 @@ internal enum class RoutineStepKind(val label: String, val autoRunnable: Boolean
 
     val rollbackLabel: String
         get() = when (this) {
-            READ_CALENDAR, READ_PENDING_TASKS, READ_MAIL_SUMMARY, READ_MONITORS, READ_SMART_HOME -> "只读操作，无写入"
-            CREATE_NOTE_DRAFT -> "可一键撤销删除（若未修改）"
-            CONTROL_HOME_DEVICE -> "需前台确认，无法保证恢复原状态"
-            OPEN_CALENDAR_DRAFT, SEND_MAIL_DRAFT -> "跨应用/外部操作，可能无法自动撤回"
+            READ_CALENDAR, READ_PENDING_TASKS, READ_MAIL_SUMMARY, READ_MONITORS, READ_SMART_HOME -> uiString(R.string.ui_routine_read_only)
+            CREATE_NOTE_DRAFT -> uiString(R.string.ui_routine_undo_creation_if_draft_is)
+            CONTROL_HOME_DEVICE -> uiString(R.string.ui_routine_requires_confirmation_previous_state_may)
+            OPEN_CALENDAR_DRAFT, SEND_MAIL_DRAFT -> uiString(R.string.ui_routine_external_action_automatic_undo_may)
         }
 
     // No external step binds an immutable target, connector or payload in this plan format.
@@ -64,10 +70,10 @@ internal fun effectiveRoutineTier(access: LetterAccess?): Int = when (access?.in
 }
 
 internal fun routineTierLabel(tier: Int): String = when (tier) {
-    0 -> "0 档纯手动"
-    1 -> "1 档只读自动"
-    2 -> "2 档可配置信任列表"
-    else -> "0 档纯手动"
+    0 -> uiString(R.string.ui_routine_level_0_manual)
+    1 -> uiString(R.string.ui_routine_level_1_automatic_reads)
+    2 -> uiString(R.string.ui_routine_level_2_configurable_trust)
+    else -> uiString(R.string.ui_routine_level_0_manual)
 }
 
 /**
@@ -216,13 +222,15 @@ internal data class RoutineStep(
 
     fun normalized(): RoutineStep = copy(allowAutoRun = effectiveAutoRun)
 
-    fun policyLabel(): String = if (effectiveAutoRun) "允许自动执行（只读）" else "需逐次确认（写入/外部操作）"
+    fun policyLabel(): String = if (effectiveAutoRun) uiString(R.string.ui_routine_automatic_read_allowed) else uiString(R.string.ui_routine_confirm_each_write_external_action)
 }
 
 @Serializable
-internal enum class RoutineRunMode(val label: String) {
-    DRY_RUN("试跑"),
-    EXECUTE("执行")
+internal enum class RoutineRunMode(private val labelRes: Int) {
+    DRY_RUN(R.string.ui_routine_test_run),
+    EXECUTE(R.string.ui_routine_run);
+
+    val label get() = uiString(labelRes)
 }
 
 @Serializable
@@ -262,8 +270,8 @@ internal data class NimRoutine(
         }
         val hhmm = "%02d:%02d".format(m / 60, m % 60)
         return when (schedule) {
-            RoutineSchedule.WEEKDAY_MORNING -> "工作日 $hhmm"
-            RoutineSchedule.DAILY_MORNING, RoutineSchedule.DAILY_EVENING -> "每天 $hhmm"
+            RoutineSchedule.WEEKDAY_MORNING -> uiString(R.string.ui_routine_weekdays, hhmm)
+            RoutineSchedule.DAILY_MORNING, RoutineSchedule.DAILY_EVENING -> uiString(R.string.ui_routine_daily, hhmm)
             RoutineSchedule.MANUAL_ONLY -> schedule.label
         }
     }
@@ -520,7 +528,7 @@ internal object NimRoutines {
     private val pauseRegex = Regex("^(暂停|恢复)(?:例行任务|规则)[：: ]*(.*)$")
 
     fun weekdayMorningPreset(now: Long): NimRoutine = NimRoutine(
-        title = "工作日早晨汇总会议和待办",
+        title = uiString(R.string.ui_routine_weekday_meetings_tasks),
         schedule = RoutineSchedule.WEEKDAY_MORNING,
         steps = listOf(
             RoutineStep(RoutineStepKind.READ_CALENDAR),
@@ -532,7 +540,7 @@ internal object NimRoutines {
     )
 
     fun mailTodoSlotPreset(now: Long): NimRoutine = NimRoutine(
-        title = "来信待办整理与空档建议",
+        title = uiString(R.string.ui_routine_email_tasks_suggested_openings),
         schedule = RoutineSchedule.DAILY_MORNING,
         steps = listOf(
             RoutineStep(RoutineStepKind.READ_MAIL_SUMMARY),
@@ -543,7 +551,7 @@ internal object NimRoutines {
     )
 
     fun eveningWrapUpPreset(now: Long): NimRoutine = NimRoutine(
-        title = "傍晚复盘未完成待办",
+        title = uiString(R.string.ui_routine_evening_task_review),
         schedule = RoutineSchedule.DAILY_EVENING,
         steps = listOf(
             RoutineStep(RoutineStepKind.READ_PENDING_TASKS),
@@ -561,9 +569,9 @@ internal object NimRoutines {
         routine: NimRoutine,
         box: Mailbox,
         now: Long,
-        calendarNote: String = "需读取已授权系统日历忙闲",
-        mailNote: String = "需授权读取新来信，含已读邮件",
-        smartHomeNote: String = "查看本机已发现的智能家居状态（只读）",
+        calendarNote: String = uiString(R.string.ui_preview_calendar),
+        mailNote: String = uiString(R.string.ui_preview_mail),
+        smartHomeNote: String = uiString(R.string.ui_preview_home),
         tier: Int = 1,
         boxPaused: Boolean = box.paused,
         cloudRevoked: Boolean = false,
@@ -577,38 +585,38 @@ internal object NimRoutines {
         var trustedAutoCount = 0
         for (step in normalized.steps) {
             if (!normalized.effectiveAutoRunFor(step, now, tier, paused, cloudRevoked)) {
-                confirmLines += "${step.kind.label}（实际运行时需逐次确认）"
+                confirmLines += uiString(R.string.ui_preview_needs_confirmation, step.kind.label)
                 continue
             }
             val sourceKind = BriefKind.entries.firstOrNull { it.step == step.kind }
             val count = if (sources != null && sourceKind != null) sources.sourceCount(normalized, sourceKind) else null
             if (count == 0) {
-                confirmLines += "${step.kind.label}（未选来源，运行时跳过）"
+                confirmLines += uiString(R.string.ui_preview_no_source, step.kind.label)
                 continue
             }
             val preview = when (step.kind) {
                 RoutineStepKind.READ_PENDING_TASKS ->
                     DayBriefRanker.formatTasksSummary(Mailbox(tasks = box.tasks), now).lines().take(2).joinToString(" / ")
                 RoutineStepKind.READ_MONITORS ->
-                    "已跟踪页面 ${box.monitors.size} 项（有变化 ${box.monitors.count { it.change.isNotEmpty() }} 项）"
-                RoutineStepKind.READ_CALENDAR -> count?.let { "按授权核对 $it 个日历" } ?: calendarNote
-                RoutineStepKind.READ_MAIL_SUMMARY -> count?.let { "按授权读取 $it 个邮箱，含已读新来信" } ?: mailNote
+                    uiString(R.string.ui_preview_changes, box.monitors.size, box.monitors.count { it.change.isNotEmpty() })
+                RoutineStepKind.READ_CALENDAR -> count?.let { uiString(R.string.ui_preview_calendars, it) } ?: calendarNote
+                RoutineStepKind.READ_MAIL_SUMMARY -> count?.let { uiString(R.string.ui_preview_accounts, it) } ?: mailNote
                 RoutineStepKind.READ_SMART_HOME -> smartHomeNote
-                RoutineStepKind.CREATE_NOTE_DRAFT -> "生成本地笔记草稿（${step.kind.rollbackLabel}）"
+                RoutineStepKind.CREATE_NOTE_DRAFT -> uiString(R.string.ui_preview_note, step.kind.rollbackLabel)
                 RoutineStepKind.OPEN_CALENDAR_DRAFT, RoutineStepKind.SEND_MAIL_DRAFT,
                 RoutineStepKind.CONTROL_HOME_DEVICE -> {
-                    confirmLines += "${step.kind.label}（实际运行时需逐次确认）"
+                    confirmLines += uiString(R.string.ui_preview_needs_confirmation, step.kind.label)
                     continue
                 }
             }
             if (!step.effectiveAutoRun) trustedAutoCount++
-            val trust = if (step.effectiveAutoRun) "" else "（已授权）"
-            autoLines += "${step.kind.label}$trust：$preview"
+            val trust = if (step.effectiveAutoRun) "" else uiString(R.string.ui_preview_trusted)
+            autoLines += uiString(R.string.ui_preview_line, step.kind.label, trust, preview)
         }
-        val summary = "自动只读 ${autoLines.size - trustedAutoCount} 步" +
-            (if (trustedAutoCount > 0) " · 信任自动 $trustedAutoCount 步" else "") +
-            " · 需逐次确认 ${confirmLines.size} 步" +
-            if (paused) "（规则已暂停）" else ""
+        val summary = uiString(R.string.ui_preview_reads, autoLines.size - trustedAutoCount) +
+            (if (trustedAutoCount > 0) uiString(R.string.ui_preview_auto, trustedAutoCount) else "") +
+            uiString(R.string.ui_preview_confirm, confirmLines.size) +
+            if (paused) uiString(R.string.ui_preview_paused) else ""
         return RoutineDryRunReport(
             routineId = normalized.id,
             title = normalized.title,
@@ -628,6 +636,10 @@ internal object NimRoutines {
         if (questionOrNegation.containsMatchIn(input)) return null
 
         val cleaned = input.removePrefix("请").trim().removePrefix("帮我").trim()
+        when (cleaned.lowercase().removePrefix("please ").removeSuffix(".")) {
+            "manage routines", "list routines", "my routines", "show my routines", "open routines" -> return RoutineCommand.OpenPanel
+            "routine history", "show routine history" -> return RoutineCommand.History
+        }
         if (cleaned in panelTriggers) return RoutineCommand.OpenPanel
         if (cleaned in historyTriggers) return RoutineCommand.History
 

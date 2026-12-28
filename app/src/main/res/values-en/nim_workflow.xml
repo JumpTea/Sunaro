@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nw_not_done">Verified incomplete · Back to preparation</string>
+    <string name="nw_cancel">Clear queue and keep handoffs</string>
+    <string name="nw_more">Add next step</string>
+    <string name="nw_tool">Current tool · %1$s ▾</string>
+    <string name="nw_plan">Queue %1$d steps</string>
+    <string name="nw_example">Enter one step per line. Use the previous step’s text to copy it when queued and wait for verification.</string>
+    <string name="nw_use">Choose by frequent order · %1$s</string>
+    <string name="nw_past">Start time passed. Remove and review again.</string>
+    <string name="nw_inputs">Choose a reviewed report or email alert</string>
+    <string name="nw_empty">No reviewed reports or authorized mail alerts with a clear future time.</string>
+    <string name="nw_meeting">Queue event and recheck source notification at handoff</string>
+    <string name="nw_report">Use report text · %1$s</string>
+    <string name="nw_busy">Overlaps known busy time</string>
+    <string name="nw_no_match">No conflict found. Verify in Calendar.</string>
+    <string name="nw_unchecked">Availability unknown. Check Calendar.</string>
+    <string name="nw_meeting_time">Starts %1$s · About one hour\n%2$s</string>
+    <string name="nw_adding">Saving</string>
+    <string name="nw_created">Saved. Check off in Nim or recheck in ten minutes.</string>
+    <string name="nw_checklist">Save local checklist</string>
+    <string name="nw_learn">Learn frequent orders and choices locally. Keeps only tool types for 15 steps and up to three format, page and reminder choices.</string>
+    <string name="nw_suggest">This order repeated twice and matched again later. Saving preselects tools only. Enter content each time.\n%1$s</string>
+    <string name="nw_accept">Save frequent order</string>
+    <string name="nw_rollback">Undo last save</string>
+    <string name="nw_history">Last 24 local access and task records</string>
+    <string name="nw_record">%1$s · %2$s · %3$s</string>
+    <string name="nw_forget">Clear records and frequent order, stop learning</string>
+    <string name="nw_options">Every %1$s hours · %2$s days · Price or summary</string>
+    <string name="nw_price">Target price (CNY, optional)</string>
+    <string name="nw_price_hint">Only checks lines with one clear CNY amount. Alerts on first match or drop to target. Verify current price on the original page.</string>
+    <string name="nw_target">At most CNY %1$s</string>
+    <string name="nw_value">Last seen CNY %1$s</string>
+    <string name="nw_uncertain">Amount unclear. Narrow keywords or check original.</string>
+    <string name="nw_count">Summary · %1$d changes</string>
+    <string name="nw_before">Before change\n%1$s</string>
+    <string name="nw_after">Recent changes</string>
+    <string name="nw_add_page">Add public page</string>
+    <string name="nw_verify_sources">Missing or inconsistent citations. Search within approved scope.</string>
+    <string name="nw_dismiss">Dismiss suggestion</string>
+    <string name="nw_first">Prioritize step</string>
+    <string name="nw_watch_checklist">Save and recheck in ten minutes</string>
+    <string name="nw_undo_list">Undo checklist save</string>
+    <string name="nw_list_saved">Saved. Only unfinished items rechecked in ten minutes.</string>
+    <string name="nw_depth">%1$d pages</string>
+    <string name="nw_proposal">You chose the same %1$s three times. Preselect “%2$s” for new items?</string>
+    <string name="nw_default">%1$s · Current default %2$s</string>
+    <string name="nw_default_yes">Set default</string>
+    <string name="nw_depends">Awaiting verification of step %1$s</string>
+    <string name="nw_edit">Edit content and order</string>
+    <string name="nw_snapshot">Only this step changes. Copies in other steps remain unchanged.</string>
+    <string name="nw_save_step">Save changes</string>
+    <string name="nw_calendar_check">Check title and start/end times locally once</string>
+    <string name="nw_calendar_match">One exact local match. Check for duplicates before continuing.</string>
+    <string name="nw_calendar_many">Multiple matches. Check Calendar before creating another.</string>
+    <string name="nw_calendar_none">No exact match. Edits or sync delays may affect results. Verify first.</string>
+    <string name="nw_calendar_denied">Calendar access unavailable. Check manually.</string>
+    <string name="nw_calendar_error">Cannot read Calendar. Check manually.</string>
+    <string name="nw_mail_changed">Email changed, handled or unavailable. Check Calendar and remove old task before selecting again.</string>
+    <string name="nw_manual_check">Checked manually in Calendar</string>
+    <string name="nw_check_needed">Check Calendar first. Missing entries may reflect sync delay.</string>
+    <string name="nw_legacy_meeting">Old draft lacks a verifiable source. Remove and reselect the email.</string>
+    <string-array name="nw_events">
+        <item>Authorized</item>
+        <item>Revoked</item>
+        <item>Preparing handoff. Verify the result</item>
+        <item>App unavailable</item>
+        <item>Manually confirmed completion</item>
+        <item>Manually confirmed no action</item>
+        <item>Queue cleared</item>
+    </string-array>
+    <string-array name="nw_cadence">
+        <item>Notify me of changes</item>
+        <item>Daily summary of changes</item>
+        <item>Weekly summary of changes</item>
+        <item>In the app only</item>
+    </string-array>
+    <string-array name="nw_kinds">
+        <item>Report format</item>
+        <item>Research limit</item>
+        <item>Website alerts</item>
+    </string-array>
+</resources>

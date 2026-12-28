@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import androidx.compose.ui.res.stringResource
 import io.sunaro.app.core.mail.localResult
 import io.sunaro.app.core.connectors.NimHome
 import io.sunaro.app.core.mail.HomeMailRequest
@@ -75,7 +77,7 @@ internal fun LettersPanels.ProfileAndProjectPanels(
             settings.access.shares("MAIN"), { memories = false; options = true },
             profileBase = profileBase,
             onEditProfileBase = { editingProfile = true },
-            onExportReport = { report -> vm.core.notes.importDraft("记忆隐私体检报告", report) }
+            onExportReport = { report -> vm.core.notes.importDraft(uiString(R.string.ui_letters_sheets_host_memory_privacy_report), report) }
         ) { memories = false }
     }
     project?.let { TaskActivity(vm, it, seed, offer) { project = null; seed = ""; offer = null } }
@@ -98,7 +100,7 @@ internal fun LettersPanels.RoutineAndNoteDialogs(
         showRoutines = false
         draft = cmd
         protectedInput = false
-        feedback = ConnectorChat.Turn("例行任务", "已将待确认步骤填入输入框，请核对后再发送。", System.currentTimeMillis())
+        feedback = ConnectorChat.Turn(uiString(R.string.ui_connected_apps_routines), uiString(R.string.ui_letters_sheets_host_steps_awaiting_confirmation_are_composer), System.currentTimeMillis())
     }) { showRoutines = false }
     noteDialog?.let { currentNoteDialog ->
         NimNoteDialogHost(
@@ -109,7 +111,7 @@ internal fun LettersPanels.RoutineAndNoteDialogs(
             onDismiss = { noteDialog = null },
             onReplace = { noteDialog = it },
             onFeedback = { answer ->
-                feedback = ConnectorChat.Turn("笔记", answer, System.currentTimeMillis())
+                feedback = ConnectorChat.Turn(uiString(R.string.ui_letters_sheets_host_note), answer, System.currentTimeMillis())
             },
             onOpenNotebook = onOpenNotebook,
             onFindSlotAfterSave = if (!box.paused) {

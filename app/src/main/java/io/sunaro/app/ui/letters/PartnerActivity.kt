@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,7 +53,7 @@ internal fun taskPulses(tasks: List<AgentTaskState>): List<TaskPulse> {
     val kinds = stringArrayResource(R.array.task_kinds)
     return tasks.mapNotNull { task ->
         val state = task.pulseState ?: return@mapNotNull null
-        TaskPulse(task.id, kinds.getOrElse(task.kind.ordinal) { "任务" }, state)
+        TaskPulse(task.id, kinds.getOrElse(task.kind.ordinal) { uiString(R.string.ui_partner_activity_tasks) }, state)
     }.sortedBy { it.state.ordinal }
 }
 
@@ -59,9 +61,9 @@ internal fun taskPulseSummary(pulses: List<TaskPulse>): String? {
     val running = pulses.count { it.state == TaskPulseState.RUNNING }
     val confirm = pulses.count { it.state == TaskPulseState.CONFIRM }
     return when {
-        running > 0 && confirm > 0 -> "运行中 $running · 待确认 $confirm"
-        running > 0 -> "运行中 $running"
-        confirm > 0 -> "待确认 $confirm"
+        running > 0 && confirm > 0 -> uiString(R.string.ui_partner_activity_running_awaiting_review, running, confirm)
+        running > 0 -> uiString(R.string.ui_partner_activity_running, running)
+        confirm > 0 -> uiString(R.string.ui_partner_activity_awaiting_review, confirm)
         else -> null
     }
 }
@@ -119,7 +121,7 @@ internal fun TaskPulseBar(
                 shown.forEach { pulse ->
                     val running = pulse.state == TaskPulseState.RUNNING
                     val accent = (if (running) colors.primary else colors.tertiary).readable(colors, visuals.isDark)
-                    val status = if (running) "运行中" else "待确认"
+                    val status = if (running) uiString(R.string.ui_connector_inline_cards_running) else uiString(R.string.ui_nim_followup_turn_awaiting_review)
                     PulsePill(
                         label = pulse.label,
                         icon = if (running) SunaroIcons.Play else SunaroIcons.Help,
@@ -128,20 +130,20 @@ internal fun TaskPulseBar(
                         tint = accent,
                         border = BorderStroke(.5.dp, accent.copy(alpha = if (visuals.isDark) .34f else .26f)),
                         state = status,
-                        onClickLabel = "查看${pulse.label}任务",
+                        onClickLabel = uiString(R.string.ui_partner_activity_view_tasks, pulse.label),
                         onClick = onOpenTask?.let { open -> { open(pulse.id) } }
                     )
                 }
                 if (rest > 0) {
                     val muted = colors.onSurfaceVariant.readable(colors, visuals.isDark)
                     PulsePill(
-                        label = "+$rest 项",
+                        label = uiString(R.string.ui_partner_activity_items, rest),
                         icon = SunaroIcons.More,
                         fill = visuals.materials.chrome,
                         ink = muted,
                         tint = muted,
                         border = BorderStroke(.5.dp, visuals.materials.hairline),
-                        onClickLabel = "查看全部任务",
+                        onClickLabel = uiString(R.string.ui_partner_activity_all_tasks),
                         onClick = onMore
                     )
                 }

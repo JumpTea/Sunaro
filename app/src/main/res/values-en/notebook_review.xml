@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="note_review_long">Cloud edits consider only the first 4,000 characters. Check the ending. Replace overwrites everything. Append keeps the original.</string>
+    <string name="note_review_replace_long">Replace all of “%1$s”, including text after the first 4,000 characters?</string>
+    <string name="note_review_save_failed">Original unsaved. Suggestion pending. Check storage and choose Replace or Append again.</string>
+    <string name="note_review_end">View end</string>
+    <string name="note_review_top">Back to start</string>
+    <string name="note_prompt_short">How should I edit this note?</string>
+    <string name="note_body">Body</string>
+    <string name="note_chat_compact">AI collaboration</string>
+    <string name="note_skills_compact">Tools</string>
+</resources>

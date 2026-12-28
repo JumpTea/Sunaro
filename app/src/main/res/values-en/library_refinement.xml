@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="notebook_body_label">Body</string>
+    <string name="notebook_body_help">Markdown supported. Drafts are kept while typing and saved when leaving if possible.</string>
+</resources>

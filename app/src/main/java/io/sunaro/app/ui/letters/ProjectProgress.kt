@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,14 +26,14 @@ internal fun ProjectProgress(task: AgentTaskState, enabled: Boolean, save: (List
             val meaningfulDelta = remember(task) { ProjectContinuity.meaningfulChangeFor(task) }
             val sources = remember(task) { ProjectContinuity.sourceLabels(task) }
             Text(
-                meaningfulDelta ?: "暂无实质变化 · 已保留上次进度与来源",
+                meaningfulDelta ?: uiString(R.string.ui_project_progress_no_significant_changes_progress_sources),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (meaningfulDelta != null) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (sources.isNotEmpty()) {
                 Text(
-                    "来源（${sources.size}）：${sources.joinToString("、")}",
+                    uiString(R.string.ui_project_progress_sources, sources.size, sources.joinToString("、")),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -75,7 +76,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         delay(2600)
         if (routeNote == note) routeNote = null
     }
-    var elapsed by remember { mutableStateOf("连接中…") }
+    var elapsed by remember { mutableStateOf(uiString(R.string.ui_nim_conversation_connecting)) }
     val window = LocalWindowInfo.current
     fun now() = SystemClock.elapsedRealtime()
     var status by remember { mutableIntStateOf(0) }
@@ -97,7 +98,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
     val end by rememberUpdatedState<(String?) -> Unit> { finishCall(it) }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && started) end("切换到后台，通话已结束")
+            if (event == Lifecycle.Event.ON_PAUSE && started) end(uiString(R.string.ui_nim_conversation_app_background_call_ended))
             if (event == Lifecycle.Event.ON_RESUME) {
                 granted = context.micGranted()
                 voice.refreshPermission()
@@ -107,7 +108,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         onDispose {
             if (sessions.end()) {
                 route.release()
-                if (started) log.finish(now(), "离开通话")?.let(record)
+                if (started) log.finish(now(), uiString(R.string.ui_nim_conversation_leave_call))?.let(record)
             }
             lifecycle.removeObserver(observer)
         }
@@ -118,13 +119,13 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         plan != null && plan.matches(voice.nimSpeechPlan())
     LaunchedEffect(started, settings.letters, recipient, box.paused, window.isWindowFocused) {
         if (started && (grant != settings.letters || (recipient != null && recipient.target != service.target()))) {
-            finishCall("授权已变更，通话已结束")
+            finishCall(uiString(R.string.ui_nim_conversation_access_changed_call_ended))
             return@LaunchedEffect
         }
         if (!started) return@LaunchedEffect
         while (isActive) {
             if (!allowed()) {
-                finishCall("通话已中断，请检查权限和应用状态")
+                finishCall(uiString(R.string.ui_nim_conversation_call_interrupted_check_permissions_app))
                 break
             }
             if (log.ready) elapsed = log.duration(now())
@@ -183,7 +184,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
                 status = R.string.nim_dictation_processing
                 val assessed = VoiceContinuity.assess(words)
                 if (assessed.quality == TranscriptQuality.UNCLEAR) {
-                    finishCall("转写不够清晰，已转入文字框供核对")
+                    finishCall(uiString(R.string.ui_nim_conversation_unclear_transcript_review_text_field))
                     onEditInText(words.trim())
                     break
                 }
@@ -196,7 +197,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
                     SlotParser.parseSwitchCommand(resolved) != null
                 if (slotSwitch || local != null || direct != null || skill != null ||
                     NimLocalSkill.errand(resolved, true) { context.getString(it) } != null) {
-                    finishCall(if (assessed.corrected) "已按纠正后的指令转入文字核对" else "已转到聊天中处理")
+                    finishCall(if (assessed.corrected) uiString(R.string.ui_nim_conversation_corrected_command_moved_text_review) else uiString(R.string.ui_nim_conversation_moved_chat))
                     // A speech recognition result cannot approve an existing draft or change a saved rule.
                     if (connector.editing || local?.invalid == true || direct == io.sunaro.app.core.mail.NimPlan.Confirm ||
                         direct is io.sunaro.app.core.mail.NimPlan.Preference ||
@@ -215,7 +216,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
                 if (intent?.plan(connector.rows.size, connector.rows.indexOf(connector.selected)) != null ||
                     intent?.errand(resolved) != null || intent?.tool in setOf(io.sunaro.app.core.brain.AgentTool.AUTHOR,
                         io.sunaro.app.core.brain.AgentTool.CONTENT, io.sunaro.app.core.brain.AgentTool.SUBJECT)) {
-                    finishCall("已转到聊天中处理")
+                    finishCall(uiString(R.string.ui_nim_conversation_moved_chat))
                     onTool(resolved, requireNotNull(intent))
                     break
                 }
@@ -288,7 +289,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
                     R.string.nim_dictation_denied, R.string.nt_call_failure,
                     R.string.nim_speech_probe_failed, R.string.nim_tts_missing, R.string.nim_speech_network,
                     R.string.nim_dictation_unavailable -> context.getString(status)
-                    else -> "通话已中断"
+                    else -> uiString(R.string.ui_nim_conversation_call_interrupted)
                 }
                 finishCall(reason)
             }
@@ -351,9 +352,9 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         val result = route.switch()
         routeLabel = result.label
         routeNote = when {
-            result.failed -> "音频切换失败，仍为${result.label}"
-            result.changed -> "已切换到${result.label}"
-            else -> "当前已是${result.label}"
+            result.failed -> uiString(R.string.ui_nim_conversation_audio_switch_failed_still_using, result.label)
+            result.changed -> uiString(R.string.ui_nim_conversation_switched, result.label)
+            else -> uiString(R.string.ui_nim_conversation_already_using, result.label)
         }
     }
     fun restoreModel() {
@@ -375,10 +376,10 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         return
     }
     val engineLabel = if (started && !captionsOnly) when {
-        plan?.listenOrigin != null && plan?.speakOrigin != null -> "云端语音"
-        plan?.listenOrigin != null -> "云端听写 · 本机朗读"
-        plan?.speakOrigin != null -> "本机听写 · 云端朗读"
-        else -> "本机语音"
+        plan?.listenOrigin != null && plan?.speakOrigin != null -> uiString(R.string.ui_nim_conversation_cloud_voice)
+        plan?.listenOrigin != null -> uiString(R.string.ui_nim_conversation_cloud_dictation_local_playback)
+        plan?.speakOrigin != null -> uiString(R.string.ui_nim_conversation_local_dictation_cloud_playback)
+        else -> uiString(R.string.ui_nim_conversation_local_voice)
     } else null
     val setup: CallSetup? = when {
         started -> null
@@ -410,7 +411,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         canToggle = !sessions.ended,
         reduceMotion = reduceMotion,
         fontScale = fontScale,
-        captionsNotice = if (started && captionsOnly) "朗读暂不可用，回复将以文字显示" else null,
+        captionsNotice = if (started && captionsOnly) uiString(R.string.ui_nim_conversation_speech_unavailable_replies_will_appear) else null,
         transcript = transcript,
         reply = reply,
         setup = setup,
@@ -421,7 +422,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         },
         onEditText = {
             val text = transcript
-            finishCall("已转入文字核对")
+            finishCall(uiString(R.string.ui_nim_conversation_moved_text_review))
             if (text.isNotBlank()) onEditInText(text)
         },
         onClose = { finishCall() }

@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import io.sunaro.app.core.mail.MailAccount
 import io.sunaro.app.core.mail.MailCheck
 import io.sunaro.app.core.world.DiscoveryState
@@ -8,13 +10,17 @@ import io.sunaro.app.core.world.NodeKind
 import io.sunaro.app.core.world.PhysicalNode
 import io.sunaro.app.core.world.isOfflineOrUnavailable
 
-internal enum class CoreLoopKind(val displayName: String) {
-    MAIL("邮箱"), CALENDAR("日历"), NOTEBOOK("笔记本"), TASKS("待办"), SMART_HOME("智能家居")
+internal enum class CoreLoopKind(private val labelRes: Int) {
+    MAIL(R.string.ui_scope_mail), CALENDAR(R.string.ui_scope_calendar), NOTEBOOK(R.string.ui_health_notebook), TASKS(R.string.ui_health_tasks), SMART_HOME(R.string.ui_scope_smart_home);
+
+    val displayName get() = uiString(labelRes)
 }
 
-internal enum class CoreLoopStatus(val label: String) {
-    READY("就绪"), READ_ONLY("只读"), NEEDS_AUTH("待授权"), NEEDS_REAUTH("需重新授权"),
-    PARTIAL_OFFLINE("部分离线"), UNCONFIGURED("未连接")
+internal enum class CoreLoopStatus(private val labelRes: Int) {
+    READY(R.string.ui_health_ready), READ_ONLY(R.string.ui_health_read_only), NEEDS_AUTH(R.string.ui_health_awaiting_authorization), NEEDS_REAUTH(R.string.ui_scope_reauthorization_required),
+    PARTIAL_OFFLINE(R.string.ui_scope_partially_offline), UNCONFIGURED(R.string.ui_scope_disconnected);
+
+    val label get() = uiString(labelRes)
 }
 
 internal data class CoreLoopHealth(
@@ -50,7 +56,7 @@ internal object FiveLoopHealth {
     ): FiveLoopHealthReport {
         if (paused) {
             val loops = CoreLoopKind.entries.map { loop ->
-                CoreLoopHealth(loop, CoreLoopStatus.READ_ONLY, "Nim 已暂停。", "恢复 Nim 后再检查${loop.displayName}。", "已暂停")
+                CoreLoopHealth(loop, CoreLoopStatus.READ_ONLY, uiString(R.string.ui_health_nim_is_paused), uiString(R.string.ui_health_resume_nim_check, loop.displayName), uiString(R.string.ui_scope_paused))
             }
             return FiveLoopHealthReport(loops, paused = true)
         }
@@ -58,16 +64,16 @@ internal object FiveLoopHealth {
         val tasks = pendingTaskCount.coerceAtLeast(0)
         val calendar = if (calendarGranted) {
             CoreLoopHealth(CoreLoopKind.CALENDAR, CoreLoopStatus.READ_ONLY,
-                "已获日历读权限，日程草稿需在系统日历保存。", "试试问“明天下午有哪些空档？”")
+                uiString(R.string.ui_health_calendar_access_granted_save_events), uiString(R.string.ui_health_try_am_i_free_tomorrow))
         } else {
             CoreLoopHealth(CoreLoopKind.CALENDAR, CoreLoopStatus.NEEDS_AUTH,
-                "还不能读取系统日历。", "查询空档时，请允许读取日历。")
+                uiString(R.string.ui_health_cannot_read_calendar_yet), uiString(R.string.ui_health_allow_access_when_checking_availability))
         }
         // An empty notebook or agenda is still usable without account setup.
         val notebook = CoreLoopHealth(CoreLoopKind.NOTEBOOK, CoreLoopStatus.READY,
-            "本机有 $notes 条笔记。", if (notes == 0) "试试新建第一条笔记。" else "可在笔记本中按标题查找。")
+            uiString(R.string.ui_health_local_notes, notes), if (notes == 0) uiString(R.string.ui_health_create_first_note) else uiString(R.string.ui_health_search_by_title_notebook))
         val agenda = CoreLoopHealth(CoreLoopKind.TASKS, CoreLoopStatus.READY,
-            "本机有 $tasks 项未完成待办。", if (tasks == 0) "可从邮件整理待办。" else "试试问“还剩什么”。")
+            uiString(R.string.ui_health_unfinished_tasks, tasks), if (tasks == 0) uiString(R.string.ui_health_extract_tasks_from_an_email) else uiString(R.string.ui_health_try_my_todos))
         return FiveLoopHealthReport(listOf(
             mail(mailAccounts, mailUnavailable.coerceAtLeast(0), mailFailed), calendar, notebook, agenda,
             home(worldNodes, homeEnabled, homeDiscovery)
@@ -78,28 +84,28 @@ internal object FiveLoopHealth {
         val loop = CoreLoopKind.MAIL
         val scope = ConnectorScopes.mailScope(accounts, unavailable, failed)
         if (failed) return CoreLoopHealth(loop, CoreLoopStatus.NEEDS_REAUTH,
-            "本机暂时无法读取账号凭证。", "请解锁设备后重试。")
+            uiString(R.string.ui_health_cannot_read_local_credentials), uiString(R.string.ui_health_unlock_phone_retry))
         if (unavailable > 0) return CoreLoopHealth(loop, CoreLoopStatus.NEEDS_REAUTH,
-            "有 $unavailable 个账号的凭证暂不可读。", "请解锁设备后重试或重新授权。")
+            uiString(R.string.ui_health_cannot_read_credentials_accounts, unavailable), uiString(R.string.ui_health_unlock_retry_reauthorize))
         val active = accounts.filterNot { it.paused }
         val read = active.count { it.incoming == MailCheck.OK }
         val write = active.count { it.outgoing == MailCheck.OK }
-        val checks = "上次验证，${accounts.size} 个账号中 $read 个可收信，$write 个可发信。"
+        val checks = uiString(R.string.ui_health_last_check_accounts_can_receive, accounts.size, read, write)
         return when (scope.authState) {
             ConnectorAuthState.DISCONNECTED -> CoreLoopHealth(loop, CoreLoopStatus.UNCONFIGURED,
-                "本机尚未绑定邮箱。", "选择“连接邮箱”添加账号。")
+                uiString(R.string.ui_health_no_mailbox_linked), uiString(R.string.ui_health_choose_connect_mail_add_an))
             ConnectorAuthState.PAUSED -> CoreLoopHealth(loop, CoreLoopStatus.READ_ONLY,
-                "${accounts.size} 个账号均已暂停收发。", "请在“管理邮箱”中恢复账号。", "已暂停")
+                uiString(R.string.ui_health_all_accounts_paused, accounts.size), uiString(R.string.ui_health_resume_an_account_manage_mail), uiString(R.string.ui_scope_paused))
             ConnectorAuthState.NEEDS_REAUTH -> CoreLoopHealth(loop, CoreLoopStatus.NEEDS_REAUTH,
-                checks, "请在“管理邮箱”中重新授权被拒的账号。")
+                checks, uiString(R.string.ui_health_reauthorize_rejected_accounts_manage_mail))
             ConnectorAuthState.CONNECTED -> CoreLoopHealth(loop, CoreLoopStatus.READY,
-                checks, "可查收邮件或起草邮件，发送前需确认。")
+                checks, uiString(R.string.ui_health_read_draft_emails_confirm_before))
             ConnectorAuthState.LIMITED, ConnectorAuthState.OFFLINE -> when {
                 read > 0 && write == 0 -> CoreLoopHealth(loop, CoreLoopStatus.READ_ONLY,
-                    checks, "请在“管理邮箱”中检查发信设置。")
+                    checks, uiString(R.string.ui_health_check_outgoing_settings_manage_mail))
                 else -> CoreLoopHealth(loop, CoreLoopStatus.PARTIAL_OFFLINE, checks,
-                    if (active.size < accounts.size) "请在“管理邮箱”中检查暂停的账号。" else "请检查网络并重新验证账号。",
-                    "部分受限")
+                    if (active.size < accounts.size) uiString(R.string.ui_health_check_paused_accounts_manage_mail) else uiString(R.string.ui_health_check_network_verify_accounts_again),
+                    uiString(R.string.ui_scope_limited))
             }
         }
     }
@@ -111,24 +117,24 @@ internal object FiveLoopHealth {
         val count = nodes.size
         return when {
             scope.authState == ConnectorAuthState.NEEDS_REAUTH -> CoreLoopHealth(loop, CoreLoopStatus.NEEDS_REAUTH,
-                "家居授权失效，缓存了 $count 台设备。", "请在“智能家居”中重新授权。")
+                uiString(R.string.ui_health_home_access_expired_cached_devices, count), uiString(R.string.ui_health_reauthorize_smart_home))
             discovery.failures.isNotEmpty() -> CoreLoopHealth(loop, CoreLoopStatus.PARTIAL_OFFLINE,
-                "有 ${discovery.failures.size} 种连接刷新失败，本机有 $count 台设备记录。", "请检查家居连接后刷新。", "连接异常")
+                uiString(R.string.ui_health_connections_failed_refresh_saved_devices, discovery.failures.size, count), uiString(R.string.ui_health_check_connections_refresh), uiString(R.string.ui_scope_connection_error))
             discovery.loading -> CoreLoopHealth(loop, CoreLoopStatus.READ_ONLY,
-                "正在刷新设备，本机有 $count 台设备记录。", "请等待刷新完成后再操作。", "刷新中")
-            count == 0 -> CoreLoopHealth(loop, CoreLoopStatus.UNCONFIGURED, "本机尚未发现设备。",
-                if (enabled) "请在“智能家居”中刷新设备。" else "请在“智能家居”中添加连接。",
-                if (enabled) "待发现" else "未连接")
+                uiString(R.string.ui_health_refreshing_saved_devices, count), uiString(R.string.ui_health_wait_refresh_finish), uiString(R.string.ui_health_refreshing))
+            count == 0 -> CoreLoopHealth(loop, CoreLoopStatus.UNCONFIGURED, uiString(R.string.ui_health_no_devices_found),
+                if (enabled) uiString(R.string.ui_health_refresh_devices_smart_home) else uiString(R.string.ui_health_add_connection_smart_home),
+                if (enabled) uiString(R.string.ui_health_awaiting_discovery) else uiString(R.string.ui_scope_disconnected))
             offline > 0 -> CoreLoopHealth(loop, CoreLoopStatus.PARTIAL_OFFLINE,
-                "上次发现 $count 台设备，$offline 台离线或状态未知。", "请检查设备供电和网络后刷新。",
-                if (offline == count) "均不可用" else "部分离线")
+                uiString(R.string.ui_health_devices_found_offline_unknown, count, offline), uiString(R.string.ui_health_check_power_network_then_refresh),
+                if (offline == count) uiString(R.string.ui_health_all_unavailable) else uiString(R.string.ui_scope_partially_offline))
             scope.authState == ConnectorAuthState.LIMITED -> CoreLoopHealth(loop, CoreLoopStatus.READ_ONLY,
-                "上次发现 $count 台设备，存在同名设备。", "请先核对设备或重命名。", "有同名设备")
+                uiString(R.string.ui_health_devices_found_with_duplicate_names, count), uiString(R.string.ui_health_check_device_ids_rename_devices), uiString(R.string.ui_scope_duplicate_names))
             nodes.none { it.kind == NodeKind.LIGHT || it.kind == NodeKind.SWITCH || it.kind == NodeKind.SCENE } ->
                 CoreLoopHealth(loop, CoreLoopStatus.READ_ONLY,
-                    "上次发现 $count 台设备，未发现灯光、开关或场景。", "可查看设备状态。")
+                    uiString(R.string.ui_health_devices_found_without_lights_switches, count), uiString(R.string.ui_health_view_device_status))
             else -> CoreLoopHealth(loop, CoreLoopStatus.READY,
-                "上次发现 $count 台设备。", "可刷新设备状态，控制前需确认。")
+                uiString(R.string.ui_health_devices_found, count), uiString(R.string.ui_health_refresh_status_confirm_before_controlling))
         }
     }
 }

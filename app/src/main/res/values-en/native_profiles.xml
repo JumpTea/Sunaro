@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="np_add">Add AI</string>
+    <string name="np_new">Each AI starts separately and keeps 20 chat turns. Requests include your question, six recent turns and manual preferences. Enable automatic memory per profile.</string>
+    <string name="np_url">OpenAI-compatible HTTPS endpoint</string>
+    <string name="np_model">Model name</string>
+    <string name="np_secret">Profile API key</string>
+    <string name="np_save">Save</string>
+    <string name="np_cancel">Cancel</string>
+    <string name="np_active">Active</string>
+    <string name="np_note">Manual preferences (3,000 characters max)</string>
+    <string name="np_local">Separate memory</string>
+    <string name="np_shared">Profiles sharing preferences · %1$s</string>
+    <string name="np_shared_detail">Manual preferences go to each model. Chats, learned memories, cards and keys stay separate.</string>
+    <string name="np_local_detail">Only this AI’s model receives manual preferences. Confirm before sharing.</string>
+    <string name="np_auto">Remember style preferences automatically</string>
+    <string name="np_auto_detail">Requests like “Answer in English and lead with the conclusion” become local tags sent only to this AI’s model.</string>
+    <string name="np_off_detail">Saving stops learning and clears this AI’s learned style preferences. Chats and manual preferences remain.</string>
+    <string name="np_auto_history">Forgetting preferences keeps chat history. The last six turns may still contain your words.</string>
+    <string name="np_forget">Forget preference · %1$s</string>
+    <string name="np_auto_clear">Clear learned memory</string>
+    <string name="np_unlink">Leave sharing</string>
+    <string name="np_unlink_detail">Clears this profile’s manual preferences only. Other profiles, independent memories and chats remain.</string>
+    <string name="np_clear">Clear chats</string>
+    <string name="np_delete">Delete profile, key, memories and chats</string>
+    <string name="np_share">Share</string>
+    <string name="np_copy">Copy</string>
+    <string name="np_move">Move</string>
+    <string name="np_transfer">%1$s → %2$s</string>
+    <string name="np_share_detail">Merge manual preferences and edit together. Chats stay separate.</string>
+    <string name="np_move_detail">Merge manual preferences into the target and clear the source. Chats stay put.</string>
+    <string name="np_copy_detail">Copy preferences to the target and edit separately afterward. Chats stay separate.</string>
+    <string name="np_failed">Check name, endpoint and memory length or reopen and retry.</string>
+    <string name="np_send">Send</string>
+    <string name="np_error">Reply incomplete or unsaved. Check model and network.</string>
+    <string name="np_confirm">Confirm</string>
+    <string name="np_stop">Stop</string>
+</resources>

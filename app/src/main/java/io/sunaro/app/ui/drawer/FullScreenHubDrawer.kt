@@ -149,7 +149,7 @@ fun FullScreenHubDrawer(
 
             if (profileOnly) {
                 item("isolated") {
-                    Text("独立 AI 的最近 20 轮对话保留在当前聊天里。切回默认 AI 可查看它的历史。", Modifier.padding(SunaroSpace.sm),
+                    Text(stringResource(R.string.ui_full_screen_hub_drawer_each_separate_ai_keeps_its), Modifier.padding(SunaroSpace.sm),
                         style = MaterialTheme.typography.bodySmall, color = lensSecondary())
                 }
             } else if (sessions.isEmpty() && tools.isEmpty() && (!searching || query.isNotEmpty())) {

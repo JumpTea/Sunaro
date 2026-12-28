@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.settings
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -74,11 +75,11 @@ internal fun ProfileEntitySwitch(
     var busy by remember(id, fingerprint) { mutableStateOf(false) }
     var error by remember(id, fingerprint) { mutableStateOf(false) }
     if (fingerprint.isBlank()) {
-        Text("当前没有可确认的模型，已停止共享。", style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.ui_user_profile_base_section_sharing_stopped_cannot_verify_model), style = MaterialTheme.typography.bodySmall)
         return
     }
-    ToggleRow(label = "与$name 共享画像底座", checked = included,
-        subtitle = "仅用于文字对话。模型或角色配置改变后需要重新授权。",
+    ToggleRow(label = uiString(R.string.ui_user_profile_base_section_share_profile, name), checked = included,
+        subtitle = uiString(R.string.ui_user_profile_base_section_text_chats_only_reauthorize_after),
         onCheckedChange = { checked ->
             if (!busy) {
                 busy = true
@@ -92,7 +93,7 @@ internal fun ProfileEntitySwitch(
                 }
             }
         })
-    if (error) Text("授权没有更新，请检查画像设置后重试。", color = MaterialTheme.colorScheme.error)
+    if (error) Text(stringResource(R.string.ui_user_profile_base_section_access_unchanged_check_profile_settings), color = MaterialTheme.colorScheme.error)
 }
 
 @Composable
@@ -113,14 +114,14 @@ internal fun UserProfileBaseSection(
             verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
         ) {
             Text(
-                "全局用户画像底座",
+                uiString(R.string.ui_user_profile_base_section_shared_profile),
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
                 when {
-                    unavailable -> "本地画像无法读取，已停止共享。请清空后重新设置。"
-                    !profile.enabled -> "当前未启用。仅保存你填写的个人偏好，不含对话历史或任务记忆。"
-                    !profile.hasContent() -> "已启用，尚未填写称呼、语言、表达偏好或作息。"
+                    unavailable -> uiString(R.string.ui_user_profile_base_section_local_profile_unreadable_sharing_stopped)
+                    !profile.enabled -> uiString(R.string.ui_user_profile_base_section_off_stores_only_preferences_you)
+                    !profile.hasContent() -> uiString(R.string.ui_user_profile_base_section_name_language_style_schedule_are)
                     else -> profile.populatedFields().joinToString(" · ") { (k, v) -> "$k：$v" }
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -128,18 +129,18 @@ internal fun UserProfileBaseSection(
             )
             if (!unavailable && profile.enabled && profile.hasContent() && profile.activeSurfaceLabels().isNotEmpty()) {
                 Text(
-                    "共享范围：${profile.activeSurfaceLabels().joinToString("、")}",
+                    uiString(R.string.ui_user_profile_base_section_shared, profile.activeSurfaceLabels().joinToString("、")),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
-                    "以上授权仅用于文字对话。独立 AI 或角色卡配置变化后需重新确认。",
+                    uiString(R.string.ui_user_profile_base_section_text_chats_only_reconfirm_after),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             OutlinedButton(onClick = onOpenEditor) {
-                Text(if (unavailable) "处理异常并清空" else "编辑画像底座")
+                Text(if (unavailable) uiString(R.string.ui_user_profile_base_section_clear_damaged_profile) else uiString(R.string.ui_user_profile_base_section_edit_shared_profile))
             }
         }
     }
@@ -184,7 +185,7 @@ internal fun UserProfileBaseSheet(
     }
 
     SunaroSheet(
-        title = "全局用户画像底座",
+        title = uiString(R.string.ui_user_profile_base_section_shared_profile),
         onDismiss = onDismiss,
         dismissible = !saving,
         stableHeight = true,
@@ -213,14 +214,14 @@ internal fun UserProfileBaseSheet(
                         enabled = !saving && !stale,
                         modifier = Modifier.weight(1.5f)
                     ) {
-                        Text("清空画像底座")
+                        Text(stringResource(R.string.ui_user_profile_base_section_clear_shared_profile))
                     }
                     Button(
                         onClick = ::saveDraft,
                         enabled = !unavailable && !saving && !stale,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("保存")
+                        Text(stringResource(R.string.ui_user_profile_base_section_save))
                     }
                 }
             }
@@ -229,25 +230,25 @@ internal fun UserProfileBaseSheet(
         if (saving || stale || unavailable) {
             Text(
                 when {
-                    saving -> "正在更新画像…"
-                    stale -> "画像已更新或清空，请关闭后重新打开。"
-                    else -> "本地画像无法读取，已停止共享。请点击「清空画像底座」恢复。"
+                    saving -> uiString(R.string.ui_user_profile_base_section_updating_profile)
+                    stale -> uiString(R.string.ui_user_profile_base_section_profile_updated_cleared_close_reopen)
+                    else -> uiString(R.string.ui_user_profile_base_section_local_profile_unreadable_sharing_stopped_2)
                 },
                 color = if (saving) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
             )
             return@SunaroSheet
         }
         Text(
-            "画像在本机加密保存，仅由你填写。启用后，文字对话会把这些偏好发送给你选择的模型，可能包括第三方。语音、临时聊天和后台任务不共享。关闭或清空会停止后续共享，无法撤回已发出的请求。",
+            uiString(R.string.ui_user_profile_base_section_only_you_fill_locally_encrypted),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         ToggleRow(
-            label = "启用全局用户画像底座",
+            label = uiString(R.string.ui_user_profile_base_section_enable_shared_profile),
             checked = draft.enabled,
             onCheckedChange = { draft = draft.copy(enabled = it) },
-            subtitle = "关闭时不会向任何助手注入画像底座内容"
+            subtitle = uiString(R.string.ui_user_profile_base_section_when_off_no_assistant_receives)
         )
 
         OutlinedTextField(
@@ -256,12 +257,12 @@ internal fun UserProfileBaseSheet(
                 draft = draft.copy(preferredName = it)
                 errorMessage = null
             },
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "称呼" },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = uiString(R.string.ui_user_profile_base_section_preferred_name) },
             singleLine = true,
-            label = { Text("称呼（最多 ${UserProfileBase.MAX_PREFERRED_NAME} 字）") }
+            label = { Text(uiString(R.string.ui_user_profile_base_section_name_up_characters, UserProfileBase.MAX_PREFERRED_NAME)) }
         )
 
-        Text("常用语言", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.ui_user_profile_base_section_preferred_language), style = MaterialTheme.typography.labelLarge)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs),
             verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
@@ -275,7 +276,7 @@ internal fun UserProfileBaseSheet(
             }
         }
 
-        Text("表达风格", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.ui_user_profile_base_section_writing_style), style = MaterialTheme.typography.labelLarge)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs),
             verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
@@ -298,10 +299,10 @@ internal fun UserProfileBaseSheet(
             modifier = Modifier.fillMaxWidth(),
             minLines = 1,
             maxLines = 3,
-            label = { Text("表达补充（最多 ${UserProfileBase.MAX_EXPRESSION_NOTE} 字）") }
+            label = { Text(uiString(R.string.ui_user_profile_base_section_style_details_up_characters, UserProfileBase.MAX_EXPRESSION_NOTE)) }
         )
 
-        Text("作息偏好", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.ui_user_profile_base_section_daily_schedule), style = MaterialTheme.typography.labelLarge)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs),
             verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
@@ -324,7 +325,7 @@ internal fun UserProfileBaseSheet(
             modifier = Modifier.fillMaxWidth(),
             minLines = 1,
             maxLines = 3,
-            label = { Text("作息补充（最多 ${UserProfileBase.MAX_ROUTINE_NOTE} 字）") }
+            label = { Text(uiString(R.string.ui_user_profile_base_section_schedule_details_up_characters, UserProfileBase.MAX_ROUTINE_NOTE)) }
         )
 
         OutlinedTextField(
@@ -335,52 +336,52 @@ internal fun UserProfileBaseSheet(
             },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("角色背景提示（最多 ${UserProfileBase.MAX_ROLE_HINT} 字）") }
+            label = { Text(uiString(R.string.ui_user_profile_base_section_background_up_characters, UserProfileBase.MAX_ROLE_HINT)) }
         )
 
         HorizontalDivider()
-        Text("共享范围控制", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.ui_user_profile_base_section_sharing_controls), style = MaterialTheme.typography.titleMedium)
         Text(
-            "独立新增 AI 与导入的角色卡默认关闭。保存后到「AI 与角色卡」选择具体对象授权。",
+            uiString(R.string.ui_user_profile_base_section_off_by_default_separate_ais),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         val policy = draft.sharePolicy
         ToggleRow(
-            label = "默认 AI",
+            label = uiString(R.string.ui_native_profile_options_default_ai),
             checked = policy.homeDefault,
             onCheckedChange = { draft = draft.copy(sharePolicy = policy.copy(homeDefault = it)) }
         )
         ToggleRow(
-            label = "Nim 个人智能体",
+            label = uiString(R.string.ui_user_profile_base_section_nim_personal_agent),
             checked = policy.nim,
             onCheckedChange = { draft = draft.copy(sharePolicy = policy.copy(nim = it)) }
         )
         ToggleRow(
-            label = "大肥鱼",
+            label = uiString(R.string.ui_user_profile_base_section_big_fish),
             checked = policy.whale,
             onCheckedChange = { draft = draft.copy(sharePolicy = policy.copy(whale = it)) }
         )
         ToggleRow(
-            label = "独立新增 AI",
+            label = uiString(R.string.ui_user_profile_base_section_separate_ais),
             checked = policy.nativeExtra,
             onCheckedChange = { draft = draft.copy(sharePolicy = policy.copy(nativeExtra = it)) },
-            subtitle = "默认关闭。需要单独选择接收画像的 AI"
+            subtitle = uiString(R.string.ui_user_profile_base_section_off_by_default_choose_each)
         )
         ToggleRow(
-            label = "导入的角色卡",
+            label = uiString(R.string.ui_user_profile_base_section_imported_characters),
             checked = policy.characterCard,
             onCheckedChange = { draft = draft.copy(sharePolicy = policy.copy(characterCard = it)) },
-            subtitle = "默认关闭。需要单独选择可共享的角色卡"
+            subtitle = uiString(R.string.ui_user_profile_base_section_off_by_default_choose_each_2)
         )
     }
 
     if (confirmClear && !stale && !saving) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("清空画像底座") },
-            text = { Text("将删除本机画像和共享授权，停止后续共享。已发送的请求无法撤回，Nim 和主页的专属记忆会保留。") },
+            title = { Text(stringResource(R.string.ui_user_profile_base_section_clear_shared_profile)) },
+            text = { Text(stringResource(R.string.ui_user_profile_base_section_deletes_local_profile_grants_future)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -391,7 +392,7 @@ internal fun UserProfileBaseSheet(
                         scope.launch {
                             val cleared = withContext(Dispatchers.IO) { onClear() }
                             saving = false
-                            if (cleared) onDismiss() else errorMessage = "清空失败，请重新打开后重试。"
+                            if (cleared) onDismiss() else errorMessage = uiString(R.string.ui_user_profile_base_section_could_not_clear_reopen_retry)
                         }
                     }
                 ) {

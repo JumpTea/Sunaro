@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
 import io.sunaro.app.core.mail.*
 import kotlinx.coroutines.*
 
@@ -28,7 +30,7 @@ internal sealed class ConnectorCalendar(
     }
 
     protected suspend fun checkTime(window: CalendarWindow) {
-        stage = "查看日历"
+        stage = uiString(R.string.ui_connector_calendar_view_calendar)
         if (!permitted()) {
             pending = window
             return
@@ -39,14 +41,14 @@ internal sealed class ConnectorCalendar(
             return
         }
         if (window.end <= clock()) {
-            time = window.label + " · 这个时段已经过去了。"
+            time = window.label + uiString(R.string.ui_connector_calendar_time_has_passed)
             return
         }
         val busyAt = withContext(Dispatchers.IO) { calendar(window.start, window.end) }
         time = window.label + " · " + when (busyAt) {
-            true -> "日历有冲突，请核对后再回复。"
-            false -> "可见日历中没有忙碌安排。"
-            null -> "未能读取日历，无法判断。"
+            true -> uiString(R.string.ui_connector_calendar_calendar_conflict_check_before_replying)
+            false -> uiString(R.string.ui_connector_calendar_no_busy_events_visible_calendars)
+            null -> uiString(R.string.ui_connector_calendar_could_not_check_calendar)
         }
     }
 
@@ -60,7 +62,7 @@ internal sealed class ConnectorCalendar(
             } else {
                 pendingSlot = slotPlan.copy(
                     needsPermission = false,
-                    status = "未授予日历权限，已保存清单，未查找空档。"
+                    status = uiString(R.string.ui_connector_calendar_checklist_saved_no_slot_search)
                 )
             }
             return
@@ -68,14 +70,14 @@ internal sealed class ConnectorCalendar(
         if (granted) {
             run { if (tool == NimPlan.Brief) readDay(window) else checkTime(window) }
         } else {
-            time = if (tool == NimPlan.Brief) "未读取日历" else "未读取日历，仍可自行填写回复。"
+            time = if (tool == NimPlan.Brief) uiString(R.string.ui_connector_calendar_calendar_unread) else uiString(R.string.ui_connector_calendar_calendar_unread_you_can_still)
         }
     }
 
     protected fun beginCapture(command: CaptureCommand) {
         if (editing || writing || choices.isNotEmpty()) {
             ordinaryTurn()
-            message = "请先处理当前的邮件草稿或账号选择。"
+            message = uiString(R.string.ui_connector_calendar_finish_current_draft_account_selection)
             return
         }
         // Keep typed note contents out of the conversation, its history and the model context.
@@ -84,19 +86,19 @@ internal sealed class ConnectorCalendar(
         time = ""
         tool = NimPlan.Capture
         when {
-            !captureAllowed() -> message = "Nim 已暂停，恢复后再试。"
+            !captureAllowed() -> message = uiString(R.string.ui_connector_calendar_resume_nim_try_again)
             command.unclear -> message = if (command.fromAgenda) {
-                "请一次选择一种操作，比如“把没完成的事存成笔记”。"
+                uiString(R.string.ui_connector_calendar_choose_one_action_such_as)
             } else {
-                "请一次选择一种操作，比如“把这封邮件存为笔记”或“提取这封邮件里的待办”。"
+                uiString(R.string.ui_connector_calendar_choose_one_action_such_as_2)
             }
             command.fromAgenda -> when (val result = io.sunaro.app.core.letters.AgendaSnapshot.build(
                 pendingTasks(), clock(), localZone()
             )) {
                 io.sunaro.app.core.letters.AgendaBuildResult.Empty ->
-                    message = "当前没有未完成的待办或提醒，未创建笔记。"
+                    message = uiString(R.string.ui_connector_calendar_no_unfinished_tasks_reminders_no)
                 io.sunaro.app.core.letters.AgendaBuildResult.Blocked ->
-                    message = "待办包含敏感信息或内容过长，无法直接存入笔记。"
+                    message = uiString(R.string.ui_connector_calendar_tasks_contain_sensitive_data_too)
                 is io.sunaro.app.core.letters.AgendaBuildResult.Ready -> {
                     val snap = result.snapshot
                     capture = CaptureReview(CaptureDraft(CaptureKind.NOTE, snap.title, snap.text), agenda = snap)
@@ -107,21 +109,21 @@ internal sealed class ConnectorCalendar(
                     message = it
                     return
                 }
-                capture = CaptureReview(CaptureDraft(CaptureKind.NOTE, "随手记", command.content))
+                capture = CaptureReview(CaptureDraft(CaptureKind.NOTE, uiString(R.string.ui_connector_calendar_quick_note), command.content))
             }
             else -> {
                 val row = command.index(rows.indexOf(selected), rows.size)?.let(rows::getOrNull)
                 if (row == null) {
-                    message = if (rows.isEmpty()) "请先查信，再告诉我要整理哪一封。"
-                        else "要整理哪封邮件？可以说“把第一封存为笔记”或“提取第二封的待办”。"
+                    message = if (rows.isEmpty()) uiString(R.string.ui_connector_calendar_check_mail_first_then_choose)
+                        else uiString(R.string.ui_connector_calendar_which_email_try_save_first)
                     return
                 }
                 fun preview() {
                     val original = body ?: return
                     val draft = CaptureDraft.fromMail(command.kind, row, original)
                     when {
-                        !captureAllowed() -> message = "Nim 已暂停，未创建草稿。"
-                        draft == null -> message = "这封邮件的正文不完整、过长或包含敏感信息，无法直接整理。"
+                        !captureAllowed() -> message = uiString(R.string.ui_connector_calendar_nim_paused_no_draft_created)
+                        draft == null -> message = uiString(R.string.ui_connector_calendar_email_incomplete_too_long_sensitive)
                         else -> capture = CaptureReview(draft, row, original, clock(), followUpSlot = command.followUpSlot)
                     }
                 }
@@ -142,7 +144,7 @@ internal sealed class ConnectorCalendar(
             busy = false
         }
         capture = null
-        message = if (captureAllowed()) "已取消，没有保存。" else "Nim 已暂停，未保存。"
+        message = if (captureAllowed()) uiString(R.string.ui_connector_calendar_canceled_nothing_saved) else uiString(R.string.ui_connector_calendar_nim_paused_nothing_saved)
     }
 
     private fun refreshAgendaReview() {
@@ -152,16 +154,16 @@ internal sealed class ConnectorCalendar(
                 capture = CaptureReview(
                     CaptureDraft(CaptureKind.NOTE, fresh.title, fresh.text),
                     agenda = fresh,
-                    initialError = "待办已更新，请核对最新内容后再保存。"
+                    initialError = uiString(R.string.ui_connector_calendar_tasks_changed_review_latest_list)
                 )
             }
             io.sunaro.app.core.letters.AgendaBuildResult.Empty -> {
                 capture = null
-                message = "待办已全部完成或已清空，未保存过期笔记。"
+                message = uiString(R.string.ui_connector_calendar_all_tasks_finished_cleared_outdated)
             }
             io.sunaro.app.core.letters.AgendaBuildResult.Blocked -> {
                 capture = null
-                message = "待办已更新，但包含敏感信息或内容过长，未保存。"
+                message = uiString(R.string.ui_connector_calendar_updated_tasks_contain_sensitive_data)
             }
         }
     }
@@ -176,14 +178,14 @@ internal sealed class ConnectorCalendar(
         review.error = ""
         run {
             stage = when {
-                review.row != null -> "核对原信"
-                review.agenda != null -> "核对待办"
-                else -> "保存笔记"
+                review.row != null -> uiString(R.string.ui_capture_sheet_review_original)
+                review.agenda != null -> uiString(R.string.ui_connector_calendar_review_tasks)
+                else -> uiString(R.string.ui_capture_sheet_save_note)
             }
             if (!captureAllowed()) {
                 capture = null
                 if (review.row != null) body = null
-                message = "Nim 已暂停，未保存。"
+                message = uiString(R.string.ui_connector_calendar_nim_paused_nothing_saved)
                 return@run
             }
             if (review.agenda != null && !review.agenda.matches(pendingTasks())) {
@@ -197,15 +199,15 @@ internal sealed class ConnectorCalendar(
                 review.row != null && (selected !== review.row || body !== review.original)) {
                 capture = null
                 if (review.row != null) body = null
-                message = if (!captureAllowed()) "Nim 已暂停，未保存。"
-                    else "无法核对原信或邮箱状态，未保存。请重新查信。"
+                message = if (!captureAllowed()) uiString(R.string.ui_connector_calendar_nim_paused_nothing_saved)
+                    else uiString(R.string.ui_connector_calendar_could_not_verify_original_email)
                 return@run
             }
             if (source == CaptureSource.RETRY) {
-                review.error = "暂时无法读取原信，修改已保留。请稍后再试。"
+                review.error = uiString(R.string.ui_connector_calendar_cannot_read_original_email_right)
                 return@run
             }
-            stage = if (draft.checklist) "保存清单" else "保存笔记"
+            stage = if (draft.checklist) uiString(R.string.ui_capture_sheet_save_checklist) else uiString(R.string.ui_capture_sheet_save_note)
             review.writing = true
             val result = try { write(draft) } finally { review.writing = false }
             ensureActiveJob()
@@ -213,17 +215,17 @@ internal sealed class ConnectorCalendar(
             when (result) {
                 CaptureCommit.Paused -> {
                     capture = null
-                    message = "Nim 已暂停，未保存。"
+                    message = uiString(R.string.ui_connector_calendar_nim_paused_nothing_saved)
                 }
                 CaptureCommit.StaleAgenda -> refreshAgendaReview()
                 CaptureCommit.Failed -> {
-                    review.error = if (draft.checklist) "清单未保存，请检查是否重复或待办已满。"
-                        else "笔记未保存，请检查笔记本后重试。"
+                    review.error = if (draft.checklist) uiString(R.string.ui_connector_calendar_checklist_unsaved_check_duplicates_full)
+                        else uiString(R.string.ui_connector_calendar_note_unsaved_check_notebook_retry)
                 }
                 is CaptureCommit.Saved -> {
                     capture = null
                     captureReceipt = result.receipt
-                    message = if (draft.checklist) "已将 ${draft.lines.size} 件事存入待办清单。" else "已存入本机笔记本。"
+                    message = if (draft.checklist) uiString(R.string.ui_connector_calendar_saved_checklist_items, draft.lines.size) else uiString(R.string.ui_connector_calendar_saved_local_notebook)
                     if (result.receipt == CaptureReceipt.Checklist && followUp != null) {
                         val idx = followUp.itemIndex ?: if (draft.lines.size == 1) 0 else -1
                         val title = draft.lines.getOrNull(idx)
@@ -243,14 +245,14 @@ internal sealed class ConnectorCalendar(
         excluded: Set<Long>
     ) {
         if (!captureAllowed()) return
-        stage = "查找日历空档"
+        stage = uiString(R.string.ui_connector_calendar_find_free_slot)
         val now = clock()
         val zone = localZone()
         val query = spec.resolve(now, zone)
         if (query == null) {
             pendingSlot = PendingSlotPlan(
                 itemTitle, itemIndex, spec, null, excludedStarts = excluded,
-                status = "这个目标时段已过期或不够明确，可换一个时间，或取消后续。",
+                status = uiString(R.string.ui_connector_calendar_that_time_past_unclear_choose),
                 zone = zone
             )
             return
@@ -259,7 +261,7 @@ internal sealed class ConnectorCalendar(
             pendingSlot = PendingSlotPlan(
                 itemTitle, itemIndex, spec, query, excludedStarts = excluded,
                 needsPermission = true,
-                status = "需要读取日历忙闲权限，才能查找 ${query.label} 的空档。",
+                status = uiString(R.string.ui_connector_calendar_allow_calendar_availability_access_find, query.label),
                 zone = zone
             )
             pending = CalendarWindow(query.label, query.start, query.end, query.durationMinutes, zone)
@@ -269,13 +271,13 @@ internal sealed class ConnectorCalendar(
         ensureActiveJob()
         if (!captureAllowed()) {
             pendingSlot = null
-            message = "Nim 已暂停，已取消后续空档查找。"
+            message = uiString(R.string.ui_connector_calendar_nim_paused_slot_search_canceled)
             return
         }
         if (busySlots == null) {
             pendingSlot = PendingSlotPlan(
                 itemTitle, itemIndex, spec, query, excludedStarts = excluded,
-                status = "暂时无法读取日历忙闲，可重试或取消后续。",
+                status = uiString(R.string.ui_connector_calendar_cannot_check_availability_retry_cancel),
                 zone = zone
             )
             return
@@ -287,7 +289,7 @@ internal sealed class ConnectorCalendar(
             itemTitle, itemIndex, spec, query,
             slot = chosen,
             excludedStarts = excluded,
-            status = if (chosen == null) "${query.label}内没有连续 ${query.durationLabel()} 的空档，可以换时间或取消后续。" else "",
+            status = if (chosen == null) uiString(R.string.ui_connector_calendar_no_continuous_opening_change_time, query.label, query.durationLabel()) else "",
             zone = zone
         )
     }
@@ -308,7 +310,7 @@ internal sealed class ConnectorCalendar(
     fun cancelSlotPlan() {
         if (busy || pendingSlot == null) return
         pendingSlot = null
-        message = "已取消后续空档安排，待办清单已保留。"
+        message = uiString(R.string.ui_connector_calendar_slot_search_canceled_checklist_kept)
     }
 
     fun openSlotCalendarDraft(launch: (PhoneAction.Draft) -> Boolean) {
@@ -317,33 +319,33 @@ internal sealed class ConnectorCalendar(
         val step = plan.calendarStep() ?: return
         if (busy || !captureAllowed()) return
         run {
-            stage = "核对日历冲突"
+            stage = uiString(R.string.ui_connector_calendar_check_conflicts)
             val busyNow = followupCalendar(slot.startAt, slot.endAt)
             ensureActiveJob()
             if (pendingSlot !== plan) return@run
             if (!captureAllowed()) {
                 pendingSlot = null
-                message = "Nim 已暂停，未打开日历。"
+                message = uiString(R.string.ui_connector_calendar_nim_paused_calendar_stayed_closed)
                 return@run
             }
             if (localZone() != plan.zone ||
                 !io.sunaro.app.core.letters.NimFollowups.slotStillFree(clock(), slot, busyNow)
             ) {
                 val reason = if (busyNow != null && io.sunaro.app.core.hub.CalendarRead.busy(busyNow, slot.startAt, slot.endAt)) {
-                    "这段时间已有安排，未打开日历。"
+                    uiString(R.string.ui_connector_calendar_you_have_plans_then_calendar)
                 } else {
-                    "现在无法核实这个空档，未打开日历。"
+                    uiString(R.string.ui_connector_calendar_cannot_verify_opening_calendar_stayed)
                 }
                 pendingSlot = plan.copy(conflict = true, status = reason)
                 return@run
             }
-            val draft = PhoneAction.Draft(step, "日历", step.text)
+            val draft = PhoneAction.Draft(step, uiString(R.string.ui_connected_apps_calendar), step.text)
             armExternal(draft, clock())
             if (launch(draft)) {
                 pendingSlot = plan.copy(handedOff = true, status = draft.result)
             } else {
                 disarmHandoff()
-                pendingSlot = plan.copy(status = "未能打开日历，请确认已安装日历应用。")
+                pendingSlot = plan.copy(status = uiString(R.string.ui_connector_calendar_could_not_open_calendar_check))
             }
         }
     }
@@ -351,11 +353,11 @@ internal sealed class ConnectorCalendar(
     fun openCapturedNote(receipt: CaptureReceipt.Note, select: suspend (String) -> Boolean, open: () -> Unit) {
         if (busy || captureReceipt !== receipt) return
         run {
-            stage = "打开笔记"
+            stage = uiString(R.string.ui_connector_calendar_open_note)
             val found = select(receipt.id)
             ensureActiveJob()
             if (captureReceipt !== receipt) return@run
-            if (found) open() else message = "笔记已保存，但暂时打不开。请在笔记本里查看。"
+            if (found) open() else message = uiString(R.string.ui_connector_calendar_note_saved_open_from_notebook)
         }
     }
 
@@ -377,7 +379,7 @@ internal sealed class ConnectorCalendar(
                 change.newStart - lead * 60_000L
             } else null
             if (newDue != null && newDue <= now) {
-                message = "新会议的提前提醒时间已过，请缩短提前量或手动核对。"
+                message = uiString(R.string.ui_connector_calendar_new_reminder_time_has_passed)
                 return
             }
             tool = NimPlan.Meeting
@@ -398,31 +400,31 @@ internal sealed class ConnectorCalendar(
             return
         }
         if (command.mode != MeetingCommandMode.ADD) {
-            message = "这封邮件里没有明确的会议改期或取消信息，请核对原信。"
+            message = uiString(R.string.ui_connector_calendar_no_clear_cancellation_time_change)
             return
         }
         val step = if (row == selected && original != null && !row.account.paused && row.header.key.belongsTo(row.account))
             MailMeetings().preview(row.header, original, now, zone) else null
         val start = step?.start
         if (step == null || start == null || !step.valid()) {
-            message = "没能从原信确定唯一的会议时间。可以直接告诉我，比如“添加日程 明天下午三点项目会”。"
+            message = uiString(R.string.ui_connector_calendar_could_not_identify_single_meeting)
             return
         }
         val lead = command.lead
         val due = start - (lead ?: 0) * 60_000L
         if (due <= now) {
-            message = "提前提醒的时间已过。可以缩短提前量，或只说“加入日历”。"
+            message = uiString(R.string.ui_connector_calendar_reminder_time_has_passed_shorten)
             return
         }
         fun date(at: Long) = java.time.Instant.ofEpochMilli(at).atZone(zone)
-            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm"))
+            .format(java.time.format.DateTimeFormatter.ofPattern(uiString(R.string.ui_connector_calendar_mmm_d_yyyy_hh_mm)))
         val detail = date(start) + " · " + step.text
         tool = NimPlan.Meeting
         meetingGuard = MeetingGuard(row.account.id, row.account.version, row.header.key,
             step.mailVersion, row.account.paused, now, zone, lead)
-        meeting = PhoneAction.Draft(step, "日历", detail)
-        message = detail + "，预计一小时。" + if (lead == null) "" else
-            "\n提前 ${lead} 分钟，${date(due)} 提醒。请在日历里保存，回来后确认提醒。"
+        meeting = PhoneAction.Draft(step, uiString(R.string.ui_connected_apps_calendar), detail)
+        message = detail + uiString(R.string.ui_connector_calendar_about_one_hour) + if (lead == null) "" else
+            uiString(R.string.ui_connector_calendar_nremind_me_minutes_early_at, lead, date(due))
     }
 
     fun chooseMeetingCandidate(task: io.sunaro.app.core.letters.AgentTaskState) {
@@ -449,19 +451,19 @@ internal sealed class ConnectorCalendar(
     fun dismissMeetingChange() {
         if (busy || meetingChange == null) return
         meetingChange = null
-        message = "已忽略本次会议变更，原提醒未修改。"
+        message = uiString(R.string.ui_connector_calendar_change_ignored_original_reminder_kept)
     }
 
     private fun withVerifiedChange(expected: PendingMeetingChange, action: suspend () -> Unit) {
         if (busy || meetingChange !== expected || expected.applied) return
         val allowed = captureAllowed
         run {
-            stage = "核对原信"
+            stage = uiString(R.string.ui_capture_sheet_review_original)
             val now = clock()
             if (!allowed() || expected.expired(now) || localZone() != expected.zone) {
                 meetingChange = null
                 body = null
-                message = if (!allowed()) "Nim 已暂停，未执行操作。" else "会议变更核对已过期，未执行操作。"
+                message = if (!allowed()) uiString(R.string.ui_connector_calendar_nim_paused_no_action_taken) else uiString(R.string.ui_connector_calendar_meeting_review_expired_no_action)
                 return@run
             }
             val directory = accounts.directory(retry = true)
@@ -470,14 +472,14 @@ internal sealed class ConnectorCalendar(
             if (!allowed() || directory.accounts.none { it == expected.row.account }) {
                 meetingChange = null
                 body = null
-                message = if (!allowed()) "Nim 已暂停，未执行操作。" else "原信或邮箱状态已变化，未执行操作。"
+                message = if (!allowed()) uiString(R.string.ui_connector_calendar_nim_paused_no_action_taken) else uiString(R.string.ui_connector_calendar_email_account_changed_no_action)
                 return@run
             }
             val fresh = accounts.body(expected.row.account, expected.row.header)
             ensureActiveJob()
             if (meetingChange !== expected) return@run
             if (fresh == null || fresh.check == MailCheck.NETWORK || fresh.check == MailCheck.TLS) {
-                meetingChange = expected.copy(status = "暂时无法核对原信，请稍后重试。")
+                meetingChange = expected.copy(status = uiString(R.string.ui_connector_calendar_cannot_verify_original_email_try))
                 return@run
             }
             val current = accounts.directory().accounts.any { it == expected.row.account }
@@ -487,7 +489,7 @@ internal sealed class ConnectorCalendar(
                 fresh.text != expected.original.text || !allowed() || expected.expired(clock()) || localZone() != expected.zone) {
                 meetingChange = null
                 body = null
-                message = if (!allowed()) "Nim 已暂停，未执行操作。" else "原信或邮箱状态已变化，未执行操作。"
+                message = if (!allowed()) uiString(R.string.ui_connector_calendar_nim_paused_no_action_taken) else uiString(R.string.ui_connector_calendar_email_account_changed_no_action)
                 return@run
             }
             action()
@@ -501,14 +503,14 @@ internal sealed class ConnectorCalendar(
         withVerifiedChange(expected) {
             val step = io.sunaro.app.core.letters.AppStep(io.sunaro.app.core.letters.NimTool.CALENDAR, "", change.title, start)
             if (start <= clock() || !step.valid()) {
-                meetingChange = expected.copy(status = "新时间已失效，请重新核对原信。")
+                meetingChange = expected.copy(status = uiString(R.string.ui_connector_calendar_new_time_expired_check_email))
                 return@withVerifiedChange
             }
-            val draft = PhoneAction.Draft(step, "日历", step.text)
+            val draft = PhoneAction.Draft(step, uiString(R.string.ui_connected_apps_calendar), step.text)
             armExternal(draft, clock())
             if (!launch(draft)) {
                 disarmHandoff()
-                meetingChange = expected.copy(status = "未能打开日历，请检查日历应用。")
+                meetingChange = expected.copy(status = uiString(R.string.ui_connector_calendar_could_not_open_calendar_check_2))
             }
         }
     }
@@ -516,7 +518,7 @@ internal sealed class ConnectorCalendar(
     fun applyMeetingChange(expected: PendingMeetingChange, commit: suspend (PendingMeetingChange) -> Boolean) {
         if (expected.selectedTask == null) return
         withVerifiedChange(expected) {
-            stage = "更新提醒"
+            stage = uiString(R.string.ui_connector_calendar_update_reminder)
             val ok = commit(expected)
             ensureActiveJob()
             if (meetingChange !== expected) return@withVerifiedChange
@@ -524,13 +526,13 @@ internal sealed class ConnectorCalendar(
                 expected.copy(
                     applied = true,
                     status = if (expected.change.kind == MeetingChangeKind.CANCEL) {
-                        "已取消原提醒，请同时在系统日历中删除原日程。"
+                        uiString(R.string.ui_connector_calendar_original_reminder_canceled_also_delete)
                     } else {
-                        "已按新时间更新原提醒（未重复创建）。"
+                        uiString(R.string.ui_connector_calendar_updated_existing_reminder_without_creating)
                     }
                 )
             } else {
-                expected.copy(status = "原提醒状态已变化，未更新。请重新查看待办。")
+                expected.copy(status = uiString(R.string.ui_connector_calendar_reminder_changed_review_tasks_again))
             }
         }
     }
@@ -543,7 +545,7 @@ internal sealed class ConnectorCalendar(
         if (start == null || start <= now) {
             meeting = null
             meetingGuard = null
-            message = "会议时间已过，请重新安排。"
+            message = uiString(R.string.ui_connector_calendar_meeting_time_has_passed_reschedule)
             return false
         }
         val guard = meetingGuard
@@ -557,7 +559,7 @@ internal sealed class ConnectorCalendar(
             if (meeting === action) {
                 meeting = null
                 meetingGuard = null
-                message = "暂时无法核对原信，请稍后重试。"
+                message = uiString(R.string.ui_connector_calendar_cannot_verify_original_email_try)
             }
             return false
         }
@@ -577,7 +579,7 @@ internal sealed class ConnectorCalendar(
             meeting = null
             meetingGuard = null
             body = null
-            message = "原信或邮箱状态已变化，请重新读取原信后再加入日历。"
+            message = uiString(R.string.ui_connector_calendar_email_account_changed_read_email)
             return false
         }
         return true

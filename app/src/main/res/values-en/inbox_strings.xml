@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="info_save_failed">Changes unsaved. Check space and retry.</string>
+    <string name="info_priority_help">Missed calls come first, followed by important apps. Adjust or reset priority in message options.</string>
+    <string name="info_high">You marked this app important</string>
+    <string name="info_low">You chose fewer messages from this app</string>
+    <string name="info_reset_priority">Reset app priority</string>
+    <string name="info_handle_group">Handle %1$d items</string>
+    <string name="info_reopen_group">Restore %1$d items</string>
+    <string name="info_more">Adjust notification priority</string>
+</resources>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="reply_answer">Answer question</string>
+    <string name="reply_revise">Suggest changes</string>
+    <string name="reply_check">Review search request</string>
+    <string name="reply_choose">Choose sources and reply</string>
+    <string name="reply_searching">Searching. Stopping prevents automatic retries.</string>
+    <string name="reply_search_failed">Search incomplete. Add sources manually and reply.</string>
+    <string name="reply_search_cancelled">Search stopped. No automatic retries. Sent requests cannot be recalled.</string>
+    <string name="reply_search_empty">No new sources. Try different search terms.</string>
+    <string name="reply_search_saved">Added S%1$d · Tap to remove</string>
+    <string name="reply_length">%1$d/%2$d characters</string>
+    <string name="reply_added">Added %1$d sources · %2$d total to send</string>
+    <string name="reply_scope">Send goal, selected sources, references, progress and this reply to %1$s. Replaces previous instructions and permits up to %2$d potentially billable steps sharing the proactive quota. Additional searches need confirmation.</string>
+    <string name="reply_interval">Follow up as needed at original interval · %1$s</string>
+    <string name="reply_changed">Project or access changed. Copy your reply before reopening the project.</string>
+    <string name="reply_failed">Submission uncertain. Check progress, model access and storage before retrying.</string>
+    <string name="reply_queuing">Scheduling…</string>
+    <string name="reply_sources">Show project · %1$d sources</string>
+    <string name="reply_collapse">Hide project</string>
+</resources>

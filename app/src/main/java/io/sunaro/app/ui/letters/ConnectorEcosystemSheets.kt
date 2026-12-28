@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -51,10 +53,10 @@ import kotlinx.coroutines.withContext
 internal fun OAuthAppTile.connectionLabel() = ConnectorScopes.oauthScope(this).statusLabel
 
 internal fun RemotePcState.bridgeLabel() = when (this) {
-    RemotePcState.UNPAIRED -> "未配对"
-    RemotePcState.CONNECTED -> "已连接"
-    RemotePcState.OFFLINE, RemotePcState.DISCONNECTED -> "离线"
-    RemotePcState.REVOKED -> "已撤销"
+    RemotePcState.UNPAIRED -> uiString(R.string.ui_connector_ecosystem_sheets_unpaired)
+    RemotePcState.CONNECTED -> uiString(R.string.ui_connector_ecosystem_sheets_connected)
+    RemotePcState.OFFLINE, RemotePcState.DISCONNECTED -> uiString(R.string.ui_connector_ecosystem_sheets_offline)
+    RemotePcState.REVOKED -> uiString(R.string.ui_connector_ecosystem_sheets_revoked)
 }
 
 @Composable
@@ -72,62 +74,62 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
     val refreshing = session.status == OAuthSessionStatus.REFRESHING
     LaunchedEffect(hub) { hub.workflows.bindWorkspaceOAuth(hub.oauth) }
     SunaroSheet(app.displayName, dismiss) {
-        PreferenceGroup("连接状态") {
+        PreferenceGroup(uiString(R.string.ui_connected_apps_connection_status)) {
             PreferenceDetail(SunaroIcons.Link, scope.statusLabel, app.statusDetail)
         }
-        PreferenceGroup("权限与授权范围") {
-            PreferenceDetail(SunaroIcons.Search, "读取范围", scope.readScope)
-            PreferenceDetail(SunaroIcons.Note, "写入范围", scope.writeScope)
+        PreferenceGroup(uiString(R.string.ui_connector_ecosystem_sheets_permissions_access)) {
+            PreferenceDetail(SunaroIcons.Search, uiString(R.string.ui_connector_ecosystem_sheets_read_access), scope.readScope)
+            PreferenceDetail(SunaroIcons.Note, uiString(R.string.ui_connector_ecosystem_sheets_write_access), scope.writeScope)
             PreferenceDetail(
                 SunaroIcons.Link,
-                "授权状态",
+                uiString(R.string.ui_connector_ecosystem_sheets_authorization),
                 scope.reauthHint ?: when {
-                    app.approvalCount == 0 -> "仅限身份读取，不提供写入操作。"
-                    else -> "此处仅发起只读授权。写入范围与实际操作均需单独批准。"
+                    app.approvalCount == 0 -> uiString(R.string.ui_connector_ecosystem_sheets_identity_only_no_write_access)
+                    else -> uiString(R.string.ui_connector_ecosystem_sheets_only_read_access_requested_here)
                 }
             )
         }
         if (connector == null) {
-            ConnectorError("暂时无法读取官方配置，请稍后重试。")
+            ConnectorError(uiString(R.string.ui_connector_ecosystem_sheets_cannot_load_official_settings_try))
             return@SunaroSheet
         }
-        ConnectorSection("应用配置") {
+        ConnectorSection(uiString(R.string.ui_connector_ecosystem_sheets_app_configuration)) {
             ConnectorText(when {
-                !connector.supportsPkce -> "不支持 PKCE。需由受控服务端代理完成授权适配，本机不能直接换取令牌。"
-                connector.requiresBroker -> "支持 PKCE · S256，令牌交换还需受控服务端代理。仅保存 Client ID 无法连接。"
-                else -> "支持 PKCE · S256。浏览器授权后，还需校验回调并完成令牌交换。"
+                !connector.supportsPkce -> uiString(R.string.ui_connector_ecosystem_sheets_pkce_unavailable_managed_proxy_must)
+                connector.requiresBroker -> uiString(R.string.ui_connector_ecosystem_sheets_supports_pkce_s256_managed_proxy)
+                else -> uiString(R.string.ui_connector_ecosystem_sheets_supports_pkce_s256_verify_callback)
             })
             connector.setupNotes.forEach { ConnectorText(it) }
             if (connector.requiresBroker) {
-                ConnectorText("请在平台后台登记受控代理使用的回调地址，密钥仅保存在服务端。")
+                ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_register_proxy_callback_provider_store))
             } else {
-                SelectionContainer { ConnectorText("默认回调示例\n${ConnectorCatalog.CALLBACK_URI_EXAMPLE}") }
-                ConnectorText("请确认平台允许该地址，且应用已配置回调接收入口。仅打开授权页面不会建立连接。")
+                SelectionContainer { ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_default_callback_example_n, ConnectorCatalog.CALLBACK_URI_EXAMPLE)) }
+                ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_check_that_provider_allows_address))
             }
             var linkError by remember { mutableStateOf(false) }
-            listOf("开发者控制台" to connector.consoleUrl, "官方文档" to connector.documentationUrl)
+            listOf(uiString(R.string.ui_connector_ecosystem_sheets_developer_console) to connector.consoleUrl, uiString(R.string.ui_connector_ecosystem_sheets_official_docs) to connector.documentationUrl)
                 .forEach { (label, url) ->
                     ConnectorButton(label) { linkError = !attempt { browser.openUri(url) } }
                 }
-            if (linkError) ConnectorError("无法打开链接，请检查浏览器设置。")
+            if (linkError) ConnectorError(uiString(R.string.ui_connector_ecosystem_sheets_cannot_open_link_check_browser))
             if (session.status == OAuthSessionStatus.DISCONNECTED) {
                 val idLabel = when (connector.id) {
                     ConnectorCatalog.WECHAT_OPEN -> "AppID"
                     ConnectorCatalog.WECOM -> "CorpID"
                     else -> "Client ID"
                 }
-                ConnectorText("仅填写公开的 $idLabel。请勿填写密钥或访问令牌。")
+                ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_enter_only_public_keep_secrets, idLabel))
                 ConnectorField(idLabel, clientId, KeyboardType.Ascii) {
                     clientId = it
                     saved = false
                     error = null
                 }
-                if (saved) ConnectorText("$idLabel 已保存。")
-                ConnectorButton("保存 $idLabel", enabled = clientId.isNotBlank()) {
+                if (saved) ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_saved, idLabel))
+                ConnectorButton(uiString(R.string.ui_connector_ecosystem_sheets_save, idLabel), enabled = clientId.isNotBlank()) {
                     val id = clientId.trim()
                     when {
                         !ConnectorCatalog.isUsableClientId(id) || !OutboundPrivacyGateway.isSafe(id) ->
-                            error = "请从控制台复制有效的公开 $idLabel（6–512 个字符）。"
+                            error = uiString(R.string.ui_connector_ecosystem_sheets_copy_valid_public_from_console, idLabel)
                         attempt {
                             val setup = hub.configureOAuthClient(app.id, id)
                             check(setup.state != ConnectorSetupState.NEEDS_CONFIGURATION)
@@ -136,16 +138,16 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
                             error = null
                             saved = true
                         }
-                        else -> error = "配置未保存，请核对 $idLabel 和回调地址后重试。"
+                        else -> error = uiString(R.string.ui_connector_ecosystem_sheets_settings_unsaved_check_callback_url, idLabel)
                     }
                 }
             }
             ConnectorError(error)
             if (connector.supportsPkce && app.setupState == ConnectorSetupState.READY && !refreshing) {
                 val authLabel = when {
-                    pending -> "重新发起 PKCE 授权"
-                    app.connected || app.needsReauth -> "重新授权（PKCE）"
-                    else -> "发起官方 PKCE 授权"
+                    pending -> uiString(R.string.ui_connector_ecosystem_sheets_restart_pkce_authorization)
+                    app.connected || app.needsReauth -> uiString(R.string.ui_connector_ecosystem_sheets_reauthorize_pkce)
+                    else -> uiString(R.string.ui_connector_ecosystem_sheets_authorize_pkce)
                 }
                 ConnectorButton(authLabel, enabled = !disconnecting && clientId.isBlank()) {
                     error = null
@@ -153,18 +155,18 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
                     when (outcome) {
                         is OAuthStart.Ready -> {
                             val opened = attempt { browser.openUri(outcome.request.authorizationUrl) }
-                            if (!opened) error = "无法打开授权页面，请检查浏览器设置。"
+                            if (!opened) error = uiString(R.string.ui_connector_ecosystem_sheets_cannot_open_authorization_page_check)
                         }
                         is OAuthStart.NeedsSetup -> {
                             error = outcome.setup.message
                         }
-                        null -> error = "未能发起授权，请确认已配置可用 Client ID 并检查浏览器设置。"
+                        null -> error = uiString(R.string.ui_connector_ecosystem_sheets_cannot_start_authorization_check_client)
                     }
                 }
             }
-            if (disconnecting) ConnectorText("正在断开授权…")
+            if (disconnecting) ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_disconnecting))
             else if (session.status != OAuthSessionStatus.DISCONNECTED) {
-                ConfirmRemoval("断开授权", "清除本机会话和待处理的授权请求。请在平台设置中核对远端授权是否已撤销。") {
+                ConfirmRemoval(uiString(R.string.ui_connector_ecosystem_sheets_disconnect), uiString(R.string.ui_connector_ecosystem_sheets_clear_local_sessions_pending_requests)) {
                     disconnecting = true
                     error = null
                     disconnectScope.launch {
@@ -173,7 +175,7 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
                         } catch (cancel: CancellationException) {
                             throw cancel
                         } catch (_: Exception) {
-                            error = "未能确认本地授权已清除，请重试并检查平台授权设置。"
+                            error = uiString(R.string.ui_connector_ecosystem_sheets_cannot_confirm_local_access_was)
                         } finally {
                             disconnecting = false
                         }
@@ -182,15 +184,15 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
             }
         }
         val granted = if (session.connected) session.scopes else emptySet()
-        ActionList("只读权限", connector.readOnlyActions, granted)
-        ActionList("需审批权限", connector.approvalActions, granted)
-        PreferenceGroup("官方端点") {
+        ActionList(uiString(R.string.ui_connector_ecosystem_sheets_read_only_permissions), connector.readOnlyActions, granted)
+        ActionList(uiString(R.string.ui_connector_ecosystem_sheets_approval_required), connector.approvalActions, granted)
+        PreferenceGroup(uiString(R.string.ui_connector_ecosystem_sheets_official_endpoints)) {
             SelectionContainer {
                 Column {
-                    PreferenceDetail(SunaroIcons.Link, "授权", connector.authorizationEndpoint)
-                    PreferenceDetail(SunaroIcons.Link, "令牌交换", connector.tokenEndpoint)
-                    connector.refreshEndpoint?.let { PreferenceDetail(SunaroIcons.Link, "刷新", it) }
-                    connector.revocationEndpoint?.let { PreferenceDetail(SunaroIcons.Link, "撤销", it) }
+                    PreferenceDetail(SunaroIcons.Link, uiString(R.string.ui_connector_ecosystem_sheets_authorization_2), connector.authorizationEndpoint)
+                    PreferenceDetail(SunaroIcons.Link, uiString(R.string.ui_connector_ecosystem_sheets_token_exchange), connector.tokenEndpoint)
+                    connector.refreshEndpoint?.let { PreferenceDetail(SunaroIcons.Link, uiString(R.string.ui_connector_ecosystem_sheets_refresh), it) }
+                    connector.revocationEndpoint?.let { PreferenceDetail(SunaroIcons.Link, uiString(R.string.ui_connector_ecosystem_sheets_revoke), it) }
                 }
             }
         }
@@ -199,13 +201,13 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
 
 @Composable
 private fun ActionList(title: String, actions: List<ConnectorAction>, granted: Set<String>) {
-    ConnectorSection("$title · ${actions.size} 项") {
-        if (actions.isEmpty()) ConnectorText("没有此类权限。")
+    ConnectorSection(uiString(R.string.ui_connector_ecosystem_sheets_permissions, title, actions.size)) {
+        if (actions.isEmpty()) ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_no_permissions_type))
         actions.forEachIndexed { index, action ->
             if (index > 0) HorizontalDivider(color = LocalSunaroVisuals.current.materials.hairline)
             Text(action.title, style = MaterialTheme.typography.titleSmall)
             ConnectorText(action.scopes.joinToString(" · "))
-            if (granted.containsAll(action.scopes)) ConnectorText("当前会话已获此范围")
+            if (granted.containsAll(action.scopes)) ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_granted_session))
             action.note?.let { ConnectorText(it) }
         }
     }
@@ -219,35 +221,35 @@ internal fun McpManagerSheet(hub: NimConnectorHub, servers: List<McpServerTile>,
     var token by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var added by remember { mutableStateOf(false) }
-    SunaroSheet("自定义 MCP 服务", dismiss) {
+    SunaroSheet(uiString(R.string.ui_connected_apps_custom_mcp_servers), dismiss) {
         McpAuditHistory(hub, servers)
         servers.forEach { server ->
             key(server.id) { McpService(hub, server) }
         }
-        ConnectorSection("新增服务") {
-            ConnectorText("仅添加你信任的 HTTPS 服务。请将令牌单独填写，不要放入地址中。")
-            ConnectorField("服务名称", name) { name = it; error = null; added = false }
-            ConnectorField("HTTPS 端点", endpoint, KeyboardType.Uri) { endpoint = it; error = null; added = false }
-            ConnectorField("Bearer Token（可选）", token, KeyboardType.Password) {
+        ConnectorSection(uiString(R.string.ui_connector_ecosystem_sheets_new_server)) {
+            ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_add_only_trusted_https_servers))
+            ConnectorField(uiString(R.string.ui_connector_ecosystem_sheets_server_name), name) { name = it; error = null; added = false }
+            ConnectorField(uiString(R.string.ui_connector_ecosystem_sheets_https_endpoint), endpoint, KeyboardType.Uri) { endpoint = it; error = null; added = false }
+            ConnectorField(uiString(R.string.ui_connector_ecosystem_sheets_bearer_token_optional), token, KeyboardType.Password) {
                 token = it
                 error = null
                 added = false
             }
             ConnectorError(error)
-            if (added) ConnectorText("已添加，可在上方检查服务健康状态。")
-            ConnectorButton("添加服务", enabled = name.isNotBlank() && endpoint.isNotBlank()) {
+            if (added) ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_server_added_check_its_health))
+            ConnectorButton(uiString(R.string.ui_connector_ecosystem_sheets_add_server), enabled = name.isNotBlank() && endpoint.isNotBlank()) {
                 val url = endpoint.trim()
                 val trimmedName = name.trim()
                 val trimmedToken = token.trim()
                 val uri = runCatching { URI(url) }.getOrNull()
                 when {
                     trimmedName.isEmpty() || !validMcpName(trimmedName) ->
-                        error = "服务名称需为 1–128 个字符，且不能包含控制字符。"
+                        error = uiString(R.string.ui_connector_ecosystem_sheets_use_1_128_characters_without)
                     uri == null || !uri.scheme.equals("https", true) || uri.host.isNullOrBlank() ||
                         uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null ||
                         (uri.port != -1 && uri.port !in 1..65535) ->
-                        error = "请输入 HTTPS 地址，去掉登录信息、查询参数和片段，并使用有效端口。"
-                    trimmedToken.any { it.code !in 33..126 } -> error = "请检查令牌中是否包含空格或换行。"
+                        error = uiString(R.string.ui_connector_ecosystem_sheets_use_https_valid_port_remove)
+                    trimmedToken.any { it.code !in 33..126 } -> error = uiString(R.string.ui_connector_ecosystem_sheets_check_token_spaces_line_breaks)
                     attempt {
                         hub.registerMcpServer(UUID.randomUUID().toString(), trimmedName, url,
                             trimmedToken.ifEmpty { null }).getOrThrow()
@@ -258,7 +260,7 @@ internal fun McpManagerSheet(hub: NimConnectorHub, servers: List<McpServerTile>,
                         error = null
                         added = true
                     }
-                    else -> error = "添加失败，请核对公网 HTTPS 地址和身份验证信息。"
+                    else -> error = uiString(R.string.ui_connector_ecosystem_sheets_could_not_add_server_check)
                 }
             }
         }
@@ -269,22 +271,22 @@ internal fun McpManagerSheet(hub: NimConnectorHub, servers: List<McpServerTile>,
 private fun McpAuditHistory(hub: NimConnectorHub, servers: List<McpServerTile>) {
     var receipts by remember(hub, servers) { mutableStateOf(hub.mcp.auditReceipts(limit = 8)) }
     val format = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM) }
-    ConnectorSection("最近工具调用 · 脱敏回执") {
-        if (receipts.isEmpty()) ConnectorText("暂无工具调用回执。未通过审批的请求不会进入此记录。")
+    ConnectorSection(uiString(R.string.ui_connector_ecosystem_sheets_recent_tool_calls_redacted_receipts)) {
+        if (receipts.isEmpty()) ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_no_receipts_yet_unapproved_requests))
         receipts.forEachIndexed { index, receipt ->
             if (index > 0) HorizontalDivider(color = LocalSunaroVisuals.current.materials.hairline)
             val risk = when (receipt.risk) {
-                McpRiskLevel.READ_ONLY -> "只读"
-                McpRiskLevel.WRITE -> "写入"
-                McpRiskLevel.HIGH_RISK -> "高风险"
+                McpRiskLevel.READ_ONLY -> uiString(R.string.ui_connector_ecosystem_sheets_read_only)
+                McpRiskLevel.WRITE -> uiString(R.string.ui_connector_ecosystem_sheets_write)
+                McpRiskLevel.HIGH_RISK -> uiString(R.string.ui_connector_ecosystem_sheets_high_risk)
             }
             val serverIndex = servers.indexOfFirst { it.id == receipt.serverId }
-            val source = if (serverIndex >= 0) "服务 ${serverIndex + 1}" else "服务已移除"
+            val source = if (serverIndex >= 0) uiString(R.string.ui_connector_ecosystem_sheets_server, serverIndex + 1) else uiString(R.string.ui_connector_ecosystem_sheets_server_removed)
             Text("$source · ${format.format(Date(receipt.executedAtMs))} · $risk",
                 style = MaterialTheme.typography.titleSmall)
             ConnectorText(receipt.auditDescription())
         }
-        ConnectorButton("刷新最近回执") { receipts = hub.mcp.auditReceipts(limit = 8) }
+        ConnectorButton(uiString(R.string.ui_connector_ecosystem_sheets_refresh_receipts)) { receipts = hub.mcp.auditReceipts(limit = 8) }
     }
 }
 
@@ -293,24 +295,30 @@ private val auditToolName = Regex("[a-zA-Z0-9_.-]{1,80}")
 /** McpClient records after approval. Failed receipts can include untrusted schema keys or RPC errors. */
 internal fun McpAuditReceipt.auditDescription(): String {
     val name = toolName.takeIf { auditToolName.matches(it) && OutboundPrivacyGateway.isSafe(it) }
-        ?: "工具名已隐藏"
-    val approval = if (approvalId.isBlank()) "无审批记录" else "审批已核验"
+        ?: uiString(R.string.ui_connector_ecosystem_sheets_tool_name_hidden)
+    val approval = if (approvalId.isBlank()) uiString(R.string.ui_connector_ecosystem_sheets_no_approval_record) else uiString(R.string.ui_connector_ecosystem_sheets_approval_verified)
     // The receipt has no separate validation flag. Never label an ambiguous failure as a pass.
-    val validationIssue = listOf("缺少必填参数", "参数类型不匹配", "包含潜在敏感信息")
-        .firstOrNull { it in summary }
+    // Match the original audit tokens. Only the approved summary labels reach the view.
+    val validationIssue = when {
+        "缺少必填参数" in summary -> uiString(R.string.ui_audit_missing)
+        "参数类型不匹配" in summary -> uiString(R.string.ui_audit_type)
+        "包含潜在敏感信息" in summary -> uiString(R.string.ui_audit_sensitive)
+        else -> null
+    }
     val validation = when {
-        succeeded -> "参数校验通过 · 调用成功"
-        summary == "工具返回错误" -> "参数校验通过 · 调用失败"
-        validationIssue != null -> "参数校验未通过"
-        else -> "校验或调用失败"
+        succeeded -> uiString(R.string.ui_connector_ecosystem_sheets_valid_arguments_call_succeeded)
+        summary == "工具返回错误" -> uiString(R.string.ui_connector_ecosystem_sheets_valid_arguments_call_failed)
+        validationIssue != null -> uiString(R.string.ui_connector_ecosystem_sheets_invalid_arguments)
+        else -> uiString(R.string.ui_connector_ecosystem_sheets_validation_call_failed)
     }
     val safeSummary = when {
         validationIssue != null -> validationIssue
-        summary == "调用完成" && succeeded -> summary
-        summary == "工具返回错误" || summary == "调用失败" -> summary
-        else -> "详细信息已隐藏"
+        summary == "调用完成" && succeeded -> uiString(R.string.ui_audit_complete)
+        summary == "工具返回错误" -> uiString(R.string.ui_audit_error)
+        summary == "调用失败" -> uiString(R.string.ui_audit_failed)
+        else -> uiString(R.string.ui_connector_ecosystem_sheets_details_hidden)
     }
-    return "$name · $approval\n$validation · 回执摘要：$safeSummary"
+    return uiString(R.string.ui_connector_ecosystem_sheets_n_receipt_summary, name, approval, validation, safeSummary)
 }
 
 @Composable
@@ -320,30 +328,30 @@ private fun McpService(hub: NimConnectorHub, server: McpServerTile) {
     var error by remember { mutableStateOf<String?>(null) }
     val host = remember(server.endpoint) { runCatching { URI(server.endpoint).host }.getOrNull() }
     PreferenceGroup(server.name) {
-        PreferenceToggle(SunaroIcons.Tiles, "启用服务", server.enabled, { enabled ->
+        PreferenceToggle(SunaroIcons.Tiles, uiString(R.string.ui_connector_ecosystem_sheets_enable_server), server.enabled, { enabled ->
             error = if (attempt { hub.setMcpServerEnabled(server.id, enabled).getOrThrow() }) null
-                else "未能更改服务状态，请重试。"
-        }, listOfNotNull(host, server.statusLabel, "${server.toolCount} 个工具").joinToString(" · "))
+                else uiString(R.string.ui_connector_ecosystem_sheets_could_not_update_server_try)
+        }, listOfNotNull(host, server.statusLabel, uiString(R.string.ui_connector_ecosystem_sheets_tools, server.toolCount)).joinToString(" · "))
         ConnectorBody {
             ConnectorError(error)
-            ConnectorButton(if (checking) "正在检查…" else "健康检查", enabled = server.enabled && !checking) {
+            ConnectorButton(if (checking) uiString(R.string.ui_connector_ecosystem_sheets_checking) else uiString(R.string.ui_connector_ecosystem_sheets_health_check), enabled = server.enabled && !checking) {
                 checking = true
                 error = null
                 scope.launch {
                     try {
                         val health = withContext(Dispatchers.IO) { hub.checkMcpHealth(server.id) }
-                        if (!health.healthy) error = "服务未通过检查，请核对地址、令牌和网络。"
+                        if (!health.healthy) error = uiString(R.string.ui_connector_ecosystem_sheets_health_check_failed_check_url)
                     } catch (cancel: CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
-                        error = "无法完成检查，请确认网络连接后重试。"
+                        error = uiString(R.string.ui_connector_ecosystem_sheets_check_incomplete_verify_connectivity_retry)
                     } finally {
                         checking = false
                     }
                 }
             }
-            if (!checking) ConfirmRemoval("删除服务", "删除后需重新添加服务并填写凭证。") {
-                if (!attempt { check(hub.removeMcpServer(server.id)) }) error = "删除失败，请重试。"
+            if (!checking) ConfirmRemoval(uiString(R.string.ui_connector_ecosystem_sheets_delete_server), uiString(R.string.ui_connector_ecosystem_sheets_you_ll_need_add_server)) {
+                if (!attempt { check(hub.removeMcpServer(server.id)) }) error = uiString(R.string.ui_connector_ecosystem_sheets_could_not_delete_try_again)
             }
         }
     }
@@ -353,19 +361,19 @@ private fun McpService(hub: NimConnectorHub, server: McpServerTile) {
 internal fun RemotePcSheet(hub: NimConnectorHub, overview: ConnectorHubOverview, dismiss: () -> Unit) {
     val state = overview.remotePcState
     var failed by remember(state) { mutableStateOf(false) }
-    SunaroSheet("远程电脑桥接", dismiss) {
-        PreferenceGroup("配对状态") {
+    SunaroSheet(uiString(R.string.ui_connected_apps_remote_pc_bridge), dismiss) {
+        PreferenceGroup(uiString(R.string.ui_connector_ecosystem_sheets_pairing_status)) {
             PreferenceDetail(SunaroIcons.Keyboard, state.bridgeLabel(), when (state) {
-                RemotePcState.UNPAIRED -> "尚未配对电脑，无法执行远程操作。"
-                RemotePcState.REVOKED -> "桥接权限已撤销。重新使用前需要再次配对。"
-                else -> overview.remotePcHostName ?: "已配对的电脑"
+                RemotePcState.UNPAIRED -> uiString(R.string.ui_connector_ecosystem_sheets_pair_computer_before_using_remote)
+                RemotePcState.REVOKED -> uiString(R.string.ui_connector_ecosystem_sheets_bridge_access_revoked_pair_again)
+                else -> overview.remotePcHostName ?: uiString(R.string.ui_connector_ecosystem_sheets_paired_computer)
             })
-            PreferenceDetail(SunaroIcons.History, "审计记录", "共 ${overview.remotePcAuditCount} 条")
+            PreferenceDetail(SunaroIcons.History, uiString(R.string.ui_connector_ecosystem_sheets_audit_log), uiString(R.string.ui_connector_ecosystem_sheets_entries, overview.remotePcAuditCount))
         }
         if (state != RemotePcState.UNPAIRED && state != RemotePcState.REVOKED) {
-            ConnectorSection("访问权限") {
-                if (failed) ConnectorError("撤销失败，请检查设备状态并重试。")
-                ConfirmRemoval("撤销配对", "这台电脑将失去桥接权限，恢复访问需要重新配对。") {
+            ConnectorSection(uiString(R.string.ui_connector_ecosystem_sheets_access)) {
+                if (failed) ConnectorError(uiString(R.string.ui_connector_ecosystem_sheets_could_not_revoke_access_check))
+                ConfirmRemoval(uiString(R.string.ui_connector_ecosystem_sheets_unpair), uiString(R.string.ui_connector_ecosystem_sheets_computer_will_lose_bridge_access)) {
                     failed = !attempt { hub.revokeRemotePc() }
                 }
             }
@@ -402,35 +410,35 @@ internal fun ProxyMailboxSheet(hub: NimConnectorHub, overview: ConnectorHubOverv
     }
     fun update(value: String?) {
         if (attempt { hub.setProxyMailbox(value).getOrThrow() }) dismiss()
-        else error = "未能更新代理身份，请检查地址并重试。"
+        else error = uiString(R.string.ui_connector_ecosystem_sheets_could_not_update_proxy_identity)
     }
-    SunaroSheet("代理邮箱身份", dismiss) {
-        PreferenceGroup("当前身份") {
-            PreferenceDetail(SunaroIcons.Envelope, current ?: "未设置",
-                "与私人发信账户隔离 · 私人账户 ${personal?.size ?: overview.personalMailboxCount} 个")
+    SunaroSheet(uiString(R.string.ui_connected_apps_proxy_mail_identity), dismiss) {
+        PreferenceGroup(uiString(R.string.ui_connector_ecosystem_sheets_current_identity)) {
+            PreferenceDetail(SunaroIcons.Envelope, current ?: uiString(R.string.ui_connector_ecosystem_sheets_unset),
+                uiString(R.string.ui_connector_ecosystem_sheets_isolated_from_personal_sending_accounts, personal?.size ?: overview.personalMailboxCount))
         }
-        ConnectorSection("发信保护策略") {
-            ConnectorText("代理邮箱只能收信、回复或转发，不能主动发起新邮件。")
-            ConnectorText("防误切换 · 更换发信身份须单独确认本次预览，修改收件人、主题或正文后须重新审批。")
-            ConnectorText("回执核验 · 发送前检查身份、内容和敏感信息。成功回执缺少消息标识或与预览不符时，结果标记为不确定，不自动重发。")
+        ConnectorSection(uiString(R.string.ui_connector_ecosystem_sheets_sending_safeguards)) {
+            ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_proxy_mail_can_receive_reply))
+            ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_changing_sender_requires_separate_confirmation))
+            ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_identity_content_sensitive_data_are))
             val currentConflict = current?.let { raw -> personal?.let { ProxyMailGuard.checkIdentityConflict(raw, it) } }
             when {
-                checking -> ConnectorText("正在核对私人邮箱…")
+                checking -> ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_checking_personal_mail))
                 personal == null -> {
-                    ConnectorError("私人邮箱未能全部读取，暂不能保存代理身份。请解锁设备后重试。")
-                    ConnectorButton("重新核对") { scope.launch { checkDirectory() } }
+                    ConnectorError(uiString(R.string.ui_connector_ecosystem_sheets_some_personal_accounts_are_unreadable))
+                    ConnectorButton(uiString(R.string.ui_connector_ecosystem_sheets_recheck)) { scope.launch { checkDirectory() } }
                 }
                 currentConflict != null -> ConnectorError(currentConflict)
-                current == null -> ConnectorText("保存前会核对地址，禁止与私人邮箱重复。")
-                else -> ConnectorText("当前代理地址与私人邮箱无冲突。")
+                current == null -> ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_address_must_differ_from_every))
+                else -> ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_proxy_address_differs_from_all))
             }
         }
-        ConnectorSection("设置代理地址") {
-            ConnectorText("填写已分配的地址，例如 nim+work@example.com。设置身份不会创建邮箱。")
-            ConnectorField("代理邮箱", address, KeyboardType.Email) { address = it; error = null }
+        ConnectorSection(uiString(R.string.ui_connector_ecosystem_sheets_set_proxy_address)) {
+            ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_enter_an_assigned_address_such))
+            ConnectorField(uiString(R.string.ui_connector_ecosystem_sheets_proxy_mailbox), address, KeyboardType.Email) { address = it; error = null }
             val parsed = AgentProxyAddress.parse(address)
             ConnectorError(error ?: conflict?.takeUnless { parsed?.address == current })
-            ConnectorButton("保存地址", enabled = !checking && personal != null && conflict == null &&
+            ConnectorButton(uiString(R.string.ui_connector_ecosystem_sheets_save_address), enabled = !checking && personal != null && conflict == null &&
                 parsed != null && parsed.address != current) {
                 val candidate = parsed?.address ?: return@ConnectorButton
                 scope.launch {
@@ -440,7 +448,7 @@ internal fun ProxyMailboxSheet(hub: NimConnectorHub, overview: ConnectorHubOverv
                     if (error == null) update(candidate)
                 }
             }
-            if (current != null && !checking) ConfirmRemoval("清除代理地址", "清除后将停用此代理身份，私人账户不受影响。") {
+            if (current != null && !checking) ConfirmRemoval(uiString(R.string.ui_connector_ecosystem_sheets_clear_proxy_address), uiString(R.string.ui_connector_ecosystem_sheets_disables_proxy_identity_personal_accounts)) {
                 update(null)
             }
         }
@@ -458,22 +466,22 @@ internal fun DeviceSyncSheet(
     var failed by remember { mutableStateOf(false) }
     var reconciling by remember { mutableStateOf(false) }
     var reconcileResult by remember { mutableStateOf<String?>(null) }
-    SunaroSheet("跨设备加密同步", dismiss) {
-        PreferenceGroup("同步设置") {
-            PreferenceToggle(PreferenceIcons.Cloud, "启用加密同步", overview.syncEnabled, {
+    SunaroSheet(uiString(R.string.ui_connected_apps_encrypted_device_sync), dismiss) {
+        PreferenceGroup(uiString(R.string.ui_connector_ecosystem_sheets_sync_settings)) {
+            PreferenceToggle(PreferenceIcons.Cloud, uiString(R.string.ui_connector_ecosystem_sheets_enable_encrypted_sync), overview.syncEnabled, {
                 failed = !attempt { hub.setSyncEnabled(it) }
-            }, "AES-GCM 端到端加密，不上传邮件全文与私钥。")
-            if (failed) ConnectorBody { ConnectorError("同步设置未保存，请重试。") }
+            }, uiString(R.string.ui_connector_ecosystem_sheets_end_end_aes_gcm_encryption))
+            if (failed) ConnectorBody { ConnectorError(uiString(R.string.ui_connector_ecosystem_sheets_sync_settings_unsaved_try_again)) }
             HorizontalDivider(color = LocalSunaroVisuals.current.materials.hairline)
-            PreferenceDetail(SunaroIcons.Device, "本机设备 ID", overview.syncDeviceId)
-            PreferenceDetail(PreferenceIcons.Clock, "待同步", "${overview.syncPendingCount} 条")
+            PreferenceDetail(SunaroIcons.Device, uiString(R.string.ui_connector_ecosystem_sheets_local_device_id), overview.syncDeviceId)
+            PreferenceDetail(PreferenceIcons.Clock, uiString(R.string.ui_connector_ecosystem_sheets_pending_sync), uiString(R.string.ui_connector_ecosystem_sheets_items, overview.syncPendingCount))
         }
-        ConnectorSection("跨设备接续策略") {
-            ConnectorText("断线重连后先按任务指纹核对进度，相同任务自动合并进度、避免重复创建；已完成或已删除任务不会复活。")
+        ConnectorSection(uiString(R.string.ui_connector_ecosystem_sheets_cross_device_continuity)) {
+            ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_reconnect_task_fingerprints_identify_matching))
             reconcileResult?.let { ConnectorText(it) }
             if (onReconcile != null) {
                 ConnectorButton(
-                    label = if (reconciling) "正在核对…" else "核对跨设备进度",
+                    label = if (reconciling) uiString(R.string.ui_connector_ecosystem_sheets_verifying) else uiString(R.string.ui_connector_ecosystem_sheets_check_progress_across_devices),
                     enabled = overview.syncEnabled && !reconciling
                 ) {
                     reconciling = true
@@ -483,7 +491,7 @@ internal fun DeviceSyncSheet(
                         } catch (cancel: CancellationException) {
                             throw cancel
                         } catch (_: Exception) {
-                            reconcileResult = "核对未完成，请稍后重试。"
+                            reconcileResult = uiString(R.string.ui_connector_ecosystem_sheets_verification_incomplete_try_later)
                         } finally {
                             reconciling = false
                         }
@@ -572,9 +580,9 @@ private fun ConfirmRemoval(label: String, warning: String, action: () -> Unit) {
     var confirming by remember { mutableStateOf(false) }
     if (confirming) {
         ConnectorText(warning)
-        ConnectorButton("取消") { confirming = false }
+        ConnectorButton(uiString(R.string.ui_capture_sheet_cancel)) { confirming = false }
     }
-    ConnectorButton(if (confirming) "确认$label" else label, destructive = true) {
+    ConnectorButton(if (confirming) uiString(R.string.ui_connector_ecosystem_sheets_confirm, label) else label, destructive = true) {
         if (confirming) {
             confirming = false
             action()

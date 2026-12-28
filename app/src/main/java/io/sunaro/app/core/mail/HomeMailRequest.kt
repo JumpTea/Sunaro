@@ -29,7 +29,11 @@ internal class HomeMailRequest private constructor(val filter: String, val inval
             }
             if (text in setOf("查信", "查邮箱", "看看邮箱", "查看邮箱", "查一下邮箱", "查看邮件", "看看邮件", "看看新邮件", "有新邮件吗", "查一下邮件"))
                 return HomeMailRequest("", false)
-            return parse(text)
+            // Keep English punctuation and controls intact until intent validation.
+            return when (text.firstOrNull()) {
+                in 'A'..'Z', in 'a'..'z' -> english(input)
+                else -> parse(text)
+            }
         }
 
         // Offline and structured field entry. Online routing does not require a match here.
@@ -129,7 +133,30 @@ internal class HomeMailRequest private constructor(val filter: String, val inval
             return HomeMailRequest("", false, compose = draft)
         }
 
+        private val inboxQuery = Regex(
+            """(?i)(?:please +)?(?:(?:check|show|read|open|show me) +)?(?:my +)?""" +
+                """(?:(today['’]s|yesterday['’]s|recent|new) +)?(?:emails?|mail|inbox)(?: +(today|yesterday))?[?.!]?"""
+        )
+        private val composeQuery = Regex("""(?i)(?:please +)?(?:write|compose|draft) +(?:an? +)?(?:new +)?(?:email|mail)[.!]?""")
+        private val replyQuery = Regex("""(?i)(?:please +)?reply +(?:to +)?(?:this +|the +)?(?:email|mail)[.!]?""")
+
+        // Never infer an address, reply body, selection or authorization to send.
+        private fun english(input: String): HomeMailRequest? {
+            if (input.length > 100 || input.any(Char::isISOControl)) return null
+            val query = input.trim()
+            if (composeQuery.matches(query)) return newLetter()
+            if (replyQuery.matches(query)) return HomeMailRequest("", false, replyText = "")
+            val (prefix, suffix) = inboxQuery.matchEntire(query)?.destructured ?: return null
+            if (prefix.isNotEmpty() && suffix.isNotEmpty()) return null
+            return inbox(when {
+                (prefix + suffix).startsWith("today", true) -> MailPeriod.TODAY
+                (prefix + suffix).startsWith("yesterday", true) -> MailPeriod.YESTERDAY
+                else -> null
+            })
+        }
+
         fun parse(input: String): HomeMailRequest? {
+            english(input)?.let { return it }
             val text = input.trim()
             if (text in exact) return HomeMailRequest("", false)
             if (listOf("查邮件", "搜索邮件", "/mail").none { text.startsWith(it) }) return null

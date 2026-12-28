@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="house_no_lights">No lights found. Connect or refresh in Smart home.</string>
+    <string name="house_not_found">Light unavailable. Check its full name and status.</string>
+    <string name="house_discover">Try a demo light before connecting devices</string>
+    <string name="house_devices">%1$d devices found</string>
+    <string name="house_connect">Connect first device</string>
+    <string name="house_manage">Manage connections</string>
+    <string name="house_setup">Find Home Assistant on your home Wi-Fi</string>
+    <string name="house_refresh">Check connections or refresh devices</string>
+    <string name="house_sample">Local demo</string>
+    <string name="house_sample_off">Living room light · Off</string>
+    <string name="house_sample_on">Living room light · On</string>
+    <string name="house_sample_hint">Tap to try. The demo leaves your devices unchanged.</string>
+    <string name="house_sample_next">Once connected, say “Turn on” followed by the exact light name.</string>
+    <string name="house_try_on">Try “Turn on living room light”</string>
+    <string name="house_try_off">Try “Turn off living room light”</string>
+    <string name="house_try_named">Try “%1$s %2$s”</string>
+    <string name="house_direct_hint">Choose a default light in Manage connections. Change or clear it anytime.</string>
+    <string name="house_pick_hint">Choose a light by device ID.</string>
+    <string name="house_unavailable">No available lights. Check power and connectivity, then refresh.</string>
+    <string name="house_saved">My extensions</string>
+    <string name="house_saved_count">Use %1$d saved lighting templates</string>
+    <string name="house_template">Good night · Lights off</string>
+    <string name="house_preview">Preview, choose a light and confirm before running</string>
+    <string name="house_more">More devices</string>
+    <string name="house_on">Open</string>
+    <string name="house_off">Close</string>
+    <string name="house_toggle">Toggle</string>
+    <string name="house_trigger">Trigger</string>
+    <string name="house_start">Start</string>
+    <string name="house_report_on">Device reports on</string>
+    <string name="house_report_off">Device reports off</string>
+    <string name="house_report_gone">Device unavailable</string>
+    <string name="house_report_unknown">Unknown state</string>
+    <string name="house_pick">Check name and ID. Only the selected light will %1$s.</string>
+    <string name="house_filter">Search name or ID</string>
+    <string name="house_check">Checking status…</string>
+    <string name="house_none">No matching lights. Try another search.</string>
+    <string name="house_changed">Device changed. Cancel and retry.</string>
+    <string name="house_action">%1$s %2$s</string>
+    <string name="house_more_lights">More lights</string>
+    <string name="house_cancel">Cancel</string>
+</resources>

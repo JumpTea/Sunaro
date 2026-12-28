@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -138,9 +141,9 @@ internal fun RoutinePanel(
                         )) else tools.updateRoutine(editingRoutine.id, title, schedule, steps, customMinute)
                         if (ok) {
                             notice = when {
-                                creating -> "已保存例行任务「$title」。"
-                                hadTrust -> "已保存修改，原有 7 天信任授权已作废。"
-                                else -> "已更新例行任务「$title」。"
+                                creating -> uiString(R.string.ui_routine_panel_saved_routine, title)
+                                hadTrust -> uiString(R.string.ui_routine_panel_changes_saved_previous_7_day)
+                                else -> uiString(R.string.ui_routine_panel_updated_routine, title)
                             }
                             preview = null
                             editingId = null
@@ -154,20 +157,20 @@ internal fun RoutinePanel(
         )
         if (saveFailed) AlertDialog(
             onDismissRequest = { saveFailed = false },
-            title = { Text("未能保存例行任务") },
-            text = { Text("请检查名称是否重复、时间是否有效，或任务数量是否已达上限。") },
-            confirmButton = { TextButton({ saveFailed = false }) { Text("继续编辑") } }
+            title = { Text(stringResource(R.string.ui_routine_panel_could_not_save_routine)) },
+            text = { Text(stringResource(R.string.ui_routine_panel_check_duplicate_names_invalid_times)) },
+            confirmButton = { TextButton({ saveFailed = false }) { Text(stringResource(R.string.ui_routine_panel_keep_editing)) } }
         )
         return
     }
-    SunaroSheet("例行任务", close, stableHeight = true) {
+    SunaroSheet(uiString(R.string.ui_connected_apps_routines), close, stableHeight = true) {
         Surface(shape = SunaroRadius.Md, color = colors.primaryContainer) {
-            Text("当前档位：${routineTierLabel(tier)}", Modifier.padding(SunaroSpace.sm),
+            Text(uiString(R.string.ui_routine_panel_current_level, routineTierLabel(tier)), Modifier.padding(SunaroSpace.sm),
                 style = MaterialTheme.typography.labelMedium, color = colors.onPrimaryContainer)
         }
         Text(
-            "将反复确认过的流程保存为规则。2 档可单独授权创建本地笔记草稿。日历、发信和设备操作仍需前台确认。" +
-                if (offline && tier > 0) "模型未连接。已授权的本机只读任务仍可运行，自动写入须重连并重新确认。" else "",
+            uiString(R.string.ui_routine_panel_save_repeated_workflows_as_rules) +
+                if (offline && tier > 0) uiString(R.string.ui_routine_panel_model_disconnected_authorized_local_reads) else "",
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant
         )
         notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.primary) }
@@ -176,7 +179,7 @@ internal fun RoutinePanel(
             newRoutine = NimRoutine(title = "", schedule = RoutineSchedule.MANUAL_ONLY, steps = emptyList())
         }, modifier = Modifier.fillMaxWidth(), enabled = !box.paused && box.routines.size < NimRoutines.LIMIT) {
             SunaroIcon(SunaroIcons.Plus, null, size = 18.dp)
-            Text("新建自定义例行任务", Modifier.padding(start = SunaroSpace.sm))
+            Text(stringResource(R.string.ui_routine_panel_create_custom_routine), Modifier.padding(start = SunaroSpace.sm))
         }
         val presets = remember { listOf(NimRoutines.weekdayMorningPreset(clock()), NimRoutines.mailTodoSlotPreset(clock())) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
@@ -186,16 +189,16 @@ internal fun RoutinePanel(
                     onClick = {
                         tap()
                         scope.launch {
-                            notice = if (tools.saveRoutine(preset.copy(createdAt = clock()))) "已保存例行任务「${preset.title}」。"
-                            else "未能保存，请检查任务名称、数量和暂停状态。"
+                            notice = if (tools.saveRoutine(preset.copy(createdAt = clock()))) uiString(R.string.ui_routine_panel_saved_routine, preset.title)
+                            else uiString(R.string.ui_routine_panel_could_not_save_check_name)
                         }
                     },
                     enabled = !box.paused && box.routines.size < NimRoutines.LIMIT && !exists
-                ) { Text("添加：${preset.title}") }
+                ) { Text(uiString(R.string.ui_routine_panel_add, preset.title)) }
             }
         }
         if (box.routines.isEmpty()) {
-            Text("还没有保存的例行任务。可以自定义步骤和时间，也可以从上方预设开始。")
+            Text(stringResource(R.string.ui_routine_panel_no_routines_yet_choose_steps))
         }
         box.routines.forEach { routine ->
             val paused = box.paused || routine.paused
@@ -214,27 +217,27 @@ internal fun RoutinePanel(
                 Column(Modifier.padding(SunaroSpace.md), verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(routine.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                        Text(if (paused) "已暂停" else "运行中", style = MaterialTheme.typography.labelMedium,
+                        Text(if (paused) uiString(R.string.ui_connected_apps_paused) else uiString(R.string.ui_connector_inline_cards_running), style = MaterialTheme.typography.labelMedium,
                             color = if (paused) colors.onSurfaceVariant else colors.primary)
                     }
                     Text(routine.scheduleDisplayLabel(), style = MaterialTheme.typography.bodySmall)
                     TrustBadge(routine, status, current, now)
                     routine.steps.forEach { step ->
                         val policy = when {
-                            active && step.kind.canTrust -> "已授权创建草稿（未修改可撤销）"
+                            active && step.kind.canTrust -> uiString(R.string.ui_routine_panel_draft_creation_allowed_undo_until)
                             !step.kind.autoRunnable -> step.policyLabel()
-                            tier == 0 || !step.effectiveAutoRun -> "需手动确认"
-                            paused -> "${step.policyLabel()}，当前停用"
+                            tier == 0 || !step.effectiveAutoRun -> uiString(R.string.ui_routine_panel_manual_confirmation_required)
+                            paused -> uiString(R.string.ui_routine_panel_currently_off, step.policyLabel())
                             step.kind == RoutineStepKind.READ_CALENDAR || step.kind == RoutineStepKind.READ_MAIL_SUMMARY -> {
                                 val kind = BriefKind.entries.single { it.step == step.kind }
                                 val count = sources?.sourceCount(routine, kind) ?: 0
-                                if (count == 0) "未选来源，自动运行时跳过" else "自动只读 · $count 个${kind.label}"
+                                if (count == 0) uiString(R.string.ui_routine_panel_no_sources_selected_skipped_automatic) else uiString(R.string.ui_routine_panel_automatic_read, count, kind.label)
                             }
                             else -> step.policyLabel()
                         }
                         Text("• ${step.kind.label} · $policy", style = MaterialTheme.typography.bodySmall)
                     }
-                    if (canConfigure && !canWrite) Text("笔记暂不可用，请先检查笔记本。", color = colors.error)
+                    if (canConfigure && !canWrite) Text(stringResource(R.string.ui_routine_panel_notes_unavailable_check_notebook), color = colors.error)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
                         OutlinedButton(onClick = {
                             tap()
@@ -248,11 +251,11 @@ internal fun RoutinePanel(
                                 pausedBlocked = paused, tierAtRun = tier, trustedAutoSteps = report.trustedAutoCount
                             )
                             val revision = box.pauseRevision
-                            if (box.paused) notice = "暂停期间仅预览，不保存试跑记录。"
+                            if (box.paused) notice = uiString(R.string.ui_routine_panel_preview_only_while_paused_test)
                             else scope.launch {
-                                if (!tools.recordRoutineRun(routine.id, record, revision)) notice = "试跑记录未能保存。"
+                                if (!tools.recordRoutineRun(routine.id, record, revision)) notice = uiString(R.string.ui_routine_panel_could_not_save_test_run)
                             }
-                        }) { Text("试跑") }
+                        }) { Text(stringResource(R.string.ui_routine_panel_test_run)) }
                         if (active) {
                             Button(onClick = {
                                 if (executing) return@Button
@@ -260,55 +263,55 @@ internal fun RoutinePanel(
                                 executing = true
                                 scope.launch {
                                     try {
-                                        notice = if (tools.executeRoutine(routine.id)) "已完成本地执行，请在记录中查看结果。"
-                                        else "未能完成执行，请检查授权和笔记本。"
+                                        notice = if (tools.executeRoutine(routine.id)) uiString(R.string.ui_routine_panel_local_run_complete_see_history)
+                                        else uiString(R.string.ui_routine_panel_run_failed_check_permissions_notebook)
                                     } finally {
                                         executing = false
                                     }
                                 }
-                            }, enabled = canWrite && !executing) { Text("立即执行") }
+                            }, enabled = canWrite && !executing) { Text(stringResource(R.string.ui_routine_panel_run_now)) }
                         } else if (canConfigure && (status != RoutineTrustStatus.ACTIVE || current == false)) {
                             TextButton(onClick = {
                                 tap()
                                 trustId = if (trustId == routine.id) null else routine.id
                             }, enabled = canWrite) {
-                                Text(if (status == RoutineTrustStatus.EXPIRED_REVIEW_DUE) "重新复审" else "配置信任")
+                                Text(if (status == RoutineTrustStatus.EXPIRED_REVIEW_DUE) uiString(R.string.ui_routine_panel_review_again) else uiString(R.string.ui_routine_panel_set_up_trust))
                             }
                         }
                         if (routine.trustGrant?.let { it.revokedAt == null } == true) {
                             TextButton(onClick = {
                                 tap()
                                 scope.launch {
-                                    notice = if (tools.revokeRoutineTrust(routine.id)) "已撤销「${routine.title}」的信任授权。"
-                                    else "未能撤销信任授权，请检查本机存储。"
+                                    notice = if (tools.revokeRoutineTrust(routine.id)) uiString(R.string.ui_routine_panel_revoked_trust, routine.title)
+                                    else uiString(R.string.ui_routine_panel_could_not_revoke_trust_check)
                                 }
-                            }) { Text("撤销信任") }
+                            }) { Text(stringResource(R.string.ui_routine_panel_revoke_trust)) }
                         }
                         TextButton(onClick = {
                             tap()
                             editingId = routine.id
-                        }, enabled = !box.paused) { Text("编辑") }
+                        }, enabled = !box.paused) { Text(stringResource(R.string.ui_nim_bubbles_edit)) }
                         TextButton(onClick = {
                             tap()
                             preview = null
                             scope.launch {
-                                if (!tools.setRoutinePaused(routine.id, !routine.paused)) notice = "未能更新暂停状态。"
+                                if (!tools.setRoutinePaused(routine.id, !routine.paused)) notice = uiString(R.string.ui_routine_panel_could_not_change_pause_status)
                             }
-                        }, enabled = !box.paused) { Text(if (routine.paused) "恢复" else "暂停") }
+                        }, enabled = !box.paused) { Text(if (routine.paused) uiString(R.string.ui_call_presentation_resume) else uiString(R.string.ui_routine_panel_pause)) }
                         TextButton(onClick = {
                             tap()
                             historyId = if (historyId == routine.id) null else routine.id
-                        }) { Text("记录 (${routine.history.size})") }
+                        }) { Text(uiString(R.string.ui_routine_panel_history, routine.history.size)) }
                         TextButton(onClick = {
                             tap()
                             scope.launch {
-                                if (!tools.removeRoutine(routine.id)) notice = "未能删除例行任务。"
+                                if (!tools.removeRoutine(routine.id)) notice = uiString(R.string.ui_routine_panel_could_not_delete_routine)
                             }
-                        }, enabled = !box.paused) { Text("删除") }
+                        }, enabled = !box.paused) { Text(stringResource(R.string.ui_nim_message_actions_delete)) }
                     }
                     if (sources != null && routine.steps.any { step -> BriefKind.entries.any { it.step == step.kind } }) {
                         TextButton({ tap(); scopeRule = routine.id }) {
-                            Text(if (routine.id in sources.scopes) "读取范围 · 手选来源" else "读取范围 · 跟随晨报")
+                            Text(if (routine.id in sources.scopes) uiString(R.string.ui_routine_panel_sources_manual) else uiString(R.string.ui_routine_panel_sources_follow_brief))
                         }
                     }
                     if (canWrite && !active && trustId == routine.id) {
@@ -323,7 +326,7 @@ internal fun RoutinePanel(
                         val handoffCmd = routine.foregroundHandoffCommand()
                         if (onHandoffStep != null && !box.paused && handoffCmd != null) {
                             TextButton(onClick = { tap(); onHandoffStep(handoffCmd) }) {
-                                Text("转入前台逐项核对")
+                                Text(stringResource(R.string.ui_routine_panel_review_each_step_app))
                             }
                         }
                     }
@@ -339,8 +342,8 @@ internal fun RoutinePanel(
                         ) { at, receiptId ->
                             tap()
                             scope.launch {
-                                notice = if (tools.undoRoutineReceipt(routine.id, at, receiptId)) "已撤销创建的笔记。"
-                                else "未能确认撤销结果，请到笔记本检查。"
+                                notice = if (tools.undoRoutineReceipt(routine.id, at, receiptId)) uiString(R.string.ui_routine_panel_note_creation_undone)
+                                else uiString(R.string.ui_routine_panel_cannot_verify_undo_check_notebook)
                             }
                         }
                     }
@@ -355,15 +358,15 @@ private fun TrustBadge(routine: NimRoutine, status: RoutineTrustStatus, current:
     val colors = MaterialTheme.colorScheme
     val text = when (status) {
         RoutineTrustStatus.ACTIVE -> when (current) {
-            true -> "信任授权中 · 剩余 ${routine.trustGrant?.let { NimRoutines.remainingDays(it, now) }} 天"
-            false -> "授权已失效，请复审"
-            null -> "正在核验授权"
+            true -> uiString(R.string.ui_routine_panel_trusted_days_left, routine.trustGrant?.let { NimRoutines.remainingDays(it, now) })
+            false -> uiString(R.string.ui_routine_panel_grant_expired_review_required)
+            null -> uiString(R.string.ui_routine_panel_verifying_grant)
         }
-        RoutineTrustStatus.EXPIRED_REVIEW_DUE -> "已过期需复审"
-        RoutineTrustStatus.REVOKED -> "已撤销"
-        RoutineTrustStatus.TIER_SUSPENDED -> "已挂起（需 2 档及已连接模型）"
-        RoutineTrustStatus.PAUSED_SUSPENDED -> "已暂停（信任暂不执行）"
-        RoutineTrustStatus.INVALID_FORGED -> "授权无效"
+        RoutineTrustStatus.EXPIRED_REVIEW_DUE -> uiString(R.string.ui_routine_panel_expired_review_needed)
+        RoutineTrustStatus.REVOKED -> uiString(R.string.ui_connector_ecosystem_sheets_revoked)
+        RoutineTrustStatus.TIER_SUSPENDED -> uiString(R.string.ui_routine_panel_suspended_level_2_connected_model)
+        RoutineTrustStatus.PAUSED_SUSPENDED -> uiString(R.string.ui_routine_panel_paused_trust_inactive)
+        RoutineTrustStatus.INVALID_FORGED -> uiString(R.string.ui_routine_panel_invalid_grant)
         RoutineTrustStatus.NONE -> return
     }
     val active = status == RoutineTrustStatus.ACTIVE && current == true
@@ -404,17 +407,17 @@ private fun TrustConfirmation(routine: NimRoutine, tools: NimTools, now: Long, f
         contentColor = if (highRisk) colors.onErrorContainer else colors.onSurface) {
         Column(Modifier.padding(SunaroSpace.sm), verticalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
             if (review == null) {
-                Text("第 1 步：选择允许自动执行的操作", style = MaterialTheme.typography.titleSmall)
-                Text("默认全部关闭。授权 7 天后过期，须重新复审。草稿只保存此前步骤的本地统计。",
+                Text(stringResource(R.string.ui_routine_panel_step_1_allow_automatic_actions), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.ui_routine_panel_off_by_default_review_after),
                     style = MaterialTheme.typography.bodySmall)
                 routine.writeOrExternalSteps.forEach { step ->
                     val kind = step.kind
-                    val suffix = if (kind.canTrust) "" else "，仍需逐次确认"
+                    val suffix = if (kind.canTrust) "" else uiString(R.string.ui_routine_panel_confirm_each_time)
                     TrustChoice(kind in selected, "${kind.label}\n${kind.rollbackLabel}$suffix", kind.canTrust && !busy) {
                         selected = if (it) selected + kind else selected - kind
                     }
                 }
-                TrustChoice(accepted, "外部操作触发后可能无法自动撤回。我已了解风险，可随时撤销本地授权。", !busy) {
+                TrustChoice(accepted, uiString(R.string.ui_routine_panel_external_actions_may_be_irreversible), !busy) {
                     accepted = it
                 }
                 FlowRow {
@@ -425,23 +428,23 @@ private fun TrustConfirmation(routine: NimRoutine, tools: NimTools, now: Long, f
                         scope.launch {
                             confirmation = tools.beginRoutineTrust(routine.id, selected, accepted)
                             busy = false
-                            if (confirmation == null) finish("目前无法授权，请检查任务状态。")
+                            if (confirmation == null) finish(uiString(R.string.ui_routine_panel_cannot_grant_access_check_routine))
                         }
-                    }, enabled = !busy && selected.isNotEmpty() && accepted) { Text("下一步：高风险二次确认") }
-                    TextButton(onClick = { tap(); finish(null) }, enabled = !busy) { Text("取消") }
+                    }, enabled = !busy && selected.isNotEmpty() && accepted) { Text(stringResource(R.string.ui_routine_panel_next_confirm_high_risk_actions)) }
+                    TextButton(onClick = { tap(); finish(null) }, enabled = !busy) { Text(stringResource(R.string.ui_capture_sheet_cancel)) }
                 }
             } else {
-                Text("第 2 步：高风险二次确认", style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.ui_routine_panel_step_2_confirm_high_risk), style = MaterialTheme.typography.titleSmall)
                 Text("${routine.title}\n${routine.scheduleDisplayLabel()}", style = MaterialTheme.typography.bodyMedium)
-                Text("允许自动执行的步骤", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.ui_routine_panel_allowed_automatic_steps), style = MaterialTheme.typography.labelMedium)
                 routine.steps.filter {
                     it.kind in selected || it.effectiveAutoRun
                 }.forEach { Text("• ${it.kind.label}", style = MaterialTheme.typography.bodySmall) }
                 val expiry = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.MEDIUM).format(Date(review.expiresAt))
-                Text("外部操作发出后无法保证撤回，仍需逐次确认。授权于 $expiry 到期。暂停或降档时立即停止。",
+                Text(uiString(R.string.ui_routine_panel_external_actions_may_be_irreversible_2, expiry),
                     style = MaterialTheme.typography.bodySmall)
                 val fresh = now <= review.firstConfirmedAt + RoutineTrustGrant.MAX_CONFIRM_WINDOW_MS
-                if (!fresh) Text("本次确认已超时，请返回重新选择。")
+                if (!fresh) Text(stringResource(R.string.ui_routine_panel_confirmation_timed_out_go_back))
                 FlowRow {
                     Button(
                         onClick = {
@@ -451,14 +454,14 @@ private fun TrustConfirmation(routine: NimRoutine, tools: NimTools, now: Long, f
                             scope.launch {
                                 val ok = tools.grantRoutineTrust(routine.id, selected, review.firstConfirmedAt,
                                     accepted, review.grantEpoch)
-                                finish(if (ok) "已开启 7 天信任授权。" else "授权未生效，请重新检查任务和权限。")
+                                finish(if (ok) uiString(R.string.ui_routine_panel_7_day_trust_enabled) else uiString(R.string.ui_routine_panel_access_inactive_check_routine_permissions))
                             }
                         },
                         enabled = !busy && fresh,
                         colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)
-                    ) { Text("确认开启 7 天信任授权") }
+                    ) { Text(stringResource(R.string.ui_routine_panel_confirm_7_day_trust)) }
                     TextButton(onClick = { tap(); confirmation = null }, enabled = !busy,
-                        colors = ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer)) { Text("返回修改") }
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer)) { Text(stringResource(R.string.ui_morning_review_back_editing)) }
                 }
             }
         }
@@ -468,6 +471,7 @@ private fun TrustConfirmation(routine: NimRoutine, tools: NimTools, now: Long, f
 private fun NimRoutine.foregroundHandoffCommand(): String? =
     confirmSteps.firstNotNullOfOrNull { step ->
         when (step.kind) {
+            // Prefill the deterministic command accepted by the local parser.
             RoutineStepKind.CREATE_NOTE_DRAFT -> "把没完成的事存成笔记"
             RoutineStepKind.OPEN_CALENDAR_DRAFT -> "给待办找个空档"
             RoutineStepKind.SEND_MAIL_DRAFT -> "写邮件"
@@ -484,23 +488,23 @@ private fun RoutineHistory(
     undo: (Long, String) -> Unit
 ) {
     val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
-    if (routine.history.isEmpty()) Text("暂无运行记录。")
+    if (routine.history.isEmpty()) Text(stringResource(R.string.ui_routine_panel_no_runs_yet))
     routine.history.take(NimRoutines.HISTORY_LIMIT).forEach { record ->
         Text("${fmt.format(Date(record.at))} · ${record.mode.label} · ${record.summary}",
             style = MaterialTheme.typography.bodySmall)
         if (onHandoff != null && record.confirmationSteps > 0) {
-            TextButton(onClick = onHandoff) { Text("转入前台逐项核对") }
+            TextButton(onClick = onHandoff) { Text(stringResource(R.string.ui_routine_panel_review_each_step_app)) }
         }
         record.receipts.take(NimRoutines.RECEIPTS_LIMIT).forEach { receipt ->
             Text(receipt.normalized().summary, style = MaterialTheme.typography.labelMedium)
             when (receipt.rollbackState) {
                 RoutineRollbackState.PENDING -> if (receipt.rollbackKind == RoutineRollbackKind.LOCAL_NOTE_DELETE) {
-                    TextButton(onClick = { undo(record.at, receipt.id) }, enabled = canUndo) { Text("撤销创建") }
+                    TextButton(onClick = { undo(record.at, receipt.id) }, enabled = canUndo) { Text(stringResource(R.string.ui_routine_panel_undo_creation)) }
                 }
-                RoutineRollbackState.UNDONE -> Text("已撤销", color = MaterialTheme.colorScheme.primary)
-                RoutineRollbackState.SKIPPED_MODIFIED -> Text("已修改或不可用，未删除")
-                RoutineRollbackState.UNDOING, RoutineRollbackState.FAILED -> Text("撤销结果待核实，请检查笔记本")
-                RoutineRollbackState.MANUAL_ONLY -> Text("需手动检查")
+                RoutineRollbackState.UNDONE -> Text(stringResource(R.string.ui_connector_ecosystem_sheets_revoked), color = MaterialTheme.colorScheme.primary)
+                RoutineRollbackState.SKIPPED_MODIFIED -> Text(stringResource(R.string.ui_routine_panel_changed_unavailable_kept))
+                RoutineRollbackState.UNDOING, RoutineRollbackState.FAILED -> Text(stringResource(R.string.ui_routine_panel_undo_unverified_check_notebook))
+                RoutineRollbackState.MANUAL_ONLY -> Text(stringResource(R.string.ui_routine_panel_manual_check_needed))
             }
         }
     }

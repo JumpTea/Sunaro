@@ -83,6 +83,7 @@ private val commonLamp = Regex(
 
 internal fun planLights(text: String, nodes: List<PhysicalNode>): LightPlan? {
     if (text.hasUnsafeTextChars() || isQuestionOrRefusal(text)) return null
+    englishLightPlan(text, nodes)?.let { return it }
     val command = text.trim().trimEnd('。', '！', '!').removePrefix("请").trim().removePrefix("帮我").trim()
     val verbs = listOf("打开", "开启", "关闭", "关掉", "开", "关")
     val reverse = command.startsWith("把")

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="focus_lost">Target lost. Tap to reselect.</string>
+    <string name="focus_weak">Outline unclear. Tap an edge.</string>
+    <string name="focus_left">Target moved left</string>
+    <string name="focus_right">Target moved right</string>
+    <string name="focus_up">Target moved up</string>
+    <string name="focus_down">Target moved down</string>
+    <string name="focus_follow">Tracking · Tap to switch</string>
+    <string name="focus_seek">Finding target</string>
+    <string name="focus_auto">Auto-select · Tap to choose</string>
+    <string name="focus_off">Tap to track</string>
+    <string name="focus_menu">%1$s%2$s  ⌄</string>
+    <string name="focus_pinned">" · Locked #%1$d"</string>
+    <string name="focus_restart">Auto-select subject again</string>
+    <string name="focus_stop">Stop tracking</string>
+    <string name="focus_notify">Vibrate when target moves or disappears</string>
+    <string name="focus_silent">Turn off movement and vibration alerts</string>
+    <string name="focus_pin">Lock frame %1$d</string>
+    <string name="focus_unpin">Unlock frame</string>
+    <string name="focus_compare">Compare with locked frame · Two images, fees may apply</string>
+    <string name="focus_compare_query">What changed since the locked frame?</string>
+    <string name="focus_detail">What should I compare? (optional)</string>
+</resources>

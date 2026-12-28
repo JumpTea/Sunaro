@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="drawer_guide">Tool guide</string>
+    <string name="drawer_guide_detail">Learn about attachments and tools</string>
+    <string name="drawer_home">Smart home</string>
+    <string name="drawer_home_detail">Devices and scenes</string>
+    <string name="drawer_market">Plugin market</string>
+    <string name="drawer_market_detail">Templates and extensions</string>
+    <string name="drawer_partner_installed">%1$s · Installed</string>
+    <string name="drawer_partner_stack">%1$s\nInstalled</string>
+    <string name="drawer_author_stack">By %1$s\nUnofficial integration</string>
+    <string name="drawer_partner_byline">By %1$s · Unofficial integration</string>
+    <string name="drawer_back">Exit search and return to sidebar</string>
+    <string name="drawer_clear">Clear search</string>
+    <string name="drawer_tools_result">Tools · %1$d</string>
+    <string name="drawer_chats_result">Chats · %1$d</string>
+    <string name="drawer_search_tips">Search tools, chat titles or keywords. Enter two characters to search recent messages too.</string>
+    <string name="drawer_empty">Your chats will appear here</string>
+    <string name="drawer_empty_hint">Tap New chat below to get started.</string>
+    <string name="drawer_no_result_hint">Try a shorter word or search for tools like lights or photos.</string>
+    <string name="drawer_more">More chat actions</string>
+    <string name="drawer_more_for">More actions for “%1$s”</string>
+    <string name="drawer_current">Current chat</string>
+    <string name="drawer_rename_limit">%1$d / 32</string>
+    <string name="drawer_title_too_long">Use up to 32 characters</string>
+    <string name="drawer_pinned">Pinned</string>
+    <string name="drawer_today">Today</string>
+    <string name="drawer_yesterday">Yesterday</string>
+    <string name="drawer_week">Last 7 days</string>
+    <string name="drawer_earlier">Earlier</string>
+</resources>

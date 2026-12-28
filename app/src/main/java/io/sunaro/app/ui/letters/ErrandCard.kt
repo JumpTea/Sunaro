@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,8 +28,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val shortDate = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
-private val fullDate = DateTimeFormatter.ofPattern("uuuu年M月d日 HH:mm", Locale.SIMPLIFIED_CHINESE)
+private val shortDate get() = DateTimeFormatter.ofPattern(uiString(R.string.ui_errand_card_mmm_d_hh_mm), Locale.getDefault())
+private val fullDate get() = DateTimeFormatter.ofPattern(uiString(R.string.ui_errand_card_mmm_d_uuuu_hh_mm), Locale.getDefault())
 
 internal fun errandTime(at: Long): String {
     val zone = ZoneId.systemDefault()

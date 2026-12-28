@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,10 +39,10 @@ internal fun CaptureSheet(chat: ConnectorChat, review: CaptureReview, notes: Not
     val followUpTarget = if (followUp != null && includeFollowUp) draft.lines.getOrNull(followUpIndex) else null
     val problem = remember(draft, full, followUp, includeFollowUp, followUpTarget) {
         when {
-            list && full -> "待办已满，请先清理已完成的任务。"
+            list && full -> uiString(R.string.ui_capture_sheet_task_list_full_clear_completed)
             draft.problem() != null -> draft.problem()
             followUp != null && includeFollowUp && followUpTarget == null ->
-                "第 ${followUp.itemIndex?.plus(1) ?: 1} 项当前不存在，请调整清单条目或改为只保存清单。"
+                uiString(R.string.ui_capture_sheet_item_missing_edit_list_save, followUp.itemIndex?.plus(1) ?: 1)
             else -> null
         }
     }
@@ -51,7 +54,7 @@ internal fun CaptureSheet(chat: ConnectorChat, review: CaptureReview, notes: Not
         unfocusedIndicatorColor = Color.Transparent)
     fun close() { keyboard?.hide(); chat.cancelCapture(review) }
 
-    SunaroSheet(if (list) "整理待办" else "新建笔记", ::close, dismissible = !review.writing, footer = {
+    SunaroSheet(if (list) uiString(R.string.ui_capture_sheet_organize_tasks) else uiString(R.string.ui_capture_sheet_new_note), ::close, dismissible = !review.writing, footer = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End) {
             val textColors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface)
@@ -60,11 +63,11 @@ internal fun CaptureSheet(chat: ConnectorChat, review: CaptureReview, notes: Not
                 keyboard?.hide()
                 expanded = !expanded
             }, enabled = !busy, colors = textColors) {
-                Text(if (compact) { if (expanded) "收起" else "原信" }
-                    else if (expanded) "收起原信" else "核对原信")
+                Text(if (compact) { if (expanded) uiString(R.string.ui_capture_sheet_collapse) else uiString(R.string.ui_capture_sheet_original_email) }
+                    else if (expanded) uiString(R.string.ui_capture_sheet_collapse_original) else uiString(R.string.ui_capture_sheet_review_original))
             }
             Spacer(Modifier.weight(1f))
-            TextButton(::close, enabled = !review.writing, colors = textColors) { Text("取消") }
+            TextButton(::close, enabled = !review.writing, colors = textColors) { Text(stringResource(R.string.ui_capture_sheet_cancel)) }
             Spacer(Modifier.width(6.dp))
             Button({
                 tap()
@@ -92,35 +95,35 @@ internal fun CaptureSheet(chat: ConnectorChat, review: CaptureReview, notes: Not
             }, enabled = !busy && problem == null, colors = ButtonDefaults.buttonColors(
                 containerColor = materials.ink, contentColor = materials.onInk)) {
                 Text(when {
-                    review.writing -> "保存中…"
-                    busy -> "核对中…"
-                    list -> "保存清单"
-                    else -> "保存笔记"
+                    review.writing -> uiString(R.string.ui_capture_sheet_saving)
+                    busy -> uiString(R.string.ui_capture_sheet_checking)
+                    list -> uiString(R.string.ui_capture_sheet_save_checklist)
+                    else -> uiString(R.string.ui_capture_sheet_save_note)
                 })
             }
         }
     }) {
         review.agenda?.let { snap ->
             Text(
-                "来自当前未完成待办（共 ${snap.itemCount} 项），保存前会自动核对勾选状态。",
+                uiString(R.string.ui_capture_sheet_from_unfinished_tasks_completion_status, snap.itemCount),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurface
             )
         }
         review.row?.let { source ->
             val index = chat.rows.indexOf(source) + 1
-            val sender = source.header.from.ifBlank { "未知发件人" }
-            Text("第 ${index} 封 · " + sender, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            val sender = source.header.from.ifBlank { uiString(R.string.ui_capture_sheet_unknown_sender) }
+            Text(uiString(R.string.ui_capture_sheet_email, index) + sender, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
             if (expanded) OriginalLetter(source, review.original)
-            if (list) Text(if (review.initial.text.isBlank()) "没找到明确标出的待办。可以核对原信，手动补充。"
-                else "已提取 ${review.initial.lines.size} 项，每行一件，可直接修改。",
+            if (list) Text(if (review.initial.text.isBlank()) uiString(R.string.ui_capture_sheet_no_clearly_marked_tasks_review)
+                else uiString(R.string.ui_capture_sheet_extracted_items_edit_one_per, review.initial.lines.size),
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
         }
         if (!list) TextField(draft.title, {
             draft = draft.copy(title = it)
             review.error = ""
-        }, Modifier.fillMaxWidth(), singleLine = true, enabled = !busy, label = { Text("标题") },
+        }, Modifier.fillMaxWidth(), singleLine = true, enabled = !busy, label = { Text(stringResource(R.string.ui_capture_sheet_title)) },
             shape = SunaroRadius.Md, colors = fieldColors)
         if (followUp != null) {
             Surface(
@@ -135,9 +138,9 @@ internal fun CaptureSheet(chat: ConnectorChat, review: CaptureReview, notes: Not
                     if (includeFollowUp) {
                         Text(
                             if (followUpTarget != null) {
-                                "第 1 步保存清单；第 2 步为第 ${followUpIndex + 1} 项「${followUpTarget.take(32)}」查找 ${followUp.spec.summary()} 空档。"
+                                uiString(R.string.ui_capture_sheet_first_save_checklist_then_find, followUpIndex + 1, followUpTarget.take(32), followUp.spec.summary())
                             } else {
-                                "第 ${followUp.itemIndex?.plus(1) ?: 1} 项当前不存在，可调整清单条目或改为只保存清单。"
+                                uiString(R.string.ui_capture_sheet_item_missing_edit_list_save_2, followUp.itemIndex?.plus(1) ?: 1)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurface
@@ -146,10 +149,10 @@ internal fun CaptureSheet(chat: ConnectorChat, review: CaptureReview, notes: Not
                             onClick = { includeFollowUp = false },
                             enabled = !busy,
                             colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface)
-                        ) { Text("只保存清单（不找空档）") }
+                        ) { Text(stringResource(R.string.ui_capture_sheet_save_checklist_only)) }
                     } else {
                         Text(
-                            "已切换为只保存清单，不安排后续空档。",
+                            uiString(R.string.ui_capture_sheet_only_checklist_will_be_saved),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurface
                         )
@@ -157,17 +160,17 @@ internal fun CaptureSheet(chat: ConnectorChat, review: CaptureReview, notes: Not
                             onClick = { includeFollowUp = true },
                             enabled = !busy,
                             colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface)
-                        ) { Text("恢复查找空档") }
+                        ) { Text(stringResource(R.string.ui_capture_sheet_resume_slot_search)) }
                     }
                 }
             }
         }
-        val label = if (list) "待办事项" else "笔记内容"
+        val label = if (list) uiString(R.string.ui_capture_sheet_tasks) else uiString(R.string.ui_capture_sheet_note_content)
         TextField(draft.text, {
             draft = draft.copy(text = it)
             review.error = ""
         }, Modifier.fillMaxWidth().semantics { contentDescription = label }, enabled = !busy,
-            minLines = 3, maxLines = 8, placeholder = { Text(if (list) "每行一件待办" else "写点什么…") },
+            minLines = 3, maxLines = 8, placeholder = { Text(if (list) uiString(R.string.ui_capture_sheet_one_task_per_line) else uiString(R.string.ui_capture_sheet_write_something)) },
             shape = SunaroRadius.Md, colors = fieldColors)
         val error = review.error.ifBlank { problem.orEmpty() }
         if (error.isNotEmpty() && (draft.text.isNotEmpty() || full && list || review.error.isNotEmpty())) {

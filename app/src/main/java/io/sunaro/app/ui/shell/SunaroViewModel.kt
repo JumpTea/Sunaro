@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.shell
 
+import io.sunaro.app.uiString
 import android.app.Application
 import io.sunaro.app.R
 import kotlinx.coroutines.Dispatchers
@@ -186,7 +187,7 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
             } finally {
                 _synthesizing.value = false
             }
-            result.onFailure { _statusBanner.value = it.message ?: "生成规则提案失败" }
+            result.onFailure { _statusBanner.value = it.message ?: uiString(R.string.ui_sunaro_view_model_could_not_generate_rule_proposal) }
         }
     }
 
@@ -329,17 +330,17 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
         if (!core.conversation.dismissLightRequest(request)) return
         if (request.demo) return
         if (target == null) {
-            showBanner("已取消，灯光未变更")
+            showBanner(uiString(R.string.ui_sunaro_view_model_canceled_lights_unchanged))
             return
         }
         if (!request.window.claim()) {
-            showBanner("确认已过期，请重新发起。")
+            showBanner(uiString(R.string.ui_sunaro_view_model_confirmation_expired_try_again))
             return
         }
         if (target !in request.options || discovery.value.loading || worldNodes.value.singleOrNull {
                 it.id == target.id && it.adapterId == target.adapterId
             } != target) {
-            showBanner("设备信息已变化，请刷新后重试")
+            showBanner(uiString(R.string.ui_sunaro_view_model_device_changed_refresh_retry))
             return
         }
         if (!makeDefault) return triggerWorldNode(target, request.operation.verb)
@@ -369,7 +370,7 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun triggerWorldNode(node: PhysicalNode, verb: String = "toggle") {
         if (discovery.value.loading || node !in worldNodes.value) {
-            showBanner("设备信息已变化，请刷新后重试")
+            showBanner(uiString(R.string.ui_sunaro_view_model_device_changed_refresh_retry))
             return
         }
         viewModelScope.launch {
@@ -388,9 +389,9 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
             }
             _statusBanner.value = when (res) {
                 is ActuatorResult.Done -> res.message.sanitizeForDisplay()
-                is ActuatorResult.Failed -> "${node.name.sanitizeForDisplay()} 失败：${res.error.sanitizeForDisplay()}（未确认变更）"
-                is ActuatorResult.Unavailable -> "${node.name.sanitizeForDisplay()} 暂不可用：${res.reason.sanitizeForDisplay()}（未执行）"
-                is ActuatorResult.NeedsPermission -> "需要开启对应系统权限"
+                is ActuatorResult.Failed -> uiString(R.string.ui_sunaro_view_model_failed_change_unconfirmed, node.name.sanitizeForDisplay(), res.error.sanitizeForDisplay())
+                is ActuatorResult.Unavailable -> uiString(R.string.ui_sunaro_view_model_unavailable_no_action_taken, node.name.sanitizeForDisplay(), res.reason.sanitizeForDisplay())
+                is ActuatorResult.NeedsPermission -> uiString(R.string.ui_sunaro_view_model_grant_required_system_permission)
             }
         }
     }
@@ -409,7 +410,7 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
         val cleanId = tagId.trim().ifBlank { return }
         core.worldConfig.update { cur ->
             val updated = cur.nfc.bindings.filterNot { it.tagId.equals(cleanId, true) } +
-                NfcTagBinding(tagId = cleanId, label = label.ifBlank { "桌面暖光贴纸" })
+                NfcTagBinding(tagId = cleanId, label = label.ifBlank { uiString(R.string.ui_sunaro_view_model_desk_warm_light_tag) })
             cur.copy(nfc = cur.nfc.copy(bindings = updated))
         }
         refreshWorldNodes()

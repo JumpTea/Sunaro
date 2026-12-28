@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.vision
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
 import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -41,8 +43,8 @@ internal fun VisionConversionBar(text: String, state: VisionConversionState, mod
     if (text.isBlank()) return
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((kind, label) in listOf(
-            VisionTargetKind.NOTE to "存笔记", VisionTargetKind.CHECKLIST to "转待办",
-            VisionTargetKind.CALENDAR_DRAFT to "日历草稿", VisionTargetKind.PLAN_CARD to "存计划卡"
+            VisionTargetKind.NOTE to uiString(R.string.ui_vision_conversions_save_note), VisionTargetKind.CHECKLIST to uiString(R.string.ui_vision_conversions_extract_tasks),
+            VisionTargetKind.CALENDAR_DRAFT to uiString(R.string.ui_vision_conversions_event_draft), VisionTargetKind.PLAN_CARD to uiString(R.string.ui_vision_conversions_save_plan_card)
         )) {
             OutlinedButton(
                 onClick = { state.pending = VisionConversionState.Request(kind, text) },
@@ -87,62 +89,62 @@ internal fun VisionConversionDialog(vm: SunaroViewModel, state: VisionConversion
     when (request.kind) {
         VisionTargetKind.NOTE -> {
             val (name, body) = remember(request) { VisionConversionFlow.toNoteDraft(request.text) }
-            title = "存为本机笔记"
+            title = uiString(R.string.ui_vision_conversions_save_as_local_note)
             message = "$name\n\n$body"
-            action = "确认保存"
-            confirm = { save("已保存到笔记本", "未能保存笔记") { vm.core.notes.importDraft(name, body) } }
+            action = uiString(R.string.ui_vision_conversions_confirm_save)
+            confirm = { save(uiString(R.string.ui_vision_conversions_saved_notebook), uiString(R.string.ui_vision_conversions_could_not_save_note)) { vm.core.notes.importDraft(name, body) } }
         }
         VisionTargetKind.CHECKLIST -> {
             val paused = vm.core.letters.state.collectAsStateWithLifecycle().value.paused
             val lines = remember(request) { VisionConversionFlow.toChecklistLines(request.text) }
             val problem = remember(lines, paused) {
                 when {
-                    paused -> "Nim 已暂停，恢复后再保存待办清单。"
-                    lines.isEmpty() -> "未识别到可保存的待办项。"
+                    paused -> uiString(R.string.ui_vision_conversions_resume_nim_save_checklist)
+                    lines.isEmpty() -> uiString(R.string.ui_vision_conversions_no_tasks_found_save)
                     else -> CaptureDraft(CaptureKind.CHECKLIST, "", lines.joinToString("\n")).problem()
                 }
             }
-            title = "整理为 Nim 待办"
+            title = uiString(R.string.ui_vision_conversions_create_nim_tasks)
             message = problem ?: lines.joinToString("\n") { "• $it" }
-            action = "保存清单"
+            action = uiString(R.string.ui_vision_conversions_save_checklist)
             confirm = if (problem != null) null else ({
-                save("已保存 " + lines.size + " 项待办", "未能保存待办清单") {
+                save(uiString(R.string.ui_vision_conversions_saved) + lines.size + uiString(R.string.ui_vision_conversions_tasks), uiString(R.string.ui_vision_conversions_could_not_save_checklist)) {
                     vm.core.letters.tasks.saveChecklistLines(lines) { vm.activeSessionId.value == session }
                 }
             })
         }
         VisionTargetKind.CALENDAR_DRAFT -> {
             val draft = remember(request) { VisionConversionFlow.toCalendarDraft(request.text) }
-            title = "日历草稿"
-            action = "打开日历"
+            title = uiString(R.string.ui_vision_conversions_event_draft)
+            action = uiString(R.string.ui_vision_conversions_open_calendar)
             if (draft == null) {
-                message = "请提供一个明确的日期和 24 小时制时间，例如 2027年3月5日 14:30。"
+                message = uiString(R.string.ui_vision_conversions_enter_date_24_hour_time)
                 confirm = null
             } else {
                 val step = draft.calendarStep()
                 val start = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(draft.start))
-                message = "$start · " + step.durationMinutes + " 分钟\n将以下内容交给日历应用，仍需在日历里保存。\n\n" + draft.description
+                message = "$start · " + step.durationMinutes + uiString(R.string.ui_vision_conversions_minutes_nreview_save_these_details) + draft.description
                 confirm = {
                     try {
                         context.startActivity(step.intent())
                     } catch (_: RuntimeException) {
-                        feedback("无法打开日历，请检查是否有可用的日历应用。")
+                        feedback(uiString(R.string.ui_vision_conversions_cannot_open_calendar_check_calendar))
                     }
                 }
             }
         }
         VisionTargetKind.PLAN_CARD -> {
             val offer = remember(request) { VisionConversionFlow.toPlanOffer(request.text, session) }
-            title = "存入计划卡包"
-            action = "确认制卡"
+            title = uiString(R.string.ui_vision_conversions_save_plan_cards)
+            action = uiString(R.string.ui_vision_conversions_confirm_card)
             if (offer == null) {
-                message = "需要至少两行可整理的计划内容。"
+                message = uiString(R.string.ui_vision_conversions_include_at_least_two_lines)
                 confirm = null
             } else {
                 message = offer.title + "\n\n" + offer.body +
-                    "\n\n如已配置插画模型，将发送场景和画面描述生成封面，可能产生费用。"
+                    uiString(R.string.ui_vision_conversions_n_nif_configured_image_model)
                 confirm = {
-                    save("已保存到计划卡包", "卡片已保存、曾跳过或暂时无法保存") {
+                    save(uiString(R.string.ui_vision_conversions_saved_plan_cards), uiString(R.string.ui_vision_conversions_already_saved_skipped_unavailable)) {
                         vm.core.planCards.resolve(offer, accept = true) { vm.activeSessionId.value == offer.session }
                     }
                 }
@@ -153,12 +155,12 @@ internal fun VisionConversionDialog(vm: SunaroViewModel, state: VisionConversion
         onDismissRequest = { state.pending = null },
         title = { Text(title) },
         text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
-        dismissButton = { TextButton({ state.pending = null }) { Text(if (confirm == null) "知道了" else "取消") } },
+        dismissButton = { TextButton({ state.pending = null }) { Text(if (confirm == null) uiString(R.string.ui_vision_conversions_got) else uiString(R.string.ui_local_card_pack_panel_cancel)) } },
         confirmButton = {
             if (confirm != null) FilledTonalButton(onClick = {
                 if (state.pending === request && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                     state.pending = null
-                    if (vm.activeSessionId.value == session) confirm() else feedback("会话已切换，请重新确认。")
+                    if (vm.activeSessionId.value == session) confirm() else feedback(uiString(R.string.ui_vision_conversions_chat_changed_confirm_again))
                 }
             }) { Text(action) }
         }

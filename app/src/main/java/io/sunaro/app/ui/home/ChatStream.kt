@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
+import io.sunaro.app.uiString
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -328,7 +329,7 @@ private fun ChatBubble(
         if (line.tags["error"] == "true" && !retryPrompt.isNullOrBlank() && onRetry != null) {
             Spacer(modifier = Modifier.height(10.dp))
             ActionChip(
-                text = "重试",
+                text = uiString(R.string.ui_chat_stream_retry),
                 onClick = { onRetry(line.id, retryPrompt) }
             )
         }
@@ -338,7 +339,7 @@ private fun ChatBubble(
             val recordedFb = line.tags["feedback"]
             if (recordedFb != null) {
                 Text(
-                    text = if (recordedFb == Feedback.ACCEPT.name) "已记住这个偏好" else "已调低触发灵敏度",
+                    text = if (recordedFb == Feedback.ACCEPT.name) uiString(R.string.ui_chat_stream_preference_saved) else uiString(R.string.ui_chat_stream_trigger_sensitivity_reduced),
                     style = MaterialTheme.typography.labelMedium,
                     color = visuals.muted
                 )

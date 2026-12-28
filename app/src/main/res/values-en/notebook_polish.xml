@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="note_load_title">Cannot open notebook</string>
+    <string name="note_load_index">Index unreadable. Originals and backups kept. Writing paused. Check storage and reload.</string>
+    <string name="note_load_body">Last note unreadable or inconsistent with index. Writing paused. Check storage and reload.</string>
+    <string name="note_load_still_failed">Still unreadable. Keep app data and retry after restoring files.</string>
+    <string name="note_load_retry">Reload</string>
+    <string name="note_load_back">Back to Home</string>
+    <string name="note_status_saving">Saving…</string>
+    <string name="note_status_failed">Draft unsaved. Check storage. Closing may lose edits.</string>
+    <string name="note_save_retry">Retry save</string>
+    <string name="note_write_failed">Action incomplete. Check storage and note status.</string>
+    <string name="note_edited">Saved locally</string>
+    <string name="note_word_count">%1$d characters · %2$d min read</string>
+    <string name="note_start">Start writing. Tap the title to create or switch notes.</string>
+    <string name="note_review">Review edits</string>
+    <string name="note_review_help">Compare original and suggestion. Undo after appending or replacing during this session. Keep chat only discards the edit. Close preview to decide later.</string>
+    <string name="note_review_empty">Empty body</string>
+    <string name="note_review_original">Current text</string>
+    <string name="note_review_candidate">Suggestion</string>
+    <string name="note_review_changed">Note changed. Go back and review.</string>
+    <string name="note_review_replace">Replace the text of “%1$s”?</string>
+    <string name="note_review_waiting">Finish reviewing current edits first.</string>
+    <string name="note_chat_hint">Describe your changes. Cloud requests include note title and first 4,000 characters. Fees may apply.</string>
+    <string name="note_return">Back to note</string>
+    <string name="note_export_scope">Exports title and text. Check recipients or clipboard sync settings.</string>
+    <string name="note_export_fail">Export failed. Check storage or sharing apps.</string>
+    <string name="note_untitled">Tap New note to start writing.</string>
+    <string name="note_no_match">No matches. Try a shorter title or excerpt keyword.</string>
+    <string name="note_search_clear">Clear note search</string>
+    <string name="note_menu">More actions for “%1$s”</string>
+    <string name="note_delete_title">Delete note</string>
+    <string name="note_delete_body">Permanently delete “%1$s”?</string>
+    <string name="note_max_title">Title up to 64 characters</string>
+</resources>

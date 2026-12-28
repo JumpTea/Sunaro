@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -87,7 +88,7 @@ internal fun ColumnScope.NativeChat(
                         return@FilledIconButton
                     }
                     NativeBlockReason.LOCAL_PRIVATE -> {
-                        vm.showBanner("这段内容留在本机，输入已保留。")
+                        vm.showBanner(uiString(R.string.ui_home_screen_kept_device_text_saved))
                         return@FilledIconButton
                     }
                     null -> Unit

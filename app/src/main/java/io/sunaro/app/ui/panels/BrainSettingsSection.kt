@@ -128,7 +128,7 @@ fun BrainSettingsSection(vm: SunaroViewModel) {
         }
     )
     Column(verticalArrangement = Arrangement.spacedBy(SunaroSpace.md)) {
-        Text("这里更换模型会沿用默认 AI 的聊天和记忆。需要单独使用时，点主页顶部的名称，选择「添加 AI」。",
+        Text(stringResource(R.string.ui_brain_settings_section_switching_models_here_keeps_default),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         DeepSeekSignIn(vm)
         HairlineDivider()

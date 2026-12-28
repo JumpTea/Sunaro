@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="home_tools_title">Tools</string>
+    <string name="home_tools_all">All tools</string>
+    <string name="home_tools_notes">@string/hub_feature_notebook</string>
+    <string name="home_tools_notes_info">Capture and organize ideas</string>
+    <string name="home_tools_gallery">@string/hub_feature_gallery</string>
+    <string name="home_tools_gallery_info">Browse photos and videos</string>
+    <string name="home_tools_market_info">Community extensions and lighting templates</string>
+    <string name="home_tools_studio">Lighting template</string>
+    <string name="home_devices_compact">View devices</string>
+    <string name="home_pending_detail">%1$d pending</string>
+    <string name="home_partner_details">About DSH-GO</string>
+    <string name="home_compose_short">Say something</string>
+    <string name="home_proposal_changes">%1$d changes · %2$s</string>
+    <string name="home_hint_write_failed">Hidden for now. Check free space. This may return after restart.</string>
+</resources>

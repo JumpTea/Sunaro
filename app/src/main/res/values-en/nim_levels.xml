@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_write_hint">Check address and message or type “Write an email”.</string>
+    <string name="nim_pick_reply">Choose an account, open the email and tap Draft reply to see your text.</string>
+    <string name="nim_sender_empty">Connect a sending account under Manage mail. Replies also require inbox access.</string>
+    <string name="nim_sender">Which account should send this?</string>
+    <string name="nim_write_scope">Save and review before sending. Confirmation required. Only saved content remains when leaving.</string>
+    <string name="nim_level">Assistant level</string>
+    <string name="nim_quiet">On demand</string>
+    <string name="nim_remind">Timely reminders</string>
+    <string name="nim_level_active">Proactive help</string>
+    <string name="nim_quiet_detail">Show full replies. Take turns manually in voice chat. In-app reminders only. No background mail checks.</string>
+    <string name="nim_remind_detail">Stream replies with automatic voice turns. Nim sends alerts and checks mail on request.</string>
+    <string name="nim_level_active_detail">Enables the current model, cloud voice, notifications, background mail checks and proactive follow-ups including joint thinking. No local daily model cap. Fees may apply. Stores up to 12 encrypted leads of 220 characters each, removed on review after seven days. Sends up to three leads and the last suggestion per request. Full chat history, photos and private files stay local by default. Disable in Nim settings and reenable manually.</string>
+    <string name="nim_custom_level">Switching levels reapplies these settings over your custom choices.</string>
+    <string name="initiative_model">Model chat and follow-up</string>
+    <string name="initiative_combined">Model chat, follow-up and joint thinking</string>
+    <string name="initiative_allow">Agree and enable</string>
+    <string name="initiative_keep">Not now</string>
+    <string name="initiative_granted">Authorized · %1$s</string>
+    <string name="initiative_manage">Disable separately in advanced Nim settings. Adjust model and daily use anytime.</string>
+    <string name="initiative_pending">Connect a model for chat and follow-up. Highest level also supports joint thinking.</string>
+    <string name="nim_quiet_channel">Notifications allowed. Enable pop-up alerts in system settings for banners.</string>
+    <string name="nim_test_banner">Send test notification</string>
+    <string name="nim_test_banner_text">Test notification. Tap to open Nim.</string>
+</resources>

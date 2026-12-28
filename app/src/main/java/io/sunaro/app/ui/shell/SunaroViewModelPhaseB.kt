@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.shell
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
 import android.app.NotificationManager
 import androidx.lifecycle.viewModelScope
 import io.sunaro.app.core.actuator.ActionCommand
@@ -31,6 +33,7 @@ fun SunaroViewModel.currentDndFilter(): Int {
 
 fun SunaroViewModel.setDndMode(verb: String, onDone: (String) -> Unit = {}) {
     viewModelScope.launch {
+        // Keep the local habit log vocabulary stable across display languages.
         val verbLabel = when (verb.lowercase()) {
             "off", "restore" -> "关闭"
             "priority", "on" -> "优先"
@@ -47,7 +50,7 @@ fun SunaroViewModel.setDndMode(verb: String, onDone: (String) -> Unit = {}) {
             is ActuatorResult.Done -> res.message
             is ActuatorResult.Failed -> res.error
             is ActuatorResult.Unavailable -> res.reason
-            is ActuatorResult.NeedsPermission -> "需要开启勿扰权限"
+            is ActuatorResult.NeedsPermission -> uiString(R.string.ui_sunaro_view_model_phase_b_allow_do_not_disturb_access)
         }
         onDone(msg)
     }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="community_licenses">Open source licenses and credits</string>
+    <string name="community_license_error">Cannot load licenses. See license notices in the source.</string>
+</resources>

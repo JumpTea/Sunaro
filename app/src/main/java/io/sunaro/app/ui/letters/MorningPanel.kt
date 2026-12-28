@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.app.TimePickerDialog
 import android.content.pm.PackageManager
@@ -36,10 +39,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val morningDate = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.CHINA)
+private val morningDate get() = DateTimeFormatter.ofPattern(uiString(R.string.ui_errand_card_mmm_d_hh_mm), Locale.getDefault())
 internal fun morningTime(time: Long?) = time?.takeIf { it > 0 }?.let {
     Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(morningDate)
-} ?: "尚未核对"
+} ?: uiString(R.string.ui_morning_panel_unchecked)
 private fun minuteText(minute: Int) = String.format(Locale.ROOT, "%02d:%02d", minute / 60, minute % 60)
 // AndroidBriefReader joins display name and account. Keep the grant and its identity unchanged.
 private val BriefChoice.displayLabel: String
@@ -51,20 +54,20 @@ private val BriefChoice.displayLabel: String
     }
 
 private fun BriefDirectory.label(source: BriefSource): String = choices.firstOrNull { it.source == source }?.displayLabel
-    ?: "${source.kind.label} · 暂不可用（${source.key.take(6)}）"
+    ?: uiString(R.string.ui_morning_panel_unavailable, source.kind.label, source.key.take(6))
 
 @Composable
 internal fun MorningCard(state: BriefState, open: () -> Unit) {
     val now = System.currentTimeMillis()
     Surface(onClick = open, shape = SunaroRadius.Lg, color = MaterialTheme.colorScheme.surfaceVariant) {
         Column(Modifier.fillMaxWidth().padding(SunaroSpace.md), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("本机晨报", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.ui_connected_apps_morning_brief), style = MaterialTheme.typography.titleSmall)
             Text(buildList {
-                if (state.checked > 0) add("${morningTime(state.checked)} · ${state.pending(now).size} 项待确认")
-                if (state.missing.isNotEmpty()) add("${state.missing.size} 个来源待补查")
-                if (state.needsReview(now)) add("请检查已授权的来源")
+                if (state.checked > 0) add(uiString(R.string.ui_morning_panel_awaiting_review, morningTime(state.checked), state.pending(now).size))
+                if (state.missing.isNotEmpty()) add(uiString(R.string.ui_morning_panel_sources_recheck, state.missing.size))
+                if (state.needsReview(now)) add(uiString(R.string.ui_morning_panel_check_authorized_sources))
             }.joinToString("\n"), style = MaterialTheme.typography.bodyMedium)
-            Text("展开晨报", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.ui_morning_panel_expand_morning_brief), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -84,20 +87,20 @@ internal fun RoutineSources(briefs: LocalBriefings, state: BriefState, rule: Nim
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(briefs, eligible) { directory = briefs.refresh() }
-    SunaroSheet("读取范围", close, stableHeight = true) {
+    SunaroSheet(uiString(R.string.ui_connector_ecosystem_sheets_read_access), close, stableHeight = true) {
         Text(rule.title, style = MaterialTheme.typography.titleMedium)
-        BriefHint("只影响这条规则。跟随晨报会包含以后新增的同类来源。手选后，即使全部取消，也不会自动加入新来源。")
-        SourceToggle("跟随晨报", follow, enabled && !busy) { follow = it }
-        if (eligible.isEmpty()) BriefHint("暂无可用来源。请在 Nim 的应用中打开本机晨报，先授权邮箱或日历。")
+        BriefHint(uiString(R.string.ui_morning_panel_applies_only_rule_following_brief))
+        SourceToggle(uiString(R.string.ui_morning_panel_follow_morning_brief), follow, enabled && !busy) { follow = it }
+        if (eligible.isEmpty()) BriefHint(uiString(R.string.ui_morning_panel_open_morning_brief_nim_apps))
         for ((key, grant) in eligible) {
-            val label = directory?.label(grant.source) ?: "正在核对来源…"
+            val label = directory?.label(grant.source) ?: uiString(R.string.ui_morning_panel_checking_sources)
             SourceToggle(label, follow || key in keys, enabled && !follow && !busy && directory != null) {
                 keys = if (it) keys + key else keys - key
             }
         }
-        if (!follow && keys.isEmpty()) BriefHint("这条规则将跳过邮箱和日历。")
-        if (!enabled) BriefHint("恢复 Nim 并选择 1 档或 2 档后可更改范围。")
-        if (failed) Text("范围已变化，请重新核对。", color = MaterialTheme.colorScheme.error)
+        if (!follow && keys.isEmpty()) BriefHint(uiString(R.string.ui_morning_panel_rule_will_skip_mail_calendars))
+        if (!enabled) BriefHint(uiString(R.string.ui_morning_panel_resume_nim_at_level_1))
+        if (failed) Text(stringResource(R.string.ui_morning_panel_scope_changed_review_again), color = MaterialTheme.colorScheme.error)
         Button({
             busy = true
             scope.launch {
@@ -105,7 +108,7 @@ internal fun RoutineSources(briefs: LocalBriefings, state: BriefState, rule: Nim
                 busy = false
                 if (!failed) close()
             }
-        }, enabled = enabled && !busy && directory != null) { Text("保存范围") }
+        }, enabled = enabled && !busy && directory != null) { Text(stringResource(R.string.ui_morning_panel_save_scope)) }
     }
 }
 
@@ -149,7 +152,7 @@ internal fun MorningPanel(
     var sessionGen by remember { mutableIntStateOf(0) }
     var page by remember(state.checked) { mutableIntStateOf(1) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) notice = "没有日历读取权限，仍可使用邮箱。"
+        if (!granted) notice = uiString(R.string.ui_morning_panel_calendar_access_unavailable_you_can)
         reload++
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -194,128 +197,128 @@ internal fun MorningPanel(
     val pending = proposed
     if (pending != null && foreground) {
         val choice = pending.choice
-        SunaroSheet("授权只读", { if (!busy) proposed = null }, dismissible = !busy) {
+        SunaroSheet(uiString(R.string.ui_morning_panel_allow_read_only_access), { if (!busy) proposed = null }, dismissible = !busy) {
             Text(choice.displayLabel, style = MaterialTheme.typography.titleMedium)
-            val data = if (choice.source.kind == BriefKind.MAIL) "新邮件正文，包括已在别处读过的来信" else "会议详情和忙闲时间"
-            Text("允许 Nim 在后台和锁屏时读取该来源的$data。只在本机处理，原文不会发给模型。")
-            BriefHint("首次和中断后最多回看 7 天。建议、时间和来源链接加密保留 7 天。授权持续到撤销、换号或权限失效，每 30 天提示检查。")
-            Text("将跟随新增来源的例行任务", style = MaterialTheme.typography.titleSmall)
-            if (pending.affected.isEmpty()) BriefHint("没有受影响的规则。")
+            val data = if (choice.source.kind == BriefKind.MAIL) uiString(R.string.ui_morning_panel_new_email_bodies_including_messages) else uiString(R.string.ui_morning_panel_meeting_details_availability)
+            Text(uiString(R.string.ui_morning_panel_allow_nim_read_from_source, data))
+            BriefHint(uiString(R.string.ui_morning_panel_checks_up_7_days_first))
+            Text(stringResource(R.string.ui_morning_panel_routines_that_include_new_sources), style = MaterialTheme.typography.titleSmall)
+            if (pending.affected.isEmpty()) BriefHint(uiString(R.string.ui_morning_panel_no_rules_affected))
             pending.affected.values.forEach { Text("• $it") }
-            BriefHint("手选范围的规则保持原样。授权不允许自动发信或修改日历。")
+            BriefHint(uiString(R.string.ui_morning_panel_manual_selections_stay_unchanged_grant))
             Button({ perform {
                 val saved = briefs.authorize(choice.source, pending.affected)
                 proposed = null
                 reload++
-                if (saved) "已授权只读。" else "来源或规则已变化，请重新核对。"
-            } }, enabled = enabled && !busy) { Text("确认授权只读") }
-            TextButton({ proposed = null }, enabled = !busy) { Text("暂不授权") }
+                if (saved) uiString(R.string.ui_morning_panel_read_only_access_granted) else uiString(R.string.ui_morning_panel_sources_rules_changed_review_again)
+            } }, enabled = enabled && !busy) { Text(stringResource(R.string.ui_morning_panel_confirm_read_only_access)) }
+            TextButton({ proposed = null }, enabled = !busy) { Text(stringResource(R.string.ui_morning_panel_not_now)) }
         }
         return
     }
-    SunaroSheet("本机晨报", close, stableHeight = true) {
+    SunaroSheet(uiString(R.string.ui_connected_apps_morning_brief), close, stableHeight = true) {
         if (problem) {
-            Text("无法安全读取晨报，自动检查已停止。可清空本机晨报和授权后重新设置。", color = MaterialTheme.colorScheme.error)
+            Text(stringResource(R.string.ui_morning_panel_cannot_safely_read_brief_automatic), color = MaterialTheme.colorScheme.error)
             var confirm by remember { mutableStateOf(false) }
-            if (!confirm) OutlinedButton({ confirm = true }) { Text("清空晨报与授权") }
-            else Button({ perform { if (withContext(Dispatchers.IO) { briefs.clear() }) "已清空。" else "未能清空，请检查本机存储。" } }) {
-                Text("确认清空晨报与授权")
+            if (!confirm) OutlinedButton({ confirm = true }) { Text(stringResource(R.string.ui_morning_panel_clear_brief_permissions)) }
+            else Button({ perform { if (withContext(Dispatchers.IO) { briefs.clear() }) uiString(R.string.ui_morning_panel_cleared) else uiString(R.string.ui_morning_panel_could_not_clear_check_local) } }) {
+                Text(stringResource(R.string.ui_morning_panel_confirm_clearing_brief_permissions))
             }
             if (notice.isNotBlank()) Text(notice)
             return@SunaroSheet
         }
-        if (!enabled) Text(if (box.paused) "Nim 已暂停。仍可撤销来源或关闭定时晨报。" else "选择 1 档或 2 档可启用本机晨报。")
+        if (!enabled) Text(if (box.paused) uiString(R.string.ui_morning_panel_nim_paused_you_can_still) else uiString(R.string.ui_morning_panel_select_level_1_2_morning))
         val book = directory
         val waiting = state.pending(now).sortedByDescending { it.important }
         val missing = state.missing.size
         if (book != null) {
             Text(when {
-                state.grants.isEmpty() -> "从一个邮箱或日历开始"
-                state.checked == 0L -> "已选 ${state.grants.size} 个来源，还没有核对"
-                else -> "${waiting.size} 项待确认 · ${morningTime(state.checked)}"
+                state.grants.isEmpty() -> uiString(R.string.ui_morning_panel_start_mailbox_calendar)
+                state.checked == 0L -> uiString(R.string.ui_morning_panel_sources_selected_unchecked, state.grants.size)
+                else -> uiString(R.string.ui_morning_panel_awaiting_review_2, waiting.size, morningTime(state.checked))
             }, style = MaterialTheme.typography.titleMedium)
-            if (missing > 0) BriefHint("有 $missing 个来源未查完。下方可能包含上次的结果，定时晨报会在当天补查。")
-            if (state.needsReview(now)) BriefHint("已有来源满 30 天，请检查读取范围。授权仍然有效。")
-        } else BriefHint("正在核对授权…")
+            if (missing > 0) BriefHint(uiString(R.string.ui_morning_panel_sources_incomplete_previous_results_may, missing))
+            if (state.needsReview(now)) BriefHint(uiString(R.string.ui_morning_panel_some_grants_are_30_days))
+        } else BriefHint(uiString(R.string.ui_morning_panel_checking_access))
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.primary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (state.grants.isNotEmpty()) Button({ perform {
                 val completed = briefs.scan()
-                "本次完整核对了 ${completed.size} 个来源。"
-            } }, enabled = enabled && !busy && book != null) { Text("立即核对") }
+                uiString(R.string.ui_morning_panel_checked_sources_full, completed.size)
+            } }, enabled = enabled && !busy && book != null) { Text(stringResource(R.string.ui_morning_panel_check_now)) }
             if (missing > 0) OutlinedButton({ perform {
                 briefs.scan(retry = true)
-                if (briefs.state.value.missing.isEmpty()) "已补查。" else "部分来源仍待补查。"
-            } }, enabled = enabled && !busy) { Text("补查缺失来源") }
+                if (briefs.state.value.missing.isEmpty()) uiString(R.string.ui_morning_panel_rechecked) else uiString(R.string.ui_morning_panel_some_sources_still_need_checking)
+            } }, enabled = enabled && !busy) { Text(stringResource(R.string.ui_morning_panel_recheck_missing_sources)) }
             OutlinedButton({ manage = !manage }) {
                 SunaroIcon(if (manage) SunaroIcons.ChevronDown else SunaroIcons.Link, null, size = 16.dp)
                 Spacer(Modifier.width(6.dp))
-                Text(if (manage) "收起来源" else "管理来源")
+                Text(if (manage) uiString(R.string.ui_morning_panel_hide_sources) else uiString(R.string.ui_morning_panel_manage_sources))
             }
             FilledTonalButton({ settings = !settings }) {
                 SunaroIcon(PreferenceIcons.Clock, null, size = 16.dp)
                 Spacer(Modifier.width(6.dp))
-                Text(state.minute?.let { "每天 ${minuteText(it)}" } ?: "设置时间")
+                Text(state.minute?.let { uiString(R.string.ui_morning_panel_daily_at, minuteText(it)) } ?: uiString(R.string.ui_morning_panel_set_time))
             }
         }
         if (settings) {
-            BriefHint("按当地时间每天检查一次，22 点到次日 8 点保持安静。通知只显示就绪提示和待确认数量。实际送达受系统调度影响。")
+            BriefHint(uiString(R.string.ui_morning_panel_checks_daily_local_time_quiet))
             val minute = state.minute ?: 510
             var picking by remember { mutableStateOf(false) }
             if (picking) DisposableEffect(context) {
                 val dialog = TimePickerDialog(context, { _, hour, min ->
                     val selected = hour * 60 + min
-                    if (selected !in FIRST_BRIEF_MINUTE..LAST_BRIEF_MINUTE) notice = "请选择 08:00 至 21:59。"
-                    else perform { if (briefs.schedule(selected)) "已设为每天 ${minuteText(selected)}。" else "未能设置时间。" }
+                    if (selected !in FIRST_BRIEF_MINUTE..LAST_BRIEF_MINUTE) notice = uiString(R.string.ui_morning_panel_choose_08_00_21_59)
+                    else perform { if (briefs.schedule(selected)) uiString(R.string.ui_morning_panel_scheduled_daily_at, minuteText(selected)) else uiString(R.string.ui_morning_panel_could_not_set_time) }
                 }, minute / 60, minute % 60, true)
                 dialog.setOnDismissListener { picking = false }
                 dialog.show()
                 onDispose { dialog.dismiss() }
             }
-            if (state.grants.isEmpty()) BriefHint("先授权一个来源，再选择时间。")
-            OutlinedButton({ picking = true }, enabled = enabled && !busy && state.grants.isNotEmpty()) { Text("选择每日时间") }
-            if (state.minute != null) TextButton({ perform { if (briefs.schedule(null)) "已关闭定时晨报。" else "关闭失败。" } }, enabled = !busy) {
-                Text("关闭定时晨报")
+            if (state.grants.isEmpty()) BriefHint(uiString(R.string.ui_morning_panel_grant_access_source_before_choosing))
+            OutlinedButton({ picking = true }, enabled = enabled && !busy && state.grants.isNotEmpty()) { Text(stringResource(R.string.ui_morning_panel_choose_daily_time)) }
+            if (state.minute != null) TextButton({ perform { if (briefs.schedule(null)) uiString(R.string.ui_morning_panel_scheduled_brief_off) else uiString(R.string.ui_morning_panel_could_not_turn_off) } }, enabled = !busy) {
+                Text(stringResource(R.string.ui_morning_panel_turn_off_scheduled_brief))
             }
             NimNotificationOption(access.notify) { on -> service.change { it.copy(notify = on) } }
-            if (!access.notify) BriefHint("Nim 通知已关闭，仍可在这里查看结果。")
+            if (!access.notify) BriefHint(uiString(R.string.ui_morning_panel_nim_notifications_are_off_results))
         }
         if (manage && book != null) {
             HorizontalDivider()
-            Text("后台只读来源", style = MaterialTheme.typography.titleSmall)
-            BriefHint("可在锁屏时读取所选来源。取消授权会立即清除该来源的建议和检查进度。")
+            Text(stringResource(R.string.ui_morning_panel_background_read_only_sources), style = MaterialTheme.typography.titleSmall)
+            BriefHint(uiString(R.string.ui_morning_panel_selected_sources_can_be_read))
             for (kind in BriefKind.entries) {
                 val choices = book.choices.filter { it.source.kind == kind }
                 val grants = state.grants.values.filter { it.source.kind == kind }
                 Text(kind.label, style = MaterialTheme.typography.titleSmall)
-                if (kind in book.unavailable) BriefHint("部分${kind.label}暂不可用，已保留上次进度。")
+                if (kind in book.unavailable) BriefHint(uiString(R.string.ui_morning_panel_some_unavailable_previous_progress_kept, kind.label))
                 else if (kind == BriefKind.CALENDAR && context.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
-                    OutlinedButton({ permission.launch(Manifest.permission.READ_CALENDAR) }, enabled = enabled) { Text("允许查看日历列表") }
-                } else if (choices.isEmpty() && grants.isEmpty()) BriefHint(if (kind == BriefKind.MAIL) "请先在邮箱连接并验证账号。" else "没有可读的可见日历。")
+                    OutlinedButton({ permission.launch(Manifest.permission.READ_CALENDAR) }, enabled = enabled) { Text(stringResource(R.string.ui_morning_panel_allow_calendar_listing)) }
+                } else if (choices.isEmpty() && grants.isEmpty()) BriefHint(if (kind == BriefKind.MAIL) uiString(R.string.ui_morning_panel_connect_verify_an_account_mail) else uiString(R.string.ui_morning_panel_no_visible_calendars_available_read))
                 for (grant in grants) {
                     val key = grant.source.key
                     Text(book.label(grant.source))
                     val point = state.progress[key]
                     BriefHint(buildString {
-                        append("上次成功 · ${morningTime(point?.success)}")
-                        if (key in state.missing) append(if (point?.incomplete == true) " · 尚有来信未查完" else " · 待补查")
-                        if (point != null && point.skipped > 0) append(" · 跳过 ${point.skipped} 封无法安全提取的邮件")
+                        append(uiString(R.string.ui_morning_panel_last_successful_check, morningTime(point?.success)))
+                        if (key in state.missing) append(if (point?.incomplete == true) uiString(R.string.ui_morning_panel_mail_check_incomplete) else uiString(R.string.ui_morning_panel_recheck_pending))
+                        if (point != null && point.skipped > 0) append(uiString(R.string.ui_morning_panel_skipped_emails_that_could_not, point.skipped))
                     })
                     TextButton({ perform {
-                        if (briefs.revoke(key)) "已撤销并清除该来源的晨报数据。" else "撤销失败。"
-                    } }, enabled = !busy) { Text("撤销授权") }
+                        if (briefs.revoke(key)) uiString(R.string.ui_morning_panel_access_revoked_brief_data_cleared) else uiString(R.string.ui_morning_panel_revocation_failed)
+                    } }, enabled = !busy) { Text(stringResource(R.string.ui_morning_panel_revoke_access)) }
                 }
                 for (choice in choices.filter { it.source.key !in state.grants }) {
                     OutlinedButton({ proposed = ProposedSource(choice, state.affectedRules(kind, box.routines)) }, enabled = enabled && !busy) {
-                        Text("授权 · ${choice.displayLabel}")
+                        Text(uiString(R.string.ui_morning_panel_authorize, choice.displayLabel))
                     }
                 }
             }
             if (state.needsReview(now)) OutlinedButton({ perform {
-                if (briefs.reviewed(state.grants)) "已检查当前范围。" else "请重新核对来源。"
-            } }, enabled = enabled && !busy) { Text("已检查全部来源") }
-            OutlinedButton({ reload++ }) { Text("刷新来源列表") }
+                if (briefs.reviewed(state.grants)) uiString(R.string.ui_morning_panel_current_scope_reviewed) else uiString(R.string.ui_morning_panel_review_sources_again)
+            } }, enabled = enabled && !busy) { Text(stringResource(R.string.ui_morning_panel_all_sources_reviewed)) }
+            OutlinedButton({ reload++ }) { Text(stringResource(R.string.ui_morning_panel_refresh_source_list)) }
         }
         if (enabled && book != null && foreground) {
             val hasCalendarGrant = state.grants.values.any { it.source.kind == BriefKind.CALENDAR }
@@ -324,7 +327,7 @@ internal fun MorningPanel(
                 if (grant != null) {
                     Surface(Modifier.fillMaxWidth(), shape = SunaroRadius.Lg, color = MaterialTheme.colorScheme.surfaceVariant) {
                         Column(Modifier.padding(SunaroSpace.md), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BriefHint(book.label(grant.source) + if (item.source in state.missing) " · 上次结果" else "")
+                            BriefHint(book.label(grant.source) + if (item.source in state.missing) uiString(R.string.ui_morning_panel_previous_result) else "")
                             MorningDetails(item, state.slots(item, now), now = now, hasCalendarGrant = hasCalendarGrant)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton({
@@ -332,16 +335,16 @@ internal fun MorningPanel(
                                     perform {
                                         val opened = briefs.openReview(item)
                                         if (foreground && sessionGen == startedSession) review = opened
-                                        if (opened == null) "无法核对原件，请刷新来源后重试。" else ""
+                                        if (opened == null) uiString(R.string.ui_morning_panel_cannot_verify_original_refresh_sources) else ""
                                     }
-                                }, enabled = !busy) { Text("核对原件") }
-                                TextButton({ perform { if (briefs.done(item)) "已标为处理过。" else "事项已变化。" } }, enabled = !busy) { Text("已处理") }
+                                }, enabled = !busy) { Text(stringResource(R.string.ui_morning_panel_review_source)) }
+                                TextButton({ perform { if (briefs.done(item)) uiString(R.string.ui_morning_panel_marked_as_handled) else uiString(R.string.ui_morning_panel_item_changed) } }, enabled = !busy) { Text(stringResource(R.string.ui_morning_panel_handled)) }
                             }
                         }
                     }
                 }
             }
-            if (waiting.size > page * 12) TextButton({ page++ }) { Text("显示更多事项") }
+            if (waiting.size > page * 12) TextButton({ page++ }) { Text(stringResource(R.string.ui_morning_panel_show_more_items)) }
         }
     }
 }

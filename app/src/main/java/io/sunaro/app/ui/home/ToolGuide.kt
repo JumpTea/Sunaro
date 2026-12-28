@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -38,24 +41,24 @@ internal fun ToolGuide(modifier: Modifier, dismiss: () -> Unit) {
     Column(modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Sunaro", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = dismiss) { Text("跳过") }
+            TextButton(onClick = dismiss) { Text(stringResource(R.string.ui_tool_guide_skip)) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)) {
-            Text("为对话添加附件", style = MaterialTheme.typography.headlineMedium)
-            Text("点左下角的 ＋ 选择图片、拍照或添加文档。其他工具在底部的「全部功能」里。", color = visuals.muted,
+            Text(stringResource(R.string.ui_tool_guide_attach_files_chat), style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.ui_tool_guide_tap_at_bottom_left_choose), color = visuals.muted,
                 style = MaterialTheme.typography.bodyLarge)
-            GuideItem(SunaroIcons.Photo, "附件分析", "先预览，写下问题，点发送后再分析。")
-            GuideItem(SunaroIcons.Home, "智能家居", "在 Nim 的「应用」里连接设备，确认后再开灯或运行场景。")
-            GuideItem(SunaroIcons.Sparkle, "插件市场", "试用灯光模板，也能亲手制作。")
-            GuideItem(SunaroIcons.Chat, "切换角色", "点主页顶部的名字，选择大肥鱼，或导入自己的角色卡。")
-            GuideItem(SunaroIcons.Note, "笔记与图库", "记下灵感，整理照片。")
+            GuideItem(SunaroIcons.Photo, uiString(R.string.ui_tool_guide_analyze_attachments), uiString(R.string.ui_tool_guide_preview_enter_question_tap_send))
+            GuideItem(SunaroIcons.Home, uiString(R.string.ui_tool_guide_smart_home), uiString(R.string.ui_tool_guide_connect_devices_nim_apps_confirm))
+            GuideItem(SunaroIcons.Sparkle, uiString(R.string.ui_plugin_market_plugin_market), uiString(R.string.ui_tool_guide_try_lighting_template_make_own))
+            GuideItem(SunaroIcons.Chat, uiString(R.string.ui_tool_guide_switch_character), uiString(R.string.ui_tool_guide_tap_name_at_top_home))
+            GuideItem(SunaroIcons.Note, uiString(R.string.ui_tool_guide_notes_gallery), uiString(R.string.ui_tool_guide_capture_ideas_organize_photos))
         }
         Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             SunaroIcon(SunaroIcons.ArrowUp, null,
                 Modifier.width(52.dp).graphicsLayer { rotationZ = 180f; translationY = cue.value.dp.toPx() },
                 tint = MaterialTheme.colorScheme.primary, size = 26.dp)
-            Text("试着点一下", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.ui_tool_guide_give_try), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
     }
 }

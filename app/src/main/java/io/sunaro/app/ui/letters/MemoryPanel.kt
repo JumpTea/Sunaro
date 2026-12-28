@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -69,7 +70,7 @@ internal fun MemoryPanel(
             ProfileBaseProvenanceCard(profileBase, grant.enabled && grant.cloudSince > 0 &&
                 grant.destination.isNotBlank() && target?.id == grant.destination, onEditProfileBase)
             HorizontalDivider()
-            Text("Nim 专属隔离记忆", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ui_memory_panel_private_nim_memory), style = MaterialTheme.typography.titleMedium)
         }
         if (!grant.enabled || target == null || target.id != grant.destination || grant.cloudSince <= 0) {
             Text(stringResource(R.string.nim_memory_setup))
@@ -96,7 +97,7 @@ internal fun MemoryPanel(
                 }
             }, Modifier.fillMaxWidth(),
                 minLines = 2, maxLines = 5, label = { Text(stringResource(R.string.nim_memory_text)) })
-            Text("用于哪个任务", style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.ui_memory_panel_task_scope), style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
                 MemoryTaskScope.entries.forEach { item ->
                     FilterChip(
@@ -138,7 +139,7 @@ internal fun MemoryPanel(
             Text(stringResource(R.string.nim_memory_pending), style = MaterialTheme.typography.titleMedium)
             for (entry in book.suggestions) MemoryRow(
                 entry.text,
-                "来源：${entry.resolvedSource().label} · 用于：${entry.resolvedScope().label}",
+                uiString(R.string.ui_memory_panel_source_used, entry.resolvedSource().label, entry.resolvedScope().label),
                 R.string.nim_memory_check,
                 { editor = entry },
                 R.string.nim_memory_ignore
@@ -151,13 +152,13 @@ internal fun MemoryPanel(
                 Text(stringResource(R.string.nim_memory_add))
             }
             OutlinedButton({ tap(); auditExportNote = null; showAudit = true }) {
-                Text("隐私体检与导出")
+                Text(stringResource(R.string.ui_memory_panel_privacy_check_export))
             }
         }
         book.saved.forEach { entry ->
             MemoryRow(
                 if (entry.suggested) stringResource(R.string.nim_memory_learned, entry.text) else entry.text,
-                "来源：${entry.resolvedSource().label} · 用于：${entry.resolvedScope().label}",
+                uiString(R.string.ui_memory_panel_source_used, entry.resolvedSource().label, entry.resolvedScope().label),
                 R.string.nim_memory_edit,
                 { editor = entry },
                 R.string.nim_memory_forget
@@ -171,21 +172,21 @@ internal fun MemoryPanel(
             ToggleRow(stringResource(R.string.nim_memory_auto_share), book.shareHome, { on ->
                 change { it.copy(shareHome = on) }
             }, subtitle = stringResource(R.string.nim_memory_link_info))
-            ToggleRow("让普通主页使用已确认的偏好", book.shareWithHome, { on ->
+            ToggleRow(uiString(R.string.ui_memory_panel_use_confirmed_preferences_home), book.shareWithHome, { on ->
                 change { it.copy(shareWithHome = on) }
-            }, subtitle = "仅向普通主页的聊天模型提供你手动添加或确认的通用偏好，不含任务资料和未确认的学习内容。")
+            }, subtitle = uiString(R.string.ui_memory_panel_only_general_preferences_you_add))
             if (book.shareHome || book.shareWithHome || book.links.isNotEmpty()) {
                 OutlinedButton(
                     onClick = { tap(); change(reversible = true) { it.revokeAllSharing() } },
                     enabled = !saving
-                ) { Text("撤销全部共享") }
+                ) { Text(stringResource(R.string.ui_memory_panel_revoke_all_sharing)) }
             }
             if (book.shareHome) {
                 OutlinedButton({ choose = !choose }) { Text(stringResource(R.string.nim_memory_preview, facts.size)) }
                 if (choose) facts.forEach { fact ->
                     Text(fact.summary)
                     Text(
-                        "来源：${NimMemoryAudit.factOriginLabel(fact)} · 用于：${MemoryTaskScope.infer(fact.summary).label}",
+                        uiString(R.string.ui_memory_panel_source_used, NimMemoryAudit.factOriginLabel(fact), MemoryTaskScope.infer(fact.summary).label),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -194,7 +195,7 @@ internal fun MemoryPanel(
                 book.linked(facts).forEach { (key, fact) ->
                     Text(fact.summary)
                     Text(
-                        "来源：${NimMemoryAudit.factOriginLabel(fact)} · 用于：${MemoryTaskScope.infer(fact.summary).label}",
+                        uiString(R.string.ui_memory_panel_source_used, NimMemoryAudit.factOriginLabel(fact), MemoryTaskScope.infer(fact.summary).label),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -207,7 +208,7 @@ internal fun MemoryPanel(
                     available.forEach { fact ->
                         Text(fact.summary)
                         Text(
-                            "来源：${NimMemoryAudit.factOriginLabel(fact)} · 用于：${MemoryTaskScope.infer(fact.summary).label}",
+                            uiString(R.string.ui_memory_panel_source_used, NimMemoryAudit.factOriginLabel(fact), MemoryTaskScope.infer(fact.summary).label),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -239,17 +240,17 @@ internal fun MemoryPanel(
         }
         AlertDialog(
             onDismissRequest = { showAudit = false },
-            title = { Text("记忆隐私体检与导出") },
+            title = { Text(stringResource(R.string.ui_memory_panel_memory_privacy_check_export)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
                     Text(
-                        if (report.healthy) "体检健康 · 未发现敏感信息"
-                        else "发现 ${report.findings.size} 项待核查内容",
+                        if (report.healthy) uiString(R.string.ui_memory_panel_no_sensitive_data_found)
+                        else uiString(R.string.ui_memory_panel_items_review, report.findings.size),
                         style = MaterialTheme.typography.titleSmall,
                         color = if (report.healthy) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                     )
                     Text(
-                        "手动 ${report.manualCount} · 学习/确认 ${report.learnedCount} · 主页共享 ${report.sharedCount}",
+                        uiString(R.string.ui_memory_panel_manual_learned_confirmed_shared_home, report.manualCount, report.learnedCount, report.sharedCount),
                         style = MaterialTheme.typography.bodySmall
                     )
                     report.findings.take(4).forEach { finding ->
@@ -259,7 +260,7 @@ internal fun MemoryPanel(
                     }
                     val nonEmptyScopes = MemoryTaskScope.entries.filter { (report.scopeCounts[it] ?: 0) > 0 }
                     if (nonEmptyScopes.isNotEmpty()) {
-                        Text("按任务分类清理（可撤销）", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.ui_memory_panel_clear_by_task_undo_available), style = MaterialTheme.typography.labelMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
                             nonEmptyScopes.forEach { scopeItem ->
                                 val count = report.scopeCounts[scopeItem] ?: 0
@@ -267,7 +268,7 @@ internal fun MemoryPanel(
                                     tap()
                                     showAudit = false
                                     change(reversible = true) { it.clearByScope(scopeItem) }
-                                }) { Text("清理${scopeItem.label}($count)") }
+                                }) { Text(uiString(R.string.ui_memory_panel_clear, scopeItem.label, count)) }
                             }
                         }
                     }
@@ -276,22 +277,22 @@ internal fun MemoryPanel(
                             tap()
                             showAudit = false
                             change(reversible = true) { it.clearByOrigin(learnedOnly = true) }
-                        }) { Text("仅清理学习记忆（可撤销）") }
+                        }) { Text(stringResource(R.string.ui_memory_panel_clear_learned_memories_only_undo)) }
                     }
                     auditExportNote?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             },
-            dismissButton = { TextButton({ showAudit = false }) { Text("关闭") } },
+            dismissButton = { TextButton({ showAudit = false }) { Text(stringResource(R.string.ui_connector_chat_cards_close)) } },
             confirmButton = {
                 if (onExportReport != null) {
                     TextButton({
                         tap()
                         val md = MemoryPrivacyAudit.exportMarkdown(report, audit)
-                        auditExportNote = if (onExportReport(md)) "已导出脱敏体检报告到本机笔记本。"
-                        else "导出失败，请检查笔记本状态。"
-                    }) { Text("导出到笔记本") }
+                        auditExportNote = if (onExportReport(md)) uiString(R.string.ui_memory_panel_redacted_report_saved_local_notebook)
+                        else uiString(R.string.ui_memory_panel_export_failed_check_notebook)
+                    }) { Text(stringResource(R.string.ui_memory_panel_export_notebook)) }
                 }
             }
         )
@@ -312,14 +313,14 @@ private fun ProfileBaseProvenanceCard(profileBase: UserProfileBase, connected: B
             verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
         ) {
             Text(
-                "全局用户画像底座（跨助手基础设定）",
+                uiString(R.string.ui_memory_panel_shared_profile_across_assistants),
                 style = MaterialTheme.typography.titleSmall
             )
             Text(
                 when {
-                    !profileBase.enabled -> "当前未启用；仅在你主动开启后才会提供个人基础设定，不含对话或任务记忆。"
-                    !profileBase.hasContent() -> "已启用但尚未填写基础设定。"
-                    !activeForNim -> "已启用，但当前未向 Nim 共享。"
+                    !profileBase.enabled -> uiString(R.string.ui_memory_panel_off_basic_settings_are_shared)
+                    !profileBase.hasContent() -> uiString(R.string.ui_memory_panel_enabled_no_profile_details_yet)
+                    !activeForNim -> uiString(R.string.ui_memory_panel_enabled_but_private_from_nim)
                     else -> fields.joinToString(" · ") { (k, v) -> "$k：$v" }
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -327,13 +328,13 @@ private fun ProfileBaseProvenanceCard(profileBase: UserProfileBase, connected: B
             )
             if (activeForNim && profileBase.activeSurfaceLabels().isNotEmpty()) {
                 Text(
-                    "共享范围：${profileBase.activeSurfaceLabels().joinToString("、")}",
+                    uiString(R.string.ui_memory_panel_shared, profileBase.activeSurfaceLabels().joinToString("、")),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             OutlinedButton(onClick = onEditProfileBase) {
-                Text("编辑 / 清空画像底座")
+                Text(stringResource(R.string.ui_memory_panel_edit_clear_profile))
             }
         }
     }

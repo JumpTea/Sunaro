@@ -65,6 +65,14 @@ object NimConnectorCommands {
     /** Only whole requests are commands; a quoted topic or mail body must stay in chat. */
     fun parse(input: String): ConnectorCommand? {
         if (input.length > 256 || '@' in input || '＠' in input) return null
+        when (input.trim(' ').lowercase().removePrefix("please ").trimEnd('.', '?', '!')) {
+            "connected apps", "show connected apps", "list connected apps", "connector status", "list connectors" ->
+                return ConnectorCommand.Overview
+            "mcp status", "mcp tools", "list mcp tools" -> return ConnectorCommand.McpList
+            "remote pc status" -> return ConnectorCommand.RemotePcStatus
+            "device sync status" -> return ConnectorCommand.DeviceSyncStatus
+            "proxy mail status" -> return ConnectorCommand.ProxyMailStatus
+        }
         val text = input
             .filterNot { it.isWhitespace() || Character.isSpaceChar(it) }
             .lowercase()

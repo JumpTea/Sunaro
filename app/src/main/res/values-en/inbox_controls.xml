@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="inbox_source">%1$s · %2$s</string>
+    <string name="inbox_system">System</string>
+    <string name="inbox_search">Search messages</string>
+    <string name="inbox_query">Apps, contacts or content</string>
+    <string name="inbox_clear_query">Clear search</string>
+    <string name="inbox_options">Permissions, filters and cleanup</string>
+    <string name="inbox_open_failed">Open the app from your launcher.</string>
+    <string name="inbox_cloud">Cloud summary</string>
+    <string name="inbox_local">Local summary</string>
+    <string name="inbox_refreshing">Organizing…</string>
+    <string name="inbox_digest_more">Show highlights</string>
+    <string name="inbox_digest_less">Hide highlights</string>
+    <string name="inbox_count">%1$s · %2$d</string>
+    <string name="inbox_matches">%1$s · %2$d matches</string>
+    <string name="inbox_mark">Process %1$d items</string>
+    <string name="inbox_done">Mark handled</string>
+    <string name="inbox_reopen">Mark unhandled</string>
+    <string name="inbox_no_match">No matches in this category</string>
+    <string name="inbox_empty">No messages yet</string>
+    <string name="inbox_complete">All tasks handled</string>
+    <string name="inbox_no_items">Nothing in this category yet</string>
+    <string name="inbox_search_all">Search all messages</string>
+    <string name="inbox_show_all">All messages</string>
+    <string name="inbox_muted">Blocked apps</string>
+    <string name="inbox_unmute">Unblock</string>
+    <string name="inbox_clear">Clear %1$d handled messages</string>
+    <string name="inbox_clear_scope">Permanently removes visible handled records across all categories, including collapsed chats, from Info Center.</string>
+    <string name="inbox_clear_confirm">Confirm cleanup</string>
+    <string name="inbox_body_more">Show full text</string>
+    <string name="inbox_body_less">Collapse text</string>
+    <string name="inbox_thread_more">Show %1$d more in this chat</string>
+    <string name="inbox_thread_less">Hide chat updates</string>
+    <string name="inbox_app_more">Expand app messages</string>
+    <string name="inbox_app_less">Collapse app messages</string>
+</resources>

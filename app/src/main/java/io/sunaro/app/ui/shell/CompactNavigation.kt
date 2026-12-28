@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.shell
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -23,7 +25,10 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.ui.theme.*
 
-internal enum class MainTab(val title: String) { HOME("主页"), NIM("Nim"), TOOLS("全部功能") }
+internal enum class MainTab(@param:androidx.annotation.StringRes val label: Int) {
+    HOME(R.string.ui_compact_navigation_home), NIM(R.string.shortcut_nim_title), TOOLS(R.string.ui_compact_navigation_all_tools);
+    val title get() = uiString(label)
+}
 
 internal class MainNavigation(
     val tab: MainTab, val folded: Boolean,
@@ -50,8 +55,8 @@ internal fun CompactNavigation() {
         contentAlignment = Alignment.BottomCenter) {
         if (nav.folded) {
             Box(Modifier.padding(bottom = 8.dp).size(64.dp, 48.dp).clip(CircleShape)
-                .clickable(role = Role.Button, onClickLabel = "展开导航") { tap(); nav.fold(false) }
-                .semantics { contentDescription = "展开导航" }, contentAlignment = Alignment.Center) {
+                .clickable(role = Role.Button, onClickLabel = uiString(R.string.ui_compact_navigation_expand_navigation)) { tap(); nav.fold(false) }
+                .semantics { contentDescription = uiString(R.string.ui_compact_navigation_expand_navigation) }, contentAlignment = Alignment.Center) {
                 SunaroIcon(SunaroIcons.ExpandNav, null, size = 18.dp,
                     tint = lerp(c.onSurfaceVariant, c.onSurface, .25f))
             }
@@ -92,7 +97,7 @@ internal fun CompactNavigation() {
                         }
                     }
                     IconButton({ tap(); nav.fold(true) }) {
-                        SunaroIcon(SunaroIcons.ChevronDown, "收起导航", size = 18.dp, tint = c.onSurfaceVariant)
+                        SunaroIcon(SunaroIcons.ChevronDown, uiString(R.string.ui_compact_navigation_collapse_navigation), size = 18.dp, tint = c.onSurfaceVariant)
                     }
                 }
             }

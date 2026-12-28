@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="whale_switch_error">Switch failed. Previous choice kept.</string>
+    <string name="whale_bound">DeepSeek only. Chats and memory kept separately.</string>
+    <string name="whale_unbound">Big Fish uses only DeepSeek. Sign in to chat. Other chat settings remain.</string>
+    <string name="whale_memory_title">Tell only Big Fish</string>
+    <string name="whale_memory_description">Sent only to DeepSeek in regular Big Fish chats. Temporary chats ignore it. No automatic excerpts from other chats.</string>
+    <string name="whale_memory_hint">For example, call me Sam and keep replies relaxed.</string>
+    <string name="whale_memory_counter">%1$d / %2$d</string>
+    <string name="whale_memory_clear">Clear private memory</string>
+    <string name="whale_memory_save">Save memory</string>
+    <string name="whale_memory_saved">Saved. Edit or delete here.</string>
+    <string name="whale_memory_removed">Memory cleared. Chats kept.</string>
+    <string name="whale_memory_undo">Revoke</string>
+    <string name="whale_memory_error">Unsaved. Reopen and retry.</string>
+    <string name="whale_voice_title">Talk to Big Fish with DeepSeek</string>
+    <string name="whale_voice_note">Big Fish uses your DeepSeek account for voice. Original audio and frames are discarded. Regular chats keep questions and replies as text.</string>
+    <string name="whale_voice_return">Back to chat</string>
+    <string name="whale_vision_note">Enable vision with your DeepSeek account in model settings first.</string>
+    <string name="whale_login_hint">Big Fish requires DeepSeek. Reconnect to send. Draft kept.</string>
+</resources>

@@ -149,14 +149,14 @@ internal fun IncomingShareSheet(
                 val draft = remember(edited) { CaptureDraft(CaptureKind.CHECKLIST, "", edited) }
                 val problem = draft.problem()
                 val paused = vm.core.letters.state.collectAsStateWithLifecycle().value.paused
-                Text("每行一件待办，确认后保存到 Nim 待办清单。")
+                Text(stringResource(R.string.ui_incoming_nim_share_enter_one_task_per_line))
                 OutlinedTextField(
                     edited,
                     { edited = it },
                     Modifier.fillMaxWidth(),
                     minLines = 3,
                     maxLines = 8,
-                    label = { Text("待办事项") }
+                    label = { Text(stringResource(R.string.ui_capture_sheet_tasks)) }
                 )
                 if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error)
                 if (paused) Text(stringResource(R.string.task_pause_hint), color = MaterialTheme.colorScheme.error)
@@ -165,7 +165,7 @@ internal fun IncomingShareSheet(
                     tap()
                     val lines = draft.lines
                     state.save(choice) { tasks.saveChecklistLines(lines) }
-                }, enabled = !state.busy && !paused && problem == null) { Text("确认保存清单") }
+                }, enabled = !state.busy && !paused && problem == null) { Text(stringResource(R.string.ui_incoming_nim_share_confirm_checklist)) }
             } else {
                 ProjectOrPreview(vm, state, editor, label, choice as? IncomingNimShare.Review.Project, onBrief, onMail)
             }

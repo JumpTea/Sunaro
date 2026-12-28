@@ -154,7 +154,7 @@ internal fun ColumnScope.EmptyLetters(
             FilledTonalButton(it, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) {
                 SunaroIcon(SunaroIcons.Sun, null, size = 18.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("今天有什么要处理？")
+                Text(stringResource(R.string.ui_composer_projects_what_needs_my_attention_today))
             }
         }
     }

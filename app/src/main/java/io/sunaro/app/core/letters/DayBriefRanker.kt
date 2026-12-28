@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.letters
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import java.text.Normalizer
 import java.time.ZoneId
 
@@ -54,7 +56,7 @@ internal object DayBriefRanker {
         // 1. Items with detected changes.
         for (monitor in box.monitors.filter { it.change.isNotEmpty() }) {
             val title = monitor.keyword.ifBlank { monitor.change }.trim()
-            raw += BriefItem(BriefCategory.CHANGED, title, "[有变化] ${safeTake(title, 80)}")
+            raw += BriefItem(BriefCategory.CHANGED, title, uiString(R.string.ui_brief_changed, safeTake(title, 80)))
         }
 
         // 2. Pending decisions (meeting confirmation or task decision).
@@ -62,7 +64,7 @@ internal object DayBriefRanker {
             raw += BriefItem(
                 BriefCategory.DECISION,
                 meeting.title,
-                "[待确认] 会议提醒：${safeTake(meeting.title, 70)}",
+                uiString(R.string.ui_brief_confirm_meeting, safeTake(meeting.title, 70)),
                 taskId = meeting.id
             )
         }
@@ -71,7 +73,7 @@ internal object DayBriefRanker {
             raw += BriefItem(
                 BriefCategory.DECISION,
                 title,
-                "[待确认] ${safeTake(title, 80)}",
+                uiString(R.string.ui_brief_confirm, safeTake(title, 80)),
                 taskId = task.id
             )
         }
@@ -91,10 +93,10 @@ internal object DayBriefRanker {
             val isUrgent = task.kind == TaskKind.REMINDER && (task.awaitsUser || task.due in 1..urgentCutoff)
             val category = if (isUrgent) BriefCategory.URGENT else BriefCategory.CHECKLIST
             val prefix = when {
-                task.awaitsUser -> "[待处理]"
-                isUrgent -> "[快到期]"
-                task.kind == TaskKind.CHECKLIST -> "[清单]"
-                else -> "[待办]"
+                task.awaitsUser -> uiString(R.string.ui_brief_pending)
+                isUrgent -> uiString(R.string.ui_brief_due)
+                task.kind == TaskKind.CHECKLIST -> uiString(R.string.ui_brief_checklist)
+                else -> uiString(R.string.ui_brief_task)
             }
             raw += BriefItem(category, title, "$prefix ${safeTake(title, 80)}", taskId = task.id)
         }
@@ -119,7 +121,7 @@ internal object DayBriefRanker {
             val topic = topicKey(title)
             if (topic.isEmpty() || !seen.add(topic)) continue
             val clean = subject.replace(hidden, "").trim()
-            result += BriefItem(BriefCategory.MAIL, safeTake(title, 80), "[来信] ${safeTake(clean, 80)}")
+            result += BriefItem(BriefCategory.MAIL, safeTake(title, 80), uiString(R.string.ui_brief_mail, safeTake(clean, 80)))
         }
         return result
     }
@@ -130,9 +132,9 @@ internal object DayBriefRanker {
         zone: ZoneId = ZoneId.systemDefault(),
         mailSubjects: List<String> = emptyList()
     ): String {
-        if (box.paused) return "待办已暂停，请检查设置。"
+        if (box.paused) return uiString(R.string.ui_brief_paused)
         val items = rank(box, now, zone, mailSubjects).filter { it.category != BriefCategory.MAIL }
-        if (items.isEmpty()) return "当前没有待处理的提醒或清单。"
-        return "待处理 · ${items.size}\n" + items.joinToString("\n") { "• ${it.detail}" }
+        if (items.isEmpty()) return uiString(R.string.ui_brief_empty)
+        return uiString(R.string.ui_brief_count, items.size) + items.joinToString("\n") { "• ${it.detail}" }
     }
 }

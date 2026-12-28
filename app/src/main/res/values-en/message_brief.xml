@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="brief_title">Excerpt analysis</string>
+    <string name="brief_headline">See what matters first</string>
+    <string name="brief_hint">Paste a chat or notification to find dates, changes and tasks on this device.</string>
+    <string name="brief_open">Organize messages</string>
+    <string name="brief_paste">Paste messages here</string>
+    <string name="brief_no_data">No sign-in or notification access needed. Original clears when leaving.</string>
+    <string name="brief_sample">Try example</string>
+    <string name="brief_sample_text">Lin: Tomorrow’s meetup moved to 3 PM at Riverside Books.\nNing: Please confirm attendance by noon.\nLin: Remember the two borrowed books.\nEveryone: Got it.</string>
+    <string name="brief_sample_result">Example · Local analysis</string>
+    <string name="brief_real_result">Local analysis · %1$d excerpts</string>
+    <string name="brief_summarize">Extract highlights</string>
+    <string name="brief_edit">View source</string>
+    <string name="brief_hidden">Skipped lines that might contain passwords or codes.</string>
+    <string name="brief_empty">No useful content found. Try a longer excerpt.</string>
+    <string name="brief_over">Up to 24,000 characters. Split the text. Nothing sent.</string>
+    <string name="brief_save">Save as note</string>
+    <string name="brief_saved">Saved as note</string>
+    <string name="brief_failed">Save failed. Tap to retry.</string>
+    <string name="brief_note">Excerpt · Message digest</string>
+    <string name="brief_change">Changes</string>
+    <string name="brief_reply">Awaiting reply</string>
+    <string name="brief_todo">Action items</string>
+    <string name="brief_time">Time</string>
+    <string name="brief_other">Key points</string>
+    <string name="brief_mails">Email</string>
+    <string name="brief_mail_hint">Read and reply</string>
+    <string name="brief_auto">Organize new notifications</string>
+    <string name="brief_auto_detail">Requires notification access. Disable in Settings. Cloud analysis is optional.</string>
+    <string name="brief_auto_on">New notifications will appear here.</string>
+    <string name="brief_more">Manage sources</string>
+    <string name="brief_manual">Paste or share text without notification access</string>
+    <string name="brief_share">Extract locally</string>
+    <string name="brief_share_mail">Treat as email</string>
+    <string name="brief_saving">Saving</string>
+    <string name="brief_remind">Ask Nim to remind me</string>
+    <string name="brief_reminded">Sent to Nim</string>
+</resources>

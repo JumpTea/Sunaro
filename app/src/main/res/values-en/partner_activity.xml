@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="task_pause_hint">Background work, learning and writes paused. Chat, queries and existing reminders remain available. Sent requests may incur fees.</string>
+    <string name="task_budget">Background model quota</string>
+    <string name="task_budget_info">Unlimited local processing. Cloud use counts attempts. Removing the daily cap may cause ongoing charges. Manual chat billed separately.</string>
+    <string name="task_unlimited">No daily limit · Ongoing charges possible</string>
+    <string name="task_unlimited_label">Unlimited background requests · Adjust</string>
+    <string name="task_limit">%1$d requests</string>
+    <string name="task_confirm_unlimited">Confirm unlimited use</string>
+    <string name="nim_name">Nim</string>
+    <string name="nim_activity">What Nim is doing</string>
+    <string name="nim_status_idle">View activity</string>
+    <string name="nim_status_active">%1$d leads · View activity</string>
+    <string name="nim_status_thinking">Thinking</string>
+    <string name="nim_status_paused">Paused</string>
+    <string name="nim_thought">Joint thinking</string>
+    <string name="nim_scope">Connect related ideas. Stores up to 12 encrypted leads of 220 characters, removed on review after seven days. Sends up to three and the last suggestion per request. Fees may apply. Home text requires permission. Disabling clears leads and feedback.</string>
+    <string name="nim_empty">No activity yet. Enable joint thinking to see what Nim notices.</string>
+    <string name="nim_pause">Pause thinking and projects</string>
+    <string name="nim_resume">Resume proactive thinking</string>
+    <string name="nim_why">Why did this come up?</string>
+    <string name="nim_guide">Useful suggestions appear in chat. Open a lead to guide Nim.</string>
+    <string name="nim_related">Also considered</string>
+    <string name="nim_again">Keep thinking</string>
+    <string name="nim_done">Resolved</string>
+    <string name="nim_less">Less like this</string>
+    <string name="nim_restore">Reset preferences</string>
+    <string name="nim_forget">Forget lead</string>
+    <string name="nim_when">Next possible check · %1$s</string>
+    <string name="nim_price">Continuing schedules another model request and may cost money. Less like this pauses similar suggestions until restored.</string>
+    <string name="nim_status_more">Your decision</string>
+    <string name="nim_interrupted">No reliable result. Review before continuing. No automatic retry.</string>
+    <string name="nim_preference">Reduced · %1$s</string>
+    <string name="nim_active">Open activity</string>
+    <string-array name="nim_topics">
+        <item>Everyday topics</item>
+        <item>Open decisions</item>
+        <item>Plans</item>
+        <item>Interests to explore</item>
+    </string-array>
+    <string-array name="nim_stages">
+        <item>Watching</item>
+        <item>Thinking</item>
+        <item>New idea</item>
+        <item>Needs your input</item>
+        <item>Quiet for now</item>
+        <item>Resolved</item>
+        <item>Thought interrupted</item>
+        <item>Revisit later</item>
+        <item>Considered together</item>
+    </string-array>
+</resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nv_jump">PDF page number</string>
+    <string name="nv_go">Go to page</string>
+    <string name="nv_keep">Add to comparison (up to four images or pages)</string>
+    <string name="nv_selected">Only selected images below are analyzed. Add the preview above to include it.</string>
+    <string name="nv_remove">Remove image %1$d %2$s</string>
+    <string name="nv_next">Include first 300 reply characters in next question</string>
+    <string name="nv_unavailable">File unreadable. No images sent. Reselect and review pages.</string>
+    <string name="nv_missing">No text on page %1$s. Review it under Images and PDF pages.</string>
+</resources>

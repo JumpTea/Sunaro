@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="settings_match_count">%1$d settings found</string>
+    <string name="settings_find_control">Find “%1$s” on this page</string>
+    <string name="settings_return_results">Back to results</string>
+    <string name="settings_search_reset">Exit search and show all settings</string>
+</resources>

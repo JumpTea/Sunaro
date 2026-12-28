@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
@@ -45,11 +48,11 @@ internal fun RoutineEditorSheet(
     val stepsValid = selectedKinds.isNotEmpty() && selectedKinds.size <= 6
     val canSave = !saving && titleValid && minuteValid && stepsValid
 
-    SunaroSheet("编辑例行任务", onDismiss, stableHeight = true) {
+    SunaroSheet(uiString(R.string.ui_routine_editor_sheet_edit_routine), onDismiss, stableHeight = true) {
         if (hasTrust) {
             Surface(shape = SunaroRadius.Md, color = colors.errorContainer) {
                 Text(
-                    "修改名称、步骤或时间将自动作废当前 7 天信任授权，保存后须重新复审。",
+                    uiString(R.string.ui_routine_editor_sheet_changing_name_steps_time_invalidates),
                     Modifier.fillMaxWidth().padding(SunaroSpace.sm),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onErrorContainer
@@ -59,13 +62,13 @@ internal fun RoutineEditorSheet(
         OutlinedTextField(
             value = title,
             onValueChange = { if (it.length <= 60) title = it },
-            label = { Text("任务名称") },
+            label = { Text(stringResource(R.string.ui_routine_editor_sheet_routine_name)) },
             singleLine = true,
             enabled = !saving,
             isError = title.isNotBlank() && !titleValid,
             modifier = Modifier.fillMaxWidth()
         )
-        Text("触发计划", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.ui_routine_editor_sheet_schedule), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
             RoutineSchedule.entries.forEach { option ->
                 FilterChip(
@@ -84,11 +87,11 @@ internal fun RoutineEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)
             ) {
                 Checkbox(useCustomTime, onCheckedChange = null, enabled = !saving)
-                Text("自定义本地触发时间（08:00–21:59）", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.ui_routine_editor_sheet_local_trigger_time_08_00), style = MaterialTheme.typography.bodySmall)
             }
             if (useCustomTime) {
                 Text(
-                    "当前选择：${"%02d:%02d".format(customHour, customMin)}（22:00–07:59 保持安静）",
+                    uiString(R.string.ui_routine_editor_sheet_selected_quiet_from_22_00, "%02d:%02d".format(customHour, customMin)),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )
@@ -98,7 +101,7 @@ internal fun RoutineEditorSheet(
                             selected = customHour == h,
                             enabled = !saving,
                             onClick = { customHour = h },
-                            label = { Text("${h}点") }
+                            label = { Text(uiString(R.string.ui_routine_editor_sheet_h, h)) }
                         )
                     }
                 }
@@ -108,19 +111,19 @@ internal fun RoutineEditorSheet(
                             selected = customMin == m,
                             enabled = !saving,
                             onClick = { customMin = m },
-                            label = { Text("%02d分".format(m)) }
+                            label = { Text(stringResource(R.string.ui_routine_editor_sheet_02d_min).format(m)) }
                         )
                     }
                 }
             }
         }
-        Text("步骤（最多 6 步）", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.ui_routine_editor_sheet_steps_up_6), style = MaterialTheme.typography.labelLarge)
         RoutineStepKind.entries.forEach { kind ->
             val checked = kind in selectedKinds
             val tag = when {
-                kind == RoutineStepKind.READ_SMART_HOME -> "只读汇总"
-                kind.autoRunnable -> "自动只读"
-                else -> "前台确认"
+                kind == RoutineStepKind.READ_SMART_HOME -> uiString(R.string.ui_routine_editor_sheet_read_only_summary)
+                kind.autoRunnable -> uiString(R.string.ui_routine_editor_sheet_automatic_read)
+                else -> uiString(R.string.ui_routine_editor_sheet_confirm_app)
             }
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -142,10 +145,10 @@ internal fun RoutineEditorSheet(
             }
         }
         if (!stepsValid) {
-            Text("请至少选择 1 个步骤（最多 6 个）。", style = MaterialTheme.typography.bodySmall, color = colors.error)
+            Text(stringResource(R.string.ui_routine_editor_sheet_choose_1_6_steps), style = MaterialTheme.typography.bodySmall, color = colors.error)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SunaroSpace.sm)) {
-            TextButton(onClick = onDismiss, enabled = !saving) { Text("取消") }
+            TextButton(onClick = onDismiss, enabled = !saving) { Text(stringResource(R.string.ui_capture_sheet_cancel)) }
             Button(
                 onClick = {
                     val ordered = RoutineStepKind.entries.filter { it in selectedKinds }.map {
@@ -154,7 +157,7 @@ internal fun RoutineEditorSheet(
                     onSave(cleanTitle, schedule, ordered, effectiveMinute)
                 },
                 enabled = canSave
-            ) { Text("保存修改") }
+            ) { Text(stringResource(R.string.ui_routine_editor_sheet_save_changes)) }
         }
     }
 }

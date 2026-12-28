@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.settings
 
+import io.sunaro.app.uiString
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -96,7 +97,7 @@ fun WorldSettingsSection(vm: SunaroViewModel) {
 
     SectionTitle(stringResource(R.string.section_world))
     Text(
-        text = "权限范围：可读设备状态 · 灯光/开关/场景需逐次确认（不支持门锁与安防）",
+        text = uiString(R.string.ui_world_settings_section_read_device_status_lights_switches),
         style = MaterialTheme.typography.bodySmall,
         color = visuals.muted,
         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
@@ -223,7 +224,7 @@ fun WorldSettingsSection(vm: SunaroViewModel) {
 
         nodes.take(12).forEach { node ->
             val protocolLabel = node.protocolDisplayName()
-            val duplicateSuffix = if (node.hasDuplicateNameIn(nodes)) " · 同名设备" else ""
+            val duplicateSuffix = if (node.hasDuplicateNameIn(nodes)) uiString(R.string.ui_world_settings_section_duplicate_name) else ""
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -254,9 +255,9 @@ fun WorldSettingsSection(vm: SunaroViewModel) {
                 } else {
                     Text(
                         text = when {
-                            node.isOfflineOrUnavailable() -> "离线"
-                            node.kind == NodeKind.SENSOR -> "只读"
-                            else -> "不可控"
+                            node.isOfflineOrUnavailable() -> uiString(R.string.ui_world_settings_section_offline)
+                            node.kind == NodeKind.SENSOR -> uiString(R.string.ui_world_settings_section_read_only)
+                            else -> uiString(R.string.ui_world_settings_section_unavailable)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = visuals.muted

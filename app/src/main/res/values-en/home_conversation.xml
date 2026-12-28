@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="home_copy_message">Copy message</string>
+    <string name="home_input_guide">Photos, camera, files…</string>
+    <string name="home_native_hint">Message</string>
+    <string name="home_temporary_hint">Temporary chat</string>
+    <string name="home_voice_finish">Finish and send</string>
+    <string name="home_caption_expand">Full transcript</string>
+    <string name="home_caption_collapse">Back to live captions</string>
+</resources>

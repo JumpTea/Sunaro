@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
 import io.sunaro.app.core.mail.*
 import io.sunaro.app.core.brain.AgentIntent
 import io.sunaro.app.core.brain.AgentTool
@@ -44,11 +46,11 @@ internal class ConnectorChat(
     }
 
     fun armAccountHandoff(now: Long = clock()) {
-        armHandoff(HandoffKind.ACCOUNT, "邮箱账号", "正在连接或管理邮箱", now)
+        armHandoff(HandoffKind.ACCOUNT, uiString(R.string.ui_connector_chat_mail_account), uiString(R.string.ui_connector_chat_connecting_managing_mail), now)
     }
 
     fun armDocumentHandoff(now: Long = clock()) {
-        armHandoff(HandoffKind.DOCUMENT, "文件", "正在选择文件", now)
+        armHandoff(HandoffKind.DOCUMENT, uiString(R.string.ui_connected_apps_files), uiString(R.string.ui_connector_chat_choosing_file), now)
     }
 
     /**
@@ -101,7 +103,7 @@ internal class ConnectorChat(
         if (!captureAllowed() || busy || reply !== draft || choice != dateChoice || (useCandidate && choice.unclearHalfDay)) return
         reply = if (useCandidate) draft.copy(body = choice.applyTo(draft.body, choice.next)) else draft
         if (!useCandidate) retainedTime = choice
-        message = "请重新核对日期和完整邮件。"
+        message = uiString(R.string.ui_connector_chat_review_date_full_email_again)
     }
 
     fun switchDraft(replace: Boolean) {
@@ -113,7 +115,7 @@ internal class ConnectorChat(
             accept(proposal.text, proposal.request)
         } else {
             reply = proposal.previous
-            message = "已保留原稿，请重新核对。"
+            message = uiString(R.string.ui_connector_chat_original_draft_kept_review_again)
         }
     }
 
@@ -122,11 +124,11 @@ internal class ConnectorChat(
         val next = ReplyWriter.draft(instruction, old?.body.orEmpty(), brief)
         if (next == null || !MailDraft("", "", next).validBody) {
             blocked = true
-            message = "没把握怎么改。可以说“委婉拒绝”或“告诉他……”"
+            message = uiString(R.string.ui_connector_chat_unsure_how_revise_specify_what)
         } else if (old == null) prepare(next, literal = true)
         else {
             reply = old.copy(body = next)
-            if (next == old.body) message = "已保留原意，没有再删减。"
+            if (next == old.body) message = uiString(R.string.ui_connector_chat_kept_meaning_without_shortening_further)
         }
     }
 
@@ -137,17 +139,17 @@ internal class ConnectorChat(
     }
 
     private fun askNext(mail: MailDraft): String = when {
-        !mail.validTo -> if (person.isEmpty()) "发给谁？直接告诉我收件人的邮箱地址。"
-            else "还不能确定「$person」的邮箱。请直接发一个完整地址。"
-        mail.body.isBlank() -> "想对 " + mail.to + " 说什么？直接说正文，或让我自由发挥。"
-        !mail.validSubject -> "邮件主题想用什么？"
+        !mail.validTo -> if (person.isEmpty()) uiString(R.string.ui_connector_chat_who_enter_their_email_address)
+            else uiString(R.string.ui_connector_chat_i_can_t_verify_address, person)
+        mail.body.isBlank() -> uiString(R.string.ui_connector_chat_what_would_you_like_tell) + mail.to + uiString(R.string.ui_connector_chat_enter_message_ask_me_draft)
+        !mail.validSubject -> uiString(R.string.ui_connector_chat_what_subject_should_i_use)
         else -> ""
     }
 
     private suspend fun generateLetter(command: String) {
         val allowed = captureAllowed
         if (!allowed()) return
-        stage = "拟写邮件"
+        stage = uiString(R.string.ui_connector_chat_drafting_email)
         val old = reply ?: return
         ordinaryTurn()
         val target = writerTarget
@@ -158,8 +160,8 @@ internal class ConnectorChat(
         if (!allowed() || old !== reply || target != writerTarget) return
         val next = LetterWriting.generated(result, old)
         if (next == null) {
-            message = if (old.body.isBlank()) "这次没能拟好。你可以直接告诉我正文，邮件还没发。"
-                else "这次没能改好，保留了原稿。邮件还没发。"
+            message = if (old.body.isBlank()) uiString(R.string.ui_connector_chat_could_not_draft_enter_message)
+                else uiString(R.string.ui_connector_chat_revision_failed_original_draft_kept)
             return
         }
         reply = if (sender == null) next.copy(subject = old.subject) else next
@@ -168,6 +170,7 @@ internal class ConnectorChat(
         message = askNext(requireNotNull(reply))
     }
 
+    // Draft commands and protocol field names must remain independent of UI locale.
     private fun composeTurn(text: String): Boolean {
         val old = reply ?: return false
         if (text in setOf("取消写信", "取消邮件", "不发了", "关闭草稿")) {
@@ -215,7 +218,7 @@ internal class ConnectorChat(
 
     fun arrivals(notices: Set<String>) {
         if (!captureAllowed() || active || busy || handoffReceipt != null || notices.isEmpty()) return
-        turn("有新邮件")
+        turn(uiString(R.string.ui_connector_chat_new_mail))
         run {
             val watched = accounts.notifiedAccounts(notices)
             ensureActiveJob()
@@ -231,12 +234,12 @@ internal class ConnectorChat(
         }
     }
 
-    fun accept(input: String, request: HomeMailRequest?, intent: AgentIntent? = null, local: (NimPlan) -> String = { "此功能暂不可用。" }): Boolean {
+    fun accept(input: String, request: HomeMailRequest?, intent: AgentIntent? = null, local: (NimPlan) -> String = { uiString(R.string.ui_connector_chat_feature_unavailable) }): Boolean {
         if (busy) return false
         if (blockedByPause(input, request) || intent != null && !captureAllowed()) {
             ordinaryTurn()
-            if (!active) turn("操作已暂停")
-            message = "Nim 已暂停，恢复后再操作。"
+            if (!active) turn(uiString(R.string.ui_connector_chat_action_paused))
+            message = uiString(R.string.ui_connector_chat_resume_nim_continue)
             return true
         }
         if (pendingSlot != null && !editing && capture == null && intent == null) {
@@ -267,7 +270,7 @@ internal class ConnectorChat(
         }
         if (request?.invalid == true) return false
         if ((active || request != null) && MailIntake.blocked(input) != null) {
-            message = "请勿在对话中输入口令或授权码。"
+            message = uiString(R.string.ui_connector_chat_keep_passwords_authorization_codes_out)
             return true
         }
         val text = input.trim()
@@ -283,11 +286,11 @@ internal class ConnectorChat(
                 ?: HomeMailRequest.newLetter(AgentIntent.addressIn(text).orEmpty())
             ordinaryTurn()
             replacement = NewLetter(text, newRequest, requireNotNull(reply))
-            message = "另写一封会放弃未保存的原稿。"
+            message = uiString(R.string.ui_connector_chat_starting_over_discards_unsaved_draft)
             return true
         }
         if (replacing && text !in setOf("取消写信", "不发了", "关闭草稿")) {
-            message = "请先选择保留原稿或另写一封。"
+            message = uiString(R.string.ui_connector_chat_choose_whether_keep_draft_start)
             return true
         }
         if (intent?.tool == AgentTool.AUTHOR) {
@@ -325,18 +328,18 @@ internal class ConnectorChat(
             else -> suggestedPlan
         } ?: localPlan(input, request) ?: if (active && (rows.isNotEmpty() || lookup != null) &&
             Regex("^(?:请)?(?:帮我)?(?:回信|回复|回他|回她|那封|这封|刚才|第.+封|改成|发给|收件人|正文|主题)").containsMatchIn(text)) {
-            message = "未能确定邮件或操作。请用“回第一封”或打开草稿再编辑。"
+            message = uiString(R.string.ui_connector_chat_which_email_action_try_reply)
             return true
         } else return false
         if (plan is NimPlan.External && input != text && !PhoneAction.validInput(input)) {
             ordinaryTurn()
-            turn("手机应用")
-            message = "指令过长或有控制字符，未打开应用。"
+            turn(uiString(R.string.ui_connector_chat_phone_app))
+            message = uiString(R.string.ui_connector_chat_command_too_long_contains_control)
             return true
         }
         if (!captureAllowed() && !plan.readOnlyDuringPause()) {
             ordinaryTurn()
-            message = "Nim 已暂停，恢复后再操作。"
+            message = uiString(R.string.ui_connector_chat_resume_nim_continue)
             return true
         }
         if (editing && input.trim() !in setOf("确认发送", "确认发送这封邮件", "发吧", "发送", "发出去")) {
@@ -348,8 +351,8 @@ internal class ConnectorChat(
             brief = plan.brief
             persistStyle(brief)
             reply?.let { reply = it.copy() }
-            message = if (brief) "以后在本机优先拟简短回复。说“恢复默认回复风格”可取消。"
-                else "已恢复默认回复风格。"
+            message = if (brief) uiString(R.string.ui_connector_chat_short_replies_preferred_device)
+                else uiString(R.string.ui_connector_chat_default_reply_style_restored)
             return true
         }
         if (plan is NimPlan.Rewrite) {
@@ -368,7 +371,7 @@ internal class ConnectorChat(
             reply = when (plan.field) {
                 "主题", "标题" -> old.copy(subject = plan.value)
                 "收件人" -> if (sender != null) old.copy(to = plan.value) else {
-                    message = "回复地址由原信确定，不能更换。"
+                    message = uiString(R.string.ui_connector_chat_replies_use_original_sender_address)
                     return true
                 }
                 else -> old.copy(body = plan.value)
@@ -380,11 +383,11 @@ internal class ConnectorChat(
             turn(text)
             val mail = reply
             when {
-                mail == null -> message = "没有当前草稿，未发送。"
+                mail == null -> message = uiString(R.string.ui_connector_chat_no_current_draft_nothing_sent)
                 text !in setOf("确认发送", "确认发送这封邮件") ->
-                    message = "未发送。核对无误后说「确认发送」，或点「核对」。"
+                    message = uiString(R.string.ui_connector_chat_nothing_sent_review_message_tap)
                 !canConfirmInChat -> {
-                    message = "未发送，请先核对完整草稿和地址，可点「核对」。"
+                    message = uiString(R.string.ui_connector_chat_nothing_sent_tap_review_check)
                 }
                 else -> send()
             }
@@ -399,21 +402,21 @@ internal class ConnectorChat(
             return true
         }
         if (editing && (window == null || follow != null)) {
-            message = "草稿还在。请先保存、发送或关闭草稿。"
+            message = uiString(R.string.ui_connector_chat_save_send_close_current_draft)
             return false
         }
         if (plan is NimPlan.Read && plan.follow?.reply == true &&
             rows.getOrNull(plan.follow.index)?.header?.let(NimConnectors::likelyNotification) == true &&
             plan.follow.text.isBlank() && !editing) {
             turn(text)
-            message = "这封看起来是自动通知，可能无人收信。要回复哪封？也可以打开原信再拟稿。"
+            message = uiString(R.string.ui_connector_chat_looks_automated_may_not_accept)
             return true
         }
         if (plan == NimPlan.Clarify) {
             turn(text)
             selected = null
             body = null
-            message = "无法确定是哪封邮件，请按列表编号选择。"
+            message = uiString(R.string.ui_connector_chat_select_an_email_by_its)
             return true
         }
         if (plan == NimPlan.Meeting) {
@@ -426,12 +429,12 @@ internal class ConnectorChat(
             when {
                 command == null || command.unclear ->
                     message = when (command?.mode) {
-                        MeetingCommandMode.CANCEL -> "请说明要取消哪封邮件里的会议提醒，如“按第二封邮件取消会议提醒”。"
-                        MeetingCommandMode.UPDATE -> "请说明要更新哪封邮件里的会议提醒，如“把第一封邮件里的会议改期”。"
-                        else -> "想提前多久？可以说“把这封邮件加入日历，提前 15 分钟提醒我”。"
+                        MeetingCommandMode.CANCEL -> uiString(R.string.ui_connector_chat_which_email_contains_meeting_reminder)
+                        MeetingCommandMode.UPDATE -> uiString(R.string.ui_connector_chat_which_email_contains_meeting_reschedule)
+                        else -> uiString(R.string.ui_connector_chat_how_early_should_reminder_be)
                     }
-                row == null -> message = if (rows.isEmpty()) "请先查信，再选择一封会议邮件。"
-                    else "是哪封邮件？可以说“把第一封邮件里的会议加入日历”或“把第一封邮件里的会议改期”。"
+                row == null -> message = if (rows.isEmpty()) uiString(R.string.ui_connector_chat_check_mail_first_choose_meeting)
+                    else uiString(R.string.ui_connector_chat_which_email_contains_meeting_add)
                 selected == row && body != null -> prepareMeeting(row, command)
                 else -> run {
                     open(row, null)
@@ -485,9 +488,9 @@ internal class ConnectorChat(
                 if (choices.isEmpty()) {
                     missingAccount = true
                     manage = true
-                    message = if (directory.unavailable > 0) "邮箱暂时不可用，请检查连接。"
-                        else if (writing) "没有可发信的账号，请检查授权和暂停状态。"
-                        else "还没有可以读取的邮箱。可以先连接账号，或从原应用分享邮件。"
+                    message = if (directory.unavailable > 0) uiString(R.string.ui_connector_chat_mail_unavailable_check_connection)
+                        else if (writing) uiString(R.string.ui_connector_chat_no_account_can_send_check)
+                        else uiString(R.string.ui_connector_chat_no_readable_accounts_connect_one)
                     return@run
                 }
                 if (choices.size in 1..3 && directory.unavailable == 0 && (!writing || choices.size == 1)) {
@@ -497,14 +500,14 @@ internal class ConnectorChat(
                 }
                 else {
                     this@ConnectorChat.choices = choices
-                    message = if (writing) "用哪个邮箱写信？" else "查看哪个邮箱？"
+                    message = if (writing) uiString(R.string.ui_connector_chat_which_account_should_send) else uiString(R.string.ui_connector_chat_which_inbox_should_i_check)
                 }
             } else if (follow != null) {
                 val row = rows.getOrNull(follow.index)
                 if (row == null) {
                     selected = null
                     body = null
-                    message = "没有对应编号。请先说“查看最近邮件”，再按列表编号选择。"
+                    message = uiString(R.string.ui_connector_chat_no_matching_number_check_recent)
                     return@run
                 }
                 open(row, if (follow.reply) follow.text else null)
@@ -532,10 +535,10 @@ internal class ConnectorChat(
     }
 
     private suspend fun load(request: HomeMailRequest, selected: List<MailAccount>) {
-        stage = if (writing) "读取本机草稿" else when (selected.singleOrNull()?.address?.substringAfterLast('@')?.lowercase()) {
-            "qq.com" -> "查收 QQ 邮箱"
-            "163.com" -> "查收 163 邮箱"
-            else -> "查收邮件"
+        stage = if (writing) uiString(R.string.ui_connector_chat_reading_local_draft) else when (selected.singleOrNull()?.address?.substringAfterLast('@')?.lowercase()) {
+            "qq.com" -> uiString(R.string.ui_connector_chat_checking_qq_mail)
+            "163.com" -> uiString(R.string.ui_connector_chat_checking_163_mail)
+            else -> uiString(R.string.ui_connector_chat_checking_mail)
         }
         val zone = ZoneId.systemDefault()
         if (writing) {
@@ -549,7 +552,7 @@ internal class ConnectorChat(
                 else request.compose?.takeIf { before?.raw == null || before.completedSend }
             if (before == null || content == null) {
                 manage = true
-                message = "没有可恢复的普通草稿，或已有草稿及发送记录。请到邮箱核对，未覆盖任何内容。"
+                message = uiString(R.string.ui_connector_chat_no_restorable_draft_another_draft)
                 return
             }
             slot = before
@@ -563,7 +566,7 @@ internal class ConnectorChat(
                 return
             }
             message = when {
-                restoring -> "已恢复加密草稿。"
+                restoring -> uiString(R.string.ui_connector_chat_encrypted_draft_restored)
                 content.validTo && content.validSubject && content.validBody -> ""
                 else -> askNext(content)
             }
@@ -576,7 +579,7 @@ internal class ConnectorChat(
         rows = request.period?.let { result.within(it, LocalDate.now(zone), zone, request.filter) }
             ?: result.matches(request.filter)
         summary = mailBrief(request.period, rows, result)
-        if (request.replyText != null) message = "请点选要回复的原邮件。"
+        if (request.replyText != null) message = uiString(R.string.ui_connector_chat_choose_email_reply)
         suggested = request.replyText
     }
 
@@ -609,11 +612,11 @@ internal class ConnectorChat(
                     missingAccount = true
                     manage = true
                     if (brief) {
-                        summary = "仍未绑定可读取的邮箱，请检查授权和暂停状态。"
+                        summary = uiString(R.string.ui_connector_chat_no_readable_mailbox_linked_check)
                         if (briefTasks != null) message = briefTasks
                     } else {
-                        handoffFeedback(if (writingNow) "仍未绑定可发信的邮箱，请检查授权和暂停状态。"
-                            else "仍未绑定可读取的邮箱，请检查授权和暂停状态。")
+                        handoffFeedback(if (writingNow) uiString(R.string.ui_connector_chat_no_sending_account_linked_check)
+                            else uiString(R.string.ui_connector_chat_no_readable_mailbox_linked_check))
                     }
                 }
                 return@run
@@ -626,25 +629,25 @@ internal class ConnectorChat(
                 summary = ""
                 load(request, available.take(3))
                 if (briefTasks != null) message = briefTasks
-                if (available.size > 3 || directory.unavailable > 0) summary += "\n未覆盖所有邮箱。"
+                if (available.size > 3 || directory.unavailable > 0) summary += uiString(R.string.ui_connector_chat_nsome_accounts_were_skipped)
             } else if (request != null && wasMissing && (directory.unavailable == 0 && available.size <= 3 &&
                     (!writingNow || available.size == 1))) {
                 load(request, available)
             } else if (request != null && wasMissing) {
                 choices = available
-                message = if (writingNow) "用哪个邮箱写信？" else "查看哪个邮箱？"
+                message = if (writingNow) uiString(R.string.ui_connector_chat_which_account_should_send) else uiString(R.string.ui_connector_chat_which_inbox_should_i_check)
             } else if (explicit || wasMissing) {
-                handoffFeedback(if (writingNow) "邮箱已连接，可以继续写信。" else "邮箱已连接，可以继续查信或写信。")
+                handoffFeedback(if (writingNow) uiString(R.string.ui_connector_chat_mail_connected_continue_composing) else uiString(R.string.ui_connector_chat_mail_connected_check_mail_write))
             }
         }
     }
 
     private suspend fun briefToday(tasks: String) {
-        stage = "整理日历、待办和邮件"
+        stage = uiString(R.string.ui_connector_chat_organizing_calendar_tasks_mail)
         val zone = ZoneId.systemDefault()
         val now = System.currentTimeMillis()
         val end = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val day = CalendarWindow("今天", now, end, zone = zone)
+        val day = CalendarWindow(uiString(R.string.ui_connector_chat_today), now, end, zone = zone)
         message = tasks
         if (permitted()) readDay(day) else pending = day
         val directory = accounts.directory()
@@ -654,14 +657,14 @@ internal class ConnectorChat(
         val available = directory.accounts.filter { !it.paused && it.incoming == MailCheck.OK }
         if (available.isEmpty()) {
             missingAccount = true
-            summary = if (directory.unavailable == 0) "还没有可读取的邮箱。" else "邮箱暂时无法读取。"
+            summary = if (directory.unavailable == 0) uiString(R.string.ui_connector_chat_no_readable_mailbox_yet) else uiString(R.string.ui_connector_chat_mail_temporarily_unavailable)
             manage = true
         } else {
             load(query, available.take(3))
             briefSummary?.let { formatter ->
                 message = formatter(rows.map { it.header.subject })
             }
-            if (available.size > 3 || directory.unavailable > 0) summary += "\n未覆盖所有邮箱。"
+            if (available.size > 3 || directory.unavailable > 0) summary += uiString(R.string.ui_connector_chat_nsome_accounts_were_skipped)
         }
     }
 
@@ -672,16 +675,16 @@ internal class ConnectorChat(
         if (!allowed() || expected !== mail || manage) return
         val before = slot ?: return
         run {
-            stage = "保存本机草稿"
+            stage = uiString(R.string.ui_connector_chat_save_local_draft)
             val saved = accounts.saveLetter(account, before, mail, allowed)
             ensureActiveJob()
             if (!allowed() || reply !== mail) return@run
             if (saved == null) {
                 manage = true
-                message = "未能保存，请核对账号和已有草稿。"
+                message = uiString(R.string.ui_connector_chat_could_not_save_check_account)
             } else {
                 slot = saved
-                message = "已加密保存到本机。下次可说“继续写邮件”。"
+                message = uiString(R.string.ui_connector_chat_saved_encrypted_device_you_can)
             }
         }
     }
@@ -711,7 +714,7 @@ internal class ConnectorChat(
         reviewed = null
         blocked = true
         sending = true
-        message = "正在核对并发送…"
+        message = uiString(R.string.ui_connector_chat_checking_sending)
         run {
             val result = when {
                 account != null && before != null -> {
@@ -728,10 +731,10 @@ internal class ConnectorChat(
             ensureActiveJob()
             if (result != null) reply = null
             message = when (result) {
-                Delivery.ACCEPTED, Delivery.CHECKED_SENT -> "发信服务已接受，尚未确认对方收到。"
-                Delivery.UNKNOWN -> "发送结果未知，请先核对已发送邮件，勿重复发送。"
-                null -> if (!allowed()) "Nim 已暂停，未发送。" else "原信或账号已变化，或已有草稿。未发送，请检查邮箱与草稿。"
-                else -> "发信未成功，请检查账号与草稿。"
+                Delivery.ACCEPTED, Delivery.CHECKED_SENT -> uiString(R.string.ui_connector_chat_accepted_by_mail_service_delivery)
+                Delivery.UNKNOWN -> uiString(R.string.ui_connector_chat_send_status_unknown_check_sent)
+                null -> if (!allowed()) uiString(R.string.ui_connector_chat_nim_paused_nothing_sent) else uiString(R.string.ui_connector_chat_email_account_changed_another_draft)
+                else -> uiString(R.string.ui_connector_chat_sending_failed_check_account_drafts)
             }
             manage = result != Delivery.ACCEPTED && (result != null || allowed())
         }

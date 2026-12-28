@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="offer_label">Research suggestion · Pending</string>
+    <string name="offer_query">%1$s · %2$s</string>
+    <string name="offer_open">Review plan</string>
+    <string name="offer_skip">Not now</string>
+    <string name="offer_use">Use suggestion and enable follow-up searches</string>
+    <string name="offer_review">Edit Nim’s goal, sources and step limit. Automatic searches off by default. Check keywords for private data. Confirm to start.</string>
+    <string name="offer_closed">Suggestion expired. Check latest messages.</string>
+    <string name="offer_status">View project · %1$s</string>
+    <string name="offer_source">Source S%1$d</string>
+    <string name="offer_reauthorize">Reauthorize project?</string>
+    <string name="offer_reauthorize_info">Model or permission changed. Continuing sends goal, last result, plan, additions and %2$d sources to %1$s. Up to %3$d billable steps. Old automatic search access stays off.</string>
+</resources>

@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
 import androidx.compose.runtime.*
 import io.sunaro.app.core.mail.*
 import io.sunaro.app.core.brain.AgentIntent
@@ -29,9 +31,9 @@ internal data class BriefSnapshot(
 ) {
     val mail: String get() = summary
     fun text(): String = listOf(
-        "日程 · " + calendar.ifBlank { "未读取日历" }.removePrefix("日历 · "),
-        "来信 · " + summary.ifBlank { "未查看来信" },
-        "待办 · " + tasks.ifBlank { "暂无待办" }
+        uiString(R.string.ui_connector_chat_state_schedule) + calendar.ifBlank { uiString(R.string.ui_connector_calendar_calendar_unread) }.removePrefix(uiString(R.string.ui_agenda_calendar_prefix)),
+        uiString(R.string.ui_connector_chat_state_mail) + summary.ifBlank { uiString(R.string.ui_connector_chat_state_mail_unchecked) },
+        uiString(R.string.ui_connector_chat_state_tasks) + tasks.ifBlank { uiString(R.string.ui_connector_chat_state_no_tasks) }
     ).joinToString("\n")
 }
 
@@ -127,6 +129,7 @@ internal sealed class ConnectorChatState(
         persistStyle = store
     }
 
+    // Stable command phrases for ReplyWriter. NimBubbles localizes the labels separately.
     val suggestions: List<String> get() = when {
         !captureAllowed() -> emptyList()
         reply != null && !brief && ReplyWriter.shorter(question) -> listOf("以后回复简短些", "更礼貌些")
@@ -193,8 +196,8 @@ internal sealed class ConnectorChatState(
         }
         if (interruptedSend) {
             manage = true
-            message = "发送已中断，请先在邮箱核对发送结果，勿重复发送。"
-        } else if (pendingWrite) message = if (editing) "草稿已保留，恢复后请重新核对。" else "本次操作已取消。"
+            message = uiString(R.string.ui_connector_chat_state_sending_interrupted_check_sent_before)
+        } else if (pendingWrite) message = if (editing) uiString(R.string.ui_connector_chat_state_draft_kept_review_again_after) else uiString(R.string.ui_connector_chat_state_action_canceled)
     }
     var pendingTasks: () -> List<io.sunaro.app.core.letters.AgentTaskState> = { emptyList() }
     var briefSummary: ((List<String>) -> String)? = null
@@ -268,7 +271,7 @@ internal sealed class ConnectorChatState(
     protected fun run(block: suspend () -> Unit) {
         if (busy) return
         busy = true
-        stage = if (sending) "核对并提交邮件" else "检查邮箱授权"
+        stage = if (sending) uiString(R.string.ui_connector_chat_state_review_submit_email) else uiString(R.string.ui_connected_apps_check_mail_access)
         val task = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 block()
@@ -281,10 +284,10 @@ internal sealed class ConnectorChatState(
                 }
                 if (isActive) {
                     when {
-                        sending -> message = "发送结果未知，请先核对已发送邮件。"
-                        capture != null -> capture?.error = "暂时无法核对或保存，请稍后重试。"
-                        tool == NimPlan.Brief -> summary = "邮件暂时无法读取，请稍后重试。"
-                        else -> message = "暂时无法完成，请稍后重试。"
+                        sending -> message = uiString(R.string.ui_connector_chat_state_send_status_unknown_check_sent)
+                        capture != null -> capture?.error = uiString(R.string.ui_connector_chat_state_could_not_verify_save_try)
+                        tool == NimPlan.Brief -> summary = uiString(R.string.ui_connector_chat_state_cannot_read_mail_right_now)
+                        else -> message = uiString(R.string.ui_connector_chat_state_could_not_finish_try_again)
                     }
                 }
             } finally {
@@ -327,7 +330,7 @@ internal sealed class ConnectorChatState(
         editing -> "draft"
         time.isNotEmpty() -> "time"
         selected != null && message.isEmpty() -> "mail-" + rows.indexOf(selected)
-        question == "有新邮件" && summary.isNotEmpty() -> "summary"
+        question == uiString(R.string.ui_connector_chat_new_mail) && summary.isNotEmpty() -> "summary"
         else -> "question"
     }
     val writing get() = restoring || lookup?.compose != null
@@ -335,9 +338,9 @@ internal sealed class ConnectorChatState(
     fun picked(uri: android.net.Uri?) {
         if (editing || busy) return
         clear()
-        turn("选择照片")
+        turn(uiString(R.string.ui_connected_apps_choose_photo))
         photo = uri?.takeIf { it.scheme == "content" }
-        message = if (photo == null) "未选择可用照片。" else "仅在本次对话预览，未上传。"
+        message = if (photo == null) uiString(R.string.ui_connector_chat_state_no_usable_photo_selected) else uiString(R.string.ui_connector_chat_state_previewed_chat_only_nothing_uploaded)
     }
 
     private var recentBodies = emptyList<String>()
@@ -467,27 +470,27 @@ internal sealed class ConnectorChatState(
         if (appLaunch !== plan || busy) return false
         appLaunch = null
         if (plan.readOnlyDuringPause() || captureAllowed()) return true
-        message = "Nim 已暂停，未打开应用。"
+        message = uiString(R.string.ui_connector_chat_state_nim_paused_app_stayed_closed)
         return false
     }
 
     fun pickedDocument(context: android.content.Context, uri: android.net.Uri?) {
         if (busy || editing) return
         clear()
-        turn("选择文件")
+        turn(uiString(R.string.ui_connector_chat_state_choose_file))
         tool = NimPlan.Document
         if (uri == null || uri.scheme != "content") {
-            message = "没有选择文件。"
+            message = uiString(R.string.ui_connector_chat_state_no_file_selected)
             return
         }
         run {
-            stage = "读取文件"
+            stage = uiString(R.string.ui_connector_chat_state_reading_file)
             try {
                 val document = context.contentResolver.readMaterial(uri, "")
                 try {
                     val text = document.sections.joinToString("")
                     val clipped = text.take(700).dropLastWhile(Char::isHighSurrogate)
-                    message = "本机预览" + (if (document.missingTextPages.isEmpty()) "" else " · 部分页没有文字") +
+                    message = uiString(R.string.ui_connector_chat_state_local_preview) + (if (document.missingTextPages.isEmpty()) "" else uiString(R.string.ui_connector_chat_state_some_pages_have_no_text)) +
                         "\n" + clipped + if (text.length > clipped.length) "…" else ""
                 } finally {
                     document.close()
@@ -514,12 +517,12 @@ internal sealed class ConnectorChatState(
         time = ""
         message = ""
         at = nextTurnAt(at)
-        question = "邮件列表"
+        question = uiString(R.string.ui_connector_chat_state_mail_list)
     }
 
     fun choose(row: AccountHeader) = run {
         if (editing || row !in rows) return@run
-        turn("查看第" + (rows.indexOf(row) + 1) + "封")
+        turn(uiString(R.string.ui_connector_chat_state_view_email) + (rows.indexOf(row) + 1) + uiString(R.string.ui_connector_chat_state_list))
         tool = null
         time = ""
         pending = null
@@ -527,7 +530,7 @@ internal sealed class ConnectorChatState(
     }
 
     protected suspend fun open(row: AccountHeader, content: String?) {
-        stage = "读取原信"
+        stage = uiString(R.string.ui_connector_chat_state_reading_original_email)
         suggested = null
         selected = row
         body = null
@@ -536,8 +539,8 @@ internal sealed class ConnectorChatState(
         val result = accounts.body(row.account, row.header)
         ensureActiveJob()
         if (result == null || result.expired || result.check != MailCheck.OK) {
-            message = if (result?.expired == true) "这封邮件已变化，请重新查信。"
-                else "未能读取原信。仅支持可安全读取的纯文本正文，可在邮箱应用中查看其他格式。"
+            message = if (result?.expired == true) uiString(R.string.ui_connector_chat_state_email_changed_check_mail_again)
+                else uiString(R.string.ui_connector_chat_state_cannot_read_original_safely_as)
             return
         }
         body = result
@@ -550,12 +553,12 @@ internal sealed class ConnectorChatState(
         val row = selected ?: return
         val origin = row.replyOrigin(body)
         if (origin == null) {
-            message = "无法可靠确认回信地址或发信权限，未创建回复。"
+            message = uiString(R.string.ui_connector_chat_state_could_not_verify_reply_address)
             return
         }
         val written = if (literal) text else ReplyWriter.draft(text, brief = brief)
         if (written == null || !MailDraft("", "", written).validBody) {
-            message = "没把握如何拟稿，可以说“委婉拒绝”或“告诉他……”"
+            message = uiString(R.string.ui_connector_chat_state_unsure_what_write_specify_reply)
             return
         }
         val subject = row.header.subject

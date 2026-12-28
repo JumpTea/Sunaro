@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -45,22 +48,22 @@ internal fun resolveNoteCommand(
             // Read-only search remains available even when Nim is paused.
             val matches = NoteContinuity.search(notes, cmd.query)
             if (matches.isEmpty()) {
-                onFeedback("没有找到包含「${cmd.query}」的笔记。")
+                onFeedback(uiString(R.string.ui_nim_note_bridge_no_notes_containing, cmd.query))
             } else {
                 onDialog(NimNoteDialog.SearchResults(cmd.query, matches))
             }
         }
         is NoteCommand.Append -> {
             if (paused) {
-                onFeedback("Nim 已暂停，恢复后再向笔记追加内容。")
+                onFeedback(uiString(R.string.ui_nim_note_bridge_resume_nim_append_notes))
                 return
             }
             val matches = NoteContinuity.search(notes, cmd.targetTitle)
             when {
-                matches.isEmpty() -> onFeedback("未找到匹配「${cmd.targetTitle}」的笔记，请先确认标题。")
+                matches.isEmpty() -> onFeedback(uiString(R.string.ui_nim_note_bridge_no_match_check_title, cmd.targetTitle))
                 matches.size == 1 -> {
                     val doc = notes.previewNote(matches.first().id)
-                    if (doc == null) onFeedback("未能读取目标笔记，请稍后重试。")
+                    if (doc == null) onFeedback(uiString(R.string.ui_nim_note_bridge_cannot_read_that_note_try))
                     else onDialog(NimNoteDialog.AppendConfirm(doc, cmd.content))
                 }
                 else -> onDialog(NimNoteDialog.AppendPick(matches, cmd.content))
@@ -68,7 +71,7 @@ internal fun resolveNoteCommand(
         }
         is NoteCommand.ExtractTodos -> {
             if (paused) {
-                onFeedback("Nim 已暂停，恢复后再整理待办清单。")
+                onFeedback(uiString(R.string.ui_nim_note_bridge_resume_nim_organize_tasks))
                 return
             }
             if (cmd.query.isBlank()) {
@@ -79,10 +82,10 @@ internal fun resolveNoteCommand(
             }
             val matches = NoteContinuity.search(notes, cmd.query)
             when {
-                matches.isEmpty() -> onFeedback("未找到匹配「${cmd.query}」的笔记。")
+                matches.isEmpty() -> onFeedback(uiString(R.string.ui_nim_note_bridge_no_notes_matched, cmd.query))
                 matches.size == 1 -> {
                     val doc = notes.previewNote(matches.first().id)
-                    if (doc == null) onFeedback("未能读取目标笔记，请稍后重试。")
+                    if (doc == null) onFeedback(uiString(R.string.ui_nim_note_bridge_cannot_read_that_note_try))
                     else {
                         val todos = NoteContinuity.extractUncheckedTodos(doc.content)
                         onDialog(NimNoteDialog.TodoConfirm(doc, todos.joinToString("\n")))
@@ -110,7 +113,7 @@ internal fun NimNoteDialogHost(
     when (dialog) {
         is NimNoteDialog.SearchResults -> {
             val single = dialog.matches.singleOrNull()
-            SunaroSheet("笔记查找 · ${dialog.query}", onDismiss) {
+            SunaroSheet(uiString(R.string.ui_nim_note_bridge_note_search, dialog.query), onDismiss) {
                 if (single != null) {
                     Text(single.title, style = MaterialTheme.typography.titleMedium)
                     if (single.preview.isNotBlank()) {
@@ -124,9 +127,9 @@ internal fun NimNoteDialogHost(
                             onOpenNotebook()
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("打开笔记") }
+                    ) { Text(stringResource(R.string.ui_connector_calendar_open_note)) }
                 } else {
-                    Text("找到 ${dialog.matches.size} 篇相关笔记，请选择要打开的一篇：",
+                    Text(uiString(R.string.ui_nim_note_bridge_found_notes_choose_one_open, dialog.matches.size),
                         style = MaterialTheme.typography.bodySmall)
                     dialog.matches.forEachIndexed { index, match ->
                         Column(
@@ -156,8 +159,8 @@ internal fun NimNoteDialogHost(
             }
         }
         is NimNoteDialog.AppendPick -> {
-            SunaroSheet("选择要追加的笔记", onDismiss) {
-                Text("找到多篇匹配笔记，请先确认目标：", style = MaterialTheme.typography.bodySmall)
+            SunaroSheet(uiString(R.string.ui_nim_note_bridge_choose_note_append), onDismiss) {
+                Text(stringResource(R.string.ui_nim_note_bridge_multiple_matches_choose_note), style = MaterialTheme.typography.bodySmall)
                 dialog.matches.forEachIndexed { index, match ->
                     Column(
                         Modifier.fillMaxWidth()
@@ -166,7 +169,7 @@ internal fun NimNoteDialogHost(
                                 if (doc != null) onReplace(NimNoteDialog.AppendConfirm(doc, dialog.addition))
                                 else {
                                     onDismiss()
-                                    onFeedback("未能读取所选笔记。")
+                                    onFeedback(uiString(R.string.ui_nim_note_bridge_cannot_read_selected_note))
                                 }
                             }
                             .padding(vertical = 8.dp)
@@ -188,23 +191,23 @@ internal fun NimNoteDialogHost(
             }
             AlertDialog(
                 onDismissRequest = onDismiss,
-                title = { Text("确认追加到「${dialog.doc.title}」") },
+                title = { Text(uiString(R.string.ui_nim_note_bridge_append, dialog.doc.title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (previewTail.isNotBlank()) {
-                            Text("当前末尾：\n$previewTail", style = MaterialTheme.typography.bodySmall,
+                            Text(uiString(R.string.ui_nim_note_bridge_current_ending_n, previewTail), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text("将追加：\n${dialog.addition}", style = MaterialTheme.typography.bodyMedium)
-                        Text("保存后可在笔记本中撤销本次追加。", style = MaterialTheme.typography.labelSmall,
+                        Text(uiString(R.string.ui_nim_note_bridge_append_n, dialog.addition), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.ui_nim_note_bridge_you_can_undo_addition_notebook), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (paused) {
-                            Text("Nim 已暂停，恢复后再写入。", style = MaterialTheme.typography.bodySmall,
+                            Text(stringResource(R.string.ui_nim_note_bridge_resume_nim_write), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error)
                         }
                     }
                 },
-                dismissButton = { TextButton(onDismiss) { Text("取消") } },
+                dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.ui_capture_sheet_cancel)) } },
                 confirmButton = {
                     TextButton(
                         enabled = !paused,
@@ -215,17 +218,17 @@ internal fun NimNoteDialogHost(
                                     notes.appendReviewed(dialog.doc.id, dialog.doc.updatedAt, dialog.addition)
                                 }
                                 onFeedback(
-                                    if (updated != null) "已追加到笔记「${updated.title}」。可在笔记本中撤销。"
-                                    else "笔记已修改或写入失败，未覆盖原内容，请重试。"
+                                    if (updated != null) uiString(R.string.ui_nim_note_bridge_added_undo_notebook, updated.title)
+                                    else uiString(R.string.ui_nim_note_bridge_note_changed_write_failed_original)
                                 )
                             }
                         }
-                    ) { Text("确认追加") }
+                    ) { Text(stringResource(R.string.ui_nim_note_bridge_confirm_append)) }
                 }
             )
         }
         is NimNoteDialog.TodoPick -> {
-            SunaroSheet("选择要提取待办的笔记", onDismiss) {
+            SunaroSheet(uiString(R.string.ui_nim_note_bridge_choose_note_extract_tasks_from), onDismiss) {
                 dialog.matches.forEachIndexed { index, match ->
                     Column(
                         Modifier.fillMaxWidth()
@@ -236,7 +239,7 @@ internal fun NimNoteDialogHost(
                                     onReplace(NimNoteDialog.TodoConfirm(doc, todos.joinToString("\n")))
                                 } else {
                                     onDismiss()
-                                    onFeedback("未能读取所选笔记。")
+                                    onFeedback(uiString(R.string.ui_nim_note_bridge_cannot_read_selected_note))
                                 }
                             }
                             .padding(vertical = 8.dp)
@@ -253,12 +256,12 @@ internal fun NimNoteDialogHost(
             val problem = draft.problem()
             AlertDialog(
                 onDismissRequest = onDismiss,
-                title = { Text("从「${dialog.doc.title}」整理待办") },
+                title = { Text(uiString(R.string.ui_nim_note_bridge_tasks_from, dialog.doc.title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            if (dialog.linesText.isBlank()) "未检测到未勾选的待办项，可手动每行补充一项。"
-                            else "每行一件待办，确认后保存到 Nim。",
+                            if (dialog.linesText.isBlank()) uiString(R.string.ui_nim_note_bridge_no_unchecked_items_found_add)
+                            else uiString(R.string.ui_nim_note_bridge_enter_one_task_per_line),
                             style = MaterialTheme.typography.bodySmall
                         )
                         OutlinedTextField(
@@ -267,21 +270,21 @@ internal fun NimNoteDialogHost(
                             Modifier.fillMaxWidth(),
                             minLines = 3,
                             maxLines = 8,
-                            label = { Text("待办事项") }
+                            label = { Text(stringResource(R.string.ui_capture_sheet_tasks)) }
                         )
                         if (problem != null) {
                             Text(problem, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error)
                         }
                         if (paused) {
-                            Text("Nim 已暂停，恢复后再保存。", style = MaterialTheme.typography.bodySmall,
+                            Text(stringResource(R.string.ui_nim_note_bridge_resume_nim_save), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error)
                         }
                     }
                 },
                 dismissButton = {
                     Row {
-                        TextButton(onDismiss) { Text("取消") }
+                        TextButton(onDismiss) { Text(stringResource(R.string.ui_capture_sheet_cancel)) }
                         if (onFindSlotAfterSave != null) {
                             TextButton(
                                 enabled = !paused && problem == null,
@@ -291,12 +294,12 @@ internal fun NimNoteDialogHost(
                                     scope.launch {
                                         val ok = withContext(Dispatchers.IO) { tasks.saveChecklistLines(lines) }
                                         if (ok) {
-                                            onFeedback("已保存 ${lines.size} 项待办，正在查找明天空档。")
+                                            onFeedback(uiString(R.string.ui_nim_note_bridge_saved_tasks_checking_tomorrow_openings, lines.size))
                                             onFindSlotAfterSave()
-                                        } else onFeedback("未能保存待办清单，请检查数量或暂停状态。")
+                                        } else onFeedback(uiString(R.string.ui_nim_note_bridge_could_not_save_check_task))
                                     }
                                 }
-                            ) { Text("保存并找空档") }
+                            ) { Text(stringResource(R.string.ui_nim_note_bridge_save_find_slot)) }
                         }
                     }
                 },
@@ -309,12 +312,12 @@ internal fun NimNoteDialogHost(
                             scope.launch {
                                 val ok = withContext(Dispatchers.IO) { tasks.saveChecklistLines(lines) }
                                 onFeedback(
-                                    if (ok) "已从笔记保存 ${lines.size} 项待办到 Nim。"
-                                    else "未能保存待办清单，请检查数量或暂停状态。"
+                                    if (ok) uiString(R.string.ui_nim_note_bridge_saved_tasks_from_note_nim, lines.size)
+                                    else uiString(R.string.ui_nim_note_bridge_could_not_save_check_task)
                                 )
                             }
                         }
-                    ) { Text("保存清单") }
+                    ) { Text(stringResource(R.string.ui_capture_sheet_save_checklist)) }
                 }
             )
         }

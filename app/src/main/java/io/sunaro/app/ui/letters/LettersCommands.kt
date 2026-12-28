@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import io.sunaro.app.core.mail.localResult
 import io.sunaro.app.core.connectors.NimHome
 import io.sunaro.app.core.world.homeAssistantMessage
@@ -82,11 +85,11 @@ internal class LettersCommands(
 
     private fun handleHome(words: String, command: NimHome) {
         if (homeRequest != null || panels.homeWorking != null || connector.editing) {
-            vm.showBanner("请先处理当前确认或邮件草稿，未操作设备。")
+            vm.showBanner(uiString(R.string.ui_letters_commands_finish_current_confirmation_email_draft))
             return
         }
         if (command !in listOf(NimHome.Manage, NimHome.ListDevices) && !service.canAct(revision)) {
-            feedback = ConnectorChat.Turn(words, "Nim 已暂停，恢复后再操作设备。", System.currentTimeMillis())
+            feedback = ConnectorChat.Turn(words, uiString(R.string.ui_letters_commands_resume_nim_control_devices), System.currentTimeMillis())
             return
         }
         val answer = when (command) {
@@ -94,7 +97,7 @@ internal class LettersCommands(
             NimHome.ListDevices -> {
                 val list = io.sunaro.app.core.mail.NimPlan.Devices.localResult(box) { NimHome.describeDevices(devices) }
                 val issue = discovery.homeAssistantMessage()
-                if (issue != null && devices.isNotEmpty()) "$list\n连接提示：$issue"
+                if (issue != null && devices.isNotEmpty()) uiString(R.string.ui_letters_commands_nconnection_tip, list, issue)
                 else if (issue != null) "$list\n$issue"
                 else list
             }
@@ -109,7 +112,7 @@ internal class LettersCommands(
 
     @Composable
     fun HomeDialogs() {
-        if (manageHome) SunaroSheet("智能家居", { manageHome = false }) {
+        if (manageHome) SunaroSheet(uiString(R.string.ui_letters_commands_smart_home), { manageHome = false }) {
             io.sunaro.app.ui.home.StatusBanner(vm)
             io.sunaro.app.ui.settings.WorldSettingsSection(vm)
         }
@@ -120,7 +123,7 @@ internal class LettersCommands(
                 if (!unavailableNow) kotlinx.coroutines.delay(io.sunaro.app.core.world.ConfirmationWindow.LIFETIME_MS)
                 if (homeRequest === pendingHome) {
                     homeRequest = null
-                    val reason = if (unavailableNow) "已取消，未操作设备。" else "确认已过期，未操作设备。"
+                    val reason = if (unavailableNow) uiString(R.string.ui_letters_commands_canceled_no_device_action_taken) else uiString(R.string.ui_letters_commands_confirmation_expired_no_device_action)
                     feedback = ConnectorChat.Turn(words, reason, System.currentTimeMillis())
                 }
             }
@@ -128,7 +131,7 @@ internal class LettersCommands(
                 if (homeRequest !== pendingHome || panels.homeWorking != null) return
                 homeRequest = null
                 if (!service.canAct(revision) || connector.editing) {
-                    feedback = ConnectorChat.Turn(words, "已取消，未操作设备。", System.currentTimeMillis())
+                    feedback = ConnectorChat.Turn(words, uiString(R.string.ui_letters_commands_canceled_no_device_action_taken), System.currentTimeMillis())
                     return
                 }
                 panels.homeWorking = turnScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -136,7 +139,7 @@ internal class LettersCommands(
                         if (!service.canAct(revision)) return@launch
                         val result = try { action() }
                             catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (_: Exception) { "操作未完成，请检查设备连接。" }
+                            catch (_: Exception) { uiString(R.string.ui_letters_commands_action_incomplete_check_device_connection) }
                         feedback = ConnectorChat.Turn(words, result, System.currentTimeMillis())
                     } finally {
                         if (panels.homeWorking === coroutineContext[Job]) panels.homeWorking = null
@@ -144,9 +147,9 @@ internal class LettersCommands(
                 }
                 panels.homeWorking?.start()
             }
-            fun cancel() { homeRequest = null; feedback = ConnectorChat.Turn(words, "已取消，未操作设备。", System.currentTimeMillis()) }
+            fun cancel() { homeRequest = null; feedback = ConnectorChat.Turn(words, uiString(R.string.ui_letters_commands_canceled_no_device_action_taken), System.currentTimeMillis()) }
             when (command) {
-                is NimHome.Lights -> SunaroSheet("确认灯光操作", ::cancel) {
+                is NimHome.Lights -> SunaroSheet(uiString(R.string.ui_letters_commands_confirm_lighting_change), ::cancel) {
                     io.sunaro.app.ui.home.LightChoices(command.request, devices, discovery.loading, {
                         homeRequest = null
                         manageHome = true
@@ -155,12 +158,12 @@ internal class LettersCommands(
                         else answer { vm.core.controlDispatcher.confirmLamp(command.request, lamp) }
                     }
                 }
-                is NimHome.Device -> AlertDialog(onDismissRequest = ::cancel, title = { Text("确认智能家居操作") },
+                is NimHome.Device -> AlertDialog(onDismissRequest = ::cancel, title = { Text(stringResource(R.string.ui_letters_commands_confirm_smart_home_action)) },
                     text = { Text(command.request.label) },
                     confirmButton = { TextButton(enabled = !discovery.loading && !box.paused, onClick = {
                         answer { vm.core.controlDispatcher.confirm(command.request) }
-                    }) { Text("确认") } },
-                    dismissButton = { TextButton(onClick = ::cancel) { Text("取消") } })
+                    }) { Text(stringResource(R.string.ui_letters_commands_confirm)) } },
+                    dismissButton = { TextButton(onClick = ::cancel) { Text(stringResource(R.string.ui_capture_sheet_cancel)) } })
                 else -> Unit
             }
         }
@@ -171,10 +174,10 @@ internal class LettersCommands(
         val status = vm.core.connectorHub.overview.value
         val report = when {
             followup -> ""
-            box.paused -> "Nim 已暂停。"
-            box.meeting != null -> "有一场会议在等你核对。确认日历已保存后，我才能添加提醒。"
-            status.activeWorkflowCount > 0 -> "有 ${status.activeWorkflowCount} 个流程进行中，${status.pendingApprovalCount} 步等你确认。"
-            else -> "没有正在进行的跨应用操作。"
+            box.paused -> uiString(R.string.ui_letters_commands_nim_paused)
+            box.meeting != null -> uiString(R.string.ui_letters_commands_review_pending_meeting_confirm_you)
+            status.activeWorkflowCount > 0 -> uiString(R.string.ui_letters_commands_workflows_active_steps_awaiting_confirmation, status.activeWorkflowCount, status.pendingApprovalCount)
+            else -> uiString(R.string.ui_letters_commands_no_cross_app_actions_progress)
         }
         feedback = ConnectorChat.Turn(text, report, System.currentTimeMillis(), followup = followup)
     }
@@ -192,16 +195,16 @@ internal class LettersCommands(
             }
             NimMemoryCommand.REVOKE_SHARING -> {
                 when {
-                    box.paused -> feedback = ConnectorChat.Turn(words, "Nim 已暂停，恢复后再修改记忆共享。", System.currentTimeMillis())
-                    !box.memory.active(config) -> feedback = ConnectorChat.Turn(words, "当前没有生效的共享记忆。", System.currentTimeMillis())
+                    box.paused -> feedback = ConnectorChat.Turn(words, uiString(R.string.ui_letters_commands_resume_nim_change_memory_sharing), System.currentTimeMillis())
+                    !box.memory.active(config) -> feedback = ConnectorChat.Turn(words, uiString(R.string.ui_letters_commands_no_active_shared_memories), System.currentTimeMillis())
                     !box.memory.shareHome && !box.memory.shareWithHome && box.memory.links.isEmpty() ->
-                        feedback = ConnectorChat.Turn(words, "当前没有正在共享的主页记忆。", System.currentTimeMillis())
+                        feedback = ConnectorChat.Turn(words, uiString(R.string.ui_letters_commands_no_home_memories_are_being), System.currentTimeMillis())
                     else -> turnScope.launch {
                         val ok = service.updateMemory(box.memory, config) { it.revokeAllSharing() }
                         feedback = ConnectorChat.Turn(
                             words,
-                            if (ok) "已撤销全部主页记忆共享。Nim 专属记忆和画像底座的设置保持不变。"
-                            else "未能更新记忆共享，请打开「管理记忆」重试。",
+                            if (ok) uiString(R.string.ui_letters_commands_all_home_memory_sharing_revoked)
+                            else uiString(R.string.ui_letters_commands_could_not_update_sharing_try),
                             System.currentTimeMillis()
                         )
                     }
@@ -214,7 +217,7 @@ internal class LettersCommands(
             RoutineCommand.OpenPanel -> panels.showRoutines = true
             is RoutineCommand.SaveRule -> {
                 if (box.paused) {
-                    feedback = ConnectorChat.Turn(words, "Nim 已暂停，恢复后再保存例行任务。", System.currentTimeMillis())
+                    feedback = ConnectorChat.Turn(words, uiString(R.string.ui_letters_commands_resume_nim_save_routines), System.currentTimeMillis())
                 } else {
                     val now = System.currentTimeMillis()
                     val routine = NimRoutine(
@@ -228,7 +231,7 @@ internal class LettersCommands(
                         feedback = ConnectorChat.Turn(
                             words,
                             if (ok) NimRoutines.formatSavedReply(routine.normalized())
-                            else "未能保存例行任务：可能已存在同名规则、已达上限或 Nim 已暂停。",
+                            else uiString(R.string.ui_letters_commands_could_not_save_check_duplicate),
                             System.currentTimeMillis()
                         )
                     }
@@ -239,7 +242,7 @@ internal class LettersCommands(
                 if (target == null) {
                     feedback = ConnectorChat.Turn(
                         words,
-                        "未找到唯一匹配的例行任务，请先说「管理例行任务」查看或选择。",
+                        uiString(R.string.ui_letters_commands_no_unique_match_say_manage),
                         System.currentTimeMillis()
                     )
                 } else {
@@ -268,16 +271,16 @@ internal class LettersCommands(
                 if (target == null) {
                     feedback = ConnectorChat.Turn(
                         words,
-                        "未找到唯一匹配的例行任务，请先说「管理例行任务」查看或选择。",
+                        uiString(R.string.ui_letters_commands_no_unique_match_say_manage),
                         System.currentTimeMillis()
                     )
                 } else {
                     turnScope.launch {
                         val ok = service.tools.setRoutinePaused(target.id, cmd.pause)
                         val msg = when {
-                            !ok -> "未能更新状态，请确认 Nim 未处于暂停状态。"
-                            cmd.pause -> "已暂停例行任务「${target.title}」。"
-                            else -> "已恢复例行任务「${target.title}」。"
+                            !ok -> uiString(R.string.ui_letters_commands_could_not_update_status_check)
+                            cmd.pause -> uiString(R.string.ui_letters_commands_paused_routine, target.title)
+                            else -> uiString(R.string.ui_letters_commands_resumed_routine, target.title)
                         }
                         feedback = ConnectorChat.Turn(words, msg, System.currentTimeMillis())
                     }
@@ -293,9 +296,9 @@ internal class LettersCommands(
         }
     }
     suspend fun runSyncReconcile(): String {
-        if (box.paused) return "Nim 已暂停，恢复后再核对跨设备进度。"
+        if (box.paused) return uiString(R.string.ui_letters_commands_resume_nim_check_cross_device)
         if (!vm.core.connectorHub.overview.value.syncEnabled) {
-            return "跨设备加密同步尚未开启，请在「应用 → 跨设备加密同步」开启后再核对。"
+            return uiString(R.string.ui_letters_commands_enable_encrypted_sync_apps_before)
         }
         val records = vm.core.connectorHub.syncTaskRecords()
         val report = service.tasks.reconcileFromSync(records, vm.core.connectorHub.overview.value.syncDeviceId)
@@ -331,43 +334,43 @@ internal class LettersCommands(
                 onFeedback = ::respondHere, onDialog = { panels.noteDialog = it }
             )
             is NimLocalSkill.Home -> handleHome(text, skill.command)
-            is NimLocalSkill.HomeIssue -> respondHere(if (box.paused) "Nim 已暂停，恢复后再操作设备。" else skill.message)
+            is NimLocalSkill.HomeIssue -> respondHere(if (box.paused) uiString(R.string.ui_letters_commands_resume_nim_control_devices) else skill.message)
             is NimLocalSkill.Connector -> {
                 val connectorCmd = skill.command
                 val ov = connectorHub.overview.value
                 when (connectorCmd) {
                     NimConnectorCommands.ConnectorCommand.Overview ->
-                        respondHere(connectorHub.statusSummaryText() + "\n智能家居 · 已发现 ${devices.size} 台设备")
+                        respondHere(connectorHub.statusSummaryText() + uiString(R.string.ui_letters_commands_nsmart_home_devices_found, devices.size))
                     NimConnectorCommands.ConnectorCommand.McpList -> {
-                        val summary = if (ov.mcpServers.isEmpty()) "当前尚未添加自定义 MCP 服务，点右上角「应用」即可添加 HTTPS MCP 网关。"
-                        else "已配置 ${ov.mcpServers.size} 个 MCP 服务：" + ov.mcpServers.joinToString("、") { "${it.name}（${it.statusLabel}）" }
+                        val summary = if (ov.mcpServers.isEmpty()) uiString(R.string.ui_letters_commands_no_custom_mcp_servers_add)
+                        else uiString(R.string.ui_letters_commands_mcp_servers_configured, ov.mcpServers.size) + ov.mcpServers.joinToString("、") { "${it.name}（${it.statusLabel}）" }
                         respondHere(summary)
                     }
                     is NimConnectorCommands.ConnectorCommand.WorkspaceRecent -> {
                         val app = ov.oauthApps.firstOrNull { it.id == connectorCmd.providerId }
-                        val msg = if (app == null) "未找到对应连接器，可在右上角「应用」查看连接器目录。"
-                        else if (app.connected) "${app.displayName} 已授权连接，可拉取近期只读摘要；所有写操作均需人工审批确认。"
-                        else "${app.displayName} 当前状态：${app.statusLabel}。${app.statusDetail}（点右上角「应用」可配置并完成 OAuth2 PKCE 接入）"
+                        val msg = if (app == null) uiString(R.string.ui_letters_commands_connector_missing_check_apps_at)
+                        else if (app.connected) uiString(R.string.ui_letters_commands_connected_recent_summaries_are_read, app.displayName)
+                        else uiString(R.string.ui_letters_commands_set_up_oauth2_pkce_apps, app.displayName, app.statusLabel, app.statusDetail)
                         respondHere(msg)
                     }
                     NimConnectorCommands.ConnectorCommand.RemotePcStatus ->
-                        respondHere("远程电脑桥接状态：${ov.remotePcState.name}" +
-                            (ov.remotePcHostName?.let { " · 主机 $it" } ?: "（点右上角「应用」发起安全配对，所有高危动作强制审批）"))
+                        respondHere(uiString(R.string.ui_letters_commands_remote_pc_bridge, ov.remotePcState.name) +
+                            (ov.remotePcHostName?.let { uiString(R.string.ui_letters_commands_host, it) } ?: uiString(R.string.ui_letters_commands_pair_securely_apps_all_high)))
                     NimConnectorCommands.ConnectorCommand.ProxyMailStatus ->
-                        respondHere(ov.proxyMailboxAddress?.let { "代理收信身份：$it（与私人发信账户严格隔离，绝不静默切换发信人）" }
-                            ?: "尚未配置代理邮箱（nim+<alias>@<domain>），可在右上角「应用」中设置。")
+                        respondHere(ov.proxyMailboxAddress?.let { uiString(R.string.ui_letters_commands_proxy_inbox_isolated_from_personal, it) }
+                            ?: uiString(R.string.ui_letters_commands_set_up_proxy_mailbox_nim))
                     NimConnectorCommands.ConnectorCommand.DeviceSyncStatus ->
-                        respondHere("跨设备端到端加密同步（AES-GCM-256）：${if (ov.syncEnabled) "已开启" else "未开启"} · 待同步 ${ov.syncPendingCount} 条。隐私硬红线：仅同步任务板与摘要，不上传明文邮件正文与密钥。")
+                        respondHere(uiString(R.string.ui_letters_commands_end_end_encrypted_sync_aes, if (ov.syncEnabled) uiString(R.string.ui_connected_apps_on) else uiString(R.string.ui_letters_commands_disabled), ov.syncPendingCount))
                     NimConnectorCommands.ConnectorCommand.WorkflowStatus,
                     NimConnectorCommands.ConnectorCommand.ProactiveCheck -> {
                         taskQuery(text)
                     }
                     NimConnectorCommands.ConnectorCommand.ExtractForm ->
-                        respondHere(mailFormPreview?.let { "已在本机提取表单预览「${it.title}」（共 ${it.fields.size} 项字段，仅预览不自动提交），见上方卡片。" }
-                            ?: "当前未打开包含表单或回执的邮件。打开邮件后会自动展示本机表单预览卡。")
+                        respondHere(mailFormPreview?.let { uiString(R.string.ui_letters_commands_local_preview_above_fields_no, it.title, it.fields.size) }
+                            ?: uiString(R.string.ui_letters_commands_open_an_email_containing_form))
                     NimConnectorCommands.ConnectorCommand.ExtractTrip ->
-                        respondHere(mailTripItinerary?.let { "已在本机提取多段行程「${it.title}」（共 ${it.segments.size} 段，冲突 ${it.conflicts.size} 处），见上方行程时间轴。" }
-                            ?: "当前未打开包含航班/列车/酒店行程的邮件。打开行程邮件后会自动生成时间轴卡片。")
+                        respondHere(mailTripItinerary?.let { uiString(R.string.ui_letters_commands_local_itinerary_segments_conflicts_see, it.title, it.segments.size, it.conflicts.size) }
+                            ?: uiString(R.string.ui_letters_commands_open_flight_rail_hotel_email))
                 }
             }
         }
@@ -384,9 +387,9 @@ internal class LettersCommands(
                     location = form.location,
                     fields = form.fields.map { it.label to it.value },
                     stateLabel = when (form.state) {
-                        io.sunaro.app.core.connectors.extract.FormPreviewState.ACTIVE -> "待确认表单"
-                        io.sunaro.app.core.connectors.extract.FormPreviewState.CANCELLED -> "活动已取消"
-                        io.sunaro.app.core.connectors.extract.FormPreviewState.EXPIRED -> "已过截止时间"
+                        io.sunaro.app.core.connectors.extract.FormPreviewState.ACTIVE -> uiString(R.string.ui_letters_commands_form_awaiting_review)
+                        io.sunaro.app.core.connectors.extract.FormPreviewState.CANCELLED -> uiString(R.string.ui_letters_commands_event_canceled)
+                        io.sunaro.app.core.connectors.extract.FormPreviewState.EXPIRED -> uiString(R.string.ui_letters_commands_deadline_passed)
                     },
                     statusNote = form.statusNote
                 )
@@ -399,11 +402,11 @@ internal class LettersCommands(
                     segments = trip.segments.map { seg ->
                         TripSegmentUi(
                             kindLabel = when (seg.kind) {
-                                io.sunaro.app.core.connectors.extract.TripSegmentKind.FLIGHT -> "航班"
-                                io.sunaro.app.core.connectors.extract.TripSegmentKind.TRAIN -> "列车"
-                                io.sunaro.app.core.connectors.extract.TripSegmentKind.HOTEL -> "酒店"
-                                io.sunaro.app.core.connectors.extract.TripSegmentKind.MEETING -> "会议"
-                                io.sunaro.app.core.connectors.extract.TripSegmentKind.TRANSFER -> "接驳"
+                                io.sunaro.app.core.connectors.extract.TripSegmentKind.FLIGHT -> uiString(R.string.ui_letters_commands_flight)
+                                io.sunaro.app.core.connectors.extract.TripSegmentKind.TRAIN -> uiString(R.string.ui_letters_commands_train)
+                                io.sunaro.app.core.connectors.extract.TripSegmentKind.HOTEL -> uiString(R.string.ui_letters_commands_hotel)
+                                io.sunaro.app.core.connectors.extract.TripSegmentKind.MEETING -> uiString(R.string.ui_letters_commands_meeting)
+                                io.sunaro.app.core.connectors.extract.TripSegmentKind.TRANSFER -> uiString(R.string.ui_letters_commands_transfer)
                             },
                             title = if (seg.code.isNotBlank()) "${seg.title} · ${seg.code}" else seg.title,
                             timeLabel = listOfNotNull(seg.startTimeIso, seg.endTimeIso).joinToString(" → "),

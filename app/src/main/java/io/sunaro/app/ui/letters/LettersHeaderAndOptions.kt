@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -126,23 +127,23 @@ internal fun MailOptions(vm: SunaroViewModel) {
                     }
                 }, stringResource(R.string.mail_target, target.label))
             if (access.destination.isNotBlank() && target.id == access.destination) {
-                PreferenceToggle(SunaroIcons.Chat, "接续普通主页的讨论", access.homeHistorySince > 0, { enabled ->
+                PreferenceToggle(SunaroIcons.Chat, uiString(R.string.ui_letters_header_and_options_continue_regular_home_chat), access.homeHistorySince > 0, { enabled ->
                     box.change { old ->
                         if (old.destination != target.id || old.cloudSince != access.cloudSince || box.target()?.id != target.id) old
                         else old.copy(homeHistorySince = if (enabled) System.currentTimeMillis() else 0L)
                     }
-                }, "在本机检索过往与近期普通主页对话。只把相关片段发给 ${target.label}，包括其他模型的回答。临时对话、独立 AI 和角色对话除外。")
+                }, uiString(R.string.ui_letters_header_and_options_search_recent_older_regular_home, target.label))
                 val noteSearchOn = NoteContinuity.isCloudRetrievalEnabled(
                     effectiveRoutineTier(access),
                     hasCloudModel = true,
                     explicitOverride = access.noteSearchEnabled
                 )
-                PreferenceToggle(SunaroIcons.Note, "按需检索本机笔记", noteSearchOn, { enabled ->
+                PreferenceToggle(SunaroIcons.Note, uiString(R.string.ui_letters_header_and_options_search_local_notes_as_needed), noteSearchOn, { enabled ->
                     box.change { old ->
                         if (old.destination != target.id || old.cloudSince != access.cloudSince || box.target()?.id != target.id) old
                         else old.copy(noteSearchEnabled = enabled)
                     }
-                }, "2 档连接模型时默认开启，0/1 档默认关闭。仅在本机选取相关片段并强制脱敏后供本次回答参考，不授予操作权限，也不会自动写入长期记忆。")
+                }, uiString(R.string.ui_letters_header_and_options_by_default_at_level_2))
                 PreferenceToggle(SunaroIcons.Sparkle, stringResource(R.string.nim_thought), access.reflects, { enabled ->
                     box.change { old ->
                         if (old.destination != target.id || old.cloudSince != access.cloudSince) old

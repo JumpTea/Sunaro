@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.shell
 
+import io.sunaro.app.uiString
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import io.sunaro.app.R
@@ -23,10 +24,10 @@ fun SunaroViewModel.approveProposalWithFeedback(proposalId: String) {
         viewModelScope.launch {
             core.actuators.dispatch(ActionCommand("l1.haptics", "tick"))
         }
-        postBanner("已批准规则提案并创建快照，可随时在设置中回滚")
+        postBanner(uiString(R.string.ui_sunaro_view_model_phase_c_rule_approved_snapshot_saved_restore))
     }) { core.ruleBook.approve(proposalId) }
 }
 
 fun SunaroViewModel.rejectProposalWithFeedback(proposalId: String) {
-    saveRuleChange(onSaved = { postBanner("已忽略该规则提案") }) { core.ruleBook.reject(proposalId) }
+    saveRuleChange(onSaved = { postBanner(uiString(R.string.ui_sunaro_view_model_phase_c_rule_proposal_dismissed)) }) { core.ruleBook.reject(proposalId) }
 }

@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import io.sunaro.app.core.connectors.oauth.*
 import io.sunaro.app.core.connectors.proactive.ProactiveFollowupEngine
 import io.sunaro.app.core.connectors.remote.RemotePcBridge
@@ -258,10 +260,10 @@ class NimConnectorHub(
                 server.id, server.displayName, server.endpoint, server.enabled, server.healthy,
                 server.lastHealth?.toolCount ?: 0,
                 when {
-                    !server.enabled -> "已停用"
-                    server.healthy == true -> "正常"
-                    server.healthy == false -> "异常"
-                    else -> "未检测"
+                    !server.enabled -> uiString(R.string.ui_hub_disabled)
+                    server.healthy == true -> uiString(R.string.ui_scope_ready)
+                    server.healthy == false -> uiString(R.string.ui_hub_error)
+                    else -> uiString(R.string.ui_hub_unchecked)
                 }
             )
         },
@@ -285,6 +287,7 @@ class NimConnectorHub(
     private fun oauthTile(app: OAuthConnector): OAuthAppTile {
         val setup = oauth.setup(app.id)
         val session = oauth.snapshot(app.id)
+        // Preserve the state tokens used by ConnectorScopes independently of display text.
         val label = when (session.status) {
             OAuthSessionStatus.CONNECTED -> "已连接"
             OAuthSessionStatus.AUTHORIZATION_PENDING -> "等待授权"
@@ -298,7 +301,14 @@ class NimConnectorHub(
         }
         return OAuthAppTile(
             app.id, app.displayName, app.provider, app.summary, setup.state, session.connected, label,
-            if (session.status == OAuthSessionStatus.DISCONNECTED) setup.message else "${app.displayName}：$label",
+            if (session.status == OAuthSessionStatus.DISCONNECTED) setup.message else uiString(
+                R.string.ui_oauth_provider_status, app.displayName, when (session.status) {
+                    OAuthSessionStatus.AUTHORIZATION_PENDING -> uiString(R.string.ui_oauth_pending)
+                    OAuthSessionStatus.REFRESHING -> uiString(R.string.ui_oauth_refreshing)
+                    OAuthSessionStatus.EXPIRED -> uiString(R.string.ui_oauth_expired)
+                    else -> uiString(R.string.ui_scope_connected)
+                }
+            ),
             app.readOnlyActions.size, app.approvalActions.size, app.consoleUrl, app.documentationUrl, app.setupNotes,
             needsReauth = session.status == OAuthSessionStatus.EXPIRED
         )
@@ -307,16 +317,16 @@ class NimConnectorHub(
     /** Only fixed labels and counts: even user-supplied display names may contain credentials. */
     fun statusSummaryText(): String = with(overview.value) {
         val pc = when (remotePcState) {
-            RemotePcState.UNPAIRED -> "未配对"
-            RemotePcState.CONNECTED -> "已连接"
-            RemotePcState.DISCONNECTED -> "已断开"
-            RemotePcState.OFFLINE -> "离线"
-            RemotePcState.REVOKED -> "已撤销配对"
+            RemotePcState.UNPAIRED -> uiString(R.string.ui_hub_unpaired)
+            RemotePcState.CONNECTED -> uiString(R.string.ui_scope_connected)
+            RemotePcState.DISCONNECTED -> uiString(R.string.ui_hub_disconnected)
+            RemotePcState.OFFLINE -> uiString(R.string.ui_hub_offline)
+            RemotePcState.REVOKED -> uiString(R.string.ui_hub_pairing_revoked)
         }
-        "OAuth 应用已连接 ${oauthApps.count { it.connected }}/${oauthApps.size}，" +
-            "MCP 服务已启用 ${mcpServers.count { it.enabled }}/${mcpServers.size}，远程电脑$pc。" +
-            "代理邮箱${if (proxyMailboxAddress == null) "未配置" else "已配置"}，个人邮箱 $personalMailboxCount 个。" +
-            "端到端加密同步${if (syncEnabled) "已开启" else "已关闭"}，待同步 $syncPendingCount 项。" +
-            "进行中的工作流 $activeWorkflowCount 个，待审批 $pendingApprovalCount 项。"
+        uiString(R.string.ui_hub_oauth_apps_connected, oauthApps.count { it.connected }, oauthApps.size) +
+            uiString(R.string.ui_hub_mcp_servers_enabled_remote_pc, mcpServers.count { it.enabled }, mcpServers.size, pc) +
+            uiString(R.string.ui_hub_proxy_mail_personal_accounts, if (proxyMailboxAddress == null) uiString(R.string.ui_hub_unconfigured) else uiString(R.string.ui_hub_configured), personalMailboxCount) +
+            uiString(R.string.ui_hub_end_end_sync_pending, if (syncEnabled) uiString(R.string.ui_device_on) else uiString(R.string.ui_device_off), syncPendingCount) +
+            uiString(R.string.ui_hub_active_workflows_awaiting_approval, activeWorkflowCount, pendingApprovalCount)
     }
 }

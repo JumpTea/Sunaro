@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import androidx.compose.ui.res.stringResource
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.layout.*
@@ -313,13 +315,13 @@ private fun TaskDetail(vm: SunaroViewModel, task: AgentTaskState, phase: String,
                 if (stageSnap.totalStages > 0) {
                     Text(stageSnap.formatSummary(), style = MaterialTheme.typography.labelMedium)
                 }
-                val diffPair = srcDiff ?: verDiff?.let { "产物版本对比" to it }
+                val diffPair = srcDiff ?: verDiff?.let { uiString(R.string.ui_task_activity_compare_versions) to it }
                 if (diffPair != null) {
                     TextButton({ showDiff = !showDiff }) {
-                        Text(if (showDiff) "收起差异细节" else "查看差异细节 · ${diffPair.second.formatCompact()}")
+                        Text(if (showDiff) uiString(R.string.ui_task_activity_hide_differences) else uiString(R.string.ui_task_activity_show_differences, diffPair.second.formatCompact()))
                     }
                     if (showDiff) {
-                        Text("对比对象：${diffPair.first}", style = MaterialTheme.typography.labelSmall)
+                        Text(uiString(R.string.ui_task_activity_comparing, diffPair.first), style = MaterialTheme.typography.labelSmall)
                         diffPair.second.removedLines.forEach {
                             Text("- $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }

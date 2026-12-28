@@ -3,6 +3,7 @@ package io.sunaro.app.core.world
 
 /** Local speech can offer a confirmation, never dispatch an action or resolve a partial name. */
 internal fun localDevicePlan(text: String, nodes: List<PhysicalNode>): ActionSuggestion? {
+    englishSystemPlan(text)?.let { return describeAction(it, nodes) }
     if (planLights(text, nodes) != null) return null
     val (node, verb) = localDeviceCommand(text, nodes) ?: return null
     if (!node.eligibleLocalDevice(nodes)) return null
@@ -10,6 +11,37 @@ internal fun localDevicePlan(text: String, nodes: List<PhysicalNode>): ActionSug
         SunaroActionDraft(kind = "node", adapterId = node.adapterId, nodeId = node.id, verb = verb),
         nodes
     )
+}
+
+private val volumeRequest = Regex("""(?:set|change) (?:the )?(?:media )?volume to (100|[1-9]?[0-9])%""")
+
+internal fun englishSystemPlan(text: String): SunaroActionDraft? {
+    if (text.length > 80 || text.hasUnsafeTextChars()) return null
+    val command = text.trim().lowercase().removePrefix("please ").trimEnd('.', '!')
+    volumeRequest.matchEntire(command)?.let {
+        return SunaroActionDraft(kind = "volume", verb = "set", channel = "music", fraction = it.groupValues[1].toInt() / 100f)
+    }
+    return when (command) {
+        "turn on eye comfort", "turn on eye comfort mode", "enable eye comfort" ->
+            SunaroActionDraft(kind = "comfort", verb = "on", warmth = 0.36f, dim = 0.22f)
+        "turn off eye comfort", "turn off eye comfort mode", "disable eye comfort" ->
+            SunaroActionDraft(kind = "comfort", verb = "off")
+        else -> null
+    }
+}
+
+// Explicit, single named lights only. Always present a picker, even for one exact match.
+private val englishLight = Regex("""(?i)(?:please )?(?:turn|switch) (on|off) (?:the )?([a-z0-9][a-z0-9 -]{0,70} (?:lamp|light))[.!]?""")
+private val unsafeTarget = Regex("""(?i)\b(?:and|or|then|all|group|every|if|not|except|never|unless|instead)\b""")
+
+internal fun englishLightPlan(text: String, nodes: List<PhysicalNode>): LightPlan? {
+    if (text.length > 120 || text.hasUnsafeTextChars()) return null
+    val (verb, name) = englishLight.matchEntire(text.trim())?.destructured ?: return null
+    if (unsafeTarget.containsMatchIn(name) || restrictedDevice.containsMatchIn(name)) return null
+    val matches = nodes.filter { it.name.normalizedDeviceName().equals(name, true) }
+    if (matches.any { it.kind != NodeKind.LIGHT || it.hasRestrictedName() || it.isDeviceGroup() }) return null
+    val operation = if (verb.equals("on", true)) LampOperation.ON else LampOperation.OFF
+    return LightPlan(matches.filter { it.canControlLight() }, operation, direct = false, simple = false)
 }
 
 // Do not infer an access-control action from a scene or an apparently generic switch.

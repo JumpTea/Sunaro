@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
@@ -57,7 +60,7 @@ internal class NimMessageActions {
 @Composable
 internal fun MessageActions(state: NimMessageActions, key: MessageKey, open: Boolean, dismiss: () -> Unit) {
     val clipboard = LocalClipboardManager.current
-    var editor by remember(key) { mutableStateOf<String?>(null) }
+    var editor by remember(key) { mutableStateOf<Int?>(null) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         editor = null
         dismiss()
@@ -69,11 +72,11 @@ internal fun MessageActions(state: NimMessageActions, key: MessageKey, open: Boo
     if (mine != null || theirs != null) {
         Row(Modifier.padding(horizontal = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (mine != null) ReactionBadge("我", mine) { state.toggle(key, mine) }
+            if (mine != null) ReactionBadge(uiString(R.string.ui_nim_bubbles_me), mine) { state.toggle(key, mine) }
             if (theirs != null) ReactionBadge("Nim", theirs) { state.agent.remove(key) }
         }
     }
-    state.notes[key]?.let { Text("评论 · $it", style = style, color = color) }
+    state.notes[key]?.let { Text(uiString(R.string.ui_nim_message_actions_comment, it), style = style, color = color) }
     state.replies[key]?.let { reply ->
         val preview = key.text.take(26).dropLastWhile(Char::isHighSurrogate)
         val suffix = if (key.text.length > preview.length) "…" else ""
@@ -87,7 +90,7 @@ internal fun MessageActions(state: NimMessageActions, key: MessageKey, open: Boo
     val colors = MaterialTheme.colorScheme
     val itemPadding = PaddingValues(horizontal = 20.dp)
     val reactions = listOf(
-        "👍" to "赞", "❤️" to "喜欢", "😄" to "笑", "🎉" to "庆祝", "🤔" to "思考"
+        "👍" to uiString(R.string.ui_nim_message_actions_like), "❤️" to uiString(R.string.ui_nim_message_actions_love), "😄" to uiString(R.string.ui_nim_message_actions_laugh), "🎉" to uiString(R.string.ui_nim_message_actions_celebrate), "🤔" to uiString(R.string.ui_nim_message_actions_think)
     )
     DropdownMenu(open, dismiss, modifier = Modifier.width(menuWidth),
         shape = RoundedCornerShape(22.dp),
@@ -117,34 +120,35 @@ internal fun MessageActions(state: NimMessageActions, key: MessageKey, open: Boo
         }
         HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
             color = colors.outlineVariant.copy(alpha = .8f))
-        listOf("评论", "引用回复").forEach { kind ->
-            DropdownMenuItem({ Text(kind, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        listOf(R.string.ui_nim_message_actions_comment_2, R.string.ui_nim_message_actions_quote_reply).forEach { kind ->
+            DropdownMenuItem({ Text(stringResource(kind), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 { dismiss(); editor = kind },
                 modifier = Modifier.heightIn(min = 48.dp), contentPadding = itemPadding,
-                leadingIcon = { SunaroIcon(if (kind == "评论") SunaroIcons.Chat else SunaroIcons.Back, null, size = 24.dp) })
+                leadingIcon = { SunaroIcon(if (kind == R.string.ui_nim_message_actions_comment_2) SunaroIcons.Chat else SunaroIcons.Back, null, size = 24.dp) })
         }
-        DropdownMenuItem({ Text("复制", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        DropdownMenuItem({ Text(stringResource(R.string.ui_nim_message_actions_copy), maxLines = 2, overflow = TextOverflow.Ellipsis) },
             { clipboard.setText(AnnotatedString(key.text)); dismiss() },
             modifier = Modifier.heightIn(min = 48.dp), contentPadding = itemPadding,
             leadingIcon = { SunaroIcon(SunaroIcons.Note, null, size = 24.dp) })
     }
     editor?.let { kind ->
-        val target = if (kind == "评论") state.notes else state.replies
+        val target = if (kind == R.string.ui_nim_message_actions_comment_2) state.notes else state.replies
         var input by remember { mutableStateOf(target[key].orEmpty()) }
-        AlertDialog(onDismissRequest = { editor = null }, title = { Text(kind) }, text = {
+        AlertDialog(onDismissRequest = { editor = null }, title = { Text(stringResource(kind)) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(key.text, maxLines = 5, overflow = TextOverflow.Ellipsis, style = style, color = color)
                 OutlinedTextField(input, { input = it.take(300).dropLastWhile(Char::isHighSurrogate) },
-                    label = { Text(if (kind == "评论") "评论内容" else "引用内容") }, maxLines = 5)
-                Text("仅在本次会话显示，切到后台即清除。", style = style)
+                    label = { Text(stringResource(if (kind == R.string.ui_nim_message_actions_comment_2)
+                        R.string.ui_nim_message_actions_comment_text else R.string.ui_nim_message_actions_quoted_text)) }, maxLines = 5)
+                Text(stringResource(R.string.ui_nim_message_actions_visible_session_only_cleared_background), style = style)
             }
         }, confirmButton = {
             TextButton({ target[key] = input.trim(); editor = null },
-                modifier = Modifier.heightIn(min = 48.dp), enabled = input.isNotBlank()) { Text("添加") }
+                modifier = Modifier.heightIn(min = 48.dp), enabled = input.isNotBlank()) { Text(stringResource(R.string.ui_nim_message_actions_add)) }
         }, dismissButton = {
             if (key in target) TextButton({ target.remove(key); editor = null },
-                modifier = Modifier.heightIn(min = 48.dp)) { Text("删除") }
-            else TextButton({ editor = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }
+                modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_nim_message_actions_delete)) }
+            else TextButton({ editor = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_capture_sheet_cancel)) }
         })
     }
 }
@@ -153,8 +157,8 @@ internal fun MessageActions(state: NimMessageActions, key: MessageKey, open: Boo
 private fun ReactionBadge(owner: String, emoji: String, remove: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(CircleShape)
-        .clickable(role = Role.Button, onClickLabel = "移除表情", onClick = remove)
-        .semantics { contentDescription = "$owner 的回应 $emoji" },
+        .clickable(role = Role.Button, onClickLabel = uiString(R.string.ui_nim_message_actions_remove_reaction), onClick = remove)
+        .semantics { contentDescription = uiString(R.string.ui_nim_message_actions_reacted, owner, emoji) },
         contentAlignment = Alignment.Center) {
         Text(emoji, Modifier.shadow(1.dp, CircleShape).clip(CircleShape)
             .background(if (owner == "Nim") colors.surfaceContainerHigh else colors.primaryContainer)

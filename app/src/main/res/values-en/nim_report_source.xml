@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="report_source_choose">Choose from completed projects</string>
+    <string name="report_source_empty">Review a report and mark its project complete before selecting.</string>
+    <string name="report_source_previous">Earlier project citation</string>
+    <string name="report_source_title">Reviewed result excerpt</string>
+    <string name="report_source_notice">Hold to select and edit. Tap Add to project and confirm before sending to the project model. Copies remain after deleting the source project.</string>
+    <string name="report_source_check">Old references apply to the original project only. Check excerpts for personal data and links.</string>
+    <string name="report_source_back">Choose another result</string>
+    <string name="report_source_changed">Result changed or empty. Choose again.</string>
+    <string name="report_source_fill">Use selection · %1$d characters</string>
+    <string name="report_source_preview">Excerpt preview</string>
+    <string name="report_source_limit">Choose up to 4,000 valid characters.</string>
+    <string name="report_source_replace">Replace pending source?</string>
+    <string name="report_source_warning">Current name and text haven’t been added. Replacing discards both edits.</string>
+    <string name="report_source_confirm">Replace and fill</string>
+    <string name="report_source_keep">Keep edits</string>
+</resources>

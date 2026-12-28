@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="panel_endpoint">Endpoint URL</string>
+    <string name="panel_model">Model name</string>
+    <string name="panel_key">API key</string>
+</resources>

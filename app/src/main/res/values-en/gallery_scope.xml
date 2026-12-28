@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="gallery_scope_denied">Photo access off</string>
+    <string name="gallery_scope_try_again">Grant access again</string>
+    <string name="gallery_scope_help">Change access in system settings or return later. Reselect images after restoring access.</string>
+    <string name="gallery_scope_select">Allow selected photos and videos only. Change access anytime.</string>
+    <string name="gallery_scope_settings_error">Adjust photo and video permissions in system settings.</string>
+    <string name="gallery_scope_images">Photos only · %1$d</string>
+    <string name="gallery_scope_videos">Videos only · %1$d</string>
+    <string name="gallery_scope_preview">Open preview</string>
+    <string name="gallery_scope_indexed">Indexed</string>
+    <string name="gallery_scope_untitled">Untitled</string>
+    <string name="gallery_scope_kind_name">%1$s · %2$s</string>
+    <string name="gallery_scope_thumbnail_failed">Thumbnail unavailable</string>
+    <string name="gallery_scope_preview_failed">Preview failed. Check the file and permissions.</string>
+    <string name="gallery_scope_review_loading">Preparing preview. Review before confirming.</string>
+    <string name="gallery_scope_heading">%1$s · %2$d items</string>
+    <string name="gallery_scope_unselect">Deselect all %1$d items</string>
+    <string name="gallery_scope_partial_group">Similar group %1$d · %2$d original photos</string>
+    <string name="gallery_scope_visible">%1$d matching items</string>
+    <string name="gallery_scope_hidden">%1$d more selections hidden by filters. Check before sending.</string>
+    <string name="gallery_scope_restore">All matches</string>
+    <string name="gallery_scope_excluded">No matching images in this category or album</string>
+</resources>

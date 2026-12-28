@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="plan_used">%1$d/%2$d authorized steps used</string>
+    <string name="plan_history">Stage draft ready</string>
+    <string name="plan_next">Planned next step</string>
+    <string name="plan_user">Your revised order</string>
+    <string name="plan_line">%1$d · %2$s</string>
+    <string name="plan_edit">Edit remaining plan</string>
+    <string name="plan_info">One unique item per line, up to %1$d items with 100 characters each. Saved plan goes to the project model next step. Schedule and quota remain active during editing.</string>
+    <string name="plan_input">What should the next result include?</string>
+    <string name="plan_save">Confirm changes</string>
+    <string name="plan_spent">Step limit reached. Add instructions and confirm again to retry.</string>
+</resources>

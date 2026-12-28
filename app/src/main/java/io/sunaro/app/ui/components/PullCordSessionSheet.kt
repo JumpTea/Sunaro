@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.components
 
+import io.sunaro.app.uiString
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -204,7 +205,7 @@ fun PullCordSessionHost(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "暂无历史会话",
+                            text = uiString(R.string.ui_pull_cord_session_sheet_no_past_chats),
                             style = MaterialTheme.typography.bodySmall,
                             color = visuals.muted
                         )

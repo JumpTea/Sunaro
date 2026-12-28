@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_self">Me</string>
+    <string name="nim_banner_settings">Banner and sound settings</string>
+    <string name="nim_mail_day">%1$s · %2$d emails (loaded matches with readable local send dates only)</string>
+    <string name="nim_mail_range">%1$s to %2$s</string>
+    <string name="nim_mail_finish">Finish checking and summarize (up to 100 per account)</string>
+    <string name="nim_mail_sender">From %1$s · %2$s</string>
+    <string name="nim_watch_new">New mail. Check Nim.</string>
+    <string name="nim_watch">New mail alerts and send confirmation</string>
+    <string name="nim_watch_enabled">Automatic receipts on · Manage</string>
+    <string name="nim_watch_notice">Highest level checks roughly every half hour. Automatic replies check up to 100 recent messages. Android may delay checks. Only new mail after the first check qualifies. Pausing disables alerts and receipts. Replacing the code disables receipts.</string>
+    <string name="nim_watch_alert">Notify in Nim. External alerts also require Nim and system permission. Content stays hidden.</string>
+    <string name="nim_watch_auto">Auto-reply in background to this contact without individual confirmation</string>
+    <string name="nim_watch_target">Contact email</string>
+    <string name="nim_watch_scope">Only ordinary new mail with matching sender and return addresses. Addresses can be spoofed. Once per account daily, 256 total. Excludes replies and bulk mail. Standard receipt acknowledges delivery and asks for no reply.</string>
+    <string name="nim_watch_enable">Authorize automatic sending</string>
+    <string name="nim_watch_save">Save</string>
+    <string name="nim_watch_unknown">Last result uncertain. Automatic replies paused. No retries. Check Sent.</string>
+    <string name="nim_watch_reviewed">I checked Sent. After reauthorization only new mail following the next check qualifies. No old receipts.</string>
+    <string name="nim_watch_read">Read eligible plain text locally for contextual replies. The model receives no body text.</string>
+    <string name="nim_watch_variants">Invitations receive an acknowledgment pending personal confirmation. Questions acknowledge receipt and defer the answer to you. Both disclose automation. Other mail uses standard receipts. Unverifiable text prevents sending.</string>
+</resources>

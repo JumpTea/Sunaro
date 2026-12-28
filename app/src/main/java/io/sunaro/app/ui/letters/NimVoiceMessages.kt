@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -111,21 +114,21 @@ private fun VoicePlaybackButton(
     val active = messages.playing === clip
     val failed = messages.failed === clip
     val action = when {
-        active -> "停止"
-        failed -> "播放失败，重试"
-        else -> "播放语音"
+        active -> uiString(R.string.ui_nim_voice_messages_stop)
+        failed -> uiString(R.string.ui_nim_voice_messages_playback_failed_retry)
+        else -> uiString(R.string.ui_nim_voice_messages_play_audio)
     }
     val description = when {
-        active -> "停止播放语音，${clip.seconds} 秒"
-        failed -> "语音播放失败，重试，${clip.seconds} 秒"
-        else -> "播放语音，${clip.seconds} 秒"
+        active -> uiString(R.string.ui_nim_voice_messages_stop_playback_seconds, clip.seconds)
+        failed -> uiString(R.string.ui_nim_voice_messages_playback_failed_retry_seconds, clip.seconds)
+        else -> uiString(R.string.ui_nim_voice_messages_play_voice_message_seconds, clip.seconds)
     }
     Button({ messages.toggle(clip) }, modifier = modifier.heightIn(min = 48.dp)
         .semantics { contentDescription = description }, enabled = enabled,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
         SunaroIcon(if (active) SunaroIcons.Stop else SunaroIcons.Waveform, null)
         Spacer(Modifier.width(9.dp))
-        Text("$action · ${clip.seconds} 秒", modifier = Modifier.weight(1f, fill = false),
+        Text(uiString(R.string.ui_nim_voice_messages_seconds, action, clip.seconds), modifier = Modifier.weight(1f, fill = false),
             maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start)
     }
 }
@@ -137,7 +140,7 @@ internal fun VoiceMessageRow(messages: VoiceMessages, clip: VoiceClip, enabled: 
         val stacked = maxWidth < 320.dp || fontScale > 1.2f
         val delete: @Composable () -> Unit = {
             TextButton({ messages.remove(clip) }, Modifier.heightIn(min = 48.dp)
-                .semantics { contentDescription = "删除语音消息" }) { Text("删除") }
+                .semantics { contentDescription = uiString(R.string.ui_nim_voice_messages_delete_voice_message) }) { Text(stringResource(R.string.ui_nim_message_actions_delete)) }
         }
         if (stacked) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End,
@@ -203,7 +206,7 @@ internal fun VoiceMessageSheet(dismiss: () -> Unit, dictate: () -> Unit, post: (
     var error by remember { mutableStateOf<String?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         granted = it && context.micGranted()
-        if (!granted) error = "未获得麦克风权限"
+        if (!granted) error = uiString(R.string.ui_nim_voice_messages_microphone_access_denied)
     }
     fun cancel() {
         capture?.cancel()
@@ -214,8 +217,8 @@ internal fun VoiceMessageSheet(dismiss: () -> Unit, dictate: () -> Unit, post: (
     }
     DisposableEffect(Unit) { onDispose { cancel() } }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { cancel() }
-    SunaroSheet("发送语音", dismiss) {
-        Text("录音仅留在当前聊天，离开页面或切到后台即清除。",
+    SunaroSheet(uiString(R.string.ui_nim_voice_messages_send_audio), dismiss) {
+        Text(stringResource(R.string.ui_nim_voice_messages_recordings_stay_chat_are_cleared),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         error?.let {
             Text(it, color = MaterialTheme.colorScheme.error,
@@ -224,25 +227,25 @@ internal fun VoiceMessageSheet(dismiss: () -> Unit, dictate: () -> Unit, post: (
         val clip = review
         when {
             capture != null -> {
-                Text("正在录音 · $seconds 秒 · 停顿后自动结束")
+                Text(uiString(R.string.ui_nim_voice_messages_recording_seconds_stops_after_pause, seconds))
                 if (reduceMotion) {
                     Box(Modifier.fillMaxWidth().height(4.dp).background(
                         MaterialTheme.colorScheme.primary.copy(alpha = .35f), RoundedCornerShape(2.dp)))
                 } else {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                Button({ finish.set(true) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("结束录音") }
+                Button({ finish.set(true) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_nim_voice_messages_finish_recording)) }
             }
             clip != null -> {
                 val previewing = preview.playing === clip
                 OutlinedButton({ preview.toggle(clip) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .semantics { contentDescription = if (previewing) "停止试听" else "试听语音，${clip.seconds} 秒" }) {
+                    .semantics { contentDescription = if (previewing) uiString(R.string.ui_nim_voice_messages_stop_preview) else uiString(R.string.ui_nim_voice_messages_preview_audio_seconds, clip.seconds) }) {
                     SunaroIcon(SunaroIcons.Waveform, null)
                     Spacer(Modifier.width(8.dp))
-                    Text(if (previewing) "停止试听" else "试听 · " + clip.seconds + " 秒",
+                    Text(if (previewing) uiString(R.string.ui_nim_voice_messages_stop_preview) else uiString(R.string.ui_nim_voice_messages_preview) + clip.seconds + uiString(R.string.ui_nim_voice_messages_seconds_2),
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (preview.failed === clip) Text("播放失败，请重录。",
+                if (preview.failed === clip) Text(stringResource(R.string.ui_nim_voice_messages_playback_failed_record_again),
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 Button({
@@ -252,12 +255,12 @@ internal fun VoiceMessageSheet(dismiss: () -> Unit, dictate: () -> Unit, post: (
                         review = null
                         post(clip)
                     }
-                }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("发送语音") }
-                TextButton({ cancel() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("重录") }
+                }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_nim_voice_messages_send_audio)) }
+                TextButton({ cancel() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_nim_voice_messages_record_again)) }
             }
             else -> {
-                VoiceOption(SunaroIcons.Waveform, if (granted) "开始录音" else "允许使用麦克风",
-                    "发送可播放的语音，支持试听和重录", true) {
+                VoiceOption(SunaroIcons.Waveform, if (granted) uiString(R.string.ui_nim_voice_messages_start_recording) else uiString(R.string.ui_nim_voice_messages_allow_microphone_access),
+                    uiString(R.string.ui_nim_voice_messages_send_audio_you_can_preview), true) {
                     if (!granted || !context.micGranted()) {
                         permission.launch(Manifest.permission.RECORD_AUDIO)
                         return@VoiceOption
@@ -274,20 +277,20 @@ internal fun VoiceMessageSheet(dismiss: () -> Unit, dictate: () -> Unit, post: (
                                 review = captured
                             } else {
                                 bytes?.fill(0)
-                                error = "未录到有效语音，请检查权限或重试。"
+                                error = uiString(R.string.ui_nim_voice_messages_no_usable_audio_check_permissions)
                             }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
-                            error = "无法录音，请检查麦克风。"
+                            error = uiString(R.string.ui_nim_voice_messages_recording_failed_check_microphone)
                         } finally {
                             if (capture === coroutineContext.job) capture = null
                         }
                     }
                 }
-                VoiceOption(SunaroIcons.Captions, "转文字，编辑后再发", "在设备上听写，确认后交给 Nim", false, dictate)
+                VoiceOption(SunaroIcons.Captions, uiString(R.string.ui_nim_voice_messages_transcribe_edit_before_sending), uiString(R.string.ui_nim_voice_messages_dictate_device_confirm_before_sending), false, dictate)
             }
         }
-        TextButton({ cancel(); dismiss() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("取消") }
+        TextButton({ cancel(); dismiss() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_capture_sheet_cancel)) }
     }
 }

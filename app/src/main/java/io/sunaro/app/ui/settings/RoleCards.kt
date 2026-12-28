@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.settings
 
+import io.sunaro.app.uiString
 import android.content.ContentResolver
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -61,7 +62,7 @@ internal fun AvatarPicker(vm: SunaroViewModel) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                error = "无法读取角色卡。请选 8 MB 以内的 JSON 或 PNG 角色卡，检查名称是否保留，以及是否有人物描述。"
+                error = uiString(R.string.ui_role_cards_choose_json_png_card_up)
             } finally { busy = false }
         }
     }
@@ -88,8 +89,8 @@ internal fun AvatarPicker(vm: SunaroViewModel) {
     NativeProfileOptions(vm) {
         OutlinedButton(onClick = {
             runCatching { picker.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "image/png")) }
-                .onFailure { error = "无法打开文件选择器" }
-        }, enabled = !busy) { Text(if (busy) "正在读取…" else "导入角色卡") }
+                .onFailure { error = uiString(R.string.ui_role_cards_cannot_open_file_picker) }
+        }, enabled = !busy) { Text(if (busy) uiString(R.string.ui_role_cards_reading) else uiString(R.string.ui_role_cards_import_character_card)) }
     }
     LocalCardPackPanel(vm, cards, current?.id, enabled = !busy && pending == null)
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -98,7 +99,7 @@ internal fun AvatarPicker(vm: SunaroViewModel) {
             title = { Text(draft.name) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("仅导入人物设定、开场白和可选头像。聊天和语音会把设定及本卡偏好发给你选择的模型。卡片不能自行调用工具。",
+                    Text(stringResource(R.string.ui_role_cards_imports_character_settings_greeting_optional),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(draft.character)
                     if (draft.greeting.isNotBlank()) Text(draft.greeting, style = MaterialTheme.typography.bodyMedium)
@@ -110,7 +111,7 @@ internal fun AvatarPicker(vm: SunaroViewModel) {
                 scope.launch {
                     try {
                         val added = withContext(Dispatchers.IO) { vm.core.cards.add(draft) }
-                        if (added == null) error = "未导入。请检查名称是否重复或保留、卡片是否已达 32 张，以及本机存储。"
+                        if (added == null) error = uiString(R.string.ui_role_cards_import_failed_check_duplicate_reserved)
                         else {
                             error = null
                             pending = null
@@ -118,8 +119,8 @@ internal fun AvatarPicker(vm: SunaroViewModel) {
                         }
                     } finally { busy = false }
                 }
-            }) { Text("导入并使用") } },
-            dismissButton = { TextButton(enabled = !busy, onClick = { pending = null; error = null }) { Text("取消") } })
+            }) { Text(stringResource(R.string.ui_role_cards_import_use)) } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { pending = null; error = null }) { Text(stringResource(R.string.ui_local_card_pack_panel_cancel)) } })
     }
     HorizontalDivider()
     when (settings.persona) {
@@ -144,11 +145,11 @@ private fun CardPreferences(vm: SunaroViewModel, card: CharacterCard) {
         scope.launch {
             try {
                 val ok = withContext(Dispatchers.IO) { vm.core.cards.change(card, note) }
-                saved = if (ok) "已保存" else "保存失败，请重试"
+                saved = if (ok) uiString(R.string.ui_role_cards_saved) else uiString(R.string.ui_role_cards_save_failed_retry)
             } finally { saving = false }
         }
     }
-    ModelDisclosure("角色设定与专属记忆", SunaroIcons.Memory, open) { open = it }
+    ModelDisclosure(uiString(R.string.ui_role_cards_character_settings_memory), SunaroIcons.Memory, open) { open = it }
     if (!open) return
     Text(card.character, style = MaterialTheme.typography.bodyMedium)
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -156,20 +157,20 @@ private fun CardPreferences(vm: SunaroViewModel, card: CharacterCard) {
         else io.sunaro.app.core.letters.LetterTarget.api(settings.brain)?.id.orEmpty()
     ProfileEntitySwitch(vm.core.profileBase, io.sunaro.app.core.profile.ProfileSurface.CHARACTER_CARD,
         card.name, card.id, card.profileFingerprint(destination))
-    Text("偏好仅用于本卡的普通对话和语音。临时对话不读取或保存偏好。", style = MaterialTheme.typography.bodySmall)
+    Text(stringResource(R.string.ui_role_cards_preferences_apply_only_regular_chats), style = MaterialTheme.typography.bodySmall)
     OutlinedTextField(draft, { if (it.length <= WhaleMemory.LIMIT) { draft = it; saved = null } },
-        Modifier.fillMaxWidth(), minLines = 2, maxLines = 5, label = { Text("只告诉${card.name}") },
+        Modifier.fillMaxWidth(), minLines = 2, maxLines = 5, label = { Text(uiString(R.string.ui_role_cards_tell_only, card.name)) },
         supportingText = { Text("${draft.length} / ${WhaleMemory.LIMIT}") })
     ModelButton(stringResource(R.string.whale_memory_save), SunaroIcons.Check,
         enabled = !saving && draft.trim() != card.note) { change(draft) }
     saved?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     TextButton(onClick = { confirm = true }, enabled = !saving) {
-        Text("删除这张角色卡", color = MaterialTheme.colorScheme.error)
+        Text(stringResource(R.string.ui_role_cards_delete_character_card), color = MaterialTheme.colorScheme.error)
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
-        title = { Text("删除「${card.name}」？") },
-        text = { Text("将一并删除这张卡的头像、专属记忆和所有对话。此操作无法撤销。") },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } },
+        title = { Text(uiString(R.string.ui_role_cards_delete, card.name)) },
+        text = { Text(stringResource(R.string.ui_role_cards_permanently_deletes_avatar_private_memory)) },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.ui_local_card_pack_panel_cancel)) } },
         confirmButton = { TextButton(onClick = {
             confirm = false
             vm.core.voiceLive.stopSession()
@@ -181,7 +182,7 @@ private fun CardPreferences(vm: SunaroViewModel, card: CharacterCard) {
                     } && vm.core.conversation.removeCard(card)
                 }
                 if (ok) ids.forEach(vm.homeDrafts::discard)
-                vm.showBanner(if (ok) "已删除角色卡和相关记录" else "删除未完成，请重试")
+                vm.showBanner(if (ok) uiString(R.string.ui_role_cards_character_records_deleted) else uiString(R.string.ui_role_cards_deletion_incomplete_retry))
             }
-        }) { Text("删除", color = MaterialTheme.colorScheme.error) } })
+        }) { Text(stringResource(R.string.ui_role_cards_delete_2), color = MaterialTheme.colorScheme.error) } })
 }

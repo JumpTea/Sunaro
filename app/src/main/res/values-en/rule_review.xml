@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="rule_tune_title">Adapt thresholds to manual corrections</string>
+    <string name="rule_tune_help">Adjustable rules learn from manual corrections. Turning off keeps current thresholds. Rules respect manual changes for 60 seconds.</string>
+    <string name="rule_history_help">Restoring a version resets rule content and enabled status while keeping current thresholds. You can restore again from history.</string>
+    <string name="rule_history_version">v%1$d · %2$d/%3$d enabled</string>
+    <string name="rule_history_paused">Pause all</string>
+    <string name="rule_review">Review rule changes</string>
+    <string name="rule_review_help">Approval activates these conditions. Restore previous versions in Memory and rules.</string>
+    <string name="rule_new">New · %1$s</string>
+    <string name="rule_modify">Changed · %1$s</string>
+    <string name="rule_pause">Paused · %1$s</string>
+    <string name="rule_wake">Enabled · %1$s</string>
+    <string name="rule_comfort">Eye comfort</string>
+    <string name="rule_dnd">Do Not Disturb</string>
+    <string name="rule_volume">Volume</string>
+    <string name="rule_notice">Hint</string>
+    <string name="rule_media">Media controls</string>
+    <string name="rule_haptics">Vibration</string>
+    <string name="rule_cooldown">Minimum interval %1$.1f seconds</string>
+</resources>

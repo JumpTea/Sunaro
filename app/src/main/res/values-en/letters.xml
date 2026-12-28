@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="mail_title">Messages from Nim</string>
+    <string name="mail_unread">New message · Tap to read</string>
+    <string name="mail_local">Notice new ideas on Home</string>
+    <string name="mail_scope">Uses regular text questions after activation. Keeps one lead by default. Processed locally unless you enable model follow-ups. Turning off clears leads.</string>
+    <string name="mail_cloud">Model chat and follow-up</string>
+    <string name="mail_target">%1$s\nSends the latest six inbox messages since activation. Proactive follow-ups include a lead of up to 220 characters. Manual and background use may incur fees. Disabling clears Nim memory and authorized instructions.</string>
+    <string name="mail_config">Connect a model in Settings to chat with Nim.</string>
+    <string name="mail_limit">Up to %1$d background requests daily · Adjust</string>
+    <string name="mail_notify">Notify outside the app</string>
+    <string name="mail_notifications_denied">Notifications blocked. Read messages here.</string>
+    <string name="mail_settings">Nim settings</string>
+    <string name="mail_prompt">Message Nim</string>
+    <string name="mail_thinking">Thinking…</string>
+    <string name="mail_back">Back to Home</string>
+    <string name="mail_reason">From an earlier conversation</string>
+    <string name="mail_clear">Clear messages and thinking history</string>
+    <string name="mail_clear_info">The latest 80 messages are encrypted locally. Clearing permanently removes projects, stage results, private memory, instructions and pending receipts. Future runs stop. Today’s usage still counts.</string>
+    <string name="mail_failed">Incomplete. Check authorization, network and storage. No automatic retry.</string>
+    <string name="mail_choice">“%1$s”\nCross off the option you’d regret most. If two remain, try the reversible one.</string>
+    <string name="mail_plan">You mentioned “%1$s”.\nI can remind you later if now isn’t convenient.</string>
+    <string name="mail_interest">You mentioned “%1$s”.\nTry it for ten minutes. Continue when you feel ready.</string>
+    <string name="mail_today">Background requests attempted today · %1$d</string>
+    <string-array name="mail_names">
+        <item>Xiya</item>
+        <item>Bobo</item>
+        <item>Mianxing</item>
+    </string-array>
+</resources>

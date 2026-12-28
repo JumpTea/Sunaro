@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="appearance_retry">Retry save</string>
+    <string name="appearance_write_failed">Appearance applies to this session only. Check storage and retry.</string>
+    <string name="appearance_read_failed">Appearance unreadable. Original file kept. Restart after restoring or updating. Changes won’t be saved this session.</string>
+    <string name="appearance_write_banner">Appearance unsaved. Retry in Settings.</string>
+    <string name="appearance_package_scope">Theme packs include names, colors and motion. Wallpapers, avatars and startup animation settings stay local.</string>
+    <string name="appearance_import_invalid">Check file format and theme version.</string>
+    <string name="appearance_import_options">Appearance applied. No new usable themes.</string>
+    <string name="appearance_import_read">Unreadable file. Select it again.</string>
+    <string name="appearance_export_failed">Cannot export. Check space or choose another location.</string>
+    <string name="appearance_file_busy">Processing theme pack…</string>
+    <string name="appearance_file_too_large">Choose a theme pack under 2 MiB.</string>
+</resources>

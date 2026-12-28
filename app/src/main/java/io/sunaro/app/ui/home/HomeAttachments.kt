@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.Context
 import android.graphics.Bitmap
@@ -139,21 +142,21 @@ private suspend fun ContentResolver.loadPhotoPages(
 
 private fun attachmentFailure(context: Context, e: Exception): String = when (e) {
     is TimeoutCancellationException -> context.getString(materialFailure(e))
-    is VisualMaterial.PagesExceeded -> "扫描版 PDF 一次最多 ${e.limit} 页，请拆分后选择。"
-    is ProjectDocument.SourceChanged, is VisualMaterial.SourceChanged -> "源文件已变化，请重新选择文件，未发送。"
-    is ProjectDocument.InputTooLarge -> "文件超过 ${e.limitBytes / 1024} KiB，请拆分后再选取。"
-    is ProjectDocument.ArchiveTooLarge -> "Office 压缩包解压内容过大或条目过多，请拆分后再选取。"
-    is ProjectDocument.OutputTooLarge -> "文档提取文字超过上限，请拆分后再选取。"
-    is ProjectDocument.TooManyPages -> "PDF 超过 ${e.limit} 页，无法在本机提取文字，请拆分后选择。"
-    is ProjectDocument.PdfTooLarge -> "PDF 文件超过 ${e.limitBytes / (1024 * 1024)} MiB，无法在本机预览。"
-    is ProjectDocument.SourceTooLarge -> "源文件超过 32 MiB，无法在本机校验。"
-    is VisualMaterial.PreviewTooLarge -> "图片或文档过大，无法在本机预览。"
-    is VisualMaterial.SourceUnavailable -> "文件已移出或无法读取，请重新选择。"
+    is VisualMaterial.PagesExceeded -> uiString(R.string.ui_home_attachments_split_scanned_pdfs_into_sections, e.limit)
+    is ProjectDocument.SourceChanged, is VisualMaterial.SourceChanged -> uiString(R.string.ui_home_attachments_source_changed_select_file_again)
+    is ProjectDocument.InputTooLarge -> uiString(R.string.ui_home_attachments_file_exceeds_kib_split_select, e.limitBytes / 1024)
+    is ProjectDocument.ArchiveTooLarge -> uiString(R.string.ui_home_attachments_office_file_expands_too_much)
+    is ProjectDocument.OutputTooLarge -> uiString(R.string.ui_home_attachments_too_much_text_extract_split)
+    is ProjectDocument.TooManyPages -> uiString(R.string.ui_home_attachments_split_pdf_into_sections_up, e.limit)
+    is ProjectDocument.PdfTooLarge -> uiString(R.string.ui_home_attachments_pdfs_over_mib_cannot_be, e.limitBytes / (1024 * 1024))
+    is ProjectDocument.SourceTooLarge -> uiString(R.string.ui_home_attachments_files_over_32_mib_cannot)
+    is VisualMaterial.PreviewTooLarge -> uiString(R.string.ui_home_attachments_image_document_too_large_preview)
+    is VisualMaterial.SourceUnavailable -> uiString(R.string.ui_home_attachments_file_moved_unreadable_select_again)
     is ProjectDocument.Unsupported, is java.nio.charset.CharacterCodingException ->
         context.getString(materialFailure(e))
     is VisualMaterial.NeedsPagePreview, is ProjectDocument.Empty -> context.getString(materialFailure(e))
     is java.io.IOException, is SecurityException, is IllegalArgumentException, is IllegalStateException ->
-        "文件已损坏或无法读取，请重新选择。"
+        uiString(R.string.ui_home_attachments_file_damaged_unreadable_select_again)
     else -> context.getString(materialFailure(e))
 }
 
@@ -168,10 +171,10 @@ internal class HomeAttachment(
     val truncated get() = meta?.truncated == true
     val hint get() = meta?.hint
     val title get() = if (document != null) buildString {
-            append("文档 · ").append(document.length).append(" 字")
-            if (truncated) append(" · 已截断")
-        } else if (pages.isNotEmpty() && pages.first().number > 0) (if (scannedPdf) "扫描 PDF · " else "PDF · ") + pages.size + " 页"
-        else "图片 · " + pages.size + " 张"
+            append(uiString(R.string.ui_home_attachments_document)).append(document.length).append(uiString(R.string.ui_home_attachments_characters))
+            if (truncated) append(uiString(R.string.ui_home_attachments_truncated))
+        } else if (pages.isNotEmpty() && pages.first().number > 0) (if (scannedPdf) uiString(R.string.ui_home_attachments_scanned_pdf) else "PDF · ") + pages.size + uiString(R.string.ui_home_attachments_pages)
+        else uiString(R.string.ui_home_attachments_images) + pages.size + uiString(R.string.ui_home_attachments_selected)
     val destination get() = if (document != null) textTarget?.label else vision?.let { it.origin + " · " + it.model }
     fun release() {
         pages.forEach { it.release() }
@@ -271,21 +274,21 @@ internal class HomeAttachments(val session: String, val persona: HomePersona) {
             text != null && text == core.letters.target() && (!whale || core.brain.whaleReady())
         else target != null && target.matches(core.brain.visionTarget()) && (!whale || target.isDeepSeek)
         if (!destinationValid()) {
-            error = "模型尚未配置或已变更，请确认设置后重新选择。"
+            error = uiString(R.string.ui_home_attachments_model_changed_missing_check_settings)
             return false
         }
         if (data.document == null && question.length > VisualMaterial.MAX_QUESTION_CHARS) {
-            error = "图片提问最多 400 字，请缩短问题。"
+            error = uiString(R.string.ui_home_attachments_shorten_image_question_400_characters)
             return false
         }
         if (data.document != null) {
             if (data.file == null || data.document.isEmpty()) {
-                error = "附件不可用，请重新选择。"
+                error = uiString(R.string.ui_home_attachments_attachment_unavailable_select_again)
                 return false
             }
         } else if (data.pages.isEmpty() || data.pages.size > VisualMaterial.MAX_PAGES ||
             data.pages.any { it.bitmap.isRecycled }) {
-            error = "附件已失效，请重新选择。"
+            error = uiString(R.string.ui_home_attachments_attachment_expired_select_again)
             return false
         }
         val accepted = core.conversation.sendAttachment(session, persona, data.title + "\n" + question, data::release) {
@@ -319,7 +322,7 @@ internal fun AttachmentPanel(vm: SunaroViewModel, state: HomeAttachments) {
         }
         if (uris.size > 4 || uris.any { it.scheme != "content" }) {
             capture?.delete()
-            state.error = "一次最多选择 4 项本机内容，请重新选择。"
+            state.error = uiString(R.string.ui_home_attachments_select_up_4_local_items)
             return
         }
         state.loading = true
@@ -386,18 +389,18 @@ internal fun AttachmentPanel(vm: SunaroViewModel, state: HomeAttachments) {
         } catch (_: Exception) {
             state.pending?.delete()
             state.pending = null
-            state.error = "无法打开系统相机。"
+            state.error = uiString(R.string.ui_home_attachments_could_not_open_system_camera)
         }
     }
     val permission = rememberLauncherForActivityResult(RequestPermission()) {
-        if (it) capture() else state.error = "未获得相机权限。仍可从相册选择。"
+        if (it) capture() else state.error = uiString(R.string.ui_home_attachments_camera_access_denied_you_can)
     }
-    if (state.menu) SunaroSheet("添加附件", { state.menu = false }) {
+    if (state.menu) SunaroSheet(uiString(R.string.ui_home_attachments_add_attachment), { state.menu = false }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             @Composable fun RowScope.choice(label: String, icon: ImageVector, action: () -> Unit) {
                 Surface(onClick = {
                     state.menu = false
-                    try { action() } catch (_: RuntimeException) { state.error = "系统没有可用的选择器。" }
+                    try { action() } catch (_: RuntimeException) { state.error = uiString(R.string.ui_home_attachments_no_system_picker_available) }
                 }, modifier = Modifier.weight(1f), enabled = !state.loading,
                     shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(Modifier.padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -407,14 +410,14 @@ internal fun AttachmentPanel(vm: SunaroViewModel, state: HomeAttachments) {
                     }
                 }
             }
-            choice("相册", SunaroIcons.Photo) { photos.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
-            choice("相机", SunaroIcons.Camera) {
+            choice(uiString(R.string.ui_home_attachments_photos), SunaroIcons.Photo) { photos.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
+            choice(uiString(R.string.ui_home_attachments_camera), SunaroIcons.Camera) {
                 if (context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) capture()
                 else permission.launch(Manifest.permission.CAMERA)
             }
-            choice("文件", SunaroIcons.Note) { files.launch(materialIntent(false)) }
+            choice(uiString(R.string.ui_home_attachments_files), SunaroIcons.Note) { files.launch(materialIntent(false)) }
         }
-        Text("可选 4 张图片或一份文档。仅在本机预览，点发送后才提交分析。", style = MaterialTheme.typography.bodySmall,
+        Text(stringResource(R.string.ui_home_attachments_choose_up_4_images_one), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 24.dp))
@@ -425,13 +428,13 @@ internal fun AttachmentPanel(vm: SunaroViewModel, state: HomeAttachments) {
         Surface(Modifier.padding(horizontal = 20.dp), shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "预览附件") { review = true },
+                Row(Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = uiString(R.string.ui_home_attachments_preview_attachment)) { review = true },
                     verticalAlignment = Alignment.CenterVertically) {
-                    data.pages.firstOrNull()?.let { Image(it.bitmap.asImageBitmap(), "预览图片", Modifier.size(52.dp)) }
+                    data.pages.firstOrNull()?.let { Image(it.bitmap.asImageBitmap(), uiString(R.string.ui_home_attachments_preview_image), Modifier.size(52.dp)) }
                         ?: SunaroIcon(SunaroIcons.Note, null, size = 34.dp)
                     Column(Modifier.padding(horizontal = 10.dp)) {
                         Text(data.title, style = MaterialTheme.typography.titleSmall)
-                        Text(data.destination?.let { "发送至 " + it } ?: "请先配置可用的分析模型",
+                        Text(data.destination?.let { uiString(R.string.ui_home_attachments_send) + it } ?: uiString(R.string.ui_home_attachments_set_up_an_analysis_model),
                             style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         data.hint?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 3,
@@ -439,14 +442,14 @@ internal fun AttachmentPanel(vm: SunaroViewModel, state: HomeAttachments) {
                         }
                     }
                 }
-                IconButton({ state.clear(); review = false }) { SunaroIcon(SunaroIcons.Close, "移除附件") }
+                IconButton({ state.clear(); review = false }) { SunaroIcon(SunaroIcons.Close, uiString(R.string.ui_home_attachments_remove_attachment)) }
             }
         }
         if (review) SunaroSheet(data.title, { review = false }) {
-            data.destination?.let { Text("发送至 " + it) }
+            data.destination?.let { Text(stringResource(R.string.ui_home_attachments_send) + it) }
             data.hint?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             data.document?.let { Text(it) }
-            data.pages.forEach { Image(it.bitmap.asImageBitmap(), "图片", Modifier.fillMaxWidth()) }
+            data.pages.forEach { Image(it.bitmap.asImageBitmap(), uiString(R.string.ui_home_attachments_image), Modifier.fillMaxWidth()) }
         }
     }
 }

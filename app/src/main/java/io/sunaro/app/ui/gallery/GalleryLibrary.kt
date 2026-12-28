@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.gallery
 
+import io.sunaro.app.uiString
 import android.Manifest
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
@@ -143,7 +144,7 @@ internal fun GalleryLibrary(
     val groupLabel = stringResource(R.string.gallery_similar_group)
     val partialLabel = stringResource(R.string.gallery_scope_partial_group)
     val sections = remember(filtered, filter, query, today, yesterday, groupLabel, partialLabel) {
-        if (searching) listOf(GalleryDateSection("search", "按相关度排序", filtered))
+        if (searching) listOf(GalleryDateSection("search", uiString(R.string.ui_gallery_library_by_relevance), filtered))
         else if (!filter.duplicates) groupMediaByDay(filtered, today, yesterday)
         else {
             val byId = filtered.associateBy { it.id }
@@ -231,7 +232,7 @@ internal fun GalleryLibrary(
                             access.images -> R.string.gallery_scope_images
                             else -> R.string.gallery_scope_videos
                         }, media.size)
-                        Text(if (searching) "本机搜索 · $query" else filter.aiSummary ?: scope,
+                        Text(if (searching) uiString(R.string.ui_gallery_library_local_search, query) else filter.aiSummary ?: scope,
                             maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.bodyMedium)
                         if ((searching || filter.aiSummary != null) && !access.full)

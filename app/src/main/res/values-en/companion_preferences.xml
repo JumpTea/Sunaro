@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="preference_memory_title">Getting to know you</string>
+    <string name="preference_memory_context">Memory and chat</string>
+    <string name="preference_memory_cloud">Separate permission</string>
+    <string name="preference_memory_cloud_name">Cloud memory cleanup</string>
+    <string name="preference_cloud_tools">Allow model assistance</string>
+    <string name="preference_memory_schedule">Cleanup time</string>
+    <string name="preference_memory_local">Local</string>
+    <string name="preference_memory_remote">Cloud</string>
+    <string name="preference_nim_title">Keep thinking while I’m away</string>
+    <string name="preference_nim_notify">Notify about new messages without showing content.</string>
+    <string name="preference_nim_schedule">Quiet nights</string>
+    <string name="preference_nim_hours">From 22:00 to 08:00, reminders and checklists update only in the app.</string>
+    <string name="preference_nim_model">Chat and follow-ups</string>
+    <string name="preference_nim_offline">Local reminders and checklists always available</string>
+    <string name="preference_account">DeepSeek account</string>
+    <string name="preference_nim_system_blocked">System notifications are off. Read messages here. Allow notifications to restore saved alerts.</string>
+    <string name="preference_nim_open_system">Open notification settings</string>
+    <string name="preference_nim_disable">Turn off Nim alerts</string>
+    <string name="preference_nim_settings_failed">Open Sunaro’s notification options in phone settings.</string>
+</resources>

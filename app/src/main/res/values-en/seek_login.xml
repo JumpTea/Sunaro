@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="seek_title">DeepSeek Flash</string>
+    <string name="seek_connected">DeepSeek connected</string>
+    <string name="seek_sign_in">Sign in without an API key</string>
+    <string name="seek_compact">Sign in with DeepSeek</string>
+    <string name="seek_expanded">Expanded</string>
+    <string name="seek_collapsed">Collapsed</string>
+    <string name="seek_sign_in_note">After browser confirmation, Home messages and context go to DeepSeek. Billed by usage. Sign out anytime.</string>
+    <string name="seek_disclosure">Independent client. Authorization may show Harness. Credentials are encrypted locally.</string>
+    <string name="seek_login_details">What does sign-in share?</string>
+    <string name="seek_extra">Voice and memory cleanup</string>
+    <string name="seek_details">Sunaro sends a random ID, app version and generic Android identifier to DeepSeek and checks available models. Enable voice, vision and memory separately. Cancel in your browser if permissions differ from expectations.</string>
+    <string name="seek_start">Connecting to DeepSeek…</string>
+    <string name="seek_browser_missing">Enable a system browser first.</string>
+    <string name="seek_platform_denied">Authorization missing. Sign in again and confirm in your browser.</string>
+    <string name="seek_offline">Cannot connect to DeepSeek. Check network and retry. Settings kept.</string>
+    <string name="seek_busy">DeepSeek busy. Try later. No automatic retry.</string>
+    <string name="seek_verify">Checking authorization and models…</string>
+    <string name="seek_saving">Encrypting and saving locally…</string>
+    <string name="seek_signing_out">Signing out…</string>
+    <string name="seek_retry_remove">Retry clearing local access</string>
+    <string name="seek_clear_failed">Cannot verify removal. Check free space and retry.</string>
+    <string name="seek_expired">DeepSeek access expired. Sign in again.</string>
+    <string name="seek_interrupted">Sign-in interrupted. Try again.</string>
+    <string name="seek_browser_title">Return to Sunaro</string>
+    <string name="seek_browser_note">Check sign-in status in the app. If the button fails, open Sunaro directly.</string>
+    <string name="seek_more">Other models and API keys</string>
+    <string name="seek_flash">Use DeepSeek Flash</string>
+    <string name="seek_advanced_vision">Separate vision model</string>
+    <string name="seek_no_key">Confirm on the official authorization page without entering a key</string>
+    <string name="seek_key_ready">Using saved API configuration</string>
+    <string name="seek_key_ready_else">Previous API settings kept</string>
+    <string name="seek_safe_endpoint">Enter an HTTPS endpoint and model name. Clear the old key before changing services.</string>
+    <string name="seek_storage_error">Could not save. Check storage.</string>
+    <string name="seek_vision_conflict">Vision key still uses the old service. Set a separate vision endpoint or clear the vision key first.</string>
+    <string name="seek_key_conflict">Clear the previous key in Settings or sign in without a key.</string>
+    <string name="seek_more_api">Use API key</string>
+    <string name="seek_test_note">Testing saves settings and sends a short request. Fees may apply.</string>
+    <string name="seek_clear_confirm">Features using this key will pause. If Nim uses it, access is revoked and associated private memories and authorized instructions are permanently deleted. Account-based DeepSeek connections remain active.</string>
+    <string name="seek_link_tools">Account, usage and top-ups</string>
+</resources>

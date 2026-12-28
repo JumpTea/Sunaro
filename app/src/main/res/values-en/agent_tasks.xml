@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="task_create">Confirm creation</string>
+    <string name="task_title">Tasks and activity</string>
+    <string name="task_open">Projects and results · %1$d</string>
+    <string name="task_new">Ask Nim</string>
+    <string name="task_pause_all">Pause Nim and keep reminders</string>
+    <string name="task_resume_all">Resume</string>
+    <string name="task_start">Confirm and start</string>
+    <string name="task_goal">Enter a goal or reminder</string>
+    <string name="task_checklist">One per line. Mark completed items with [x].</string>
+    <string name="task_local">Processed locally without model fees. Android may delay runs. From 22:00 to 08:00, updates appear only in the app.</string>
+    <string name="task_cloud">%1$s\nOnly the goal, selected material and sources, stage plan, previous stage and your additions are sent. Up to %2$d steps per confirmation share the proactive quota. Each may cost money. Follow-ups run only as needed and wait overnight. Searches require permission. Review results yourself. No messages sent for you.</string>
+    <string name="task_need_cloud">Authorize the current model in inbox settings first.</string>
+    <string name="task_recipient_changed">Service or access changed. Continue using %1$s?</string>
+    <string name="task_recipient_review">Review destination</string>
+    <string name="task_recipient_detail">New service · %1$s. Keep local draft and %2$d sources. Reset automatic search choices. Confirm before sending, up to %3$d steps.</string>
+    <string name="task_recipient_keep">Keep draft and review</string>
+    <string name="task_schedule">Next run · %1$s</string>
+    <string name="task_nothing">Checklist complete.</string>
+    <string name="task_interrupted">Task interrupted. Review progress first. The previous request may incur charges. No automatic retry.</string>
+    <string name="task_more">Add instructions or answer questions</string>
+    <string name="task_continue">Confirm and continue</string>
+    <string name="task_accept">Mark complete</string>
+    <string name="task_pause">Pause</string>
+    <string name="task_resume">Resume</string>
+    <string name="task_delete">Delete task</string>
+    <string name="task_delete_note">Deletes this task, results and related mail. Stops future runs. Saved notes remain.</string>
+    <string name="task_note">Save as new note</string>
+    <string name="task_note_confirm">Save results and references (names and public links only) locally as a separate note. The original stays unchanged. Deleting the task keeps this copy.</string>
+    <string name="task_note_saved">Saved to notebook</string>
+    <string name="task_empty">Tell me what you’d like to do. Check back anytime for progress.</string>
+    <string name="task_all">All tasks</string>
+    <string name="task_details">View progress</string>
+    <string name="task_saved">Update failed. Preview changed notes or projects again. Check access and storage.</string>
+    <string name="task_time_now">Now</string>
+    <string name="task_result">Stage results</string>
+    <string name="task_history">Activity log</string>
+    <string name="task_notify_off">Notifications off. See results here.</string>
+    <string name="task_timing">Schedule</string>
+    <string name="task_follow">Start a project from this message</string>
+    <string name="task_steps">Step limit for this run</string>
+    <string name="task_versions">Toggle earlier versions · Up to five kept</string>
+    <string name="task_review">%1$d decisions to review first</string>
+    <string name="task_guide">Instructions for Nim</string>
+    <string name="task_guide_info">Sent to %1$s in manual chats and proactive thinking, excluding separate projects. Clear and save to remove. Reset on authorization change.</string>
+    <string name="task_guide_save">Confirm save</string>
+    <string name="task_import">Append text file</string>
+    <string name="exchange_title">Desktop collaboration · Offline prototype</string>
+    <string name="exchange_warning">Choose a local folder. Export plain text and a random ID valid for 24 hours. One pending receipt at a time. Run nim_host.py manually on the computer. Revoking keeps external copies.</string>
+    <string name="exchange_diff">Compare by line</string>
+    <string name="exchange_left">Material or original</string>
+    <string name="exchange_right">Revised</string>
+    <string name="exchange_export">Confirm plaintext export</string>
+    <string name="exchange_open">Select and preview receipt</string>
+    <string name="exchange_cancel">Revoke pending receipt</string>
+    <string name="exchange_error">Check file, expiry, task count and storage access.</string>
+    <string name="exchange_untrusted">Receipts verify task matching only. Check computer identity and result authenticity yourself.</string>
+    <string name="exchange_outline">Extract paragraphs and headings</string>
+    <string name="task_full">Up to 24 projects. Save results before removing old projects.</string>
+    <string-array name="task_kinds">
+        <item>Reminder</item>
+        <item>Project</item>
+        <item>Checklist</item>
+    </string-array>
+    <string-array name="task_repeat">
+        <item>Once</item>
+        <item>Daily</item>
+        <item>Weekly</item>
+    </string-array>
+    <string-array name="task_phases">
+        <item>Scheduled</item>
+        <item>In progress</item>
+        <item>Needs your input</item>
+        <item>Paused</item>
+        <item>Awaiting review</item>
+        <item>Completed</item>
+        <item>Needs verification</item>
+        <item>Waiting for quota to reset</item>
+    </string-array>
+    <string-array name="task_events">
+        <item>Task created</item>
+        <item>Started work</item>
+        <item>Progress saved</item>
+        <item>Decision needed</item>
+        <item>Awaiting review</item>
+        <item>Round completed</item>
+        <item>Paused</item>
+        <item>Resumed</item>
+        <item>Interrupted. Check progress</item>
+        <item>Postponed due to low quota</item>
+        <item>Requirements updated</item>
+        <item>Awaiting search approval</item>
+        <item>One-time search permission used</item>
+        <item>Search declined</item>
+        <item>New information found</item>
+        <item>No new information found</item>
+        <item>Search incomplete</item>
+        <item>Saved as a separate note</item>
+        <item>Note contents replaced</item>
+        <item>Follow-up plan updated</item>
+        <item>Search stopped</item>
+        <item>Source check scheduled</item>
+        <item>Checking source versions</item>
+        <item>Source version unchanged</item>
+        <item>New version of a cited source</item>
+        <item>Version check interrupted and stopped</item>
+        <item>Source tracking stopped</item>
+        <item>Tracking period ended</item>
+        <item>Source changes reviewed</item>
+    </string-array>
+    <string-array name="task_intervals">
+        <item>15 minutes</item>
+        <item>Daily</item>
+        <item>Weekly</item>
+    </string-array>
+</resources>

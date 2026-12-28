@@ -1,6 +1,10 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.mail
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
+import io.sunaro.app.core.letters.SlotParser
+import io.sunaro.app.core.letters.uniqueEpochMillis
 import io.sunaro.app.core.hub.BusySlot
 import java.time.Instant
 import java.time.LocalDate
@@ -33,8 +37,8 @@ internal data class CalendarWindow(val label: String, val start: Long, val end: 
     fun expired(now: Long): Boolean = if (gapMinutes > 0) now >= end else now >= start
 
     fun openings(slots: List<BusySlot>?, now: Long): String {
-        if (slots == null || gapMinutes <= 0) return "未能读取完整忙闲，无法判断。"
-        if (expired(now)) return "这个时段已过。"
+        if (slots == null || gapMinutes <= 0) return uiString(R.string.ui_slot_incomplete_availability_data_cannot_check)
+        if (expired(now)) return uiString(R.string.ui_slot_time_has_passed)
         val free = mutableListOf<String>()
         var cursor = maxOf(start, now)
         fun clock(at: Long) = Instant.ofEpochMilli(at).atZone(zone).toLocalTime().toString()
@@ -49,8 +53,8 @@ internal data class CalendarWindow(val label: String, val start: Long, val end: 
             cursor = maxOf(cursor, slot.end)
         }
         gap(end)
-        return if (free.isEmpty()) "可见日历中没有连续 $gapMinutes 分钟的空档。"
-            else "可见日历空档（至少 $gapMinutes 分钟）\n" + free.joinToString("、")
+        return if (free.isEmpty()) uiString(R.string.ui_slot_no_openings_minutes_on_visible, gapMinutes)
+            else uiString(R.string.ui_slot_available_periods_least_minutes_n, gapMinutes) + free.joinToString(uiString(R.string.ui_calendar_list_separator))
     }
 }
 internal data class MailFollow(val index: Int, val reply: Boolean, val text: String)
@@ -114,7 +118,19 @@ internal object NimConnectors {
         return index?.takeIf { it in 0 until count }
     }
 
+    private val ordinals = listOf("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
+    private val englishReference = Regex(
+        """(?i)(?:please +)?(read|open|show|reply(?: +to)?) +(?:the +)?([a-z]{3,7}) +(?:email|mail)[.!]?"""
+    )
+
+    fun englishOrdinal(word: String): Int? = ordinals.indexOf(word.lowercase()).takeIf { it >= 0 }
+
     fun follow(input: String): MailFollow? {
+        if (input.length <= 100 && !input.any(Char::isISOControl)) {
+            englishReference.matchEntire(input.trim())?.destructured?.let { (action, word) ->
+                return MailFollow(englishOrdinal(word) ?: return null, action.startsWith("reply", true), "")
+            }
+        }
         val (verb, ordinal, suffix) = reference.matchEntire(input.trim())?.destructured ?: return null
         val index = number(ordinal)?.takeIf { it >= 1 }?.minus(1) ?: return null
         val tail = suffix.trimStart('，', ',', ' ', '：', ':')
@@ -127,6 +143,13 @@ internal object NimConnectors {
     }
 
     fun window(input: String, today: LocalDate, zone: ZoneId): CalendarWindow? {
+        SlotParser.english(input)?.let { spec ->
+            val date = runCatching { today.plusDays(spec.dayOffset!!.toLong()) }.getOrNull() ?: return null
+            val start = date.atTime(spec.part.startHour, 0).uniqueEpochMillis(zone) ?: return null
+            val end = date.atTime(spec.part.endHour, 0).uniqueEpochMillis(zone) ?: return null
+            if (end - start != (spec.part.endHour - spec.part.startHour) * 3_600_000L) return null
+            return CalendarWindow("$date ${spec.part.startHour}:00–${spec.part.endHour}:00", start, end, spec.durationMinutes, zone)
+        }
         if (timezoneCue.containsMatchIn(input)) return null
         if (TemporalSemantics.range.containsMatchIn(input)) return null
         if (Regex("今天|明天|后天").findAll(input).count() > 1) return null

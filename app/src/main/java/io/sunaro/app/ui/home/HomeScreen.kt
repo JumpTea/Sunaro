@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
+import io.sunaro.app.uiString
 import io.sunaro.app.ui.letters.swipeHome
 import kotlinx.coroutines.launch
 import io.sunaro.app.ui.shell.CompactNavigation
@@ -133,7 +134,7 @@ internal fun HomeScreen(
     var mapNotice by remember { mutableStateOf<String?>(null) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         inlineMail = null
-        if (mapNotice != null && vm.statusBanner.value == mapNotice) vm.showBanner("已交给地图查找。")
+        if (mapNotice != null && vm.statusBanner.value == mapNotice) vm.showBanner(uiString(R.string.ui_home_screen_sent_maps_lookup))
         mapNotice = null
     }
     val canViewAgenda = !temporary && !settings.persona.isolated
@@ -235,7 +236,7 @@ internal fun HomeScreen(
             Column(Modifier.safeDrawingPadding().padding(horizontal = 18.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text("全部功能", style = androidx.compose.material3.MaterialTheme.typography.headlineMedium)
+                    Text(stringResource(R.string.ui_home_screen_all_tools), style = androidx.compose.material3.MaterialTheme.typography.headlineMedium)
                     FeatureList(worldNodes, { onPanel(it.takeUnless { mode -> mode == HomePanel.TOOLS }) },
                         { onBrief(null) }, onMail, onNotebook, onGallery, temporary,
                         if (busy) null else { -> toggleTemporary(); navigation.select(MainTab.HOME) },
@@ -448,11 +449,11 @@ internal fun HomeScreen(
                         if (interpreting != null || vm.activeSessionId.value != session || vm.busy.value ||
                             settings.persona != vm.settings.value.persona || settings.brain != vm.settings.value.brain ||
                             !lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-                        ) return@InputBar reject("对话状态已变化，请稍后再发送。")
-                        if (attachments.loading) return@InputBar reject("正在读取附件，输入已保留。")
+                        ) return@InputBar reject(uiString(R.string.ui_home_screen_chat_changed_try_sending_again))
+                        if (attachments.loading) return@InputBar reject(uiString(R.string.ui_home_screen_reading_attachment_text_saved))
                         if (attachments.item != null) {
                             if (text.isNotBlank() && AgentIntent.privateTurn(text))
-                                return@InputBar reject("这段内容留在本机，输入已保留。")
+                                return@InputBar reject(uiString(R.string.ui_home_screen_kept_device_text_saved))
                             return@InputBar attachments.submit(vm, text)
                         }
 
@@ -477,25 +478,25 @@ internal fun HomeScreen(
                                 skill is NimLocalSkill.Home && (skill.command == NimHome.Missing || skill.command is NimHome.Device)) &&
                             vm.core.controlDispatcher.hasLocalPlan(text) && !AgentIntent.privateTurn(text)
                         ) return@InputBar vm.sendDraft(session, text, AgentIntent(AgentTool.CONTROL)).also {
-                            if (!it) vm.showBanner("暂时无法处理，输入已保留。")
+                            if (!it) vm.showBanner(uiString(R.string.ui_home_screen_could_not_process_yet_text))
                         }
                         if (capture != null || localMail != null || skill != null || plan != null || openInbox) {
-                            if (!personal) return@InputBar reject("请在普通主页对话中使用此功能，输入已保留。")
+                            if (!personal) return@InputBar reject(uiString(R.string.ui_home_screen_use_regular_home_chat_text))
                             if (localMail?.invalid == true) return@InputBar reject(context.getString(
                                 if (localMail.invalidDraft) R.string.nim_write_hint else R.string.home_mail_invalid))
                             if (capture != null) {
-                                if (vm.core.letters.state.value.paused) return@InputBar reject("Nim 已暂停，输入已保留。")
+                                if (vm.core.letters.state.value.paused) return@InputBar reject(uiString(R.string.ui_home_screen_nim_paused_text_saved))
                                 capture.inputProblem?.let { return@InputBar reject(it) }
                             }
                             if (plan is NimPlan.External) {
                                 val mailbox = vm.core.letters.state.value
-                                if (mailbox.paused) return@InputBar reject("Nim 已暂停，未打开应用。")
+                                if (mailbox.paused) return@InputBar reject(uiString(R.string.ui_home_screen_nim_paused_app_stayed_closed))
                                 if (!vm.core.letters.canAct(mailbox.pauseRevision))
-                                    return@InputBar reject("Nim 暂时不可用，输入已保留。")
+                                    return@InputBar reject(uiString(R.string.ui_home_screen_nim_unavailable_text_saved))
                                 // Editor.submit trims the draft. Revalidate untrimmed length and control characters.
                                 val action = if (original == text) plan.action else PhoneAction.parse(
                                     original, System.currentTimeMillis(), java.time.ZoneId.systemDefault()
-                                ) ?: return@InputBar reject("指令过长或有控制字符，未打开应用。")
+                                ) ?: return@InputBar reject(uiString(R.string.ui_home_screen_command_too_long_contains_control))
                                 val outcome = action.open(context::startActivity)
                                 if (outcome.started && action is PhoneAction.Map) mapNotice = outcome.message
                                 vm.showBanner(outcome.message)
@@ -531,17 +532,17 @@ internal fun HomeScreen(
                                     // Let Editor.submit finish clearing the accepted draft first.
                                     androidx.compose.runtime.withFrameNanos { }
                                     if (!current()) {
-                                        vm.showBanner("对话或模型已切换，未发送消息。")
+                                        vm.showBanner(uiString(R.string.ui_home_screen_chat_model_changed_message_unsent))
                                         return@launch
                                     }
                                     val inferred = vm.core.conversation.interpretHome(session, safe)
                                     if (!current()) {
-                                        vm.showBanner("对话或模型已切换，未发送消息。")
+                                        vm.showBanner(uiString(R.string.ui_home_screen_chat_model_changed_message_unsent))
                                         return@launch
                                     }
                                     val intent = inferred ?: AgentIntent.chatFallback(original, safe, localMail)
                                     if (intent == null) {
-                                        vm.showBanner("这段内容留在本机，输入已保留。")
+                                        vm.showBanner(uiString(R.string.ui_home_screen_kept_device_text_saved))
                                         return@launch
                                     }
                                     val task = intent.errand(text)
@@ -564,17 +565,17 @@ internal fun HomeScreen(
                                             true
                                         }
                                         safe != text -> {
-                                            vm.showBanner("地址留在本机。请说明要用这个地址做什么。")
+                                            vm.showBanner(uiString(R.string.ui_home_screen_address_kept_device_what_would))
                                             false
                                         }
                                         else -> vm.sendDraft(session, text, intent).also {
-                                            if (!it) vm.showBanner("暂时无法发送，输入已保留。")
+                                            if (!it) vm.showBanner(uiString(R.string.ui_home_screen_could_not_send_text_saved))
                                         }
                                     }
                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                     throw cancelled
                                 } catch (_: Exception) {
-                                    vm.showBanner("暂时无法发送，输入已保留。")
+                                    vm.showBanner(uiString(R.string.ui_home_screen_could_not_send_text_saved))
                                 } finally {
                                     if (interpreting === coroutineContext[kotlinx.coroutines.Job]) {
                                         if (!accepted && vm.settings.value.persona == grant.persona &&
@@ -593,10 +594,10 @@ internal fun HomeScreen(
                             job.start()
                             true
                         } else when {
-                            AgentIntent.privateTurn(text) -> reject("这段内容留在本机，输入已保留。")
+                            AgentIntent.privateTurn(text) -> reject(uiString(R.string.ui_home_screen_kept_device_text_saved))
                             !imported && vm.needsModelHint(text) -> { modelPrompt = true; false }
                             else -> vm.sendDraft(session, text).also {
-                                if (!it) vm.showBanner("暂时无法发送，输入已保留。")
+                                if (!it) vm.showBanner(uiString(R.string.ui_home_screen_could_not_send_text_saved))
                             }
                         }
                     },

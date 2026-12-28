@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -161,7 +163,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             if (pending !== turn) return@LaunchedEffect
             if (!turn.recorded(service.state.value.messages)) {
                 restore(turn)
-                vm.showBanner("消息未保存，请重试。")
+                vm.showBanner(uiString(R.string.ui_letters_screen_message_unsaved_try_again))
             }
         }
         pending = null
@@ -185,7 +187,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     }
     val reduceMotion = rememberReduceMotion()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
-        if (interpreting != null) vm.showBanner("已切到后台，本次消息未发送。")
+        if (interpreting != null) vm.showBanner(uiString(R.string.ui_letters_screen_app_moved_background_message_unsent))
         if (connector.active || panels.protectedInput || interpreting != null) panels.draft = ""
         panels.voiceMenu = false
         panels.dictate = false
@@ -261,7 +263,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     panels.draft = initialQuery
                     panels.protectedInput = true
                 }
-                vm.showBanner("当前操作尚未结束，请核对输入后重试。")
+                vm.showBanner(uiString(R.string.ui_letters_screen_action_still_progress_check_text))
             }
             consumed()
         }
@@ -292,21 +294,21 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             ))).safeDrawingPadding().imePadding()
             Column(page.padding(horizontal = gutter)) {
                 if (embedded) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Nim · 邮件", Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
+                    Text(stringResource(R.string.ui_letters_screen_nim_mail), Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
                         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    TextButton(back, enabled = !connector.sending, modifier = Modifier.heightIn(min = 48.dp)) { Text("收起邮件") }
+                    TextButton(back, enabled = !connector.sending, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_letters_screen_collapse_mail)) }
                 } else Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
                     .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     ChromeIconButton(SunaroIcons.Back, stringResource(R.string.mail_back), back, size = 48.dp, iconSize = 20.dp,
                         container = androidx.compose.ui.graphics.Color.Transparent)
                     CompactPartnerHeader(config, box, busy) { panels.activity = "" }
-                    ChromeIconButton(SunaroIcons.Link, "应用", {
+                    ChromeIconButton(SunaroIcons.Link, uiString(R.string.ui_connected_apps_apps), {
                         tap()
                         focus.clearFocus()
                         keyboard?.hide()
                         panels.discover = true
                     }, size = 48.dp, iconSize = 20.dp, container = androidx.compose.ui.graphics.Color.Transparent)
-                    ChromeIconButton(SunaroIcons.Handset, if (panels.conversation) "返回通话" else "发起语音通话", {
+                    ChromeIconButton(SunaroIcons.Handset, if (panels.conversation) uiString(R.string.ui_letters_screen_return_call) else uiString(R.string.ui_letters_screen_start_voice_call), {
                         tap()
                         focus.clearFocus()
                         keyboard?.hide()
@@ -389,7 +391,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     Spacer(Modifier.weight(1f))
                 } else if (entries.isEmpty() && box.messages.isEmpty()) {
                     EmptyLetters(config.shape, connected, typing, edit = { if (panels.draft.isBlank()) panels.draft = it },
-                        brief = if (canStart && !panels.conversation) ({ sheets.startApp("今天有什么要处理？") }) else null)
+                        brief = if (canStart && !panels.conversation) ({ sheets.startApp(uiString(R.string.ui_composer_projects_what_needs_my_attention_today)) }) else null)
                 } else {
                     val covered = panels.coversTimeline || errand != null
                     CompositionLocalProvider(LocalMessageActions provides actions) {
@@ -434,9 +436,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             if (old == config && service.target() == target)
                                 old.allowModel(target.id, System.currentTimeMillis()) else old
                         }
-                    }) { Text("允许 Nim 使用 " + target.label + " 理解对话") }
+                    }) { Text(stringResource(R.string.ui_letters_screen_allow_nim_use) + target.label + uiString(R.string.ui_letters_screen_understand_chat)) }
                 }
-                if (unreadable || failed) Text(if (unreadable) "无法读取本机信箱，原件已保留。可在 Nim 设置中清空后重新使用。"
+                if (unreadable || failed) Text(if (unreadable) uiString(R.string.ui_letters_screen_cannot_read_local_inbox_original)
                     else stringResource(R.string.mail_failed),
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -453,7 +455,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             restore(turn)
                             unsent = null
                         }
-                    }, enabled = panels.draft.isEmpty()) { Text("恢复未发送的消息") }
+                    }, enabled = panels.draft.isEmpty()) { Text(stringResource(R.string.ui_letters_screen_restore_unsent_message)) }
                 }
                 LetterComposer(panels.draft, {
                     panels.draft = it
@@ -461,13 +463,13 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 }, panels.conversation || busy || connector.busy || pending != null || interpreting != null || panels.homeWorking != null, send = {
                     val text = panels.draft
                     val blocked = when {
-                        homeRequest != null -> "请先确认或取消家居操作，输入已保留。"
-                        panels.homeWorking != null -> "正在处理家居操作，输入已保留。"
-                        panels.conversation -> "请先结束通话，输入已保留。"
-                        !ready -> "Nim 正在准备，输入已保留。"
-                        connector.busy || connector.appLaunch != null || connector.capture != null -> "请先完成当前操作，输入已保留。"
-                        pending != null || interpreting != null || service.busy.value -> "上一条消息还在处理，输入已保留。"
-                        text.isBlank() -> "请输入消息。"
+                        homeRequest != null -> uiString(R.string.ui_letters_screen_confirm_cancel_home_action_first)
+                        panels.homeWorking != null -> uiString(R.string.ui_letters_screen_processing_home_action_text_kept)
+                        panels.conversation -> uiString(R.string.ui_letters_screen_end_call_first_text_kept)
+                        !ready -> uiString(R.string.ui_letters_screen_nim_getting_ready_text_kept)
+                        connector.busy || connector.appLaunch != null || connector.capture != null -> uiString(R.string.ui_letters_screen_finish_current_action_first_text)
+                        pending != null || interpreting != null || service.busy.value -> uiString(R.string.ui_letters_screen_previous_message_still_processing_text)
+                        text.isBlank() -> uiString(R.string.ui_letters_screen_enter_message)
                         else -> null
                     }
                     if (blocked != null) {
@@ -498,24 +500,24 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(text) != null
                     ) {
                         if (connector.accept(text, null)) consume()
-                        else vm.showBanner("空档安排已变化，输入已保留。")
+                        else vm.showBanner(uiString(R.string.ui_letters_screen_slot_changed_text_kept))
                         return@LetterComposer
                     }
                     CaptureCommand.parse(text)?.let { command ->
                         val problem = command.inputProblem
                         if (connector.editing || connector.writing || connector.choices.isNotEmpty()) {
                             connector.ordinaryTurn()
-                            vm.showBanner("请先处理当前邮件。输入已保留。")
-                        } else if (box.paused) vm.showBanner("Nim 已暂停，输入已保留。")
+                            vm.showBanner(uiString(R.string.ui_letters_screen_finish_current_email_first_text))
+                        } else if (box.paused) vm.showBanner(uiString(R.string.ui_letters_screen_nim_paused_text_saved))
                         else if (problem != null) vm.showBanner(problem)
                         else if (connector.accept(text, null)) consume()
-                        else vm.showBanner("请先结束当前操作，笔记内容已保留。")
+                        else vm.showBanner(uiString(R.string.ui_letters_screen_finish_current_action_first_note))
                         return@LetterComposer
                     }
                     val local = HomeMailRequest.nim(text)
                     if (connector.blockedByPause(text, local)) {
                         connector.ordinaryTurn()
-                        vm.showBanner("Nim 已暂停，输入已保留。")
+                        vm.showBanner(uiString(R.string.ui_letters_screen_nim_paused_text_saved))
                         return@LetterComposer
                     }
                     if (local?.invalid == true) {
@@ -526,7 +528,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         NimLocalSkill.parse(text, vm.worldNodes.value, vm.discovery.value)?.let {
                             if (connector.editing) {
                                 connector.ordinaryTurn()
-                                vm.showBanner("请先保存或关闭邮件草稿，输入已保留。")
+                                vm.showBanner(uiString(R.string.ui_letters_screen_save_close_email_draft_first))
                             } else {
                                 consume()
                                 commands.handleSkill(text, it)
@@ -540,13 +542,13 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         return@LetterComposer
                     }
                     if (local != null || connector.editing && connector.localPlan(text, local) != null) {
-                        vm.showBanner(if (connector.editing) "请先保存或关闭邮件草稿，输入已保留。" else "当前操作未完成，输入已保留。")
+                        vm.showBanner(if (connector.editing) uiString(R.string.ui_letters_screen_save_close_email_draft_first) else uiString(R.string.ui_letters_screen_action_incomplete_text_kept))
                         return@LetterComposer
                     }
                     NimLocalSkill.errand(text, true) { resources.getString(it) }?.let {
                         if (connector.editing || embedded) {
                             connector.ordinaryTurn()
-                            vm.showBanner("请先收起邮件，再添加提醒或清单。")
+                            vm.showBanner(uiString(R.string.ui_letters_screen_collapse_mail_before_adding_reminders))
                         } else sheets.quick(it, true)
                         return@LetterComposer
                     }
@@ -569,16 +571,16 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         if (safe == null || safe != text.trim() || connector.privateFollowUp(text) ||
                             intent == null && connector.editing ||
                             intent != null && intent.tool != AgentTool.CHAT) {
-                            respondHere(if (connector.editing) "这封草稿还在，想改哪里？也可以说“不发了”。"
-                                else "这句留在本机。可以说“读第一封”或“回复这封，说……”")
+                            respondHere(if (connector.editing) uiString(R.string.ui_letters_screen_draft_here_what_would_you)
+                                else uiString(R.string.ui_letters_screen_kept_device_try_read_first))
                             return
                         }
                         if (embedded) {
-                            respondHere("这句没有发到普通对话。收起邮件就能回到主页聊天。")
+                            respondHere(uiString(R.string.ui_letters_screen_kept_out_regular_chat_collapse))
                             return
                         }
                         if (intent == null && recipient == null) {
-                            respondHere("还没有连接聊天模型。仍可查邮件、写信或查看日历。")
+                            respondHere(uiString(R.string.ui_letters_screen_no_chat_model_connected_mail))
                         } else if (recipient != null && service.continueChat(text, recipient, capabilities,
                                 profileGeneration = profileBase.generation)) {
                             consume()
@@ -587,7 +589,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             reaction = intent?.argument?.takeIf { intent.tool == AgentTool.CHAT && it.isNotBlank() }
                                 ?.let { PendingReaction(text.trim(), it, turn.before) }
                         }
-                        else vm.showBanner("模型忙碌或授权已变化，输入已保留。")
+                        else vm.showBanner(uiString(R.string.ui_letters_screen_model_busy_access_changed_text))
                     }
                     if (safe == null || recipient == null && modelIntent == null || !connector.captureAllowed()) {
                         handle(null, "")
@@ -614,18 +616,18 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                                     throw cancelled
                                 } catch (_: Exception) { null }
                                 if (!current()) {
-                                    vm.showBanner("模型或授权已变化，未发送消息。")
+                                    vm.showBanner(uiString(R.string.ui_letters_screen_model_access_changed_message_unsent))
                                     return@launch
                                 }
                                 val intent = connector.afterInference(turn.text, safe, local, inferred,
                                     recipient != null, stamp, draftRevision)
                                 if (intent != null) handle(intent, permissions)
-                                else vm.showBanner("无法安全处理这条消息，输入已保留。")
+                                else vm.showBanner(uiString(R.string.ui_letters_screen_cannot_process_safely_text_kept))
                             } catch (e: kotlinx.coroutines.CancellationException) {
-                                if (pending === turn && !allowed()) vm.showBanner("授权状态已变化，本次消息未发送。")
+                                if (pending === turn && !allowed()) vm.showBanner(uiString(R.string.ui_letters_screen_authorization_changed_message_unsent))
                                 throw e
                             } catch (_: Exception) {
-                                vm.showBanner("暂时无法发送，请重试。")
+                                vm.showBanner(uiString(R.string.ui_letters_screen_cannot_send_yet_try_again))
                             } finally {
                                 if (interpreting === coroutineContext[Job]) {
                                     interpreting = null
@@ -691,7 +693,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     if (!commands.acceptConnector(words, request)) {
                         panels.draft = words
                         panels.protectedInput = true
-                        vm.showBanner("已转入文字输入框，请核对后再发送。")
+                        vm.showBanner(uiString(R.string.ui_letters_screen_moved_text_field_review_before))
                     }
                 }
                 else if (task != null) sheets.quick(task)
@@ -715,7 +717,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         null -> if (!commands.acceptConnector(words, request, intent)) {
                             panels.draft = words
                             panels.protectedInput = true
-                            vm.showBanner("已转入文字输入框，请核对后再发送。")
+                            vm.showBanner(uiString(R.string.ui_letters_screen_moved_text_field_review_before))
                         }
                     }
                 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="notebook_local_summary">Local summary</string>
+    <string name="notebook_local_tasks">Local tasks</string>
+    <string name="notebook_local_too_long">Up to 24,000 characters. Split the text. Original note kept.</string>
+    <string name="notebook_local_empty">Write a few sentences first.</string>
+    <string name="notebook_local_no_tasks">No clear unfinished items. Prefix tasks with “- [ ]”.</string>
+    <string name="notebook_local_private">Skipped possible passwords or codes. Original unchanged.</string>
+    <string name="notebook_local_options">Writing model unavailable. Extract highlights or tasks or tidy spacing locally.</string>
+    <string name="notebook_local_changed">Note changed. Original untouched. Regenerate suggestion.</string>
+</resources>

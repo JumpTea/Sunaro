@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nt_mixed">Exact and alternate wording found. Check context.</string>
+    <string name="nt_exact">Quote matches excerpt. Verify the facts separately.</string>
+    <string name="nt_number">Numbers differ. Check units and scope.</string>
+    <string name="nt_polarity">Negation may be reversed. Check context.</string>
+    <string name="nt_review">Support unclear. Review manually.</string>
+    <string name="nt_pages">Multi-page research</string>
+    <string name="nt_image">Images and PDF pages</string>
+    <string name="nt_memory">Select memories from other apps</string>
+    <string name="nt_question">What would you like to know?</string>
+    <string name="nt_read">Allow consecutive reads this round</string>
+    <string name="nt_results">%1$d excerpts · %2$d pages failed</string>
+    <string name="nt_pick">Choose images or PDF</string>
+    <string name="nt_failed">Read or analysis failed. Check file, network and service.</string>
+    <string name="nt_page">Page %1$d/%2$d</string>
+    <string name="nt_prev">Previous page</string>
+    <string name="nt_next">Next page</string>
+    <string name="nt_no_vision">Set up a vision model in Settings first.</string>
+    <string name="nt_describe">Extract visible text and explain key details.</string>
+    <string name="nt_vision">Send %3$d images and the question to %1$s · %2$s. Fees may apply. Ask for text, tables or screenshot comparisons. Canceling cannot recall data.</string>
+    <string name="nt_analyze">Analyze once</string>
+    <string name="nt_visual_source">Vision extraction · %1$d images</string>
+    <string name="nt_revoke">Revoke access</string>
+    <string name="nt_authorize">Enable for 30 days</string>
+    <string name="nt_filter">Filter by app or content</string>
+    <string name="nt_empty">No records. Check Info Center access or filters.</string>
+    <string name="nt_call">Continuous voice</string>
+    <string name="nt_speaking">Speaking</string>
+    <string name="nt_call_failure">Chat stopped. Check offline voice pack, model and permissions.</string>
+    <string name="nt_center">External tools and web monitoring</string>
+    <string name="nt_sequence">Cross-app tasks</string>
+    <string name="nt_browser">Website sign-in and forms</string>
+    <string name="nt_mail">Email notifications and direct replies</string>
+    <string name="nt_permissions">Access and usage history</string>
+    <string name="nt_grant_info">New grants expire after 30 days by default. When off, approve once. Slack and SMS grants enable notification reading under Direct replies. Always confirm handoffs and form fills. Select other apps separately. Delete project copies separately.</string>
+    <string name="nt_monitor">Public page monitoring</string>
+    <string name="nt_keyword">Keywords or leave blank for full text</string>
+    <string name="nt_monitor_info">Checks from 08:00 to 22:00 at the chosen interval. Delays possible. Sites see path and IP. Avoid private URLs. Compares matching lines in the first 24,000 characters locally. Stores encrypted beginnings and latest changes. Stops at expiry. Delete records manually. Uses Nim alerts.</string>
+    <string name="nt_schedule">Every %1$d hours · Authorized until %2$s</string>
+    <string name="nt_no_expiry">Revoke manually</string>
+    <string name="nt_expired">Expired</string>
+    <string name="nt_interval">Interval (1–168 hours)</string>
+    <string name="nt_days">Access (1–365 days)</string>
+    <string name="nt_full">Up to %1$d pages. Remove one to continue.</string>
+    <string name="nt_duplicate">Already added. Delete the old entry before adding again.</string>
+    <string name="nt_save_failed">Unsaved. Check current records and retry.</string>
+    <string name="nt_watch">Allow scheduled visits</string>
+    <string name="nt_wait">Waiting for first scheduled check</string>
+    <string name="nt_check_failed">%1$s failed. Retry next round.</string>
+    <string name="nt_checked">Last checked %1$s</string>
+    <string name="nt_removed">No longer matches</string>
+    <string name="nt_seen">Mark read and clear excerpts</string>
+    <string name="nt_stop">Stop and delete monitor</string>
+    <string name="nt_changed">Page updated · View changes</string>
+    <string name="nt_sequence_info">Stores up to five encrypted steps locally. Confirmation hands only the current step to the app. Verify and complete sending, saving, dialing or activation there. Resume later. Completion or removal clears the step.</string>
+    <string name="nt_recipient">Email address or phone</string>
+    <string name="nt_body">Text for app</string>
+    <string name="nt_add">Queue</string>
+    <string name="nt_step">Step %1$d · %2$s %3$s</string>
+    <string name="nt_unknown">Verify in the target app. Returning alone cannot confirm success. Avoid duplicate sends.</string>
+    <string name="nt_continue">Verified · Complete step</string>
+    <string name="nt_launch">Hand off to %1$s</string>
+    <string name="nt_undo">Remove last step</string>
+    <string name="nt_missing">Cannot open. Check that the app is installed.</string>
+    <string name="nt_site_info">Enter a trusted public homepage and sign in yourself. Enables site scripts and temporary cookies. Passwords stay unread. Cross-site restrictions may block third-party sign-in. Leaving or switching apps clears the window. Sites may keep records.</string>
+    <string name="nt_visit">Confirm opening website</string>
+    <string name="nt_visit_once">Allow once</string>
+    <string name="nt_fill_label">Public text to fill</string>
+    <string name="nt_fill_info">Select a text field or detect fields and single-choice menus. Verify site and text first. Sites may process entries immediately. Exclude credentials and sensitive data. Submit manually.</string>
+    <string name="nt_fill">Fill current field</string>
+    <string name="nt_filled">Filled. Review before submitting manually.</string>
+    <string name="nt_blocked">Check website and selected field.</string>
+    <string name="nt_direct">Slack and SMS direct replies</string>
+    <string name="nt_pending_check">Started %1$s. No result yet. Interrupted checks resume on schedule.</string>
+    <string-array name="nt_tools">
+        <item>Email drafts</item>
+        <item>Slack sharing and notification replies</item>
+        <item>Text drafts and notification replies</item>
+        <item>Phone dialer</item>
+        <item>Calendar drafts</item>
+        <item>Info Center memory picker</item>
+        <item>Web forms</item>
+    </string-array>
+</resources>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="hub_learn_active">Learn from your choices</string>
+    <string name="hub_learn_inactive">Label learning off</string>
+    <string name="hub_method">Each round uses six ratings to test thresholds, four to choose an adjustment and four to validate it. Each group needs positive and negative ratings.</string>
+    <string name="hub_standard">Neither misses nor false alerts may rise. At least one must fall. A new method must outperform the previous proposal. Small samples may be misleading. Approval required.</string>
+    <string name="hub_priority_ask">Prioritize this?</string>
+    <string name="hub_yes">Yes</string>
+    <string name="hub_no">No</string>
+    <string name="hub_priority_depends">Enable priority items, local text analysis and label learning to rate alerts in Now.</string>
+    <string name="hub_metrics">Four validation cases. False alerts %1$d → %2$d, misses %3$d → %4$d. Errors with current method %5$d, candidate %6$d.</string>
+    <string name="hub_proposed">Suggested setting · %1$s</string>
+    <string name="hub_review">Review and decide</string>
+    <string name="hub_reject">Decline and clear this round</string>
+    <string name="hub_not_better">Validation failed. Previous settings kept. Next round uses fresh ratings.</string>
+    <string name="hub_progress">%1$d/%2$d ratings this round</string>
+    <string name="hub_previous">Previous version · %1$s</string>
+    <string name="hub_rollback">Restore previous version</string>
+    <string name="hub_reset">Reset and delete ratings</string>
+    <string name="hub_approve">Approve adjustment</string>
+    <string name="hub_review_text">Current · %1$s\nSuggested · %2$s\n\n%3$s\n\nChanges only how this item is evaluated and adjusted. Permissions stay the same. You can undo.</string>
+    <string name="hub_revert_text">Restore %1$s and clear this round. Permissions unchanged.</string>
+    <string name="hub_reset_text">Restore defaults and delete versions, proposals and ratings for this item. Permissions unchanged.</string>
+    <string name="hub_step">Try one adjacent level</string>
+    <string name="hub_range">Compare all levels</string>
+    <string name="hub_recent">Weight recent ratings more</string>
+    <string name="hub_score_rule">Priority at %1$d points · %2$s</string>
+</resources>

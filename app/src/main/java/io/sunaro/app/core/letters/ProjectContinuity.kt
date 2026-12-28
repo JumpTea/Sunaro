@@ -43,6 +43,11 @@ internal object ProjectContinuity {
             .removePrefix("请").trim()
             .removePrefix("帮我").trim()
         if (cleaned.isEmpty() || reject.containsMatchIn(cleaned)) return null
+        when (cleaned.lowercase().removePrefix("please ").removeSuffix(".")) {
+            "project updates", "show project updates", "what changed in projects", "what changed in my projects" ->
+                return ContinuityCommand.ProjectUpdates
+            "check sync progress", "reconcile sync" -> return ContinuityCommand.ReconcileSync
+        }
         return when (cleaned) {
             in projectTriggers -> ContinuityCommand.ProjectUpdates
             in syncTriggers -> ContinuityCommand.ReconcileSync

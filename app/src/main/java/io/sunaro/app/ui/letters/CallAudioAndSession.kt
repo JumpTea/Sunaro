@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
 import android.app.NotificationManager
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -210,13 +212,13 @@ private suspend fun playRingbackBurst(pcm: ShortArray) = withContext(Dispatchers
 }
 
 internal fun callRouteLabel(type: Int?): String = when (type) {
-    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "听筒"
-    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "扬声器"
-    AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "蓝牙"
-    AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> "蓝牙"
-    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "有线耳机"
-    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> "USB 音频"
-    else -> "系统默认"
+    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> uiString(R.string.ui_call_audio_and_session_earpiece)
+    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> uiString(R.string.ui_call_audio_and_session_speaker)
+    AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> uiString(R.string.ui_call_audio_and_session_bluetooth)
+    AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> uiString(R.string.ui_call_audio_and_session_bluetooth)
+    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> uiString(R.string.ui_call_audio_and_session_wired_headphones)
+    AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> uiString(R.string.ui_call_audio_and_session_usb_audio)
+    else -> uiString(R.string.ui_call_audio_and_session_system_default)
 }
 
 internal class CallRoute(private val audio: AudioManager?) {
@@ -225,8 +227,8 @@ internal class CallRoute(private val audio: AudioManager?) {
     private var unregister: (() -> Unit)? = null
 
     fun currentLabel(): String {
-        if (Build.VERSION.SDK_INT < 31) return "系统默认"
-        return runCatching { callRouteLabel(audio?.communicationDevice?.type) }.getOrDefault("系统默认")
+        if (Build.VERSION.SDK_INT < 31) return uiString(R.string.ui_call_audio_and_session_system_default)
+        return runCatching { callRouteLabel(audio?.communicationDevice?.type) }.getOrDefault(uiString(R.string.ui_call_audio_and_session_system_default))
     }
 
     fun observe(onChange: (String) -> Unit) {

@@ -31,6 +31,7 @@ class SunaroApp : Application(), CoreHost, AppearanceHost {
 
     override fun onCreate() {
         super.onCreate()
+        UiStrings.initialize(resources)
         store = JsonStore(this)
         val bundle = CoreAssembly.build(this, store)
         core = bundle.core

@@ -1,6 +1,7 @@
 // Softea · GitHub @JumpTea. Visual assets and embedded artwork: see ASSETS.md and NOTICE.
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -76,11 +77,11 @@ internal fun Jelly(
     var poke by remember(shape) { mutableIntStateOf(0) }
     val touch = if (interactive) {
         val tap = rememberActionHaptic()
-        Modifier.clickable(role = Role.Button, onClickLabel = "逗逗 Nim",
+        Modifier.clickable(role = Role.Button, onClickLabel = uiString(R.string.ui_jelly_nudge_nim),
             interactionSource = remember { MutableInteractionSource() }, indication = null) {
             tap()
             poke++
-        }.semantics { contentDescription = "逗逗 Nim" }
+        }.semantics { contentDescription = uiString(R.string.ui_jelly_nudge_nim) }
     } else Modifier
     // Animate only the drawing. A new letter greets once, then the badge carries the state.
     val motion = if ((lively || arrival != null || poke != 0) && visuals.microFx.breathingGlow) {

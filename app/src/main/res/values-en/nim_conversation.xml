@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_sender_self">Me</string>
+    <string name="nim_bottom">Jump to latest</string>
+    <string name="nim_incoming">New message</string>
+    <string name="nim_draft_size">%1$d / 600</string>
+    <string name="nim_proactive_time">%1$s · Nim reached out</string>
+    <string name="nim_reason_short">See why</string>
+    <string name="nim_follow_short">New project</string>
+    <string name="nim_project_count">Active · %1$d</string>
+    <string name="nim_memory_short">Memory</string>
+    <string name="nim_pending_chip">Memory · %1$d to review</string>
+</resources>

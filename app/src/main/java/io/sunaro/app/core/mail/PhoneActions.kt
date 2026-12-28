@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.mail
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
 import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
@@ -15,13 +17,13 @@ import java.time.format.DateTimeFormatter
 
 /** Only direct requests may supply a destination. Never accept an arbitrary URI or package. */
 internal sealed class PhoneAction(val label: String, val detail: String, val result: String) {
-    class Map(val place: String) : PhoneAction("地图", place, "已交给地图查找")
-    class Timer(val seconds: Int, duration: String) : PhoneAction("计时器", duration, "已交给时钟，请在那里查看计时状态")
+    class Map(val place: String) : PhoneAction(uiString(R.string.ui_connected_apps_maps), place, uiString(R.string.ui_handoff_maps_result))
+    class Timer(val seconds: Int, duration: String) : PhoneAction(uiString(R.string.ui_handoff_timer), duration, uiString(R.string.ui_handoff_timer_result))
     class Draft(val step: AppStep, label: String, detail: String) :
         PhoneAction(label, detail, when (step.tool) {
-            NimTool.PHONE -> "已打开拨号盘，尚未拨出"
-            NimTool.CALENDAR -> "已打开日历草稿，请在日历里保存"
-            else -> "已打开草稿，请在应用里发送"
+            NimTool.PHONE -> uiString(R.string.ui_handoff_phone_result)
+            NimTool.CALENDAR -> uiString(R.string.ui_handoff_calendar_result)
+            else -> uiString(R.string.ui_handoff_draft_result)
         })
 
     fun intent(): Intent = when (this) {
@@ -137,7 +139,7 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
             val body = if (english != null) tail.trim() else smsBody(tail) ?: return null
             if (body.length !in 1..500 || AgentIntent.privateTurn(body)) return null
             val step = AppStep(NimTool.SMS, to, body)
-            return if (step.valid()) Draft(step, "短信", "$to\n" + step.text) else null
+            return if (step.valid()) Draft(step, uiString(R.string.ui_connected_apps_messages), "$to\n" + step.text) else null
         }
 
         /** Only the boundary between the number/keyword and the body is structural; body words and punctuation are kept. */
@@ -154,7 +156,7 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
             val match = dial.matchEntire(command) ?: return null
             val to = match.groupValues[1].ifEmpty { match.groupValues[2] }
             val step = AppStep(NimTool.PHONE, to, "")
-            return if (step.valid()) Draft(step, "电话", to) else null
+            return if (step.valid()) Draft(step, uiString(R.string.ui_connected_apps_phone), to) else null
         }
 
         private fun parseMap(command: String): PhoneAction? {
@@ -310,7 +312,7 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
             val start = NimConnectors.window(moment + "有空吗", today, zone)?.start ?: return null
             if (start <= now) return null
             val step = AppStep(NimTool.CALENDAR, "", title, start)
-            return if (step.valid()) Draft(step, "日历", "$moment · $title") else null
+            return if (step.valid()) Draft(step, uiString(R.string.ui_connected_apps_calendar), "$moment · $title") else null
         }
     }
 }
@@ -329,17 +331,17 @@ internal object DayBrief {
     }
 
     fun calendar(now: Long, zone: ZoneId, slots: List<BusySlot>?): String {
-        if (slots == null) return "日历暂时读不到"
+        if (slots == null) return uiString(R.string.ui_agenda_calendar_unavailable)
         val day = runCatching { Instant.ofEpochMilli(now).atZone(zone).toLocalDate() }.getOrNull()
-            ?: return "日历暂时读不到"
+            ?: return uiString(R.string.ui_agenda_calendar_unavailable)
         val end = runCatching { day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() }
             .getOrDefault(Long.MAX_VALUE)
         val busy = slots.filter { it.end > now && it.start < end && it.end > it.start }.sortedBy { it.start }
-        if (busy.isEmpty()) return "今天接下来没有忙碌时段"
+        if (busy.isEmpty()) return uiString(R.string.ui_agenda_no_more_busy_periods_today)
         val fmt = DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
         fun clock(at: Long) = if (at >= end) "24:00" else fmt.format(Instant.ofEpochMilli(at))
-        return "日历 · " + busy.take(3).joinToString("、") {
-            (if (it.start <= now) "现在" else clock(it.start)) + "–" + clock(it.end)
-        } + if (busy.size > 3) " 等 " + busy.size + " 项" else ""
+        return uiString(R.string.ui_agenda_calendar_prefix) + busy.take(3).joinToString(uiString(R.string.ui_calendar_list_separator)) {
+            (if (it.start <= now) uiString(R.string.ui_agenda_now) else clock(it.start)) + "–" + clock(it.end)
+        } + if (busy.size > 3) uiString(R.string.ui_agenda_total_prefix) + busy.size + uiString(R.string.ui_agenda_events_suffix) else ""
     }
 }

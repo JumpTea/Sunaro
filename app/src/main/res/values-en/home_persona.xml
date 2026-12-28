@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="persona_title">Choose chat mode</string>
+    <string name="persona_native">Default AI</string>
+    <string name="persona_whale">Big Fish</string>
+    <string name="portrait_select">Change avatar</string>
+    <string name="portrait_reset">Reset avatar</string>
+    <string name="portrait_local">Custom avatars stay encrypted on this device.</string>
+    <string name="portrait_failed">Try another avatar photo.</string>
+    <string name="portrait_loading">Saving avatar…</string>
+    <string name="ink_description">Warm paper white and graphite with a soft glow</string>
+    <string name="ink_system">Warm monochrome · System</string>
+    <string name="ink_light">Preview light</string>
+    <string name="ink_dark">Preview dark</string>
+</resources>

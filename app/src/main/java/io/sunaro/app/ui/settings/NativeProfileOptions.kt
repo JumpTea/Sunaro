@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.settings
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -102,9 +103,9 @@ private fun AddAiDialog(vm: SunaroViewModel, book: NativeBook, close: () -> Unit
                 OutlinedTextField(secret, { secret = it; failed = false }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(), label = { Text(stringResource(R.string.np_secret)) })
                 OutlinedTextField(name, { name = it.take(32); failed = false }, singleLine = true,
-                    placeholder = { Text(brand.label) }, label = { Text("显示名（可选）") },
+                    placeholder = { Text(brand.label) }, label = { Text(stringResource(R.string.ui_native_profile_options_display_name_optional)) },
                     isError = duplicate || !validLabel(label))
-                if (duplicate) Text("已有同名 AI，请取一个不同的显示名。", color = MaterialTheme.colorScheme.error)
+                if (duplicate) Text(stringResource(R.string.ui_native_profile_options_name_already_use_choose_another), color = MaterialTheme.colorScheme.error)
                 if (failed) Text(stringResource(R.string.np_failed), color = MaterialTheme.colorScheme.error)
             }
         }, confirmButton = {
@@ -120,7 +121,7 @@ private fun AddAiDialog(vm: SunaroViewModel, book: NativeBook, close: () -> Unit
                     } finally { busy = false }
                 }
             }, enabled = !busy && validLabel(label) && !duplicate && url.isNotBlank() && model.isNotBlank() && secret.isNotBlank()) {
-                Text("保存并切换")
+                Text(stringResource(R.string.ui_native_profile_options_save_switch))
             }
         }, dismissButton = { TextButton(close, enabled = !busy) { Text(stringResource(R.string.np_cancel)) } })
 }
@@ -137,14 +138,14 @@ internal fun AiOptions(vm: SunaroViewModel, persona: HomePersona) {
     val name = profile?.name ?: LocalSunaroVisuals.current.defaultAi.label
     Text(when {
         profile != null -> name
-        name == "AI" -> "默认 AI"
-        else -> "默认 AI · $name"
+        name == "AI" -> uiString(R.string.ui_native_profile_options_default_ai)
+        else -> uiString(R.string.ui_native_profile_options_default_ai_2, name)
     },
         style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
-        OutlinedButton({ rename = true }, contentPadding = profilePillPadding) { Text("改名字") }
+        OutlinedButton({ rename = true }, contentPadding = profilePillPadding) { Text(stringResource(R.string.ui_native_profile_options_rename)) }
         FilledTonalButton({ memory = true }, enabled = book != null, contentPadding = profilePillPadding) {
-            Text(if (shared) "共享记忆" else "独立记忆")
+            Text(if (shared) uiString(R.string.ui_native_profile_options_shared_memory) else uiString(R.string.ui_native_profile_options_separate_memory))
         }
         PortraitOptions(vm, persona, profile)
     }
@@ -164,16 +165,16 @@ private fun AiNameDialog(vm: SunaroViewModel, profile: NativeProfile?, book: Nat
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = { if (!saving) close() }, title = { Text("AI 显示名") }, text = {
+    AlertDialog(onDismissRequest = { if (!saving) close() }, title = { Text(stringResource(R.string.ui_native_profile_options_ai_display_name)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            OutlinedTextField(draft, { draft = it.take(32); failed = false }, singleLine = true, label = { Text("显示名") },
+            OutlinedTextField(draft, { draft = it.take(32); failed = false }, singleLine = true, label = { Text(stringResource(R.string.ui_native_profile_options_display_name)) },
                 placeholder = { Text(automatic) }, isError = !valid || failed,
                 supportingText = { Text(when {
-                    failed -> "保存失败，请重试。"
-                    !valid -> "请使用可见字符，并避免与其他 AI 重名。"
-                    else -> "只用于界面和新消息署名，不改变模型的语气和性格。"
+                    failed -> uiString(R.string.ui_native_profile_options_could_not_save_try_again)
+                    !valid -> uiString(R.string.ui_native_profile_options_use_visible_characters_unique_ai)
+                    else -> uiString(R.string.ui_native_profile_options_only_affects_display_new_message)
                 }) })
-            TextButton({ draft = ""; failed = false }) { Text("恢复默认 · $automatic") }
+            TextButton({ draft = ""; failed = false }) { Text(uiString(R.string.ui_native_profile_options_restore_default, automatic)) }
         }
     }, confirmButton = {
         TextButton({

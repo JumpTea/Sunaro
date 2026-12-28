@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nim_share_invalid">Share one plain text selection up to 12,000 characters from the original app.</string>
+    <string name="nim_share_busy">Current draft kept. Finish it before sharing more text.</string>
+    <string name="nim_share_notice">Local preview only. Links stay closed. Edit or hold to select up to 4,000 characters. Remove private details first.</string>
+    <string name="nim_share_label">Shared text</string>
+    <string name="nim_share_edit">Shorten or reselect valid text.</string>
+    <string name="nim_share_range">%1$d characters selected</string>
+    <string name="nim_share_all">Full text · %1$d characters</string>
+    <string name="nim_share_use">Use in new project</string>
+    <string name="nim_share_note">Save as local note</string>
+    <string name="nim_share_note_confirm">Save as a separate note without starting a project or contacting a model?</string>
+    <string name="nim_share_save">Save separate note</string>
+    <string name="nim_share_scope">Enter a goal and review sources. Confirmation saves the project and sends material according to your service and step choices. Shared text stays data.</string>
+    <string name="nim_share_offline">Model access disabled. Save locally and choose the note after authorization.</string>
+    <string name="nim_share_changed">Access or project changed. Review and reselect.</string>
+    <string name="nim_share_back">Review text again</string>
+    <string name="nim_share_failed">Cannot save. Check settings and free space.</string>
+    <string name="nim_share_unknown">Save uncertain. Check notes or Nim projects before retrying.</string>
+</resources>

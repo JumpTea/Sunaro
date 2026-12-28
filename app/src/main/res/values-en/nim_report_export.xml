@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="nr_address_scope">Choose another public URL for this export only. Content may change. Check the full address for private details.</string>
+    <string name="nr_address">Include URL for S%1$d</string>
+    <string name="report_export_open">Export report</string>
+    <string name="report_export_title">Review export</string>
+    <string name="report_export_scope">Edits affect only this copy. Check text, references and format. Includes source names and verifiable public links by default. Older versions without source records include text only.</string>
+    <string name="report_export_privacy">Plaintext file. Check text and source names for private details. Choose an unsynced local folder. Deleting the project keeps this copy.</string>
+    <string name="report_export_confirm">Confirm and choose local folder</string>
+    <string name="report_export_stale">Project or preview changed. Review before exporting.</string>
+    <string name="report_export_restricted">Remove paths, credentials, outside links or invalid content from report and source names.</string>
+    <string name="report_export_picker_error">Check the system file manager and retry.</string>
+    <string name="report_export_failed">Write incomplete. Check space, permissions and any partial file before retrying.</string>
+    <string name="report_export_done">File bytes verified. Open to check layout.</string>
+    <string name="report_export_cancelled">Export canceled.</string>
+    <string name="nr_format">File format · %1$s</string>
+    <string name="nr_edit">Report body</string>
+    <string name="nr_cells">Rows separated by lines and columns by tabs. Formulas saved as text.</string>
+    <string name="nr_invalid">Keep citation numbers and order. Check sensitive content, length and project version.</string>
+    <string name="nr_restore">Restore original</string>
+    <string name="nr_chart">Append a bar chart as previewed. Longest bar represents the maximum. Enter 2–14 nonnegative values in the same unit, one per line, e.g. Apples | 8. Check for omissions.</string>
+    <string name="nr_value">%1$s · %2$s</string>
+    <string name="nr_unverified">File written but unverified. Check it before exporting again.</string>
+    <string-array name="nr_formats">
+        <item>Markdown</item>
+        <item>Word</item>
+        <item>Excel</item>
+        <item>PDF</item>
+        <item>PowerPoint</item>
+        <item>JSON</item>
+        <item>PDF with bar chart</item>
+    </string-array>
+</resources>

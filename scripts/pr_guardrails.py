@@ -5,6 +5,8 @@ from __future__ import annotations
 import pathlib
 import re
 import sys
+import xml.etree.ElementTree as ET
+from collections import Counter
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -110,6 +112,70 @@ def check_architecture_and_design(errors: list[str]) -> None:
                 errors.append(f"[design] Legacy codename 'Joi' found in user-facing string in res/values/{xml.name}")
 
 
+FORMAT_SPEC = re.compile(r"%(?:[1-9]\d*\$)?[-#+ 0,(<]*\d*(?:\.\d+)?(?:[tT][a-zA-Z]|[bBhHsScCdoxXeEfgGaAn%])")
+
+
+def placeholders(value: str) -> Counter[str]:
+    # Only explicitly indexed arguments can safely move to another position.
+    tokens = FORMAT_SPEC.findall(value)
+    if any("<" in token for token in tokens):
+        # A relative conversion reuses the previous argument.
+        return Counter(f"{i}:{token}" for i, token in enumerate(tokens))
+    implicit = iter(range(len(tokens)))
+    return Counter(
+        token if "$" in token or token.endswith(("%", "n")) else f"{next(implicit)}:{token}"
+        for token in tokens
+    )
+
+
+def check_translations(errors: list[str]) -> None:
+    res = ROOT / "app/src/main/res"
+    english = {}
+    seen = set()
+    for path in sorted((res / "values-en").glob("*.xml")):
+        try:
+            root = ET.parse(path).getroot()
+        except (ET.ParseError, OSError, ValueError, LookupError) as exc:
+            errors.append(f"[xml] values-en/{path.name}: {exc}")
+            continue
+        if root.tag != "resources":
+            errors.append(f"[xml] Expected resources in values-en/{path.name}")
+        strings = {}
+        for entry in root:
+            value = "".join(entry.itertext())
+            if re.search(r"\bJoi\b", value):
+                errors.append(f"[design] Legacy codename in values-en/{path.name}")
+            if entry.tag == "string":
+                key = entry.get("name")
+                if not key or key in seen:
+                    errors.append(f"[xml] Missing or duplicate string name {key} in values-en/{path.name}")
+                seen.add(key)
+                strings[key] = value
+        english[path.name] = strings
+
+    defaults = res / "values"
+    for path in [defaults / "wave_strings.xml", *sorted(defaults.glob("strings_ui_*.xml"))]:
+        try:
+            root = ET.parse(path).getroot()
+        except (ET.ParseError, OSError, ValueError, LookupError) as exc:
+            errors.append(f"[xml] values/{path.name}: {exc}")
+            continue
+        translations = english.get(path.name)
+        if translations is None:
+            errors.append(f"[i18n] Missing or invalid values-en/{path.name}")
+            continue
+        for entry in root.findall("string"):
+            key = entry.get("name")
+            source = "".join(entry.itertext())
+            target = translations.get(key, "")
+            if not target.strip().strip('"').strip():
+                errors.append(f"[i18n] Missing or empty values-en/{path.name}#{key}")
+            elif placeholders(source) != placeholders(target) or (
+                placeholders(source) and "%" in FORMAT_SPEC.sub("", target)
+            ):
+                errors.append(f"[i18n] Format mismatch in values-en/{path.name}#{key}")
+
+
 def check_privacy_and_xml(errors: list[str]) -> None:
     skip_dirs = {".git", ".gradle", "build", "__pycache__"}
     check_ext = {".kt", ".kts", ".xml", ".py", ".ps1", ".md", ".yml", ".yaml", ".json", ".properties"}
@@ -140,13 +206,14 @@ def main() -> int:
     check_dependencies(errors)
     check_manifest(errors)
     check_architecture_and_design(errors)
+    check_translations(errors)
     check_privacy_and_xml(errors)
     if errors:
         print("Sunaro PR guardrails FAILED:")
         for e in errors:
             print("  -", e)
         return 1
-    print("Sunaro PR guardrails PASSED (deps, manifest, architecture, design system, privacy & XML hygiene).")
+    print("Sunaro PR guardrails PASSED (deps, manifest, architecture, design system, privacy, XML & zh/en parity).")
     return 0
 
 

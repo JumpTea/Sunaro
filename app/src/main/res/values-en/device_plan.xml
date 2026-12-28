@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="device_plan_changed">Devices updating. Try again shortly.</string>
+    <string name="device_plan_check">Review the device and confirm before proceeding.</string>
+</resources>

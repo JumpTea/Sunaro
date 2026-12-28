@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
@@ -45,7 +48,7 @@ import io.sunaro.app.core.mail.NimPlan
 
 @Composable
 internal fun NimBubble(text: String, mine: Boolean, shape: Int, modifier: Modifier = Modifier,
-    speaker: String = if (mine) "我" else "Nim", first: Boolean = true, last: Boolean = true,
+    speaker: String = if (mine) uiString(R.string.ui_nim_bubbles_me) else "Nim", first: Boolean = true, last: Boolean = true,
     content: (@Composable () -> Unit)? = null) {
     val actions = LocalMessageActions.current
     val key = LocalMessageKey.current?.let { MessageKey(it, mine, text) }
@@ -75,8 +78,8 @@ internal fun NimBubble(text: String, mine: Boolean, shape: Int, modifier: Modifi
                 .shadow(if (mine) 0.dp else 1.dp, outline).clip(outline).background(Brush.linearGradient(fill))
                 .border(.5.dp, c.outlineVariant.copy(alpha = .32f), outline)
                 .then(if (interactive) Modifier.combinedClickable(
-                    onLongClickLabel = "消息操作", onLongClick = { menu = true },
-                    onClickLabel = "消息操作", onClick = { menu = true }) else Modifier)
+                    onLongClickLabel = uiString(R.string.ui_nim_bubbles_message_actions), onLongClick = { menu = true },
+                    onClickLabel = uiString(R.string.ui_nim_bubbles_message_actions), onClick = { menu = true }) else Modifier)
                 .padding(horizontal = 15.dp, vertical = 11.dp)) {
                 if (content != null) {
                     Box(Modifier.semantics(mergeDescendants = true) { stateDescription = speaker }) { content() }
@@ -141,13 +144,13 @@ private fun accentInk(): Color {
 @Composable
 private fun NimStatusResult(chat: ConnectorChat, shape: Int) {
     val tool = when (val plan = chat.tool) {
-        NimPlan.Brief -> SunaroIcons.Sun to "今日简报"
-        NimPlan.Document -> SunaroIcons.Note to "文件"
+        NimPlan.Brief -> SunaroIcons.Sun to uiString(R.string.ui_connected_apps_daily_brief)
+        NimPlan.Document -> SunaroIcons.Note to uiString(R.string.ui_connected_apps_files)
         is NimPlan.External -> SunaroIcons.Link to plan.action.label
-        NimPlan.Devices -> SunaroIcons.Home to "家居"
-        NimPlan.Photo -> SunaroIcons.Photo to "照片"
-        NimPlan.Agenda -> SunaroIcons.Check to "待办"
-        is NimPlan.Search -> SunaroIcons.Search to "本机搜索"
+        NimPlan.Devices -> SunaroIcons.Home to uiString(R.string.ui_nim_bubbles_home_devices)
+        NimPlan.Photo -> SunaroIcons.Photo to uiString(R.string.ui_nim_bubbles_photo)
+        NimPlan.Agenda -> SunaroIcons.Check to uiString(R.string.ui_connected_apps_tasks)
+        is NimPlan.Search -> SunaroIcons.Search to uiString(R.string.ui_nim_bubbles_local_search)
         else -> null
     }
     val brief = chat.tool == NimPlan.Brief
@@ -159,11 +162,11 @@ private fun NimStatusResult(chat: ConnectorChat, shape: Int) {
             Text(tool.second, style = MaterialTheme.typography.labelMedium, color = ink)
         }
         if (brief) {
-            val tasks = if (chat.message == "当前没有待处理的提醒或清单。") "暂无待办" else chat.message
+            val tasks = if (chat.message == uiString(R.string.ui_brief_empty)) uiString(R.string.ui_connector_chat_state_no_tasks) else chat.message
             val sections = listOf(
-                Triple("日程", PreferenceIcons.Clock, chat.time.removePrefix("日历 · ").ifBlank { "未读取日历" }),
-                Triple("来信", SunaroIcons.Envelope, chat.summary.ifBlank { "未查看来信" }),
-                Triple("待办", SunaroIcons.Check, tasks)
+                Triple(uiString(R.string.ui_nim_bubbles_schedule), PreferenceIcons.Clock, chat.time.removePrefix(uiString(R.string.ui_agenda_calendar_prefix)).ifBlank { uiString(R.string.ui_connector_calendar_calendar_unread) }),
+                Triple(uiString(R.string.ui_nim_bubbles_mail), SunaroIcons.Envelope, chat.summary.ifBlank { uiString(R.string.ui_connector_chat_state_mail_unchecked) }),
+                Triple(uiString(R.string.ui_connected_apps_tasks), SunaroIcons.Check, tasks)
             )
             val text = sections.joinToString("\n") { (title, _, body) -> "$title · $body" }
             NimBubble(text, false, shape) {
@@ -191,14 +194,14 @@ private fun NimStatusResult(chat: ConnectorChat, shape: Int) {
 @Composable
 private fun BriefQuickFollowUps(chat: ConnectorChat) {
     val actions = buildList {
-        if (chat.rows.isNotEmpty()) add("看第1封" to "读第一封")
-        add("明天空档" to "明天下午有哪些空档？")
-        add("处理待办" to "还剩什么")
+        if (chat.rows.isNotEmpty()) add(uiString(R.string.ui_nim_bubbles_read_first_email) to "读第一封")
+        add(uiString(R.string.ui_nim_bubbles_tomorrow_openings) to "明天下午有哪些空档？")
+        add(uiString(R.string.ui_connector_chat_cards_review_tasks) to "还剩什么")
     }
     val briefTasks = chat.message
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(start = 44.dp, end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text("接着问", Modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelSmall,
+        Text(stringResource(R.string.ui_nim_bubbles_follow_up), Modifier.padding(start = 2.dp), style = MaterialTheme.typography.labelSmall,
             color = colors.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -206,8 +209,8 @@ private fun BriefQuickFollowUps(chat: ConnectorChat) {
                 LocalQuickChip(label, enabled = !chat.busy, onClickLabel = label) {
                     if (command == "还剩什么") {
                         chat.accept(command, null) { plan ->
-                            if (plan == NimPlan.Agenda) briefTasks.ifBlank { "当前没有待处理的提醒或清单。" }
-                            else "此功能暂不可用。"
+                            if (plan == NimPlan.Agenda) briefTasks.ifBlank { uiString(R.string.ui_nim_bubbles_no_pending_reminders_checklists) }
+                            else uiString(R.string.ui_connector_chat_feature_unavailable)
                         }
                     } else chat.accept(command, null)
                 }
@@ -251,14 +254,17 @@ internal fun NimWaiting(shape: Int, stage: String = "",
         Row(Modifier.clip(outline).background(fill)
             .border(.5.dp, c.outlineVariant.copy(alpha = .32f), outline)
             .padding(horizontal = 15.dp, vertical = 12.dp)
-            .semantics(mergeDescendants = true) { if (stage.isEmpty()) contentDescription = "Nim 正在思考" },
+            .semantics(mergeDescendants = true) { if (stage.isEmpty()) contentDescription = uiString(R.string.ui_nim_bubbles_nim_thinking) },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (stage.isNotBlank()) {
-                val icon = when {
-                    "文件" in stage -> SunaroIcons.Note
-                    "日历" in stage -> PreferenceIcons.Clock
-                    "提交" in stage -> SunaroIcons.ArrowUp
-                    "拟写" in stage || "草稿" in stage -> SunaroIcons.Note
+                val icon = when (stage) {
+                    uiString(R.string.ui_connector_chat_state_reading_file),
+                    uiString(R.string.ui_connector_chat_reading_local_draft),
+                    uiString(R.string.ui_connector_chat_save_local_draft),
+                    uiString(R.string.ui_connector_chat_drafting_email) -> SunaroIcons.Note
+                    uiString(R.string.ui_connector_chat_organizing_calendar_tasks_mail),
+                    uiString(R.string.ui_connector_calendar_view_calendar) -> PreferenceIcons.Clock
+                    uiString(R.string.ui_connector_chat_state_review_submit_email) -> SunaroIcons.ArrowUp
                     else -> SunaroIcons.Envelope
                 }
                 SunaroIcon(icon, null, size = 17.dp, tint = accentInk())
@@ -279,7 +285,7 @@ internal fun NimWaiting(shape: Int, stage: String = "",
 @Composable
 internal fun ReplySuggestions(
     chat: ConnectorChat,
-    label: String = "可以这样回",
+    label: String = uiString(R.string.ui_nim_bubbles_suggested_replies),
     enabled: Boolean = !chat.busy && !chat.replacing
 ) {
     val suggestions = chat.suggestions
@@ -291,7 +297,7 @@ internal fun ReplySuggestions(
             suggestions.forEach { command ->
                 SuggestionChip(
                     onClick = { chat.accept(command, null) },
-                    label = { Text(command, style = MaterialTheme.typography.labelMedium) },
+                    label = { Text(replyLabel(command), style = MaterialTheme.typography.labelMedium) },
                     enabled = enabled
                 )
             }
@@ -325,9 +331,9 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
     val lane = if (windowWidth >= with(androidx.compose.ui.platform.LocalDensity.current) { 360.dp.roundToPx() }) 44.dp else 4.dp
     val briefNote = chat.brief && chat.sender == null
     val selectedRow = chat.selected
-    val sourceLine = if (chat.sender != null) "新邮件 · 尚未发送" else selectedRow?.let { row ->
-        "回复 · " + row.header.from.ifBlank { "原发件人" } + " · " + row.header.subject.ifBlank { "无主题" }
-    } ?: "新邮件 · 尚未发送"
+    val sourceLine = if (chat.sender != null) uiString(R.string.ui_nim_bubbles_new_email_unsent) else selectedRow?.let { row ->
+        uiString(R.string.ui_nim_bubbles_reply) + row.header.from.ifBlank { uiString(R.string.ui_nim_bubbles_original_sender) } + " · " + row.header.subject.ifBlank { uiString(R.string.ui_connector_chat_cards_no_subject) }
+    } ?: uiString(R.string.ui_nim_bubbles_new_email_unsent)
     Box(Modifier.fillMaxWidth().padding(start = lane, end = 8.dp), contentAlignment = Alignment.TopStart) {
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()
             .shadow(1.dp, shape).clip(shape)
@@ -349,11 +355,11 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (chat.sender != null) "新邮件草稿" else "回复草稿",
+                        Text(if (chat.sender != null) uiString(R.string.ui_nim_bubbles_new_draft) else uiString(R.string.ui_nim_bubbles_reply_draft),
                             style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                         DraftBadge()
                     }
-                    if (briefNote) Text("偏好：简短", style = MaterialTheme.typography.labelSmall, color = accentInk())
+                    if (briefNote) Text(stringResource(R.string.ui_nim_bubbles_preference_brief), style = MaterialTheme.typography.labelSmall, color = accentInk())
                     Text(sourceLine, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -362,12 +368,12 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
                         onClick = { original = !original; if (original) expanded = false },
                         enabled = editable,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) { Text(if (original) "收起" else "原信", style = MaterialTheme.typography.labelLarge) }
+                    ) { Text(if (original) uiString(R.string.ui_capture_sheet_collapse) else uiString(R.string.ui_capture_sheet_original_email), style = MaterialTheme.typography.labelLarge) }
                     TextButton(
                         onClick = { expanded = !expanded; if (expanded) original = false },
                         enabled = editable,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                    ) { Text(if (expanded) "看预览" else "编辑", style = MaterialTheme.typography.labelLarge) }
+                    ) { Text(if (expanded) uiString(R.string.ui_nim_bubbles_preview) else uiString(R.string.ui_nim_bubbles_edit), style = MaterialTheme.typography.labelLarge) }
                 }
             }
             AnimatedVisibility(original && chat.selected != null,
@@ -389,15 +395,15 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
                         if (visible.height >= layout.size.height - 1 && visible.width >= layout.size.width - 1)
                             chat.previewed(draft, sender)
                     }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        DraftMetaLine("发件人", sender.address)
-                        DraftMetaLine("收件人", draft.to.ifBlank { "说“收件人改成…”" }, muted = draft.to.isBlank(), strong = true)
-                        Text(draft.subject.ifBlank { "说“主题改成…”" }, Modifier.padding(top = 4.dp),
+                        DraftMetaLine(uiString(R.string.ui_nim_bubbles_from), sender.address)
+                        DraftMetaLine(uiString(R.string.ui_nim_bubbles_to), draft.to.ifBlank { uiString(R.string.ui_nim_bubbles_enter_recipient) }, muted = draft.to.isBlank(), strong = true)
+                        Text(draft.subject.ifBlank { uiString(R.string.ui_nim_bubbles_enter_subject) }, Modifier.padding(top = 4.dp),
                             style = MaterialTheme.typography.titleLarge,
                             color = if (draft.subject.isBlank()) colors.onSurfaceVariant else colors.onSurface)
                         HorizontalDivider(Modifier.padding(vertical = 2.dp),
                             color = colors.outlineVariant.copy(alpha = if (visuals.isDark) .55f else .75f))
                         SelectionContainer {
-                            Text(draft.body.ifBlank { "告诉我想说什么，我来拟稿。" }, Modifier.fillMaxWidth(),
+                            Text(draft.body.ifBlank { uiString(R.string.ui_nim_bubbles_tell_me_what_say_i) }, Modifier.fillMaxWidth(),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = if (draft.body.isBlank()) colors.onSurfaceVariant else colors.onSurface)
                         }
@@ -411,25 +417,25 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
                     if (chat.sender != null) {
                         val invalidTo = draft.to.isNotEmpty() && !draft.validTo
                         OutlinedTextField(draft.to, { chat.revise(draft.copy(to = it.trim())) }, Modifier.fillMaxWidth(),
-                            enabled = editable, label = { Text("收件人") }, singleLine = true, isError = invalidTo,
+                            enabled = editable, label = { Text(stringResource(R.string.ui_nim_bubbles_to)) }, singleLine = true, isError = invalidTo,
                             supportingText = if (invalidTo) {
-                                { Text("请检查邮箱格式") }
+                                { Text(stringResource(R.string.ui_nim_bubbles_check_email_address)) }
                             } else null)
-                    } else DraftMetaLine("收件人", draft.to, strong = true)
+                    } else DraftMetaLine(uiString(R.string.ui_nim_bubbles_to), draft.to, strong = true)
                     val invalidSubject = draft.subject.isNotEmpty() && !draft.validSubject
                     OutlinedTextField(draft.subject, { chat.revise(draft.copy(subject = it)) },
-                        Modifier.fillMaxWidth(), enabled = editable, singleLine = true, label = { Text("主题") },
+                        Modifier.fillMaxWidth(), enabled = editable, singleLine = true, label = { Text(stringResource(R.string.ui_nim_bubbles_subject)) },
                         isError = invalidSubject,
                         supportingText = {
-                            Text(if (invalidSubject) "主题不能为空或包含不支持的字符"
+                            Text(if (invalidSubject) uiString(R.string.ui_nim_bubbles_enter_subject_using_supported_characters)
                             else "${draft.subject.length}/${MailDraft.SUBJECT_LIMIT}")
                         })
                     val invalidBody = draft.body.isNotEmpty() && !draft.validBody
                     OutlinedTextField(draft.body, { chat.revise(draft.copy(body = it)) }, Modifier.fillMaxWidth(),
-                        enabled = editable, placeholder = { Text("输入正文，或说“改成…”") },
+                        enabled = editable, placeholder = { Text(stringResource(R.string.ui_nim_bubbles_enter_message)) },
                         isError = invalidBody, minLines = 3, maxLines = 7,
                         supportingText = {
-                            Text(if (invalidBody) "正文过长或包含不支持的字符（${draft.body.length}/${MailDraft.BODY_LIMIT}）"
+                            Text(if (invalidBody) uiString(R.string.ui_nim_bubbles_body_too_long_contains_unsupported, draft.body.length, MailDraft.BODY_LIMIT)
                             else "${draft.body.length}/${MailDraft.BODY_LIMIT}")
                         })
                 }
@@ -445,37 +451,37 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
                         SunaroIcon(if (decision.unclearHalfDay) PreferenceIcons.Clock else SunaroIcons.Help, null,
                             size = 16.dp, tint = colors.error.readable(), modifier = Modifier.padding(top = 2.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("日期需要确认", style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
+                            Text(stringResource(R.string.ui_nim_bubbles_confirm_date), style = MaterialTheme.typography.labelLarge, color = colors.onSurface)
                             Text(when {
-                                decision.unclearHalfDay -> "时间没写明上午或下午。要补充日期和时段吗？"
-                                decision.past -> "今天这个时间已过。要改为下面的日期吗？"
-                                else -> "还没有写明日期，要补上吗？"
+                                decision.unclearHalfDay -> uiString(R.string.ui_nim_bubbles_am_pm_missing_add_date)
+                                decision.past -> uiString(R.string.ui_nim_bubbles_that_time_has_passed_today)
+                                else -> uiString(R.string.ui_nim_bubbles_date_missing_add_one)
                             }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalArrangement = Arrangement.spacedBy(0.dp)) {
                         if (decision.unclearHalfDay) {
-                            TextButton({ original = false; expanded = true }) { Text("补充时间") }
+                            TextButton({ original = false; expanded = true }) { Text(stringResource(R.string.ui_nim_bubbles_add_time)) }
                         } else {
-                            TextButton({ chat.resolveDate(draft, decision, true) }) { Text("改为 " + decision.next) }
+                            TextButton({ chat.resolveDate(draft, decision, true) }) { Text(stringResource(R.string.ui_nim_bubbles_change) + decision.next) }
                         }
-                        TextButton({ chat.resolveDate(draft, decision, false) }) { Text("保留原文") }
+                        TextButton({ chat.resolveDate(draft, decision, false) }) { Text(stringResource(R.string.ui_nim_bubbles_keep_original)) }
                     }
                 }
             }
             if (!expanded && decision == null && !chat.replacing && draft.body.isNotBlank()) {
-                ReplySuggestions(chat, label = "快捷改写")
+                ReplySuggestions(chat, label = uiString(R.string.ui_nim_bubbles_quick_edits))
             }
             val hint = when {
-                !allowed && !chat.manage -> "Nim 已暂停，草稿暂存于当前页面。退出或切到后台会清除未保存内容。"
+                !allowed && !chat.manage -> uiString(R.string.ui_nim_bubbles_nim_paused_draft_stays_here)
                 chat.message.isNotBlank() -> chat.message
-                chat.pending != null -> "先决定是否查看日历。"
-                choice != null -> "选择日期后再核对发送。"
-                !ready -> "请补全有效地址、主题和正文。"
-                expanded -> "退出或切后台会清除未保存内容。"
-                chat.canConfirmInChat -> "可说「确认发送」"
-                else -> "请点「核对」查看完整内容"
+                chat.pending != null -> uiString(R.string.ui_nim_bubbles_decide_whether_check_calendar_first)
+                choice != null -> uiString(R.string.ui_nim_bubbles_choose_date_before_reviewing_email)
+                !ready -> uiString(R.string.ui_nim_bubbles_enter_valid_address_subject_body)
+                expanded -> uiString(R.string.ui_nim_bubbles_leaving_switching_apps_clears_unsaved)
+                chat.canConfirmInChat -> uiString(R.string.ui_nim_bubbles_ready_confirmation)
+                else -> uiString(R.string.ui_nim_bubbles_tap_review_see_full_message)
             }
             val confirmHint = chat.canConfirmInChat && chat.message.isBlank() && ready && !expanded && decision == null
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top,
@@ -488,13 +494,13 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(chat::closeDraft, enabled = !chat.busy) { Text("关闭") }
-                    if (chat.sender != null) TextButton({ chat.save(draft) }, enabled = ready) { Text("保存") }
+                    TextButton(chat::closeDraft, enabled = !chat.busy) { Text(stringResource(R.string.ui_connector_chat_cards_close)) }
+                    if (chat.sender != null) TextButton({ chat.save(draft) }, enabled = ready) { Text(stringResource(R.string.ui_nim_bubbles_save)) }
                 }
                 if (!expanded && chat.canConfirmInChat && ready) {
-                    Button({ chat.confirmVisible(draft, sender) }) { Text("按此发送") }
+                    Button({ chat.confirmVisible(draft, sender) }) { Text(stringResource(R.string.ui_nim_bubbles_send_as_shown)) }
                 } else {
-                    Button({ review = draft }, enabled = ready && chat.pending == null) { Text("核对") }
+                    Button({ review = draft }, enabled = ready && chat.pending == null) { Text(stringResource(R.string.ui_nim_bubbles_review)) }
                 }
             }
         }
@@ -511,17 +517,17 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
         val complete = scroll.viewportSize > 0 && scroll.maxValue != Int.MAX_VALUE &&
             through >= scroll.maxValue + scroll.viewportSize
         AlertDialog(onDismissRequest = { review = null },
-            title = { Text(if (complete) "确认发送邮件？" else "请滚动核对完整邮件") },
+            title = { Text(if (complete) uiString(R.string.ui_nim_bubbles_send_email) else uiString(R.string.ui_nim_bubbles_scroll_review_entire_email)) },
             text = {
-                Text("发件人　" + sender.address + "\n收件人　" + draft.to + "\n主题　" +
+                Text(stringResource(R.string.ui_nim_bubbles_from_2) + sender.address + uiString(R.string.ui_nim_bubbles_nto) + draft.to + uiString(R.string.ui_nim_bubbles_nsubject) +
                     draft.subject + "\n\n" + draft.body, Modifier.verticalScroll(scroll))
             },
             confirmButton = {
                 Button({
                     chat.confirmDialog(draft, sender, complete)
                     review = null
-                }, enabled = complete && ready && chat.pending == null && !chat.manage) { Text("确认发送") }
-            }, dismissButton = { TextButton({ review = null }) { Text("继续修改") } })
+                }, enabled = complete && ready && chat.pending == null && !chat.manage) { Text(stringResource(R.string.ui_nim_bubbles_confirm_send)) }
+            }, dismissButton = { TextButton({ review = null }) { Text(stringResource(R.string.ui_morning_review_keep_editing)) } })
     }
 }
 
@@ -531,7 +537,7 @@ private fun DraftBadge() {
     val ink = accentInk()
     Surface(shape = SunaroRadius.Pill, color = ink.copy(alpha = if (visuals.isDark) .14f else .09f),
         border = BorderStroke(.5.dp, ink.copy(alpha = if (visuals.isDark) .32f else .26f))) {
-        Text("草稿 · 未发送", Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        Text(stringResource(R.string.ui_nim_bubbles_draft_unsent), Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelSmall, color = ink)
     }
 }
@@ -564,24 +570,24 @@ private fun DraftOriginalInset(row: AccountHeader, body: MailBody?) {
         .border(.5.dp, visuals.materials.hairline, inset)
         .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(row.header.subject.ifBlank { "无主题" }, style = MaterialTheme.typography.titleSmall,
+        Text(row.header.subject.ifBlank { uiString(R.string.ui_connector_chat_cards_no_subject) }, style = MaterialTheme.typography.titleSmall,
             color = colors.onSurface)
-        Text(listOf(row.header.from, row.header.date, "收件箱 · " + row.account.address)
+        Text(listOf(row.header.from, row.header.date, uiString(R.string.ui_nim_bubbles_inbox) + row.account.address)
             .filter { it.isNotBlank() }.joinToString("\n"),
             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         HorizontalDivider(color = visuals.materials.hairline)
         if (body == null) {
-            Text("正文尚未读取或读取失败，可回到原信列表重新打开。",
+            Text(stringResource(R.string.ui_nim_bubbles_body_unread_unavailable_reopen_email),
                 style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         } else {
             SelectionContainer {
-                Text(body.text?.takeIf { it.isNotBlank() } ?: "没有可显示的正文。", Modifier.fillMaxWidth(),
+                Text(body.text?.takeIf { it.isNotBlank() } ?: uiString(R.string.ui_connector_chat_cards_no_body_display), Modifier.fillMaxWidth(),
                     style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
             }
             if (body.firstPartOnly) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SunaroIcon(SunaroIcons.Help, null, size = 14.dp, tint = colors.onSurfaceVariant.readable(),
                     modifier = Modifier.padding(top = 2.dp))
-                Text("仅显示首段 MIME 正文，未读取其他部分。",
+                Text(stringResource(R.string.ui_connector_chat_cards_only_first_mime_section_was),
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
@@ -591,3 +597,18 @@ private fun DraftOriginalInset(row: AccountHeader, body: MailBody?) {
 /** Only contiguous coverage counts. A jump to the end must not skip unseen lines. */
 internal fun reviewedThrough(previous: Int, offset: Int, height: Int): Int =
     if (offset <= previous && height > 0) maxOf(previous, offset + height) else previous
+
+// These phrases are local parser inputs. Only the chip label follows the UI locale.
+@Composable
+private fun replyLabel(command: String) = when (command) {
+    "以后回复简短些" -> stringResource(R.string.ui_reply_use_shorter_replies)
+    "更礼貌些" -> stringResource(R.string.ui_reply_more_polite)
+    "再简短些" -> stringResource(R.string.ui_reply_shorter)
+    "稍后确认" -> stringResource(R.string.ui_reply_confirm_later)
+    "委婉拒绝" -> stringResource(R.string.ui_reply_decline_politely)
+    "请求改期" -> stringResource(R.string.ui_reply_reschedule)
+    "确认收到" -> stringResource(R.string.ui_reply_acknowledge)
+    "表达感谢" -> stringResource(R.string.ui_reply_say_thanks)
+    "先不承诺" -> stringResource(R.string.ui_reply_make_no_commitment)
+    else -> command
+}

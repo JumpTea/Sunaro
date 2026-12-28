@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.settings
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -121,7 +122,7 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
                     asrEndpoint = it
                     asrKey = ""
                 },
-                label = { Text("ASR 接口地址") },
+                label = { Text(stringResource(R.string.ui_voice_settings_section_asr_endpoint)) },
                 supportingText = if (asrEndpoint.isBlank()) {
                     { Text(stringResource(R.string.hint_voice_asr_endpoint)) }
                 } else null,
@@ -132,7 +133,7 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
                 OutlinedTextField(
                     value = asrModel,
                     onValueChange = { asrModel = it },
-                    label = { Text("ASR 模型") },
+                    label = { Text(stringResource(R.string.ui_voice_settings_section_asr_model)) },
                     placeholder = { Text(stringResource(R.string.hint_voice_asr_model)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -141,7 +142,7 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
             OutlinedTextField(
                 value = asrKey,
                 onValueChange = { asrKey = it },
-                label = { Text("ASR 独立密钥") },
+                label = { Text(stringResource(R.string.ui_voice_settings_section_separate_asr_key)) },
                 supportingText = {
                     Text(
                         if (hasAsrKey) stringResource(R.string.hint_voice_asr_key_saved)
@@ -151,7 +152,7 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
                 visualTransformation = if (showAsrKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     TextButton(onClick = { showAsrKey = !showAsrKey }) {
-                        Text(if (showAsrKey) "隐藏" else "显示", style = MaterialTheme.typography.labelSmall)
+                        Text(if (showAsrKey) uiString(R.string.ui_voice_settings_section_hide) else uiString(R.string.ui_voice_settings_section_show), style = MaterialTheme.typography.labelSmall)
                     }
                 },
                 singleLine = true,
@@ -244,7 +245,7 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
                     ttsEndpoint = it
                     ttsKey = ""
                 },
-                label = { Text("TTS 接口地址") },
+                label = { Text(stringResource(R.string.ui_voice_settings_section_tts_endpoint)) },
                 supportingText = if (ttsEndpoint.isBlank()) {
                     { Text(stringResource(R.string.hint_voice_tts_endpoint)) }
                 } else null,
@@ -254,7 +255,7 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
             OutlinedTextField(
                 value = ttsVoice,
                 onValueChange = { ttsVoice = it },
-                label = { Text("音色标识") },
+                label = { Text(stringResource(R.string.ui_voice_settings_section_voice_id)) },
                 placeholder = { Text(stringResource(R.string.hint_voice_tts_voice)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -264,13 +265,13 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
                     OutlinedTextField(
                         value = ttsRealtimeModel,
                         onValueChange = { ttsRealtimeModel = it },
-                        label = { Text("Realtime 模型") },
+                        label = { Text(stringResource(R.string.ui_voice_settings_section_realtime_model)) },
                         placeholder = { Text(VoiceEndpoints.DEFAULT_OPENAI_REALTIME_MODEL) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = "官方 OpenAI 语音合成使用 Realtime 接口",
+                        text = uiString(R.string.ui_voice_settings_section_official_openai_speech_synthesis_uses),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -278,7 +279,7 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
                     OutlinedTextField(
                         value = ttsModel,
                         onValueChange = { ttsModel = it },
-                        label = { Text("TTS 模型") },
+                        label = { Text(stringResource(R.string.ui_voice_settings_section_tts_model)) },
                         placeholder = { Text(stringResource(R.string.hint_voice_tts_model)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -288,7 +289,7 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
             OutlinedTextField(
                 value = ttsKey,
                 onValueChange = { ttsKey = it },
-                label = { Text("TTS 独立密钥") },
+                label = { Text(stringResource(R.string.ui_voice_settings_section_separate_tts_key)) },
                 supportingText = {
                     Text(
                         if (hasTtsKey) stringResource(R.string.hint_voice_tts_key_saved)
@@ -298,7 +299,7 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
                 visualTransformation = if (showTtsKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     TextButton(onClick = { showTtsKey = !showTtsKey }) {
-                        Text(if (showTtsKey) "隐藏" else "显示", style = MaterialTheme.typography.labelSmall)
+                        Text(if (showTtsKey) uiString(R.string.ui_voice_settings_section_hide) else uiString(R.string.ui_voice_settings_section_show), style = MaterialTheme.typography.labelSmall)
                     }
                 },
                 singleLine = true,

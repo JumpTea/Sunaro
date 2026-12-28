@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="mail_guide_title">How do I get an app authorization code?</string>
+    <string name="mail_guide_qq">QQ Mail</string>
+    <string name="mail_guide_163">163 Mail</string>
+    <string name="mail_guide_qq_path">Sign in first. If already signed in or on the inbox page, return to Sunaro and tap step 2.</string>
+    <string name="mail_guide_qq_code">Under Account and security → Security settings, enable IMAP/SMTP. If enabled, generate a code and verify your identity.</string>
+    <string name="mail_guide_163_path">1. Sign in to 163 Mail on the web. Open Settings → POP3/SMTP/IMAP.</string>
+    <string name="mail_guide_163_code">2. Enable IMAP/SMTP. If enabled, add an authorization password and verify your identity.</string>
+    <string name="mail_guide_return">Copy the generated code into App authorization code above.</string>
+    <string name="mail_guide_desktop">Missing settings? Try Desktop site in your browser.</string>
+    <string name="mail_guide_qq_resume">Open step 2 in the same browser after signing in. Generate a code directly if already in security settings.</string>
+    <string name="mail_guide_login">1. Sign in to QQ Mail</string>
+    <string name="mail_guide_security">2. Open security settings</string>
+    <string name="mail_guide_steps">163 Mail’s illustrated guide</string>
+    <string name="mail_guide_failed">Enable a browser and retry or follow the steps on a computer.</string>
+</resources>

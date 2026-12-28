@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.notebook
 
+import io.sunaro.app.uiString
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -107,7 +108,7 @@ fun NoteListSheet(
                 FilterChip(
                     selected = selectedTag == null,
                     onClick = { selectedTag = null },
-                    label = { Text("全部") }
+                    label = { Text(stringResource(R.string.ui_note_list_sheet_all)) }
                 )
                 allTags.take(12).forEach { tag ->
                     FilterChip(
@@ -119,7 +120,7 @@ fun NoteListSheet(
             }
         }
         if (backlinks.isNotEmpty()) {
-            Text("反向引用 (${backlinks.size})", style = MaterialTheme.typography.labelMedium, color = visuals.muted)
+            Text(uiString(R.string.ui_note_list_sheet_backlinks, backlinks.size), style = MaterialTheme.typography.labelMedium, color = visuals.muted)
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
                 backlinks.take(6).forEach { ref ->
@@ -131,11 +132,11 @@ fun NoteListSheet(
             OutlinedButton(onClick = {
                 tap()
                 val md = NoteKnowledgeGraph.exportMarkdownBundle(repo)
-                scope.launch { NoteExporter.shareMarkdownBundle(context, "Sunaro 笔记本导出", md) }
+                scope.launch { NoteExporter.shareMarkdownBundle(context, uiString(R.string.ui_note_list_sheet_sunaro_notebook_export), md) }
             }, modifier = Modifier.fillMaxWidth()) {
                 SunaroIcon(SunaroIcons.Share, null, size = 18.dp)
                 Spacer(Modifier.width(SunaroSpace.sm))
-                Text("打包导出全部笔记（Markdown）")
+                Text(stringResource(R.string.ui_note_list_sheet_export_all_notes_markdown))
             }
         }
         if (filtered.isEmpty()) {

@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import io.sunaro.app.uiString
+import io.sunaro.app.R
+import androidx.compose.ui.res.stringResource
 import android.content.ContentUris
 import android.content.Intent
 import android.provider.CalendarContract
@@ -76,16 +79,16 @@ internal fun MorningDetails(
     hasCalendarGrant: Boolean = false
 ) {
     val heading = when (item.kind) {
-        BriefAction.TODO -> "待办 · ${item.label}"
-        BriefAction.MOVE -> "会议改期 · ${item.label}"
-        BriefAction.CANCEL -> "会议取消 · ${item.label}"
-        BriefAction.EVENT -> "日程 · ${item.label}"
+        BriefAction.TODO -> uiString(R.string.ui_morning_review_tasks, item.label)
+        BriefAction.MOVE -> uiString(R.string.ui_connector_chat_cards_rescheduled_meeting, item.label)
+        BriefAction.CANCEL -> uiString(R.string.ui_connector_chat_cards_canceled_meeting, item.label)
+        BriefAction.EVENT -> uiString(R.string.ui_morning_review_schedule, item.label)
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(heading, style = MaterialTheme.typography.titleSmall)
         item.old?.let {
             Text(
-                "原时间：${morningTime(it)}",
+                uiString(R.string.ui_morning_review_original_time, morningTime(it)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -93,13 +96,13 @@ internal fun MorningDetails(
         item.start?.let { start ->
             val endText = item.end?.takeIf { it > start }?.let { "–${morningClock(it)}" }.orEmpty()
             Text(
-                "${if (item.kind == BriefAction.MOVE) "新时间" else "时间"}：${morningTime(start)}$endText",
+                "${if (item.kind == BriefAction.MOVE) uiString(R.string.ui_morning_review_new_time) else uiString(R.string.ui_morning_review_time)}：${morningTime(start)}$endText",
                 style = MaterialTheme.typography.bodyMedium
             )
         }
         if (item.received > 0L) {
             Text(
-                "收信时间：${morningTime(item.received)}",
+                uiString(R.string.ui_morning_review_received, morningTime(item.received)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -107,44 +110,44 @@ internal fun MorningDetails(
         if (item.start != null && item.kind != BriefAction.CANCEL) {
             when {
                 slots != null && slots.conflicts.isEmpty() -> Text(
-                    "已核对已授权日历：该时段暂无已知冲突",
+                    uiString(R.string.ui_morning_review_no_known_conflicts_authorized_calendars),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
                 slots != null -> {
                     val titles = slots.conflicts.joinToString("、") { it.label }
                     Text(
-                        "冲突 ${slots.conflicts.size} 项：$titles",
+                        uiString(R.string.ui_morning_review_conflicts, slots.conflicts.size, titles),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
                     if (slots.alternatives.isNotEmpty()) {
                         val choices = slots.alternatives.joinToString(" / ") { morningTime(it) }
                         Text(
-                            "当日备选空档：$choices",
+                            uiString(R.string.ui_morning_review_other_openings_that_day, choices),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
                         Text(
-                            "当日工作时段暂无确认空闲的备选时间",
+                            uiString(R.string.ui_morning_review_no_confirmed_alternatives_during_working),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 item.start <= now -> Text(
-                    "该会议时间已过，请直接核对原件。",
+                    uiString(R.string.ui_morning_review_meeting_has_passed_check_source),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 !hasCalendarGrant -> Text(
-                    "未授权日历，无法核对冲突，请自行核对日程。",
+                    uiString(R.string.ui_morning_review_no_calendar_access_check_conflicts),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 else -> Text(
-                    "日历核对不完整或已过期，暂不确认是否空闲。",
+                    uiString(R.string.ui_morning_review_calendar_check_incomplete_expired_availability),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -182,13 +185,13 @@ internal fun MorningReview(
     var committed by remember { mutableStateOf(false) }
 
     LaunchedEffect(state, now) {
-        if (!committed && !guard()) close("核对已失效或授权已变化，未执行操作。")
+        if (!committed && !guard()) close(uiString(R.string.ui_morning_review_review_expired_access_changed_no))
     }
 
     fun runAction(block: suspend () -> Unit) {
         if (busy || committed) return
         if (!guard()) {
-            close("核对已失效或授权已变化，未执行操作。")
+            close(uiString(R.string.ui_morning_review_review_expired_access_changed_no))
             return
         }
         busy = true
@@ -203,7 +206,7 @@ internal fun MorningReview(
     }
 
     SunaroSheet(
-        title = "核对原件与方案",
+        title = uiString(R.string.ui_morning_review_review_original_proposal),
         onDismiss = { if (!busy) close("") },
         stableHeight = true,
         dismissible = !busy,
@@ -215,15 +218,15 @@ internal fun MorningReview(
                             val ok = briefs.done(item)
                             if (ok) {
                                 committed = true
-                                close("已标为处理过。")
+                                close(uiString(R.string.ui_morning_panel_marked_as_handled))
                             } else {
-                                status = "事项已变化或授权失效，请返回晨报刷新。"
+                                status = uiString(R.string.ui_morning_review_item_changed_access_expired_refresh)
                             }
                         }
                     },
                     enabled = !busy && !committed
-                ) { Text("已处理") }
-                TextButton(onClick = { close("") }, enabled = !busy) { Text("返回晨报") }
+                ) { Text(stringResource(R.string.ui_morning_panel_handled)) }
+                TextButton(onClick = { close("") }, enabled = !busy) { Text(stringResource(R.string.ui_morning_review_back_morning_brief)) }
             }
         }
     ) {
@@ -239,7 +242,7 @@ internal fun MorningReview(
             OutlinedButton(
                 onClick = {
                     if (!guard()) {
-                        close("核对已失效或授权已变化，未打开日历。")
+                        close(uiString(R.string.ui_morning_review_review_expired_access_changed_calendar))
                         return@OutlinedButton
                     }
                     val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, item.ref)
@@ -249,13 +252,13 @@ internal fun MorningReview(
                     }
                     try {
                         context.startActivity(intent)
-                        status = "已打开系统日历查看原日程，返回后可手动标为已处理。"
+                        status = uiString(R.string.ui_morning_review_original_event_opened_calendar_mark)
                     } catch (_: RuntimeException) {
-                        status = "未能打开系统日历应用。"
+                        status = uiString(R.string.ui_morning_review_could_not_open_system_calendar)
                     }
                 },
                 enabled = !busy
-            ) { Text("在系统日历中查看") }
+            ) { Text(stringResource(R.string.ui_morning_review_view_calendar)) }
         }
 
         // Action 1: Mail TODO extraction & two-step confirmation
@@ -265,10 +268,10 @@ internal fun MorningReview(
             var confirmTodo by remember(item.key) { mutableStateOf(false) }
             val draft = remember(todoText) { CaptureDraft(CaptureKind.CHECKLIST, "", todoText) }
             val problem = when {
-                tasks.size >= 24 -> "待办已满，请先清理已完成的任务。"
+                tasks.size >= 24 -> uiString(R.string.ui_capture_sheet_task_list_full_clear_completed)
                 else -> draft.problem()
             }
-            Text("整理为待办清单", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.ui_morning_review_make_checklist), style = MaterialTheme.typography.titleSmall)
             OutlinedTextField(
                 value = todoText,
                 onValueChange = { todoText = it; confirmTodo = false; status = "" },
@@ -276,7 +279,7 @@ internal fun MorningReview(
                 enabled = !busy && !committed,
                 minLines = 2,
                 maxLines = 5,
-                label = { Text("待办内容（每行一件）") }
+                label = { Text(stringResource(R.string.ui_morning_review_tasks_one_per_line)) }
             )
             if (problem != null) {
                 Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -285,7 +288,7 @@ internal fun MorningReview(
                 Button(
                     onClick = { confirmTodo = true },
                     enabled = !busy && !committed && problem == null
-                ) { Text("保存为待办清单") }
+                ) { Text(stringResource(R.string.ui_morning_review_save_as_checklist)) }
             } else {
                 Surface(
                     Modifier.fillMaxWidth(),
@@ -293,31 +296,31 @@ internal fun MorningReview(
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Column(Modifier.padding(SunaroSpace.sm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("确认将 ${draft.lines.size} 项内容保存到本机待办清单？", style = MaterialTheme.typography.bodySmall)
+                        Text(uiString(R.string.ui_morning_review_save_items_local_checklist, draft.lines.size), style = MaterialTheme.typography.bodySmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
                                     runAction {
                                         val fresh = briefs.verify(item)
                                         if (fresh == null) {
-                                            if (!guard()) close("核对已失效或授权已变化，未保存清单。")
-                                            else status = "暂时无法复核原件，当前编辑已保留，请稍后重试。"
+                                            if (!guard()) close(uiString(R.string.ui_morning_review_review_expired_access_changed_checklist))
+                                            else status = uiString(R.string.ui_morning_review_cannot_recheck_original_edits_kept)
                                             return@runAction
                                         }
                                         val saved = service.tasks.saveChecklistLines(draft.lines, guard)
                                         if (saved) {
                                             committed = true
                                             briefs.done(item)
-                                            close("已保存到待办清单。")
+                                            close(uiString(R.string.ui_morning_review_saved_checklist))
                                         } else {
-                                            if (!guard()) close("授权已变化，未保存清单。")
-                                            else status = "未能保存清单，请检查待办数量或内容。"
+                                            if (!guard()) close(uiString(R.string.ui_morning_review_access_changed_checklist_unsaved))
+                                            else status = uiString(R.string.ui_morning_review_could_not_save_check_task)
                                         }
                                     }
                                 },
                                 enabled = !busy && !committed && problem == null
-                            ) { Text("确认保存清单") }
-                            TextButton(onClick = { confirmTodo = false }, enabled = !busy) { Text("继续修改") }
+                            ) { Text(stringResource(R.string.ui_incoming_nim_share_confirm_checklist)) }
+                            TextButton(onClick = { confirmTodo = false }, enabled = !busy) { Text(stringResource(R.string.ui_morning_review_keep_editing)) }
                         }
                     }
                 }
@@ -352,21 +355,21 @@ internal fun MorningReview(
             var selectedTask by remember(item.key, match) {
                 mutableStateOf((match as? MeetingMatch.Unique)?.task)
             }
-            Text("同步本机会议提醒", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.ui_morning_review_sync_local_meeting_reminder), style = MaterialTheme.typography.titleSmall)
             when {
                 parsedChange == null -> Text(
-                    "无法从原件确认唯一的会议变更信息，请手动核对。",
+                    uiString(R.string.ui_morning_review_cannot_identify_single_meeting_change),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 match is MeetingMatch.None -> Text(
-                    "未找到匹配的已有本机提醒。",
+                    uiString(R.string.ui_morning_review_no_matching_local_reminder),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 match is MeetingMatch.Ambiguous && selectedTask == null -> {
                     Text(
-                        "找到 ${match.candidates.size} 条同名提醒，请先选择要${if (item.kind == BriefAction.CANCEL) "取消" else "更新"}哪一条：",
+                        uiString(R.string.ui_morning_review_reminders_have_same_name_select, match.candidates.size, if (item.kind == BriefAction.CANCEL) uiString(R.string.ui_capture_sheet_cancel) else uiString(R.string.ui_connector_chat_cards_update)),
                         style = MaterialTheme.typography.bodySmall
                     )
                     match.candidates.forEach { candidate ->
@@ -381,7 +384,7 @@ internal fun MorningReview(
             val picked = selectedTask
             if (picked != null && parsedChange != null) {
                 val oldAt = picked.scheduled.takeIf { it > 0L } ?: picked.due
-                Text("原提醒：${morningTime(oldAt)}", style = MaterialTheme.typography.bodySmall)
+                Text(uiString(R.string.ui_morning_review_original_reminder, morningTime(oldAt)), style = MaterialTheme.typography.bodySmall)
                 if (item.kind == BriefAction.MOVE) {
                     val newStart = parsedChange.newStart ?: item.start
                     val leadMinutes = parsedChange.oldStart?.let { old ->
@@ -390,13 +393,13 @@ internal fun MorningReview(
                     val newDue = newStart?.let { it - leadMinutes * 60_000L }
                     if (newDue == null || newDue <= now) {
                         Text(
-                            "新会议的提前提醒时间已过，请手动调整提醒。",
+                            uiString(R.string.ui_morning_review_reminder_time_has_passed_adjust),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
                     } else {
                         Text(
-                            "新提醒：${morningTime(newDue)}（提前 $leadMinutes 分钟）",
+                            uiString(R.string.ui_morning_review_new_reminder_minutes_early, morningTime(newDue), leadMinutes),
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Button(
@@ -404,23 +407,23 @@ internal fun MorningReview(
                                 runAction {
                                     val fresh = briefs.verify(item)
                                     if (fresh == null) {
-                                        if (!guard()) close("核对已失效或授权已变化，未更新提醒。")
-                                        else status = "暂时无法复核原件，请稍后重试。"
+                                        if (!guard()) close(uiString(R.string.ui_morning_review_review_expired_access_changed_reminder))
+                                        else status = uiString(R.string.ui_morning_review_cannot_recheck_original_try_later)
                                         return@runAction
                                     }
                                     val ok = service.tasks.rescheduleMeetingReminder(picked, newDue, guard)
                                     if (ok) {
                                         committed = true
                                         briefs.done(item)
-                                        close("已按新时间更新原提醒（未重复创建）。")
+                                        close(uiString(R.string.ui_connector_calendar_updated_existing_reminder_without_creating))
                                     } else {
-                                        if (!guard()) close("授权已变化，未更新提醒。")
-                                        else status = "原提醒状态已变化，未更新。请重新查看待办。"
+                                        if (!guard()) close(uiString(R.string.ui_morning_review_access_changed_reminder_unchanged))
+                                        else status = uiString(R.string.ui_connector_calendar_reminder_changed_review_tasks_again)
                                     }
                                 }
                             },
                             enabled = !busy && !committed
-                        ) { Text("确认更新原提醒") }
+                        ) { Text(stringResource(R.string.ui_connector_chat_cards_confirm_reminder_update)) }
                     }
                 } else {
                     Button(
@@ -428,23 +431,23 @@ internal fun MorningReview(
                             runAction {
                                 val fresh = briefs.verify(item)
                                 if (fresh == null) {
-                                    if (!guard()) close("核对已失效或授权已变化，未取消提醒。")
-                                    else status = "暂时无法复核原件，请稍后重试。"
+                                    if (!guard()) close(uiString(R.string.ui_morning_review_review_expired_access_changed_reminder_2))
+                                    else status = uiString(R.string.ui_morning_review_cannot_recheck_original_try_later)
                                     return@runAction
                                 }
                                 val ok = service.tasks.cancelMeetingReminder(picked, guard)
                                 if (ok) {
                                     committed = true
                                     briefs.done(item)
-                                    close("已取消原提醒，请同时在系统日历中确认原日程。")
+                                    close(uiString(R.string.ui_morning_review_original_reminder_canceled_check_original))
                                 } else {
-                                    if (!guard()) close("授权已变化，未取消提醒。")
-                                    else status = "原提醒状态已变化，未取消。请重新查看待办。"
+                                    if (!guard()) close(uiString(R.string.ui_morning_review_access_changed_reminder_kept))
+                                    else status = uiString(R.string.ui_morning_review_reminder_changed_review_tasks_before)
                                 }
                             }
                         },
                         enabled = !busy && !committed
-                    ) { Text("确认取消原提醒") }
+                    ) { Text(stringResource(R.string.ui_connector_chat_cards_confirm_reminder_cancellation)) }
                 }
             }
         }
@@ -464,17 +467,17 @@ internal fun MorningReview(
             var chosen by remember(item.key, candidates) {
                 mutableLongStateOf(candidates.firstOrNull() ?: item.start)
             }
-            Text("日历草稿", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.ui_morning_review_event_draft), style = MaterialTheme.typography.titleSmall)
             if (candidates.isEmpty()) {
                 Text(
-                    "暂无可直接打开的新时间或备选空档，请先核对日历。",
+                    uiString(R.string.ui_morning_review_no_new_time_alternative_slot),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     candidates.forEach { slot ->
-                        val label = morningTime(slot) + if (slot == item.start) "（新时间）" else "（备选）"
+                        val label = morningTime(slot) + if (slot == item.start) uiString(R.string.ui_morning_review_new_time_2) else uiString(R.string.ui_morning_review_alternative)
                         if (slot == chosen) {
                             Button(onClick = { chosen = slot }, enabled = !busy) { Text(label) }
                         } else {
@@ -487,30 +490,30 @@ internal fun MorningReview(
                         runAction {
                             val fresh = briefs.verify(item)
                             if (fresh == null) {
-                                if (!guard()) close("核对已失效或授权已变化，未打开日历。")
-                                else status = "暂时无法复核原件，请稍后重试。"
+                                if (!guard()) close(uiString(R.string.ui_morning_review_review_expired_access_changed_calendar))
+                                else status = uiString(R.string.ui_morning_review_cannot_recheck_original_try_later)
                                 return@runAction
                             }
                             val slotOk = briefs.checkSlot(item, chosen, verified.grants, guard)
                             if (!slotOk) {
-                                status = "日历状态或空档已变化，未打开日历草稿。请刷新后重新选择。"
+                                status = uiString(R.string.ui_morning_review_calendar_availability_changed_refresh_choose)
                                 return@runAction
                             }
                             val step = AppStep(NimTool.CALENDAR, "", item.label, chosen, durationMinutes = duration)
                             if (!step.valid() || !guard()) {
-                                status = "日程草稿已失效，未打开日历。"
+                                status = uiString(R.string.ui_morning_review_draft_expired_calendar_stayed_closed)
                                 return@runAction
                             }
                             try {
                                 context.startActivity(step.intent())
-                                status = "已打开系统日历草稿。请在日历中手动保存，返回后再标为已处理。"
+                                status = uiString(R.string.ui_morning_review_draft_opened_calendar_save_manually)
                             } catch (_: RuntimeException) {
-                                status = "未能打开系统日历应用。"
+                                status = uiString(R.string.ui_morning_review_could_not_open_system_calendar)
                             }
                         }
                     },
                     enabled = !busy && !committed && chosen > now
-                ) { Text("核对并打开系统日历草稿") }
+                ) { Text(stringResource(R.string.ui_morning_review_review_open_calendar)) }
             }
         }
 
@@ -529,31 +532,31 @@ internal fun MorningReview(
                 MailDraft(origin.replyTo, subject, replyBody.trim())
             }
             val validDraft = replyBody.isNotBlank() && mailDraft.validTo && mailDraft.validSubject && mailDraft.validBody
-            Text("回复邮件", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.ui_morning_review_reply_email), style = MaterialTheme.typography.titleSmall)
             Text(
-                "发件人：${row.account.address}\n收件人：${origin.replyTo}\n主题：$subject",
+                uiString(R.string.ui_morning_review_from_nto_nsubject, row.account.address, origin.replyTo, subject),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(
-                    onClick = { replyBody = "收到，谢谢。"; confirmSend = false },
+                    onClick = { replyBody = uiString(R.string.ui_morning_review_received_thank_you); confirmSend = false },
                     enabled = !busy && !committed
-                ) { Text("收到，谢谢。") }
+                ) { Text(stringResource(R.string.ui_morning_review_received_thank_you)) }
                 if (item.kind == BriefAction.MOVE) {
                     TextButton(
-                        onClick = { replyBody = "好的，我按新时间参加。"; confirmSend = false },
+                        onClick = { replyBody = uiString(R.string.ui_morning_review_i_ll_be_there_at); confirmSend = false },
                         enabled = !busy && !committed
-                    ) { Text("按新时间参加") }
+                    ) { Text(stringResource(R.string.ui_morning_review_attend_at_new_time)) }
                 }
                 currentSlots?.alternatives?.firstOrNull()?.let { alt ->
                     TextButton(
                         onClick = {
-                            replyBody = "这个时间我有冲突，是否可以改到${morningTime(alt)}？"
+                            replyBody = uiString(R.string.ui_morning_review_i_have_conflict_then_could, morningTime(alt))
                             confirmSend = false
                         },
                         enabled = !busy && !committed
-                    ) { Text("提议 ${morningClock(alt)}") }
+                    ) { Text(uiString(R.string.ui_morning_review_suggest, morningClock(alt))) }
                 }
             }
             OutlinedTextField(
@@ -563,13 +566,13 @@ internal fun MorningReview(
                 enabled = !busy && !committed,
                 minLines = 2,
                 maxLines = 6,
-                label = { Text("回复正文") }
+                label = { Text(stringResource(R.string.ui_morning_review_reply_body)) }
             )
             if (!confirmSend) {
                 OutlinedButton(
                     onClick = { confirmSend = true },
                     enabled = !busy && !committed && validDraft
-                ) { Text("核对发信内容") }
+                ) { Text(stringResource(R.string.ui_morning_review_review_email)) }
             } else {
                 Surface(
                     Modifier.fillMaxWidth(),
@@ -578,12 +581,12 @@ internal fun MorningReview(
                 ) {
                     Column(Modifier.padding(SunaroSpace.sm), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "即将发送：\n发件人：${row.account.address}\n收件人：${origin.replyTo}\n主题：$subject\n\n${mailDraft.body}",
+                            uiString(R.string.ui_morning_review_ready_send_nfrom_nto_nsubject, row.account.address, origin.replyTo, subject, mailDraft.body),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
                         Text(
-                            "发出后无法撤回，请仔细核对收件人和正文。",
+                            uiString(R.string.ui_morning_review_sending_final_check_recipient_message),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -594,8 +597,8 @@ internal fun MorningReview(
                                         val fresh = briefs.verify(item)
                                         val freshOrigin = fresh?.row?.replyOrigin(fresh.body)
                                         if (fresh == null || !origin.sameMessage(freshOrigin)) {
-                                            if (!guard()) close("授权已变化，未发送回复。")
-                                            else status = "原信、账号或网络状态已变化，未发送。当前内容已保留。"
+                                            if (!guard()) close(uiString(R.string.ui_morning_review_access_changed_reply_unsent))
+                                            else status = uiString(R.string.ui_morning_review_email_account_network_changed_text)
                                             return@runAction
                                         }
                                         val result = accounts.submitReply(row, origin, mailDraft, guard)
@@ -603,26 +606,26 @@ internal fun MorningReview(
                                             Delivery.ACCEPTED, Delivery.CHECKED_SENT -> {
                                                 committed = true
                                                 briefs.done(item)
-                                                close("发信服务已接受回复，尚未确认对方收到。")
+                                                close(uiString(R.string.ui_morning_review_mail_service_accepted_reply_delivery))
                                             }
                                             Delivery.UNKNOWN -> {
                                                 committed = true
-                                                close("发送结果未知，请先在已发送邮件中核对，切勿重复发送。")
+                                                close(uiString(R.string.ui_morning_review_send_status_unknown_check_sent))
                                             }
                                             null -> {
-                                                if (!guard()) close("授权已变化，未发送回复。")
-                                                else status = "原信、账号或本机草稿已变化，未发送。当前内容已保留。"
+                                                if (!guard()) close(uiString(R.string.ui_morning_review_access_changed_reply_unsent))
+                                                else status = uiString(R.string.ui_morning_review_email_account_draft_changed_text)
                                             }
-                                            else -> status = "发信未成功，当前内容已保留，请检查账号状态。"
+                                            else -> status = uiString(R.string.ui_morning_review_sending_failed_text_kept_check)
                                         }
                                     }
                                 },
                                 enabled = !busy && !committed && validDraft
-                            ) { Text("确认发送回复") }
+                            ) { Text(stringResource(R.string.ui_morning_review_confirm_send_reply)) }
                             TextButton(
                                 onClick = { confirmSend = false },
                                 enabled = !busy
-                            ) { Text("返回修改") }
+                            ) { Text(stringResource(R.string.ui_morning_review_back_editing)) }
                         }
                     }
                 }

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="material_info">Text, Markdown, DOCX, XLSX, PPTX or text PDF on Android 15+. Extract up to 128 KiB. PDFs limited to 16 MiB and 100 pages. Choose excerpts for a combined 4,000 characters.</string>
+    <string name="material_title">Review file excerpt</string>
+    <string name="material_review">Paginated by paragraph. Hold to select, otherwise the current page is used. Appends reviewed text only. Filenames and paths excluded. Links stay closed.</string>
+    <string name="material_reading">Reading locally…</string>
+    <string name="material_find">Find pages by keyword</string>
+    <string name="material_position">Page %1$d/%2$d · Match %3$d/%4$d</string>
+    <string name="material_boundary">Between pages %1$d and %2$d · Match %3$d/%4$d</string>
+    <string name="material_timeout">Local read timed out. Check file or split it and retry.</string>
+    <string name="material_previous">Previous page</string>
+    <string name="material_next">Next page</string>
+    <string name="material_no_match">No matches. Shorten or clear keywords.</string>
+    <string name="material_full_page">Preview page · %1$d characters</string>
+    <string name="material_part">Preview excerpt · %1$d characters</string>
+    <string name="material_append">Confirm append · %1$d characters total</string>
+    <string name="material_changed">Draft changed. Nothing added. Select the file again.</string>
+    <string name="material_over">%1$d characters already. Choose a shorter excerpt. Limit 4,000 including line breaks. No automatic truncation.</string>
+    <string name="material_size_error">Preview limit exceeded. Text up to 128 KiB. PDFs need a known size under 16 MiB and up to 100 pages. Office files may exceed expansion, entry or content limits. Split and retry.</string>
+    <string name="material_type_error">Unsupported format or encoding. For scans or older Android PDFs choose Images and PDF pages in project sources.</string>
+    <string name="material_pdf_title">PDF page preview</string>
+    <string name="material_pdf_local">No text extracted. Browse locally without uploading or adding to drafts. For analysis choose Images and PDF pages in project sources.</string>
+    <string name="material_pdf_hint">PDF text unavailable for scans or Android 14 and earlier. Choose Images and PDF pages in project sources.</string>
+    <string name="material_empty">Empty file. Choose another.</string>
+    <string name="material_failed">Check local file access and reselect.</string>
+</resources>

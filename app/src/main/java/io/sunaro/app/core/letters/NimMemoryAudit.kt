@@ -226,6 +226,14 @@ internal enum class NimMemoryCommand {
                 .removePrefix("请").trim()
                 .removePrefix("帮我").trim()
             if (cleaned.isEmpty()) return null
+            if (raw.length <= 100 && !raw.any(Char::isISOControl)) {
+                when (cleaned.lowercase().removePrefix("please ").removeSuffix(".")) {
+                    "what do you remember", "what do you remember about me", "show memories", "my memories" -> return EXPLAIN
+                    "manage memory", "manage memories", "open memory" -> return MANAGE
+                    "revoke memory sharing", "stop sharing memory", "stop sharing memories" ->
+                        return REVOKE_SHARING.takeUnless { '?' in raw || '？' in raw }
+                }
+            }
             if (cleaned in revokeSet) return REVOKE_SHARING
             if (reject.containsMatchIn(cleaned)) return null
             return when (cleaned) {

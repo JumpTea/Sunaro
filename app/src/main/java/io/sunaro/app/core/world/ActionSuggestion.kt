@@ -1,6 +1,9 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.world
 
+import io.sunaro.app.R
+import io.sunaro.app.uiString
+
 /** Ephemeral identity, consumed once by the conversation that requested it. */
 class ActionSuggestion internal constructor(
     val label: String,
@@ -14,22 +17,22 @@ internal fun describeAction(a: SunaroActionDraft, nodes: List<PhysicalNode>): Ac
     var connection: Long? = null
     val label = when (a.kind) {
         "comfort" -> when (a.verb) {
-            "off", "reset" -> "关闭护眼"
+            "off", "reset" -> uiString(R.string.ui_device_turn_off_eye_comfort)
             "on" -> if (a.warmth in 0f..0.6f && a.dim in 0f..0.7f)
-                "暖光 ${(a.warmth * 100).toInt()}% · 降亮 ${(a.dim * 100).toInt()}%" else null
+                uiString(R.string.ui_device_warmth_dimming, (a.warmth * 100).toInt(), (a.dim * 100).toInt()) else null
             else -> null
         }
-        "dnd" -> mapOf("priority" to "仅优先通知", "alarms" to "仅闹钟", "none" to "完全勿扰",
-            "off" to "关闭勿扰", "restore" to "恢复之前的勿扰模式")[a.verb]
-        "media" -> mapOf("pause" to "暂停播放", "play" to "继续播放", "next" to "下一首",
-            "previous" to "上一首", "play_pause" to "切换播放状态")[a.verb]
+        "dnd" -> mapOf("priority" to uiString(R.string.ui_device_priority_notifications_only), "alarms" to uiString(R.string.ui_device_alarms_only), "none" to uiString(R.string.ui_device_total_silence),
+            "off" to uiString(R.string.ui_device_turn_off_do_not_disturb), "restore" to uiString(R.string.ui_device_restore_do_not_disturb))[a.verb]
+        "media" -> mapOf("pause" to uiString(R.string.ui_device_pause_playback), "play" to uiString(R.string.ui_device_resume_playback), "next" to uiString(R.string.ui_device_next_track),
+            "previous" to uiString(R.string.ui_device_previous_track), "play_pause" to uiString(R.string.ui_device_toggle_playback))[a.verb]
         "volume" -> {
-            val channel = mapOf("music" to "媒体", "ring" to "铃声", "notification" to "通知",
-                "alarm" to "闹钟")[a.channel] ?: return null
+            val channel = mapOf("music" to uiString(R.string.ui_device_media), "ring" to uiString(R.string.ui_device_ring), "notification" to uiString(R.string.ui_device_notification),
+                "alarm" to uiString(R.string.ui_device_alarm))[a.channel] ?: return null
             when (a.verb) {
-                "mute" -> "$channel 静音"
-                "restore" -> "恢复 $channel 音量"
-                "set" -> if (a.fraction in 0f..1f) "$channel 音量 ${(a.fraction * 100).toInt()}%" else null
+                "mute" -> uiString(R.string.ui_device_mute, channel)
+                "restore" -> uiString(R.string.ui_device_restore_volume, channel)
+                "set" -> if (a.fraction in 0f..1f) uiString(R.string.ui_device_volume, channel, (a.fraction * 100).toInt()) else null
                 else -> null
             }
         }
@@ -37,9 +40,9 @@ internal fun describeAction(a: SunaroActionDraft, nodes: List<PhysicalNode>): Ac
             if (!safeLabelText(a.title, 80)) return null
             when (a.verb) {
                 "alarm" -> if (a.hour in 0..23 && a.minute in 0..59)
-                    "设置闹钟 %02d:%02d".format(a.hour, a.minute) + " " + a.title else null
-                "timer" -> if (a.seconds in 5..86400) "倒计时 ${a.seconds} 秒 ${a.title}" else null
-                "calendar" -> "打开系统日历创建日程 ${a.title}"
+                    uiString(R.string.ui_device_set_alarm, a.hour, a.minute) + " " + a.title else null
+                "timer" -> if (a.seconds in 5..86400) uiString(R.string.ui_device_timer_seconds, a.seconds, a.title) else null
+                "calendar" -> uiString(R.string.ui_device_open_calendar, a.title)
                 else -> null
             }
         }
@@ -47,7 +50,7 @@ internal fun describeAction(a: SunaroActionDraft, nodes: List<PhysicalNode>): Ac
             val n = nodes.singleOrNull { it.id == a.nodeId && it.adapterId == a.adapterId } ?: return null
             connection = n.connection
             if (n.state["state"] in setOf("unavailable","unknown")) return null
-            val op = when (a.verb) { "on" -> "开启"; "off" -> "关闭"; else -> return null }
+            val op = when (a.verb) { "on" -> uiString(R.string.ui_device_turn_on); "off" -> uiString(R.string.ui_device_turn_off); else -> return null }
             if (n.kind != NodeKind.SWITCH && !(n.kind == NodeKind.SCENE && a.verb == "on")) return null
             if (!isSafeText(n.name) || !isSafeText(n.id) || !isSafeText(n.adapterId)) return null
             "$op ${n.name} · ${n.id} (${n.adapterId})"

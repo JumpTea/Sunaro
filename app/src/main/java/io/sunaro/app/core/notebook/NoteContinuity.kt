@@ -59,10 +59,22 @@ object NoteContinuity {
         return explicitOverride ?: (initiativeLevel == 2)
     }
 
+    private val englishSearch = Regex("""(?i)(?:please +)?(?:find|search)(?: +my)? +notes? +(?:about|for) +(.{1,60})""")
+    private val englishExtract = Regex("""(?i)(?:please +)?extract +(?:tasks|to-?dos) +from +(?:my +|the +)?note +(.{1,60})""")
+    private val englishAppend = Regex("""(?i)(?:please +)?append +to +(?:my +|the +)?note +([^:：]{1,40})[:：] *(.+)""")
+
     fun parseCommand(raw: String): NoteCommand? {
         val input = raw.trim().trimEnd('。', '！', '!')
         if (input.isEmpty() || input.length > 400) return null
         if (negationOrQuestion.containsMatchIn(input)) return null
+
+        if (raw.length <= 400 && !raw.any(Char::isISOControl) && !io.sunaro.app.core.mail.hasInvisibleMark(raw)) {
+            englishSearch.matchEntire(input)?.let { return NoteCommand.Search(it.groupValues[1].trim()) }
+            englishExtract.matchEntire(input)?.let { return NoteCommand.ExtractTodos(it.groupValues[1].trim()) }
+            englishAppend.matchEntire(raw.trim())?.destructured?.let { (title, body) ->
+                if (title.isNotBlank() && body.isNotBlank()) return NoteCommand.Append(title.trim(), body.trim())
+            }
+        }
 
         appendRegex.matchEntire(input)?.let { m ->
             val title = m.groupValues[1].trim()
