@@ -43,6 +43,7 @@ fun TelemetryHeader(
     onOpenSpirits: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenPlans: (() -> Unit)? = null,
+    voiceControls: (@Composable () -> Unit)? = null,
     onOpenDrawer: () -> Unit = {}
 ) {
     val visuals = LocalSunaroVisuals.current
@@ -89,7 +90,7 @@ fun TelemetryHeader(
                 SunaroIcon(SunaroIcons.ChevronDown, null, tint = lensSecondary(), size = 16.dp)
             }
         }
-        Row(
+        if (voiceControls != null) voiceControls() else Row(
             Modifier.lensSurface(SunaroRadius.Pill).padding(horizontal = SunaroSpace.xxs),
             verticalAlignment = Alignment.CenterVertically
         ) {

@@ -4,7 +4,6 @@ package io.sunaro.app.core.voice
 import io.sunaro.app.core.session.LiveRecording
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaPlayer
@@ -29,7 +28,7 @@ import java.util.UUID
 /**
  * Compact Sunaro bridge for Android platform speech input, local TTS fallback, and direct PCM/cached audio reply playback.
  */
-internal class SunaroNativeSpeech(private val appContext: Context) {
+internal class SunaroNativeSpeech(private val appContext: Context, private val communication: Boolean = false) {
 
     private val playerLock = Any()
     private val ttsLock = Any()
@@ -191,12 +190,7 @@ internal class SunaroNativeSpeech(private val appContext: Context) {
 
         return try {
             runCatching {
-                engine.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
+                engine.setAudioAttributes(voiceAudioAttributes(communication))
             }
             val speakResult = withContext(Dispatchers.Main) {
                 engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, uttId)
@@ -260,10 +254,7 @@ internal class SunaroNativeSpeech(private val appContext: Context) {
             return Result.failure(IllegalStateException("AudioTrack 不支持该采样格式 (${wav.sampleRate}Hz)"))
         }
         val bufferSize = maxOf(minBuf, 8192)
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
+        val attrs = voiceAudioAttributes(communication)
         val format = AudioFormat.Builder()
             .setSampleRate(wav.sampleRate)
             .setChannelMask(wav.channelOutMask)
@@ -378,12 +369,7 @@ internal class SunaroNativeSpeech(private val appContext: Context) {
             activePlayerDone = done
         }
         return try {
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
+            mp.setAudioAttributes(voiceAudioAttributes(communication))
             mp.setDataSource(data)
             mp.setOnCompletionListener { done.complete(Result.success(Unit)) }
             mp.setOnErrorListener { _, what, extra ->

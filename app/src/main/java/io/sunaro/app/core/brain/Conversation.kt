@@ -18,6 +18,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -362,10 +364,20 @@ class ConversationEngine internal constructor(
         onPartial: ((String) -> Unit)? = null
     ): String? {
         val deferred = CompletableDeferred<String?>()
-        val turn = synchronized(this) {
-            if (expectedSessionId != null && expectedSessionId != _activeSessionId.value) return null
-            if (!launchTurn(rawInput, completion = deferred, accountVoice = accountVoice, onPartial = onPartial)) return null
-            activeJob
+        var turn: Job? = null
+        // A typed turn or attachment can win the race with ASR. Wait only for session-bound
+        // speech and claim the free slot under the same lock as sendDraft / sendAttachment.
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val accepted = synchronized(this) {
+                if (expectedSessionId != null && expectedSessionId != _activeSessionId.value) return null
+                if (_busy.value && expectedSessionId != null && onPartial != null) return@synchronized false
+                if (!launchTurn(rawInput, completion = deferred, accountVoice = accountVoice, onPartial = onPartial)) return null
+                turn = activeJob
+                true
+            }
+            if (accepted) break
+            busy.first { !it }
         }
         return try { deferred.await() } catch (e: CancellationException) {
             synchronized(this) { if (turn != null && activeJob === turn) stop() }

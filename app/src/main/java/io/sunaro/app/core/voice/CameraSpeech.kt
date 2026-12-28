@@ -59,10 +59,11 @@ internal class CameraSpeech(
     private val cloud: VoiceCloudClient,
     private val account: DeepSeekChat?,
     private val recording: LiveRecording?,
+    private val homeAudio: Boolean = false,
     private val allowed: () -> Boolean
 ) : LiveSpeech {
     private val recorder = VoiceAudioRecorder(context)
-    private val native = SunaroNativeSpeech(context)
+    private val native = SunaroNativeSpeech(context, communication = homeAudio)
     private val cfg = plan.config
     @Volatile private var closed = false
 
@@ -103,7 +104,7 @@ internal class CameraSpeech(
         }
         try {
             when {
-                cfg.accountVoice -> checkNotNull(account).speakAccount(spoken, cfg.ttsVoice, ::play, recording)
+                cfg.accountVoice -> checkNotNull(account).speakAccount(spoken, cfg.ttsVoice, ::play, recording, homeAudio)
                 cfg.ttsVendor == VoiceVendor.SYSTEM_NATIVE ->
                     check(native.speakWithSystemTts(spoken, cfg.fullDuplex, ::play, recording))
                 cfg.ttsVendor == VoiceVendor.DEEPSEEK &&
@@ -111,7 +112,7 @@ internal class CameraSpeech(
                     val input = Channel<VoiceText>(1)
                     input.trySend(VoiceText(spoken, true))
                     input.close()
-                    streamDeepSeek(cfg, cloud.resolveTtsKey(cfg), input, {}, ::play, recording)
+                    streamDeepSeek(cfg, cloud.resolveTtsKey(cfg), input, {}, ::play, recording, homeAudio)
                 }
                 else -> {
                     val (bytes, ext) = cloud.synthesize(spoken, cfg).getOrThrow()

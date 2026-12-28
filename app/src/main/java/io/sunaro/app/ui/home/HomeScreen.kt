@@ -33,6 +33,7 @@ import io.sunaro.app.core.brain.ConversationEngine
 import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.ChatLine
 import io.sunaro.app.core.brain.ChatLineKind
+import io.sunaro.app.core.voice.HomeVoiceMode
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -248,6 +249,16 @@ internal fun HomeScreen(
     val showVoiceLive = voiceRequested && (temporary || settings.saveLiveMedia != null ||
         settings.persona == io.sunaro.app.core.brain.HomePersona.WHALE)
     if (voiceRequested && !showVoiceLive) LiveDisclosure(vm) { onVoiceRequest(false) }
+    val active = io.sunaro.app.ui.shell.LocalPageActive.current
+    val homeVoice = if (showVoiceLive && active && !native && inlineMail == null) {
+        rememberHomeVoice(vm, session, covered || showSpirits || showPlans || panel != null || agenda) {
+            onVoiceRequest(false)
+        }
+    } else null
+    LaunchedEffect(inlineMail, active, native) {
+        if (voiceRequested && (inlineMail != null || !active || native)) onVoiceRequest(false)
+    }
+    val video = homeVoice?.mode?.page == HomeVoiceMode.Page.FULL_SCREEN_VIDEO
     lightRequest?.takeIf { panel == null && !showSpirits }?.let { request ->
         val title = if (request.demo) R.string.lamp_demo_title else R.string.landing_light_confirm
         io.sunaro.app.ui.panels.SunaroSheet(stringResource(title), onDismiss = { vm.resolveLight(request, null) }) {
@@ -256,7 +267,7 @@ internal fun HomeScreen(
             }) { lamp, makeDefault -> vm.resolveLight(request, lamp, makeDefault) }
         }
     }
-    val obscured = agenda || covered || panel != null || voiceRequested || showToolGuide || showHistory || showPlans || showSpirits ||
+    val obscured = agenda || covered || panel != null || video || showToolGuide || showHistory || showPlans || showSpirits ||
         suggestion != null || lightRequest != null
     LaunchedEffect(obscured) {
         if (obscured) focus.clearFocus()
@@ -268,7 +279,7 @@ internal fun HomeScreen(
             .fillMaxSize()
             .scanlines(visuals.microFx.scanlines, visuals.microFx.intensity, visuals.telemetry)
     ) {
-        // Layer 1: Gemini-inspired luminous breathing aurora or user background
+        // Keep the same background and scroll position when the voice dock opens.
         AmbientBackground(
             background = config.background,
             mood = mood,
@@ -287,7 +298,8 @@ internal fun HomeScreen(
         MainPage(
             showBar = inlineMail == null && !voiceRequested && !listening && !showToolGuide &&
                 !showHistory && !showPlans && panel == null,
-            modifier = if (showVoiceLive) Modifier.clearAndSetSemantics { } else Modifier
+            animateBar = true,
+            modifier = if (video) Modifier.clearAndSetSemantics { } else Modifier
         ) {
             if (showToolGuide) {
                 ToolGuide(Modifier.weight(1f), dismissGuide)
@@ -295,7 +307,8 @@ internal fun HomeScreen(
             } else {
                 TelemetryHeader(
                     infoCount = infoCount,
-                    onOpenPlans = openPlans,
+                    onOpenPlans = if (homeVoice == null) openPlans else null,
+                    voiceControls = homeVoice?.let { voice -> { HomeVoiceControls(voice) } },
                     onOpenDigest = onOpenInfoCenter,
                     mail = {
                         val mail by vm.core.letters.state.collectAsStateWithLifecycle()
@@ -307,7 +320,7 @@ internal fun HomeScreen(
                     onOpenDrawer = onOpenDrawer
                 )
 
-                val notice = if (!obscured && !keyboardVisible && banner == null && inlineMail == null &&
+                val notice = if (!voiceRequested && !obscured && !keyboardVisible && banner == null && inlineMail == null &&
                     !readingHistory && !listening && !sending && pendingProposal == null
                 ) LocalHomeNotice.current else null
                 StatusBanner(vm, obscured)
@@ -339,11 +352,11 @@ internal fun HomeScreen(
                 }
                 // A transcript needs a dedicated row. EmptyGreeting can use the free space above its title.
                 if (chatLines.isNotEmpty()) notice?.invoke()
-                if (temporary) TemporaryPill(toggleTemporary, enabled = !sending)
-                if (!showVoiceLive) LiveStorageNotice(vm)
+                if (temporary) TemporaryPill(toggleTemporary, enabled = !sending && !voiceRequested)
+                if (!video) LiveStorageNotice(vm)
 
                 AnimatedVisibility(
-                    visible = pendingProposal != null && !keyboardVisible && !readingHistory && !sending &&
+                    visible = !voiceRequested && pendingProposal != null && !keyboardVisible && !readingHistory && !sending &&
                         !temporary && banner == null,
                     enter = fadeIn(SunaroMotion.enter()) + slideInVertically(SunaroMotion.enter()) { -it / 3 },
                     exit = fadeOut(SunaroMotion.exit()) + slideOutVertically(SunaroMotion.exit()) { -it / 3 }
@@ -370,6 +383,7 @@ internal fun HomeScreen(
                         }
                     } else ChatStream(
                         lines = chatLines,
+                        structuredReplies = true,
                         afterReply = if (offer == null) null else ({ PlanPrompt(vm, offer) { openPlans?.invoke() } }),
                         onOlder = if (earlier && !sending) vm.core.conversation::loadEarlier else null,
                         onReadingChanged = { readingHistory = it },
@@ -424,9 +438,10 @@ internal fun HomeScreen(
                     }
                 }
                 val attachments = remember(session, settings.persona) { HomeAttachments(session, settings.persona) }
-                AttachmentPanel(vm, attachments)
+                AttachmentPanel(vm, attachments, homeVoice)
                 InputBar(
                     session = session,
+                    voice = homeVoice,
                     attachment = attachments.item != null,
                     canListen = !covered && !voiceRequested && !attachments.loading && panel == null,
                     onListening = { listening = it },
@@ -595,7 +610,7 @@ internal fun HomeScreen(
                         }
                     },
                     onStop = { interpreting?.cancel() ?: vm.stop() },
-                    onOpenVoiceLive = { onVoiceRequest(true) },
+                    onOpenVoiceLive = { focus.clearFocus(); onVoiceRequest(true) },
                     guide = showToolGuide,
                     onLeadingAction = {
                         if (showToolGuide) dismissGuide()
@@ -609,16 +624,7 @@ internal fun HomeScreen(
         // Layer 5: In-app eye-comfort dim/warm overlay
         ComfortOverlay(comfort = comfort, modifier = Modifier.fillMaxSize())
 
-        // Layer 6: Gemini Live style Voice Companion overlay
-        AnimatedVisibility(
-            visible = showVoiceLive,
-            enter = fadeIn(SunaroMotion.enter()),
-            exit = fadeOut(SunaroMotion.exit())
-        ) {
-            androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
-                VoiceLiveOverlay(vm = vm, onDismiss = { onVoiceRequest(false) })
-            }
-        }
+        if (homeVoice != null) HomeVideoLayer(homeVoice)
     }
 }
 

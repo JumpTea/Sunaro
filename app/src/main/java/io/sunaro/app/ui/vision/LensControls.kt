@@ -41,9 +41,8 @@ internal fun LensControls(
     paused: Boolean, voice: VoiceLiveState?, review: () -> Unit, flip: () -> Unit, mute: () -> Unit,
     ask: (String) -> Boolean, interrupt: () -> Unit, cameraOff: () -> Unit, pause: () -> Unit, end: () -> Unit,
     history: (() -> Unit)?, warning: @Composable () -> Unit, conversions: @Composable () -> Unit,
-    pausedContent: @Composable () -> Unit
+    captions: Boolean, onCaptions: (Boolean) -> Unit, pausedContent: @Composable () -> Unit
 ) {
-    var captions by remember { mutableStateOf(true) }
     var keyboard by remember(status == null) { mutableStateOf(false) }
     var question by remember(status == null) { mutableStateOf("") }
     val colors = MaterialTheme.colorScheme
@@ -93,10 +92,10 @@ internal fun LensControls(
                 if (keyboard) colors.primaryContainer else surface,
                 onClick = { keyboard = !keyboard }
             )
-            if (status != null) LensIcon(
+            if (status != null || voice != null) LensIcon(
                 SunaroIcons.Captions, if (captions) R.string.live_captions_hide else R.string.live_captions_show,
                 if (captions) colors.primaryContainer else surface,
-                onClick = { captions = !captions }
+                onClick = { onCaptions(!captions) }
             )
             if (canFlip) LensIcon(
                 SunaroIcons.FlipLens, if (front) R.string.live_flip_back else R.string.live_flip_front, surface, flip
@@ -114,7 +113,7 @@ internal fun LensControls(
                 }
             } else if (ready) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (voice?.phase == VoicePhase.SPEAKING && voice.assistantTranscript.isNotBlank()) {
+                    if (captions && voice?.phase == VoicePhase.SPEAKING && voice.assistantTranscript.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(20.dp), color = surface,
                             onClick = interrupt, modifier = Modifier.widthIn(max = 520.dp)
@@ -142,7 +141,6 @@ internal fun LensControls(
                 if (ask(question)) {
                     question = ""
                     keyboard = false
-                    captions = true
                 }
             }
             val focus = remember { FocusRequester() }

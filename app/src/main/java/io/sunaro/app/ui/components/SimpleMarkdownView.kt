@@ -60,23 +60,8 @@ fun SimpleMarkdownView(
                         buf.append(lines[idx])
                         idx++
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(codeBg)
-                            .padding(12.dp)
-                    ) {
-                        Text(
-                            text = buf.toString(),
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp
-                            ),
-                            color = onBg
-                        )
-                    }
+                    MarkdownCode(buf.toString(), Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(codeBg).padding(12.dp))
                 }
                 trimmed == "---" || trimmed == "***" -> {
                     Box(
@@ -198,7 +183,15 @@ fun SimpleMarkdownView(
     }
 }
 
-private fun parseInlineMarkdown(
+@Composable
+internal fun MarkdownCode(code: String, modifier: Modifier = Modifier) {
+    Text(code, modifier,
+        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace,
+            fontSize = 13.sp, lineHeight = 19.sp),
+        color = MaterialTheme.colorScheme.onBackground)
+}
+
+internal fun parseInlineMarkdown(
     text: String,
     accent: Color,
     codeBg: Color

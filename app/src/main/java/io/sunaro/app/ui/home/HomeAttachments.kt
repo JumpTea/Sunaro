@@ -303,7 +303,7 @@ internal class HomeAttachments(val session: String, val persona: HomePersona) {
 }
 
 @Composable
-internal fun AttachmentPanel(vm: SunaroViewModel, state: HomeAttachments) {
+internal fun AttachmentPanel(vm: SunaroViewModel, state: HomeAttachments, voice: HomeVoiceSession? = null) {
     val context = LocalContext.current
     val resolver = context.contentResolver
     val scope = rememberCoroutineScope()
@@ -364,12 +364,17 @@ internal fun AttachmentPanel(vm: SunaroViewModel, state: HomeAttachments) {
             }
         }
     }
-    val photos = rememberLauncherForActivityResult(PickMultipleVisualMedia(4)) { load(it) }
+    val photos = rememberLauncherForActivityResult(PickMultipleVisualMedia(4)) {
+        voice?.pickerReturned()
+        load(it)
+    }
     val files = rememberLauncherForActivityResult(StartActivityForResult()) {
+        voice?.pickerReturned()
         if (it.resultCode == android.app.Activity.RESULT_OK) it.data?.data?.let { uri -> load(listOf(uri), true) }
     }
     fun uri(file: File) = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
     val camera = rememberLauncherForActivityResult(TakePicture()) { ok ->
+        voice?.pickerReturned()
         val file = state.pending
         state.pending = null
         if (file != null) {
@@ -387,20 +392,28 @@ internal fun AttachmentPanel(vm: SunaroViewModel, state: HomeAttachments) {
             state.pending = file
             camera.launch(uri(file))
         } catch (_: Exception) {
+            voice?.pickerReturned()
             state.pending?.delete()
             state.pending = null
             state.error = uiString(R.string.ui_home_attachments_could_not_open_system_camera)
         }
     }
     val permission = rememberLauncherForActivityResult(RequestPermission()) {
-        if (it) capture() else state.error = uiString(R.string.ui_home_attachments_camera_access_denied_you_can)
+        if (it) capture() else {
+            voice?.pickerReturned()
+            state.error = uiString(R.string.ui_home_attachments_camera_access_denied_you_can)
+        }
     }
     if (state.menu) SunaroSheet(uiString(R.string.ui_home_attachments_add_attachment), { state.menu = false }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             @Composable fun RowScope.choice(label: String, icon: ImageVector, action: () -> Unit) {
                 Surface(onClick = {
                     state.menu = false
-                    try { action() } catch (_: RuntimeException) { state.error = uiString(R.string.ui_home_attachments_no_system_picker_available) }
+                    voice?.pickerOpening()
+                    try { action() } catch (_: RuntimeException) {
+                        voice?.pickerReturned()
+                        state.error = uiString(R.string.ui_home_attachments_no_system_picker_available)
+                    }
                 }, modifier = Modifier.weight(1f), enabled = !state.loading,
                     shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(Modifier.padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally,

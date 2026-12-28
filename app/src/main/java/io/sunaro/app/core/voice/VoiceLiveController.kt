@@ -117,7 +117,7 @@ class VoiceLiveController internal constructor(
     private val recorder = VoiceAudioRecorder(appContext)
     private val capture = VoiceCapture()
     private val cloud = VoiceCloudClient(secretStore) { settingsRepo.current().brain.endpoint }
-    private val nativeSpeech = SunaroNativeSpeech(appContext)
+    private val nativeSpeech = SunaroNativeSpeech(appContext, communication = true)
 
     private val _state = MutableStateFlow(
         VoiceLiveState(fullDuplex = voiceConfig().fullDuplex)
@@ -143,13 +143,14 @@ class VoiceLiveController internal constructor(
     }
 
     private var sessionJob: Job? = null
+    internal val sessionRunning get() = sessionJob?.isActive == true
     private val sessionLock = Mutex()
 
-    private fun launchSession() = scope.launch {
+    private fun launchSession(sessionId: String = conversation.activeSessionId.value) = scope.launch(CallAudioScope) {
         // A stopped recognizer may still be releasing the shared microphone and player.
         sessionLock.withLock {
             ensureActive()
-            runConversationLoop()
+            runConversationLoop(sessionId)
         }
     }
 
@@ -199,7 +200,7 @@ class VoiceLiveController internal constructor(
     }
 
     internal fun visionSpeech(plan: LiveSpeechPlan, recording: LiveRecording? = null) =
-        CameraSpeech(appContext, plan, cloud, account, recording) { plan.matches(visionSpeechPlan()) }
+        CameraSpeech(appContext, plan, cloud, account, recording, homeAudio = true) { plan.matches(visionSpeechPlan()) }
 
     fun startSession() {
         if (sessionJob?.isActive == true) return
@@ -215,28 +216,18 @@ class VoiceLiveController internal constructor(
     /** Keep this chat and its visible text in place when the microphone moves to live vision. */
     internal fun holdForCamera(): Job? {
         val previous = sessionJob
-        val wasThinking = _state.value.phase == VoicePhase.THINKING
         previous?.cancel()
         _state.update { it.copy(phase = VoicePhase.PAUSED, paused = true, micEnergy = 0f) }
         capture.cancel()
         forceFinalizeFlag = false
         nativeSpeech.releaseAll()
-        if (wasThinking) conversation.stop()
+        // sendAndAwaitReply cancels only its own turn. A typed turn may still own the chat.
         return previous
     }
 
     internal fun returnToVoice(muted: Boolean, paused: Boolean) {
         if (sessionJob?.isActive == true) return
-        _state.update {
-            it.copy(
-                muted = muted, paused = paused, statusHint = "", micEnergy = 0f,
-                phase = when {
-                    paused -> VoicePhase.PAUSED
-                    muted -> VoicePhase.IDLE
-                    else -> VoicePhase.LISTENING
-                }
-            )
-        }
+        _state.update { it.backToVoice(muted, paused) }
         sessionJob = launchSession()
     }
 
@@ -249,9 +240,8 @@ class VoiceLiveController internal constructor(
     }
 
     fun toggleMute() {
-        val nextMuted = !_state.value.muted
-        _state.update { it.copy(muted = nextMuted, micEnergy = if (nextMuted) 0f else it.micEnergy) }
-        if (nextMuted) capture.cancel()
+        _state.update { it.toggleMicrophone() }
+        if (_state.value.muted) capture.cancel()
     }
 
     internal fun pauseSession() {
@@ -288,10 +278,10 @@ class VoiceLiveController internal constructor(
         }
     }
 
-    private suspend fun runConversationLoop() {
+    private suspend fun runConversationLoop(sessionId: String) {
         val feedbackJob = currentCoroutineContext().job
         val feedback = VoiceFeedback(_state, feedbackJob)
-        while (kotlin.coroutines.coroutineContext.isActive) {
+        while (kotlin.coroutines.coroutineContext.isActive && conversation.activeSessionId.value == sessionId) {
             try {
                 val snapshot = _state.value
                 if (snapshot.paused) {
@@ -336,11 +326,12 @@ class VoiceLiveController internal constructor(
                 feedback.update {
                     it.copy(
                         phase = VoicePhase.LISTENING,
+                        userTranscript = "",
+                        assistantTranscript = "",
                         fullDuplex = cfg.fullDuplex
                     )
                 }
 
-                val sessionId = conversation.activeSessionId.value
                 val recording = archive?.recording(sessionId)
                 val heardText = capture.listen(
                     allowed = { !_state.value.muted && !_state.value.paused }

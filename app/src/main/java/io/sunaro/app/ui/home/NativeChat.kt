@@ -55,7 +55,7 @@ internal fun ColumnScope.NativeChat(
         )
     }
     ChatStream(transcript + privateTurn + pending, onFeedback = { _, _ -> }, onHandoff = {},
-        modifier = Modifier.weight(1f), onCopied = onCopied, emptyContent = empty)
+        modifier = Modifier.weight(1f), onCopied = onCopied, emptyContent = empty, structuredReplies = true)
     if (failed) Text(stringResource(R.string.np_error), Modifier.padding(horizontal = SunaroSpace.gutter),
         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     Row(Modifier.fillMaxWidth().padding(horizontal = SunaroSpace.gutter, vertical = SunaroSpace.sm)

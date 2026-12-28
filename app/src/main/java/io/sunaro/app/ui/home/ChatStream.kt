@@ -87,7 +87,8 @@ fun ChatStream(
     onReadingChanged: (Boolean) -> Unit = {},
     onCopied: () -> Unit = {},
     onOlder: (() -> Unit)? = null,
-    afterReply: (@Composable () -> Unit)? = null
+    afterReply: (@Composable () -> Unit)? = null,
+    structuredReplies: Boolean = false
 ) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -162,6 +163,7 @@ fun ChatStream(
                 ) {
                     ChatBubble(
                         line = line,
+                        structuredReplies = structuredReplies,
                         onFeedback = { paramKey, fb ->
                             if (onNoticeFeedback != null) {
                                 onNoticeFeedback(line.id, paramKey, fb)
@@ -217,6 +219,7 @@ fun ChatStream(
 @Composable
 private fun ChatBubble(
     line: ChatLine,
+    structuredReplies: Boolean,
     onFeedback: (String?, Feedback) -> Unit,
     onHandoff: (AgentTask) -> Unit,
     onCopied: () -> Unit,
@@ -229,14 +232,15 @@ private fun ChatBubble(
     val copyLabel = stringResource(R.string.home_copy_message)
     val isUser = line.role == ChatRole.USER
 
-    val copyAction = {
-        if (line.text.isNotBlank()) {
+    val copyText: (String) -> Unit = { text ->
+        if (text.isNotBlank()) {
             val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Sunaro", line.text))
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Sunaro", text))
             tap()
             onCopied()
         }
     }
+    val copyAction = { copyText(line.text) }
 
     if (isUser) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -312,7 +316,10 @@ private fun ChatBubble(
             line.text
         }
         val bodyColor = MaterialTheme.colorScheme.onBackground.copy(alpha = if (visuals.isDark) 0.92f else 1f)
-        if (line.kind == ChatLineKind.TEXT && !line.streaming) {
+        if (structuredReplies && line.role == ChatRole.ASSISTANT && line.kind == ChatLineKind.TEXT &&
+            line.tags["error"] != "true") {
+            VoiceStructuredCards(displayText, line.streaming, bodyColor, copyText)
+        } else if (line.kind == ChatLineKind.TEXT && !line.streaming) {
             SimpleMarkdownView(
                 markdown = displayText,
                 textColor = bodyColor

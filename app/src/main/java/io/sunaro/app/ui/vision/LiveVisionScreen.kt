@@ -71,6 +71,8 @@ private class LensState(
     private val session = vm.activeSessionId.value
     val temporary = session.isTemporaryChat || vm.core.conversation.isolated
     private var originalJob: Job? = null
+    private var originallyPaused = false
+    private var returnMuted = false
     private var camera: LiveCamera? = null
     private val audio get() = vm.core.voiceLive
 
@@ -85,6 +87,8 @@ private class LensState(
 
     private fun holdVoice() {
         if (held) return
+        originallyPaused = audio.state.value.paused
+        returnMuted = audio.state.value.muted
         held = true
         originalJob = audio.holdForCamera()
     }
@@ -95,6 +99,7 @@ private class LensState(
         reference = null
         run?.let {
             voice = !it.status.value.muted
+            returnMuted = !voice
             previousRequests = it.status.value.requests
             it.close()
         }
@@ -113,9 +118,9 @@ private class LensState(
     }
 
     fun backToVoice() {
-        val paused = !opened || !foreground
+        val paused = originallyPaused || !opened || !foreground
         release()
-        if (held && micAllowed()) audio.returnToVoice(muted = !voice, paused = paused)
+        if (held && micAllowed()) audio.returnToVoice(muted = returnMuted, paused = paused)
         held = false
     }
 
@@ -183,13 +188,15 @@ private class LensState(
 internal fun CameraConversation(
     vm: SunaroViewModel, preferVoice: Boolean, onVoiceMic: () -> Unit, onCloseCamera: () -> Unit,
     onEnd: () -> Unit, router: BrainRouter = vm.core.brain,
-    makeSpeech: (LiveSpeechPlan, LiveRecording?) -> LiveSpeech = vm.core.voiceLive::visionSpeech
+    makeSpeech: (LiveSpeechPlan, LiveRecording?) -> LiveSpeech = vm.core.voiceLive::visionSpeech,
+    captions: Boolean = true, onCaptions: ((Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state = remember { LensState(vm, router, context, scope, makeSpeech, preferVoice) }
     val owner = LocalLifecycleOwner.current
     val voiceState by vm.voiceLiveState.collectAsStateWithLifecycle()
+    var localCaptions by remember { mutableStateOf(captions) }
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -247,6 +254,8 @@ internal fun CameraConversation(
             LensControls(
                 state.ready, state.front, state.canFlip, status, session, paused = !state.opened,
                 voice = if (state.held || !state.micAllowed()) null else voiceState,
+                captions = if (onCaptions == null) localCaptions else captions,
+                onCaptions = onCaptions ?: { localCaptions = it },
                 review = {
                     if (!state.held) state.voice = preferVoice
                     state.review = true

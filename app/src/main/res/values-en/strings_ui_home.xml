@@ -172,4 +172,20 @@
     <string name="ui_features_settings">Appearance, models and privacy</string>
     <string name="ui_features_regular">Switch to a regular chat with the default AI</string>
     <string name="ui_features_wait">Wait for the current reply to finish</string>
+    <string name="ui_home_voice_route">Speaker and audio output · %1$s</string>
+    <string name="ui_home_voice_more">More voice options</string>
+    <string name="ui_home_voice_duplex">Conversation mode · %1$s</string>
+    <string name="ui_home_voice_end">End voice conversation</string>
+    <string name="ui_home_voice_type">Type while talking…</string>
+    <string name="ui_home_voice_grant">Allow microphone access</string>
+    <string name="ui_home_voice_hint">Tap the microphone to resume</string>
+    <string name="ui_home_voice_video">Start video conversation</string>
+    <string name="ui_home_voice_back">Close text input</string>
+    <string name="ui_home_card_brief">Key points</string>
+    <string name="ui_home_card_plan">Schedule and steps</string>
+    <string name="ui_home_card_table">Comparison table</string>
+    <string name="ui_home_card_code">Code snippet</string>
+    <string name="ui_home_card_copy">Copy section</string>
+    <string name="ui_home_card_fold">Collapse card</string>
+    <string name="ui_home_card_unfold">Expand card</string>
 </resources>

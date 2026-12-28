@@ -172,4 +172,20 @@
     <string name="ui_features_settings">外观、模型与隐私</string>
     <string name="ui_features_regular">请切回默认 AI 的普通对话</string>
     <string name="ui_features_wait">等待当前回复结束</string>
+    <string name="ui_home_voice_route">扬声器与音频输出 · %1$s</string>
+    <string name="ui_home_voice_more">更多语音选项</string>
+    <string name="ui_home_voice_duplex">对话模式 · %1$s</string>
+    <string name="ui_home_voice_end">结束语音对话</string>
+    <string name="ui_home_voice_type">边说边输入…</string>
+    <string name="ui_home_voice_grant">允许使用麦克风</string>
+    <string name="ui_home_voice_hint">轻触麦克风继续</string>
+    <string name="ui_home_voice_video">开启视频对话</string>
+    <string name="ui_home_voice_back">收起输入框</string>
+    <string name="ui_home_card_brief">要点概览</string>
+    <string name="ui_home_card_plan">日程与步骤</string>
+    <string name="ui_home_card_table">对比表格</string>
+    <string name="ui_home_card_code">代码片段</string>
+    <string name="ui_home_card_copy">复制这部分内容</string>
+    <string name="ui_home_card_fold">收起卡片</string>
+    <string name="ui_home_card_unfold">展开卡片</string>
 </resources>

@@ -2,7 +2,8 @@
 package io.sunaro.app.ui.home
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -13,6 +14,27 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun SpeakerGlyph(color: Color, label: String, modifier: Modifier) {
+    Canvas(modifier.semantics { contentDescription = label }) {
+        val u = size.minDimension / 24f
+        val line = Stroke(width = 1.8f * u, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        drawPath(Path().apply {
+            moveTo(3*u, 9*u)
+            lineTo(7*u, 9*u)
+            lineTo(12*u, 5*u)
+            lineTo(12*u, 19*u)
+            lineTo(7*u, 15*u)
+            lineTo(3*u, 15*u)
+            close()
+        }, color, style = line)
+        for (radius in listOf(5f, 9f)) {
+            val r = radius * u
+            drawArc(color, -42f, 84f, false, center - Offset(r, r), Size(2*r, 2*r), style = line)
+        }
+    }
+}
 
 @Composable
 internal fun MicGlyph(color: Color, muted: Boolean, modifier: Modifier = Modifier) {

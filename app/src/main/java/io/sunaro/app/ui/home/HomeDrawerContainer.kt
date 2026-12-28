@@ -62,7 +62,7 @@ internal fun HomeDrawerContainer(
     val activeSessionId by vm.activeSessionId.collectAsStateWithLifecycle()
     val dshGoInstalled = remember(settings.dshGoPackage) { vm.isDshGoInstalled() }
     var showDshGoDetail by remember { mutableStateOf(false) }
-    var voice by remember(activeSessionId) { mutableStateOf(false) }
+    var voice by remember(activeSessionId, settings.persona, settings.cardId) { mutableStateOf(false) }
 
     val independent = settings.persona == io.sunaro.app.core.brain.HomePersona.NATIVE
     val historyScope = settings.persona.historyScope
@@ -215,7 +215,7 @@ internal fun HomeDrawerContainer(
                     onShowDshGoDetail = {
                         showDshGoDetail = true
                     },
-                    onOpenGuide = { closeDrawer(); onToolGuide(true) },
+                    onOpenGuide = { voice = false; closeDrawer(); onToolGuide(true) },
                     onOpenHome = { closeDrawer(); panel = HomePanel.HOME },
                     onOpenMarket = { closeDrawer(); panel = HomePanel.MARKET },
                     onOpenNotebook = {

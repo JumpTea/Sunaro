@@ -3,6 +3,8 @@ package io.sunaro.app.ui.home
 
 import io.sunaro.app.uiString
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -64,6 +66,7 @@ import io.sunaro.app.R
 import io.sunaro.app.core.brain.isTemporaryChat
 import io.sunaro.app.core.brain.Mood
 import io.sunaro.app.ui.shell.HomeDrafts
+import io.sunaro.app.ui.shell.rememberReduceMotion
 import io.sunaro.app.ui.theme.lensAccent
 import io.sunaro.app.ui.theme.lensSecondary
 import io.sunaro.app.ui.theme.lensSurface
@@ -96,6 +99,7 @@ internal fun InputBar(
     onSend: (String) -> Boolean,
     onStop: () -> Unit,
     onOpenVoiceLive: () -> Unit,
+    voice: HomeVoiceSession? = null,
     modifier: Modifier = Modifier,
     guide: Boolean = false,
     onWritingChange: (Boolean) -> Unit = {},
@@ -104,13 +108,10 @@ internal fun InputBar(
     onListening: (Boolean) -> Unit = {},
     onLeadingAction: (() -> Unit)? = null
 ) {
-    val visuals = LocalSunaroVisuals.current
-    val m = visuals.materials
     val temporary = session.isTemporaryChat
     val editor = remember(drafts, session) { drafts.Editor(session) }
     DisposableEffect(editor) { onDispose { editor.close() } }
     val draft = editor.text
-    val canSend = (draft.isNotBlank() || attachment) && !busy
 
     val tap = rememberActionHaptic()
     val submit = {
@@ -120,10 +121,42 @@ internal fun InputBar(
         if (!busy && (input.isNotBlank() || attachment)) {
             val accepted = if (attachment && input.isBlank() && input == draft) onSend("")
                 else editor.submit(input, onSend)
-            if (accepted) tap()
+            if (accepted) {
+                tap()
+                voice?.type(false)
+            }
         }
     }
 
+    val reduced = rememberReduceMotion()
+    AnimatedContent(
+        targetState = voice, modifier = modifier, contentAlignment = Alignment.BottomCenter,
+        transitionSpec = {
+            if (reduced) (EnterTransition.None togetherWith ExitTransition.None).using(null)
+            else (fadeIn(SunaroMotion.enter()) + scaleIn(SunaroMotion.enter(), initialScale = .97f))
+                .togetherWith(fadeOut(SunaroMotion.exit()))
+        }, label = "homeVoiceComposer"
+    ) { live ->
+        if (live != null) {
+            HomeVoiceDock(live, editor, busy, attachment, onLeadingAction ?: {}, submit, onStop, reduced)
+            return@AnimatedContent
+        }
+        TextComposer(editor, temporary, busy, attachment, canListen, guide, submit, onSend, onStop,
+            onOpenVoiceLive, onWritingChange, onListening, onLeadingAction)
+    }
+}
+
+@Composable
+private fun TextComposer(
+    editor: HomeDrafts.Editor, temporary: Boolean, busy: Boolean, attachment: Boolean, canListen: Boolean,
+    guide: Boolean, submit: () -> Unit, onSend: (String) -> Boolean, onStop: () -> Unit, onOpenVoiceLive: () -> Unit,
+    onWritingChange: (Boolean) -> Unit, onListening: (Boolean) -> Unit, onLeadingAction: (() -> Unit)?
+) {
+    val visuals = LocalSunaroVisuals.current
+    val m = visuals.materials
+    val tap = rememberActionHaptic()
+    val draft = editor.text
+    val canSend = (draft.isNotBlank() || attachment) && !busy
     val actionState = when {
         busy -> ComposerTrailingAction.STOP
         canSend -> ComposerTrailingAction.SEND
@@ -179,7 +212,7 @@ internal fun InputBar(
             androidx.compose.runtime.LaunchedEffect(Unit) { closeVoice() }
         } else {
             // InlineSpeech already supplies 8dp above and below the capsule.
-            Box(modifier.fillMaxWidth().padding(start = gutter, end = gutter, bottom = 8.dp)) {
+            Box(Modifier.fillMaxWidth().padding(start = gutter, end = gutter, bottom = 8.dp)) {
                 InlineSpeech(current, current.component == null || consent == current.component,
                     { consent = current.component }, ::closeVoice, allowPause = false,
                     appendToDraft = dictationBase.isNotEmpty()) { result ->
@@ -199,7 +232,7 @@ internal fun InputBar(
         }
     }
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .padding(start = gutter, end = gutter, top = 8.dp, bottom = bottom)
             .heightIn(min = 60.dp)

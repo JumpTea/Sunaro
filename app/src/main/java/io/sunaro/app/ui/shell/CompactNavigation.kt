@@ -1,6 +1,11 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.shell
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -60,6 +65,7 @@ internal fun MainPage(
     modifier: Modifier = Modifier,
     gutter: Dp = 0.dp,
     embedded: Boolean = false,
+    animateBar: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val navigation = LocalNavigation.current
@@ -70,14 +76,23 @@ internal fun MainPage(
         hasBar -> Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
         else -> Modifier.safeDrawingPadding()
     }
-    Column(modifier.fillMaxSize()) {
+    val animated = animateBar && navigation != null && !embedded && !rememberReduceMotion()
+    // Keep bottom insets outside the moving bar. Both children inherit the consumed inset.
+    val bottom = if (animated) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+        else Modifier
+    Column(modifier.fillMaxSize().then(bottom)) {
         Column(Modifier.weight(1f).fillMaxWidth().then(insets).padding(horizontal = gutter), content = content)
-        if (hasBar) CompactNavigation(navigation)
+        if (animated) {
+            AnimatedVisibility(hasBar,
+                enter = expandVertically(SunaroMotion.enter()) + fadeIn(SunaroMotion.enter()),
+                exit = shrinkVertically(SunaroMotion.exit()) + fadeOut(SunaroMotion.exit())
+            ) { CompactNavigation(navigation, enabled = hasBar) }
+        } else if (hasBar) CompactNavigation(navigation)
     }
 }
 
 @Composable
-private fun CompactNavigation(nav: MainNavigation) {
+private fun CompactNavigation(nav: MainNavigation, enabled: Boolean = true) {
     val materials = LocalSunaroVisuals.current.materials
     val tap = rememberActionHaptic()
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
@@ -94,7 +109,7 @@ private fun CompactNavigation(nav: MainNavigation) {
                     MainTab.TOOLS -> SunaroIcons.Tiles
                 }
                 Column(Modifier.weight(1f).heightIn(min = 52.dp)
-                    .selectable(active, role = Role.Tab) { if (!active) { tap(); nav.select(tab) } },
+                    .selectable(active, enabled = enabled, role = Role.Tab) { if (!active) { tap(); nav.select(tab) } },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(SunaroSpace.xxs, Alignment.CenterVertically)) {
                     Box(Modifier.size(52.dp, 28.dp)
