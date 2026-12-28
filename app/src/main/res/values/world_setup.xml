@@ -7,9 +7,9 @@
     <string name="lamp_default_removed">已取消默认灯</string>
     <string name="lamp_default_remove">取消默认灯</string>
     <string name="lamp_default_failed">默认灯未能保存，请检查存储空间并刷新设备。</string>
-    <string name="lamp_default_hint">以后说「开灯」或「关灯」就控制这一盏。可在智能家居里更换或取消。</string>
+    <string name="lamp_default_hint">说「开灯」或「关灯」时会预选这一盏，每次都需确认。可在智能家居里更换或取消。</string>
     <string name="lamp_default_pick">选择默认灯</string>
-    <string name="lamp_default_choose">选中后，说「开灯」或「关灯」就能直接控制它。</string>
+    <string name="lamp_default_choose">说「开灯」或「关灯」时会预选这一盏，确认后才会操作。</string>
     <string name="lamp_default_missing">需要一盏名称唯一、状态正常的灯。请在 Home Assistant 中检查名称和连接。</string>
     <string name="lamp_demo_title">试试开关灯</string>
     <string name="lamp_demo_body">这里只是本机模拟，家里的灯没有变化。</string>

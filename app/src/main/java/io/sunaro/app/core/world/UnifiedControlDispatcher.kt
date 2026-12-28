@@ -59,7 +59,8 @@ class UnifiedControlDispatcher(
         val command = inferSafeLocalAction(text)
         if (command != null) {
             if (!currentHome()) return null
-            return ControlDispatchResult(executeAction(command, emptyList()) ?: "操作未完成")
+            return ControlDispatchResult(label?.invoke(R.string.device_plan_check)
+                ?: io.sunaro.app.uiString(R.string.ui_letters_commands_confirm), suggestion = describeAction(command, emptyList()))
         }
         val candidate = localDevicePlan(text, worldHub.nodes.value) ?: return null
         if (!currentHome() || worldHub.discovery.value.loading) {
@@ -83,9 +84,7 @@ class UnifiedControlDispatcher(
                 worldHub.discovery.value.homeAssistantMessage() ?: label?.invoke(R.string.lamp_default_lost)
                     ?: "设备已变化，请刷新后重试。"
             )
-            val command = SunaroActionDraft(kind = "node", nodeId = target.id,
-                adapterId = target.adapterId, verb = plan.operation.verb)
-            return ControlDispatchResult(executeAction(command, fresh) ?: "设备已变化，请刷新后重试。")
+            return lightReview(LightConfirmation(listOf(target), plan.operation))
         }
         if (plan.options.isEmpty()) {
             if (plan.simple && !worldHub.homeEnabled && nodes.none { it.kind == NodeKind.LIGHT } &&
@@ -101,16 +100,13 @@ class UnifiedControlDispatcher(
             }
             return ControlDispatchResult(reason ?: "灯光暂不可用，请检查连接并刷新设备。")
         }
-        if (!plan.direct) return ControlDispatchResult(
-            "请在对话中选择要${if (plan.operation == LampOperation.ON) "打开" else "关闭"}的灯。尚未执行。",
-            confirmation = LightConfirmation(plan.options, plan.operation, allowDefault = plan.simple && worldHub.homeEnabled)
-        )
-        val node = plan.options.single()
-        val draft = SunaroActionDraft(kind = "node", nodeId = node.id, adapterId = node.adapterId,
-            verb = plan.operation.verb)
-        val result = executeAction(draft, nodes) ?: "设备已变化，请刷新后重试。"
-        return ControlDispatchResult(result)
+        return lightReview(LightConfirmation(plan.options, plan.operation, allowDefault = plan.simple && worldHub.homeEnabled))
     }
+
+    private fun lightReview(request: LightConfirmation) = ControlDispatchResult(
+        label?.invoke(R.string.device_plan_check) ?: io.sunaro.app.uiString(R.string.ui_letters_commands_confirm_lighting_change),
+        confirmation = request
+    )
 
     suspend fun processReply(userText: String, rawReply: String): ControlDispatchResult {
         if (rawReply.isNotBlank() && planLights(userText, worldHub.nodes.value)?.simple == true)
@@ -146,8 +142,7 @@ class UnifiedControlDispatcher(
                 if (options.isEmpty() || operation == null || targets.any { it.kind != NodeKind.LIGHT }) {
                     return ControlDispatchResult("没有操作设备，请指定要打开或关闭的灯。")
                 }
-                return ControlDispatchResult("请确认灯光操作，尚未执行。",
-                    confirmation = LightConfirmation(options, operation))
+                return lightReview(LightConfirmation(options, operation))
             }
         }
         if (actionBodies.size == 1 && !isControlQuestionOrRefusal(userText)) {
@@ -202,7 +197,7 @@ class UnifiedControlDispatcher(
     }
 
     internal suspend fun confirm(request: ActionSuggestion): String {
-        if (request.action.kind == "node" && !request.window.claim()) return "确认已过期，请重新发起。"
+        if (!request.window.claim()) return "确认已过期，请重新发起。"
         val nodes = worldHub.nodes.value
         if (request.action.kind == "node") {
             val target = nodes.singleOrNull {

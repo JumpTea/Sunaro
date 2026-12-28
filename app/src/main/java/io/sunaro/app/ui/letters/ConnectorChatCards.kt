@@ -36,7 +36,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,14 +91,6 @@ internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.let
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (calendarRequest != null && calendarRequest === chat.pending) chat.permission(granted)
         calendarRequest = null
-    }
-    val request = chat.pending
-    LaunchedEffect(request, chat.busy) {
-        if (request != null && !chat.busy && calendarRequest == null) {
-            calendarRequest = request
-            try { permission.launch(Manifest.permission.READ_CALENDAR) }
-            catch (_: RuntimeException) { calendarRequest = null; chat.permission(false) }
-        }
     }
     if (!chat.active) {
         val receipt = chat.handoffReceipt ?: return emptyList()
@@ -166,7 +157,15 @@ internal fun connectorItems(chat: ConnectorChat, service: io.sunaro.app.core.let
     }
     chat.pending?.let { window ->
         item("grant") {
-            Text(stringResource(R.string.ui_connector_chat_cards_requesting_access_availability) + window.label + uiString(R.string.ui_connector_chat_cards_calendar))
+            EnableCard(io.sunaro.app.core.connectors.DeviceCapability.CALENDAR, R.string.ui_cap_allow,
+                dismiss = { if (chat.pending === window) chat.permission(false) },
+                allow = {
+                    if (chat.pending === window && !chat.busy && calendarRequest == null) {
+                        calendarRequest = window
+                        try { permission.launch(Manifest.permission.READ_CALENDAR) }
+                        catch (_: RuntimeException) { calendarRequest = null; chat.permission(false) }
+                    }
+                }, busy = chat.busy || calendarRequest != null, detail = window.label)
         }
     }
     if (chat.time.isNotEmpty() && draft == null && chat.tool != NimPlan.Brief) item("time") { NimBubble(uiString(R.string.ui_connector_chat_cards_calendar_2) + chat.time, false, shape) }

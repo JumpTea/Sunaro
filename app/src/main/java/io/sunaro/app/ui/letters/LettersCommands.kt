@@ -28,6 +28,14 @@ import kotlinx.coroutines.CoroutineScope
 
 internal class MailPreviews(val form: MailFormPreview?, val trip: TripItinerary?)
 
+internal data class PendingChat(
+    val at: Long, val text: String, val before: Letter?, val privateInput: Boolean, val token: Long, val skill: Boolean
+) {
+    fun recorded(messages: List<Letter>) = messages.lastOrNull { it.mine }?.let {
+        it !== before && it.text == text.trim()
+    } == true
+}
+
 @Composable
 internal fun rememberMailPreviews(connector: ConnectorChat): MailPreviews {
     val mailFormPreview = remember(connector.selected?.header?.subject, connector.body?.text) {
@@ -77,6 +85,26 @@ internal class LettersCommands(
     private var homeRequest by homeRequestState
     private var manageHome by manageHomeState
     private val revision = box.pauseRevision
+
+    fun handleCapability(text: String): Boolean {
+        if (connector.editing || connector.writing || connector.capture != null || box.paused) return false
+        val item = vm.chatCapability(text) ?: return false
+        feedback = ConnectorChat.Turn(text, "", System.currentTimeMillis(), capability = item)
+        return true
+    }
+
+    /** Reviewable shortcut drafts bypass every local command parser and model tool inference. */
+    fun sendSkill(text: String, recipient: ProjectRecipient?): Boolean {
+        val error = when {
+            box.paused || connector.active || !AgentIntent.shareable(text) ->
+                R.string.ui_letters_screen_kept_device_try_read_first
+            recipient == null -> R.string.ui_letters_screen_no_chat_model_connected_mail
+            service.continueChat(text, recipient, profileGeneration = profileBase.generation, textOnly = true) -> return true
+            else -> R.string.ui_letters_screen_model_busy_access_changed_text
+        }
+        vm.showBanner(uiString(error))
+        return false
+    }
 
     fun acceptConnector(text: String, request: HomeMailRequest?, intent: AgentIntent? = null) =
         connector.accept(text, request, intent) { action ->
@@ -296,11 +324,13 @@ internal class LettersCommands(
         }
     }
     suspend fun runSyncReconcile(): String {
-        if (box.paused) return uiString(R.string.ui_letters_commands_resume_nim_check_cross_device)
+        if (!service.canAct(revision)) return uiString(R.string.ui_letters_commands_resume_nim_check_cross_device)
         if (!vm.core.connectorHub.overview.value.syncEnabled) {
             return uiString(R.string.ui_letters_commands_enable_encrypted_sync_apps_before)
         }
         val records = vm.core.connectorHub.syncTaskRecords()
+        if (!service.canAct(revision) || !vm.core.connectorHub.overview.value.syncEnabled)
+            return uiString(R.string.ui_connector_ecosystem_sheets_verification_incomplete_try_later)
         val report = service.tasks.reconcileFromSync(records, vm.core.connectorHub.overview.value.syncDeviceId)
         return report.formatSummary()
     }
@@ -314,10 +344,9 @@ internal class LettersCommands(
                 )
             }
             ContinuityCommand.ReconcileSync -> {
-                turnScope.launch {
-                    val summary = runSyncReconcile()
-                    feedback = ConnectorChat.Turn(words, summary, System.currentTimeMillis())
-                }
+                // Progress reconciliation may update local tasks. Only the explicit sheet action can merge.
+                feedback = ConnectorChat.Turn(words, "", System.currentTimeMillis(),
+                    capability = io.sunaro.app.core.connectors.HubApp.SYNC)
             }
         }
     }

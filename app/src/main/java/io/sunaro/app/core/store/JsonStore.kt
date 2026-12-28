@@ -62,7 +62,7 @@ class JsonStore internal constructor(
     private fun forbidsLegacyPlaintext(name: String) =
         name == "user_profile_base.json" || name == "routine-authority.json" || name == "routine-schedule.json" ||
             name == "plan-shelf.json" || name.startsWith("plan-art-") || name == "briefings.json" ||
-            name == "vault-index.json"
+            name == "vault-index.json" || name == "behavior-preferences.json"
 
     internal fun clearHistoryWarning() { _historyProblem.value = false }
 

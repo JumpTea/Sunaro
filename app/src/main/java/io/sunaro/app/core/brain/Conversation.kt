@@ -53,7 +53,8 @@ class ConversationEngine internal constructor(
     private val profileDestination: (account: Boolean) -> String = { "" },
     private val profileSettings: StateFlow<*>? = null,
     private val accountEpoch: StateFlow<Any>? = null,
-    private val nim: io.sunaro.app.core.letters.LetterBox? = null
+    private val nim: io.sunaro.app.core.letters.LetterBox? = null,
+    private val behavior: StateFlow<io.sunaro.app.core.letters.BehaviorPreferences>? = null
 ) {
     private val activeCard = MutableStateFlow(
         initialCardId.takeIf { initialPersona == HomePersona.CARD && cards?.find(it) != null }.orEmpty()
@@ -87,7 +88,7 @@ class ConversationEngine internal constructor(
 
     private val prompts = ConversationPrompts(
         activeSessionId, selectedPersona, activeCard, { card }, identity, memory, whaleMemory,
-        profileMemory, profileStore, controlDispatcher, profileDestination, accountEpoch, router, nim
+        profileMemory, profileStore, controlDispatcher, profileDestination, accountEpoch, router, nim, behavior
     )
 
     private val _lines = MutableStateFlow(
@@ -204,7 +205,7 @@ class ConversationEngine internal constructor(
         } finally { switching = false }
     }
 
-    private val profileSources = listOfNotNull(profileStore?.state, cards?.entries, profileSettings, accountEpoch, nim?.state)
+    private val profileSources = listOfNotNull(profileStore?.state, cards?.entries, profileSettings, accountEpoch, nim?.state, behavior)
     private var visibleProfileValid: (() -> Boolean)? = null
 
     @Synchronized
@@ -432,7 +433,7 @@ class ConversationEngine internal constructor(
         val profile = prompts.turnProfile(persona, selectedCard, temporary, voice, viaAccount, ::current)
         val profileInjected = profile.snapshot.block.isNotBlank()
         val profileStillValid = profile.stillValid
-        val turns = prompts.buildPromptTurns(text, prompts.signature(), liveCtx, persona, history, profile.snapshot.block, selectedCard)
+        val turns = prompts.buildPromptTurns(text, prompts.signature(), liveCtx, persona, history, profile.promptBlock, selectedCard)
         // Tag before the first token. A concurrent feedback, stop or switch can save the UI snapshot.
         val placeholder = if (!profileInjected) assistantPlaceholder else assistantPlaceholder.copy(
             tags = assistantPlaceholder.tags + ("profileGen" to profile.snapshot.generation.toString()))

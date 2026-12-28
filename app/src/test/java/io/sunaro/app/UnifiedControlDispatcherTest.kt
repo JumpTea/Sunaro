@@ -176,7 +176,9 @@ class UnifiedControlDispatcherTest {
             assertTrue(adapter.calls.isEmpty())
             assertTrue(world.chooseDefault(light))
             assertEquals(DefaultLamp(light.id, light.name), WorldConfigRepository(JsonStore(dir)).current().defaultLamp)
-            dispatcher.tryLocal("请帮我开灯！")
+            val turnOn = requireNotNull(dispatcher.tryLocal("请帮我开灯！")?.confirmation)
+            assertTrue(adapter.calls.isEmpty())
+            dispatcher.confirmLamp(turnOn, light)
             assertEquals(listOf("on"), adapter.calls.map { it.verb })
             assertNotNull(dispatcher.tryLocal("开所有灯")?.confirmation)
             assertNotNull(dispatcher.tryLocal("关灯光")?.confirmation)
@@ -184,7 +186,9 @@ class UnifiedControlDispatcherTest {
             dispatcher.tryLocal("要关灯吗")
             dispatcher.tryLocalLight("关灯") { false }
             assertEquals(1, adapter.calls.size)
-            dispatcher.tryLocal("关灯")
+            val turnOff = requireNotNull(dispatcher.tryLocal("关灯")?.confirmation)
+            assertEquals(1, adapter.calls.size)
+            dispatcher.confirmLamp(turnOff, turnOff.options.single())
             assertEquals(listOf("on", "off"), adapter.calls.map { it.verb })
             assertTrue(world.chooseDefault(null))
             assertNotNull(dispatcher.tryLocal("开灯")?.confirmation)
@@ -279,7 +283,9 @@ class UnifiedControlDispatcherTest {
         assertTrue(adapter.calls.isEmpty())
         adapter.devices = after.filter { it.kind == NodeKind.LIGHT }
         hub.refreshNodes()
-        dispatcher.tryLocal("打开客厅灯")
+        val review = requireNotNull(dispatcher.tryLocal("打开客厅灯")?.confirmation)
+        assertTrue(adapter.calls.isEmpty())
+        dispatcher.confirmLamp(review, review.options.single())
         assertEquals("1", adapter.calls.single().params[HOME_CONNECTION])
     }
 
@@ -324,7 +330,9 @@ class UnifiedControlDispatcherTest {
         for (text in listOf("开启勿扰", "打开勿扰模式", "请帮我开启勿扰模式！", "关闭勿扰", "请关闭勿扰模式")) {
             assertTrue(text, dispatcher.hasLocalPlan(text))
             // The fixture has no actuators. It must report local unavailability, never cloud completion.
-            assertTrue(text, dispatcher.tryLocal(text)?.cleanedText?.contains("勿扰模式") == true)
+            val review = requireNotNull(dispatcher.tryLocal(text)?.suggestion)
+            assertTrue(text, dispatcher.confirm(review).contains("勿扰模式"))
+            assertTrue(dispatcher.confirm(review).contains("过期"))
         }
         val suggestion = """<world_action>{"kind":"dnd","verb":"priority"}</world_action>"""
         for (text in listOf("请勿开启勿扰", "不要关闭勿扰", "开启勿扰模式吗？", "如何关闭勿扰模式", "勿开灯")) {
@@ -417,10 +425,14 @@ class UnifiedControlDispatcherTest {
         assertNotNull(dispatcher.processReply("开灯", "").confirmation)
         assertTrue(adapter.calls.isEmpty())
         val result = dispatcher.processReply("请帮我打开客厅灯！", tag + tag)
-        assertTrue(result.cleanedText.contains("设备报告已开启"))
+        val on = requireNotNull(result.confirmation)
+        assertTrue(adapter.calls.isEmpty())
+        assertTrue(dispatcher.confirmLamp(on, on.options.single()).contains("设备报告已开启"))
         assertEquals(listOf("on"), adapter.calls.map { it.verb })
         adapter.changeState = false
-        assertTrue(dispatcher.processReply("关掉客厅灯", "").cleanedText.contains("尚未确认"))
+        val off = requireNotNull(dispatcher.processReply("关掉客厅灯", "").confirmation)
+        assertEquals(1, adapter.calls.size)
+        assertTrue(dispatcher.confirmLamp(off, off.options.single()).contains("尚未确认"))
         assertEquals(listOf("on", "off"), adapter.calls.map { it.verb })
         adapter.devices = listOf(adapter.lamp, adapter.lamp.copy(id = "light.other"))
         hub.refreshNodes()
@@ -494,8 +506,9 @@ class UnifiedControlDispatcherTest {
         val store = JsonStore(Files.createTempDirectory("local_light").toFile())
         val sessions = SessionRepository(store)
         val router = BrainRouter(cloud = MimicBrain(), mimic = MimicBrain())
+        val dispatcher = newDispatcher(hub).first
         val engine = ConversationEngine(router, SignalBus(), MemoryStore(store), sessions,
-            SessionTitleGenerator(router, sessions), this, controlDispatcher = newDispatcher(hub).first)
+            SessionTitleGenerator(router, sessions), this, controlDispatcher = dispatcher)
         engine.sendAndAwaitReply("开灯")
         val first = engine.lightConfirmation.value!!
         engine.invalidateHomeConfirmations()
@@ -513,7 +526,12 @@ class UnifiedControlDispatcherTest {
         engine.newSession()
         assertTrue(!engine.dismissLightRequest(second))
         assertTrue(adapter.calls.isEmpty())
-        assertTrue(engine.sendAndAwaitReply("打开客厅灯")!!.contains("设备报告"))
+        engine.sendAndAwaitReply("打开客厅灯")
+        val review = requireNotNull(engine.lightConfirmation.value)
+        assertTrue(adapter.calls.isEmpty())
+        assertTrue(engine.dismissLightRequest(review))
+        assertTrue(dispatcher.confirmLamp(review, review.options.single()).contains("设备报告"))
+        dispatcher.confirmLamp(review, review.options.single())
         assertEquals(1, adapter.calls.size)
     }
 
@@ -534,6 +552,8 @@ class UnifiedControlDispatcherTest {
         val engine = ConversationEngine(router, SignalBus(), MemoryStore(store), sessions,
             SessionTitleGenerator(router, sessions), this, controlDispatcher = dispatcher)
         engine.sendAndAwaitReply("开启护眼")
+        assertEquals(0f, comfort.state.value.warmth, 0.01f)
+        assertNotNull(engine.resolveSuggestion(requireNotNull(engine.suggestion.value), true))
         engine.sendAndAwaitReply("有点暗")
         val old = engine.suggestion.value!!
         engine.newSession()
@@ -596,14 +616,18 @@ class UnifiedControlDispatcherTest {
     fun localIntentOwnsParametersAndModelCannotOperatePhone() = runBlocking {
         val (dispatcher, comfort) = newDispatcher()
         val suggestion = """<world_action>{"kind":"comfort","verb":"off"}</world_action>"""
-        dispatcher.processReply("请帮我开启护眼", suggestion)
+        val enable = requireNotNull(dispatcher.processReply("请帮我开启护眼", suggestion).suggestion)
+        assertEquals(0f, comfort.state.value.warmth, 0.01f)
+        dispatcher.confirm(enable)
         assertEquals(0.36f, comfort.state.value.warmth, 0.01f)
         for (text in listOf("你好", "不要关闭护眼", "怎么关闭护眼", "他说关闭护眼", "关闭护眼和勿扰")) {
             dispatcher.processReply(text, suggestion)
             dispatcher.processReply(text, "好的")
             assertEquals(0.36f, comfort.state.value.warmth, 0.01f)
         }
-        dispatcher.processReply("关闭护眼", "")
+        val disable = requireNotNull(dispatcher.processReply("关闭护眼", "").suggestion)
+        assertEquals(0.36f, comfort.state.value.warmth, 0.01f)
+        dispatcher.confirm(disable)
         assertEquals(0f, comfort.state.value.warmth, 0.01f)
     }
 

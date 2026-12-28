@@ -10,7 +10,7 @@ import io.sunaro.app.core.store.JsonStore
 import kotlinx.serialization.builtins.serializer
 import java.util.Base64
 
-/** Only this panel can read these descriptions. They are never registered as tools or prompts. */
+/** The pack panel and local skill picker share this encrypted library. No automatic registration. */
 internal class LocalPackLibrary(private val cards: CharacterCards, private val store: JsonStore) {
     private val file = "local-skill-descriptions"
 

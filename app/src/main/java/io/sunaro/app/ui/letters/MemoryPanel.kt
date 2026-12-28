@@ -30,6 +30,7 @@ internal fun MemoryPanel(
     profileBase: UserProfileBase = UserProfileBase(),
     onEditProfileBase: (() -> Unit)? = null,
     onExportReport: ((String) -> Boolean)? = null,
+    behavior: (@Composable () -> Unit)? = null,
     close: () -> Unit
 ) {
     val book = actual.takeIf { it.active(grant) } ?: PartnerMemory()
@@ -66,6 +67,7 @@ internal fun MemoryPanel(
         }
     }
     SunaroSheet(stringResource(R.string.nim_memories), close, stableHeight = true) {
+        if (!adding && editor == null) behavior?.invoke()
         if (onEditProfileBase != null) {
             ProfileBaseProvenanceCard(profileBase, grant.enabled && grant.cloudSince > 0 &&
                 grant.destination.isNotBlank() && target?.id == grant.destination, onEditProfileBase)

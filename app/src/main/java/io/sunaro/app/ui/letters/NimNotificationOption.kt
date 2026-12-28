@@ -31,16 +31,8 @@ private enum class NotificationAccess { ALLOWED, APP_BLOCKED, CHANNEL_BLOCKED, Q
 
 @Composable
 internal fun rememberInitiativeChoice(box: io.sunaro.app.core.letters.LetterBox): (Int) -> Unit {
-    val context = LocalContext.current
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    return { level ->
-        box.chooseIntelligence(level)
-        if (level > 0 && Build.VERSION.SDK_INT >= 33 &&
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            request.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
+    // Completing onboarding or moving the initiative slider is not a notification grant.
+    return remember(box) { box::chooseIntelligence }
 }
 
 /** Check both system switches after returning from settings. Never write the user's preference on resume. */
@@ -105,9 +97,11 @@ internal fun NimNotificationOption(enabled: Boolean, change: (Boolean) -> Unit) 
                 denied = false
                 change(desired)
             }
-            blocked -> openSettings()
-            Build.VERSION.SDK_INT >= 33 && system == NotificationAccess.APP_BLOCKED ->
+            !denied && Build.VERSION.SDK_INT >= 33 && system == NotificationAccess.APP_BLOCKED &&
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED ->
                 permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            blocked -> openSettings()
             else -> denied = true
         }
     }, stringResource(detail))

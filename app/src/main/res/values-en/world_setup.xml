@@ -8,9 +8,9 @@
     <string name="lamp_default_removed">Default light cleared</string>
     <string name="lamp_default_remove">Clear default light</string>
     <string name="lamp_default_failed">Cannot save default. Check storage and refresh devices.</string>
-    <string name="lamp_default_hint">This light responds to default light commands. Change or clear it in Smart home.</string>
+    <string name="lamp_default_hint">This light is preselected for your confirmation each time. Change or clear it in Smart home.</string>
     <string name="lamp_default_pick">Choose default light</string>
-    <string name="lamp_default_choose">Default light commands will control this light directly.</string>
+    <string name="lamp_default_choose">Sunaro will suggest this light and ask you to confirm each time.</string>
     <string name="lamp_default_missing">Choose an available light with a unique name. Check Home Assistant names and connections.</string>
     <string name="lamp_demo_title">Try the light switch</string>
     <string name="lamp_demo_body">Local simulation only. Your lights are unchanged.</string>

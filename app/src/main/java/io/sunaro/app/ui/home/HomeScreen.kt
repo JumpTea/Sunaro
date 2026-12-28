@@ -27,6 +27,9 @@ import io.sunaro.app.core.mail.PhoneAction
 import io.sunaro.app.ui.letters.open
 import io.sunaro.app.ui.letters.NimAgendaSheet
 import io.sunaro.app.ui.letters.ErrandSheet
+import io.sunaro.app.ui.letters.OnDemandEnableCard
+import io.sunaro.app.ui.letters.chatCapability
+import io.sunaro.app.core.connectors.Capability
 import io.sunaro.app.ui.vision.*
 
 import io.sunaro.app.core.brain.ConversationEngine
@@ -126,9 +129,12 @@ internal fun HomeScreen(
     val session = vm.activeSessionId.collectAsStateWithLifecycle().value
     val temporary = session.isTemporaryChat
     var inlineMail by remember(session, settings.persona, settings.brain) { mutableStateOf<Pair<String, AgentIntent?>?>(null) }
+    var capability by remember(session, settings.persona, settings.brain) { mutableStateOf<Pair<ChatLine, Capability>?>(null) }
     var mapNotice by remember { mutableStateOf<String?>(null) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         inlineMail = null
+        // Keep the picker registration alive while the system app owns the foreground.
+        capability = capability?.let { (line, item) -> line.copy(text = uiString(item.title)) to item }
         if (mapNotice != null && vm.statusBanner.value == mapNotice) vm.showBanner(uiString(R.string.ui_home_screen_sent_maps_lookup))
         mapNotice = null
     }
@@ -391,6 +397,7 @@ internal fun HomeScreen(
 
                 key(session) {
                     val query = inlineMail
+                    val local = capability
                     if (query != null && canViewAgenda) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             io.sunaro.app.ui.letters.LettersScreen(vm,
@@ -398,9 +405,13 @@ internal fun HomeScreen(
                                 embedded = true, onOpenNotebook = onNotebook, back = { inlineMail = null })
                         }
                     } else ChatStream(
-                        lines = chatLines,
+                        lines = if (local != null) chatLines + local.first else chatLines,
                         structuredReplies = true,
-                        afterReply = if (offer == null) null else ({ PlanPrompt(vm, offer) { openPlans?.invoke() } }),
+                        afterReply = when {
+                            local != null -> ({ OnDemandEnableCard(vm, local.second) { capability = null } })
+                            offer != null -> ({ PlanPrompt(vm, offer) { openPlans?.invoke() } })
+                            else -> null
+                        },
                         onOlder = if (earlier && !sending) vm.core.conversation::loadEarlier else null,
                         onReadingChanged = { readingHistory = it },
                         onFeedback = vm::feedback,
@@ -474,6 +485,7 @@ internal fun HomeScreen(
                             !lifecycle.isAtLeast(Lifecycle.State.RESUMED)
                         ) return@InputBar reject(uiString(R.string.ui_home_screen_chat_changed_try_sending_again))
                         if (attachments.loading) return@InputBar reject(uiString(R.string.ui_home_screen_reading_attachment_text_saved))
+                        capability = null
                         if (attachments.attached) {
                             if (text.isNotBlank() && AgentIntent.privateTurn(text))
                                 return@InputBar reject(uiString(R.string.ui_home_screen_kept_device_text_saved))
@@ -492,6 +504,13 @@ internal fun HomeScreen(
                         }
                         val capture = CaptureCommand.parse(text)
                         val localMail = HomeMailRequest.nim(text)
+                        if (personal && capture == null && localMail == null && !vm.core.letters.state.value.paused) {
+                            vm.chatCapability(text)?.let { item ->
+                                focus.clearFocus()
+                                capability = ChatLine(role = ChatRole.USER, text = text) to item
+                                return@InputBar true
+                            }
+                        }
                         val skill = if (capture == null && localMail == null)
                             NimLocalSkill.parse(text, vm.worldNodes.value, vm.discovery.value) else null
                         val plan = if (skill == null) NimRegistry.default.resolve(NimInput(text, localMail, -1, 0, false)) else null

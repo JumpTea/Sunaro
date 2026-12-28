@@ -41,7 +41,16 @@ internal class LettersPanels {
     var offer by mutableStateOf<ResearchOffer?>(null)
     var activity by mutableStateOf<String?>(null)
     var confirm by mutableStateOf(false)
-    var draft by mutableStateOf("")
+    private var input by mutableStateOf("")
+    var draft: String
+        get() = input
+        set(value) = composeDraft(value, false)
+    var skillDraft by mutableStateOf(false)
+        private set
+    fun composeDraft(value: String, skill: Boolean = skillDraft) {
+        input = value
+        skillDraft = skill && value.isNotBlank()
+    }
     var voiceMenu by mutableStateOf(false)
     var dictate by mutableStateOf(false)
     var protectedInput by mutableStateOf(false)
@@ -77,6 +86,10 @@ internal fun LettersPanels.ProfileAndProjectPanels(
             settings.access.shares("MAIN"), { memories = false; options = true },
             profileBase = profileBase,
             onEditProfileBase = { editingProfile = true },
+            behavior = {
+                io.sunaro.app.ui.settings.BehaviorAndMemorySection(vm, startWithNim = true,
+                    editProfile = { editingProfile = true })
+            },
             onExportReport = { report -> vm.core.notes.importDraft(uiString(R.string.ui_letters_sheets_host_memory_privacy_report), report) }
         ) { memories = false }
     }
@@ -205,9 +218,10 @@ internal fun LettersPanels.LettersSheetsHost(
     val worldCfg by vm.worldConfig.collectAsStateWithLifecycle()
     if (discover) {
         val noteIndex by vm.core.notes.index.collectAsStateWithLifecycle()
-        ConnectedApps(connector, canStart, { discover = false }, ::startApp,
+        ConnectedApps(vm, connector, canStart, { discover = false }, ::startApp,
             { draft = it; discover = false }, { discover = false; center = true },
-            { discover = false; options = true }, hub = vm.core.connectorHub, homeDevices = devices.size,
+            skill = { composeDraft(it, true); discover = false },
+            settings = { discover = false; options = true },
             homeEnabled = worldCfg.homeAssistant.enabled, homeNodes = devices, homeDiscovery = discovery,
             noteCount = noteIndex.notes.size, pendingTaskCount = NimAgenda.pending(box.tasks).size,
             paused = box.paused, canRead = canRead, onReconcileSync = commands::runSyncReconcile,
@@ -224,7 +238,7 @@ internal fun LettersPanels.LettersSheetsHost(
     if (dictate) NimDictationSheet(draft, { dictate = false }) { session, words ->
         val amended = session.confirm(draft, words)
         if (amended != null) {
-            draft = amended
+            composeDraft(amended)
             protectedInput = true
             dictate = false
         }
@@ -248,7 +262,7 @@ internal fun LettersPanels.LettersSheetsHost(
             append = { session, text ->
                 val amended = session.confirm(draft, text)
                 if (amended != null) {
-                    draft = amended
+                    composeDraft(amended)
                     tools = false
                 }
                 amended != null
@@ -271,7 +285,7 @@ internal fun LettersPanels.LettersSheetsHost(
                     Modifier.clearAndSetSemantics { contentDescription = label })
             }
             val count = box.memory.suggestions.size
-            if (connected) TextButton({ tap(); options = false; memories = true }, colors = colors) {
+            TextButton({ tap(); options = false; memories = true }, colors = colors) {
                 SunaroIcon(SunaroIcons.Sparkle, null, size = 16.dp)
                 Spacer(Modifier.width(6.dp))
                 val label = if (count == 0) stringResource(R.string.nim_memories)

@@ -481,7 +481,8 @@ internal class LetterBox(
         requests.interpret(text, recipient, context)
 
     fun continueChat(text: String, recipient: ProjectRecipient, capabilities: String = "",
-        profileGeneration: Long? = profileBase?.current?.generation, attachments: AttachmentBatch? = null): Boolean {
+        profileGeneration: Long? = profileBase?.current?.generation, attachments: AttachmentBatch? = null,
+        textOnly: Boolean = false): Boolean {
         val grant = access
         val snapshot = if (attachments == null) textProfile() else null
         if (attachments != null && (state.value.paused || unreadable.value || !attachments.valid(router, target()))) return false
@@ -491,7 +492,7 @@ internal class LetterBox(
         val paused = state.value.paused
         scope.launch(Dispatchers.IO) {
             respond(text, grant, recipient = recipient, capabilities = capabilities, snapshot = snapshot, paused = paused,
-                attachments = attachments)
+                attachments = attachments, quote = textOnly)
         }
         return true
     }

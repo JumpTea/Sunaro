@@ -59,6 +59,28 @@ internal fun RemotePcState.bridgeLabel() = when (this) {
     RemotePcState.REVOKED -> uiString(R.string.ui_connector_ecosystem_sheets_revoked)
 }
 
+internal fun launchConnectorAuthorization(hub: NimConnectorHub, id: String, open: (String) -> Unit): String? {
+    return when (val outcome = runCatching { hub.beginOAuthAuthorization(id) }.getOrNull()) {
+        is OAuthStart.Ready -> if (attempt { open(outcome.request.authorizationUrl) }) null
+            else uiString(R.string.ui_connector_ecosystem_sheets_cannot_open_authorization_page_check)
+        is OAuthStart.NeedsSetup -> outcome.setup.message
+        null -> uiString(R.string.ui_connector_ecosystem_sheets_cannot_start_authorization_check_client)
+    }
+}
+
+@Composable
+internal fun DingTalkSetup(close: () -> Unit) {
+    val browser = LocalUriHandler.current
+    var failed by remember { mutableStateOf(false) }
+    SunaroSheet(uiString(R.string.ui_cap_dingtalk), close) {
+        ConnectorText(uiString(R.string.ui_cap_ding_help))
+        ConnectorButton(uiString(R.string.ui_connector_ecosystem_sheets_developer_console)) {
+            failed = !attempt { browser.openUri("https://open.dingtalk.com/") }
+        }
+        if (failed) ConnectorError(uiString(R.string.ui_connector_ecosystem_sheets_cannot_open_link_check_browser))
+    }
+}
+
 @Composable
 internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, dismiss: () -> Unit) {
     val connector = ConnectorCatalog.find(app.id)
@@ -74,6 +96,9 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
     val refreshing = session.status == OAuthSessionStatus.REFRESHING
     LaunchedEffect(hub) { hub.workflows.bindWorkspaceOAuth(hub.oauth) }
     SunaroSheet(app.displayName, dismiss) {
+        if (app.id == ConnectorCatalog.FEISHU) HubHint(uiString(R.string.ui_cap_feishu_pkce))
+        else if (connector?.requiresBroker == true) HubHint(uiString(R.string.ui_cap_broker_help))
+        else if (app.setupState == ConnectorSetupState.NEEDS_CONFIGURATION) HubHint(uiString(R.string.ui_cap_client))
         PreferenceGroup(uiString(R.string.ui_connected_apps_connection_status)) {
             PreferenceDetail(SunaroIcons.Link, scope.statusLabel, app.statusDetail)
         }
@@ -150,18 +175,7 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
                     else -> uiString(R.string.ui_connector_ecosystem_sheets_authorize_pkce)
                 }
                 ConnectorButton(authLabel, enabled = !disconnecting && clientId.isBlank()) {
-                    error = null
-                    val outcome = runCatching { hub.beginOAuthAuthorization(app.id) }.getOrNull()
-                    when (outcome) {
-                        is OAuthStart.Ready -> {
-                            val opened = attempt { browser.openUri(outcome.request.authorizationUrl) }
-                            if (!opened) error = uiString(R.string.ui_connector_ecosystem_sheets_cannot_open_authorization_page_check)
-                        }
-                        is OAuthStart.NeedsSetup -> {
-                            error = outcome.setup.message
-                        }
-                        null -> error = uiString(R.string.ui_connector_ecosystem_sheets_cannot_start_authorization_check_client)
-                    }
+                    error = launchConnectorAuthorization(hub, app.id, browser::openUri)
                 }
             }
             if (disconnecting) ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_disconnecting))
@@ -481,7 +495,7 @@ internal fun DeviceSyncSheet(
             reconcileResult?.let { ConnectorText(it) }
             if (onReconcile != null) {
                 ConnectorButton(
-                    label = if (reconciling) uiString(R.string.ui_connector_ecosystem_sheets_verifying) else uiString(R.string.ui_connector_ecosystem_sheets_check_progress_across_devices),
+                    label = if (reconciling) uiString(R.string.ui_connector_ecosystem_sheets_verifying) else uiString(R.string.ui_cap_sync_approve),
                     enabled = overview.syncEnabled && !reconciling
                 ) {
                     reconciling = true

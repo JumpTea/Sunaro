@@ -110,6 +110,7 @@ class EmanatorCore(
     val secrets: SecretStore = SecretStore(appContext)
     internal val aiName = io.sunaro.app.core.brain.AiDisplayName(store)
     internal val profileBase = UserProfileStore(store)
+    internal val behavior = io.sunaro.app.core.letters.BehaviorStore(store)
     internal val planCards by lazy {
         io.sunaro.app.core.plans.PlanCards(store, scope, io.sunaro.app.core.plans.PlanPainter(secrets))
     }
@@ -220,6 +221,7 @@ class EmanatorCore(
         },
         profileStore = profileBase,
         profileSettings = settings.settings,
+        behavior = behavior.state,
         nim = letters,
         accountEpoch = deepSeekChat.session.accountEpoch,
         profileDestination = { account ->

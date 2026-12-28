@@ -34,7 +34,7 @@ internal class ConnectorChat(
     permitted: () -> Boolean, calendar: (Long, Long) -> Boolean?
 ) : ConnectorCalendar(accounts, scope, permitted, calendar) {
     data class Turn(val ask: String, val answer: String, val at: Long, val brief: BriefSnapshot? = null,
-        val followup: Boolean = false)
+        val followup: Boolean = false, val capability: io.sunaro.app.core.connectors.Capability? = null)
 
     /** Arm before leaving for a system app. It carries no body, draft, number, place or credential. */
     fun armHandoff(kind: HandoffKind, action: String, status: String, now: Long = clock()) {

@@ -149,6 +149,7 @@ internal fun MemorySettings(vm: SunaroViewModel) {
     val profile by store.state.collectAsStateWithLifecycle()
     val unreadable by store.unreadable.collectAsStateWithLifecycle()
     var editing by remember(store) { mutableStateOf(false) }
+    BehaviorAndMemorySection(vm, startWithNim = false, editProfile = { editing = true })
     UserProfileBaseSection(profile, unreadable, onOpenEditor = { editing = true })
     if (editing) ProfileBaseEditor(store) { editing = false }
 

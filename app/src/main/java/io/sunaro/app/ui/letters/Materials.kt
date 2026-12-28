@@ -22,10 +22,10 @@ import java.io.InputStream
 internal fun NimPreference(service: LetterBox, box: Mailbox, access: LetterAccess, target: LetterTarget?) {
     val current = box.currentGuidance()
     val destination = target?.takeIf { access.enabled && access.cloudSince > 0 && it.id == access.destination }
-    if (destination == null && (!current.draft || current.text.isBlank())) return
+    if (destination == null && !current.draft) return
     var text by remember(current, access.destination, access.cloudSince) { mutableStateOf(current.text) }
     OutlinedTextField(text, { if (it.length <= 600) text = it }, Modifier.fillMaxWidth(), maxLines = 5,
-        label = { Text(stringResource(R.string.task_guide)) })
+        label = { Text(stringResource(R.string.ui_cap_guidance)) })
     if (current.draft && current.text.isNotBlank())
         Text(stringResource(R.string.nim_guidance_local), style = MaterialTheme.typography.bodySmall)
     if (destination != null)
@@ -36,7 +36,7 @@ internal fun NimPreference(service: LetterBox, box: Mailbox, access: LetterAcces
         Text(if (current.approved(access)) stringResource(R.string.task_guide_save)
             else stringResource(R.string.nim_guidance_confirm, destination.label))
     }
-    if (current.draft && current.text.isNotBlank() && text.isNotBlank() && text.trim() != current.text) {
+    if (current.draft && text.isNotBlank() && text.trim() != current.text) {
         TextButton({ tap(); service.rememberPreference(text, access, current, authorize = false) }) {
             Text(stringResource(R.string.nim_guidance_keep))
         }

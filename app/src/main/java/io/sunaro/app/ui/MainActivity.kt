@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModelProvider
 import io.sunaro.app.appearance.AppearanceHost
+import io.sunaro.app.R
+import io.sunaro.app.core.connectors.oauth.OAuthCompletion
 import io.sunaro.app.core.desk.DeskLaunchContract
 import io.sunaro.app.core.emanator
 import io.sunaro.app.ui.shell.SunaroRoot
@@ -94,6 +96,15 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "sunaro" &&
+            intent.data?.host == "oauth") {
+            val callback = intent.dataString
+            setIntent(Intent())
+            if (callback != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+                completeConnectorLogin(callback)
+            }
+            return
+        }
         if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == packageName &&
             intent.data?.host == "login") {
             // The application-scoped PKCE listener is the only authority. Ignore all external extras.
@@ -127,6 +138,28 @@ class MainActivity : ComponentActivity() {
         val resolvedTagId = uriTag.ifBlank { hexId }.ifBlank { ndefText.orEmpty().take(24) }
         if (resolvedTagId.isNotBlank()) {
             applicationContext.emanator().onNfcTagScanned(resolvedTagId, ndefText)
+        }
+    }
+
+    private fun completeConnectorLogin(callback: String) {
+        val app = applicationContext
+        val core = app.emanator()
+        // No callback, provider response or error details enter activity state or messages.
+        core.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val hub = core.connectorHub
+            val success = try {
+                hub.oauth.completeAuthorization(callback) is OAuthCompletion.Connected
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                false
+            } finally {
+                hub.refresh()
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                android.widget.Toast.makeText(app, if (success) R.string.ui_cap_oauth_ok else R.string.ui_cap_oauth_fail,
+                    android.widget.Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

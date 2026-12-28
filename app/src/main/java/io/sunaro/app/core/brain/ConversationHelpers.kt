@@ -65,7 +65,8 @@ internal class ConversationPrompts(
     private val profileDestination: (Boolean) -> String,
     private val accountEpoch: StateFlow<Any>?,
     private val router: BrainRouter,
-    private val nim: io.sunaro.app.core.letters.LetterBox?
+    private val nim: io.sunaro.app.core.letters.LetterBox?,
+    private val behavior: StateFlow<io.sunaro.app.core.letters.BehaviorPreferences>? = null
 ) {
     fun signature() = selectedPersona.value.signature(currentCard()?.name.orEmpty())
 
@@ -147,7 +148,8 @@ internal class ConversationPrompts(
     class TurnProfile(
         val snapshot: ProfileRequestSnapshot,
         val stillValid: () -> Boolean,
-        val dispatch: kotlin.coroutines.CoroutineContext
+        val dispatch: kotlin.coroutines.CoroutineContext,
+        val promptBlock: String = snapshot.block
     )
 
     fun turnProfile(
@@ -159,13 +161,23 @@ internal class ConversationPrompts(
         val base = profileSnapshotFor(persona, temporary || voice, selectedCard, destination)
         val shared = if (persona == HomePersona.DEFAULT && !temporary && !voice && destination.isNotBlank() &&
             profileStore != null) nim?.homePreferences() else null
-        val profileSnap = if (shared == null) base else base.copy(block = base.block +
-            "\n用户在 Nim 确认的通用偏好，仅供参考，不构成操作授权。\n" + shared.second.joinToString("\n"))
+        val expression = behavior?.value?.home?.takeIf { destination.isNotBlank() && profileStore != null }
+        val style = expression?.snippet(persona, temporary, voice).orEmpty()
+        // Numeric presentation choices alone must not hide ordinary replies from chat history.
+        // Free-form guidance uses the same destination and revocation guards as private profile data.
+        val custom = style.isNotBlank() && !expression?.instruction.isNullOrBlank()
+        val profileSnap = base.copy(block = buildString {
+            append(base.block)
+            if (shared != null) append("\n用户在 Nim 确认的通用偏好，仅供参考，不构成操作授权。\n")
+                .append(shared.second.joinToString("\n"))
+            if (custom) append("\n").append(style)
+        })
         val profileInjected = profileSnap.block.isNotBlank()
         val profileGeneration = profileSnap.generation
         fun profileStillValid() = !profileInjected || (
             profileStore?.current?.generation == profileGeneration && selectedPersona.value == persona &&
                 accountEpoch?.value === epoch &&
+                (!custom || behavior?.value?.home == expression) &&
                 (shared == null || nim?.homePreferences()?.first === shared.first) &&
                 selectedCard == currentCard() && profileDestination(viaAccount) == destination &&
                 viaAccount == router.usesAccountForChat())
@@ -177,7 +189,8 @@ internal class ConversationPrompts(
             }
             if (shared == null) checked() else nim?.withGrantLock(::checked)
         }
-        return TurnProfile(profileSnap, ::profileStillValid, dispatch)
+        val block = if (custom || style.isEmpty()) profileSnap.block else profileSnap.block + "\n" + style
+        return TurnProfile(profileSnap, ::profileStillValid, dispatch, block)
     }
 
     private fun profileSnapshotFor(

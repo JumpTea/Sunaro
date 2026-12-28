@@ -128,11 +128,6 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     }
     var listening by remember { mutableStateOf(false) }
     var sendToken by remember { mutableLongStateOf(0L) }
-    data class PendingChat(val at: Long, val text: String, val before: Letter?, val privateInput: Boolean, val token: Long) {
-        fun recorded(messages: List<Letter>) = messages.lastOrNull { it.mine }?.let {
-            it !== before && it.text == text.trim()
-        } == true
-    }
     var pending by remember { mutableStateOf<PendingChat?>(null) }
     var unsent by remember { mutableStateOf<PendingChat?>(null) }
     data class PendingReaction(val text: String, val mark: String, val before: Letter?)
@@ -151,7 +146,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var interpreting by remember { mutableStateOf<Job?>(null) }
     fun restore(turn: PendingChat) {
         if (panels.draft.isEmpty()) {
-            panels.draft = turn.text
+            panels.composeDraft(turn.text, turn.skill)
             panels.protectedInput = turn.privateInput
         } else {
             // Never replace a newer draft, even if it happens to have identical text.
@@ -206,7 +201,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         panels.homeWorking = null
         interpreting?.cancel()
         interpreting = null
-        feedback = null
+        feedback = feedback?.let { turn -> turn.capability?.let { turn.copy(ask = uiString(it.title)) } }
         panels.protectedInput = false
         connector.stopForBackground()
     }
@@ -262,7 +257,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             val skill = if (initialIntent == null && !connector.editing && request == null &&
                 CaptureCommand.parse(initialQuery) == null
             ) NimLocalSkill.parse(initialQuery, vm.worldNodes.value, vm.discovery.value) else null
-            if (skill != null) commands.handleSkill(initialQuery, skill)
+            if (request == null && initialIntent == null && commands.handleCapability(initialQuery)) Unit
+            else if (skill != null) commands.handleSkill(initialQuery, skill)
             else if (!commands.acceptConnector(initialQuery, request, initialIntent)) {
                 if (panels.draft.isEmpty()) {
                     panels.draft = initialQuery
@@ -402,7 +398,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 }) + extractedCards + listOfNotNull(planEntry, morningCard, meetingReview, followup, feedback?.let { turn ->
                     InlineTurn("feedback", turn.at) {
                         NimBubble(turn.ask, true, config.shape)
-                        if (turn.followup) FollowupAnswer(turn, connector, connectorHub.proactive,
+                        if (turn.capability != null) OnDemandEnableCard(vm, turn.capability, commands::runSyncReconcile) { feedback = null }
+                        else if (turn.followup) FollowupAnswer(turn, connector, connectorHub.proactive,
                             service, box, config, open = { panels.agenda = true })
                         else NimBubble(turn.answer, false, config.shape)
                     }
@@ -491,8 +488,11 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     }, enabled = panels.draft.isEmpty()) { Text(stringResource(R.string.ui_letters_screen_restore_unsent_message)) }
                 }
                 if (!embedded) io.sunaro.app.ui.components.AttachmentTray(attachments)
+                if (!embedded && canStart && !connector.active && !typing) SkillShortcuts(vm) {
+                    panels.composeDraft(it, true)
+                }
                 LetterComposer(panels.draft, {
-                    panels.draft = it
+                    panels.composeDraft(it)
                     panels.protectedInput = it.isNotBlank() && (connector.active || panels.protectedInput)
                 }, panels.conversation || busy || connector.busy || pending != null || interpreting != null || panels.homeWorking != null, send = {
                     val text = panels.draft
@@ -503,6 +503,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         !ready -> uiString(R.string.ui_letters_screen_nim_getting_ready_text_kept)
                         connector.busy || connector.appLaunch != null || connector.capture != null -> uiString(R.string.ui_letters_screen_finish_current_action_first_text)
                         pending != null || interpreting != null || service.busy.value -> uiString(R.string.ui_letters_screen_previous_message_still_processing_text)
+                        panels.skillDraft && attachments.attached -> uiString(R.string.ui_cap_skill_text_only)
                         text.isBlank() && !attachments.attached -> uiString(R.string.ui_letters_screen_enter_message)
                         else -> null
                     }
@@ -514,7 +515,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     keyboard?.hide()
                     feedback = null
                     val turn = PendingChat(System.currentTimeMillis(), text, box.messages.lastOrNull { it.mine },
-                        panels.protectedInput || connector.active, ++sendToken)
+                        panels.protectedInput || connector.active, ++sendToken, panels.skillDraft)
                     var accepted = false
                     var recording = false
                     fun clearInput() {
@@ -541,6 +542,13 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                                 consume()
                                 pending = turn.copy(text = attachments.question(text))
                             }
+                        }
+                        return@LetterComposer
+                    }
+                    if (turn.skill) {
+                        if (commands.sendSkill(text, recipient)) {
+                            consume()
+                            pending = turn
                         }
                         return@LetterComposer
                     }
@@ -573,6 +581,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         return@LetterComposer
                     }
                     if (local == null) {
+                        if (commands.handleCapability(text)) {
+                            consume()
+                            return@LetterComposer
+                        }
                         NimLocalSkill.parse(text, vm.worldNodes.value, vm.discovery.value)?.let {
                             if (connector.editing) {
                                 connector.ordinaryTurn()
@@ -735,6 +747,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
                     SlotParser.parseSwitchCommand(words) != null
                 ) connector.accept(words, null)
+                else if (request == null && commands.handleCapability(words)) Unit
                 else if (skill != null) commands.handleSkill(words, skill)
                 else if (intent == null && (request != null || connector.localPlan(words, request) != null)) {
                     if (!commands.acceptConnector(words, request)) {

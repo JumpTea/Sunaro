@@ -33,11 +33,8 @@ import io.sunaro.app.core.connectors.CoreLoopKind
 import io.sunaro.app.core.connectors.CoreLoopStatus
 import io.sunaro.app.core.connectors.FiveLoopHealth
 import io.sunaro.app.core.connectors.FiveLoopHealthReport
-import io.sunaro.app.core.connectors.NimConnectorHub
 import io.sunaro.app.core.world.DiscoveryState
 import io.sunaro.app.core.world.PhysicalNode
-import io.sunaro.app.core.connectors.oauth.ConnectorCatalog
-import io.sunaro.app.core.connectors.remote.RemotePcState
 import io.sunaro.app.core.emanator
 import io.sunaro.app.core.letters.NimAgenda
 import io.sunaro.app.core.mail.MailAccount
@@ -45,7 +42,6 @@ import io.sunaro.app.core.mail.MailCheck
 import io.sunaro.app.ui.mail.checkLabel
 import io.sunaro.app.ui.panels.PreferenceGroup
 import io.sunaro.app.ui.panels.PreferenceIcons
-import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.theme.*
 import kotlinx.coroutines.CancellationException
 
@@ -62,9 +58,8 @@ private data class MailLinkStatus(val label: String, val detail: String, val ton
 /** Examples which hand control to another app stay editable. A read or picker can start here. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -> Unit,
-    start: (String) -> Unit, edit: (String) -> Unit, more: () -> Unit, settings: () -> Unit,
-    hub: NimConnectorHub? = null, homeDevices: Int = 0,
+internal fun ConnectedApps(vm: io.sunaro.app.ui.shell.SunaroViewModel, chat: ConnectorChat, canStart: Boolean, dismiss: () -> Unit,
+    start: (String) -> Unit, edit: (String) -> Unit, more: () -> Unit, skill: (String) -> Unit, settings: () -> Unit,
     homeEnabled: Boolean = false, homeNodes: List<PhysicalNode> = emptyList(),
     homeDiscovery: DiscoveryState = DiscoveryState(),
     noteCount: Int = LocalContext.current.emanator().notes.index.collectAsStateWithLifecycle().value.notes.size,
@@ -123,7 +118,7 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
             MailLinkStatus(uiString(R.string.ui_connected_apps_limited), detail, LinkTone.LIMITED)
         }
     }
-    SunaroSheet(uiString(R.string.ui_connected_apps_apps), dismiss) {
+    CapabilityHubSheet(vm, canStart, dismiss, edit, skill, onReconcileSync) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(when {
                 paused -> uiString(R.string.ui_connected_apps_nim_paused_you_can_still)
@@ -244,9 +239,6 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
                 if (paused) uiString(R.string.ui_connected_apps_view_workflows_revoke_access) else uiString(R.string.ui_connected_apps_save_test_manage_recurring_workflows),
                 canStart || paused) { start("管理例行任务") }
         }
-        if (hub != null) key(hub) {
-            ConnectorGroups(hub, onReconcileSync)
-        }
         PreferenceGroup(uiString(R.string.ui_connected_apps_apps_phone)) {
             AppRow(SunaroIcons.Photo, uiString(R.string.ui_connected_apps_photos), uiString(R.string.ui_connected_apps_choose_photo), canRead) { start("选择照片") }
             AppRow(SunaroIcons.Note, uiString(R.string.ui_connected_apps_files), uiString(R.string.ui_connected_apps_preview_documents_pdfs_text), canRead) { start("选择文件") }
@@ -260,91 +252,6 @@ internal fun ConnectedApps(chat: ConnectorChat, canStart: Boolean, dismiss: () -
             Modifier.padding(horizontal = SunaroSpace.xs),
             style = MaterialTheme.typography.labelSmall,
             color = colors.onSurfaceVariant.readable(colors, visuals.isDark))
-    }
-}
-
-private sealed interface ConnectorPage {
-    data class OAuth(val id: String) : ConnectorPage
-    object Mcp : ConnectorPage
-    object Remote : ConnectorPage
-    object Proxy : ConnectorPage
-    object Sync : ConnectorPage
-}
-
-@Composable
-private fun ConnectorGroups(
-    hub: NimConnectorHub,
-    onReconcileSync: (suspend () -> String)? = null
-) {
-    val overview by hub.overview.collectAsStateWithLifecycle()
-    var page by remember { mutableStateOf<ConnectorPage?>(null) }
-    val close = { page = null }
-    PreferenceGroup(uiString(R.string.ui_connected_apps_app_connectors)) {
-        overview.oauthApps.forEach { app ->
-            val icon = when (app.id) {
-                ConnectorCatalog.FEISHU, ConnectorCatalog.SLACK -> SunaroIcons.Meet
-                ConnectorCatalog.WECHAT_OPEN, ConnectorCatalog.WECOM -> SunaroIcons.Chat
-                ConnectorCatalog.GOOGLE_GMAIL -> SunaroIcons.Envelope
-                ConnectorCatalog.GOOGLE_CALENDAR -> PreferenceIcons.Clock
-                ConnectorCatalog.GOOGLE_DRIVE -> PreferenceIcons.Cloud
-                ConnectorCatalog.NOTION -> SunaroIcons.Note
-                else -> SunaroIcons.Link
-            }
-            val scope = ConnectorScopes.oauthScope(app)
-            val detail = listOfNotNull(
-                "${scope.readScope} · ${scope.writeScope}",
-                scope.reauthHint,
-                app.summary
-            ).joinToString("\n")
-            AppRow(
-                icon,
-                app.displayName,
-                detail,
-                true,
-                scope.statusLabel,
-                scope.authState == ConnectorAuthState.CONNECTED
-            ) {
-                page = ConnectorPage.OAuth(app.id)
-            }
-        }
-    }
-    PreferenceGroup(uiString(R.string.ui_connected_apps_custom_mcp_remote_access)) {
-        val servers = overview.mcpServers
-        val enabled = servers.filter { it.enabled }
-        val healthy = enabled.count { it.healthy == true }
-        val health = when {
-            servers.isEmpty() -> uiString(R.string.ui_connected_apps_setup_needed)
-            enabled.isEmpty() -> uiString(R.string.ui_connected_apps_disabled)
-            enabled.all { it.healthy == null } -> uiString(R.string.ui_connected_apps_unchecked)
-            else -> uiString(R.string.ui_connected_apps_healthy, healthy, enabled.size)
-        }
-        AppRow(SunaroIcons.Tiles, uiString(R.string.ui_connected_apps_custom_mcp_servers),
-            uiString(R.string.ui_connected_apps_configured_enabled_nread_write_access, servers.size, enabled.size),
-            true, health, healthy > 0 && healthy == enabled.size) { page = ConnectorPage.Mcp }
-        AppRow(SunaroIcons.Keyboard, uiString(R.string.ui_connected_apps_remote_pc_bridge),
-            uiString(R.string.ui_connected_apps_audit_entries_pair_first_approve, overview.remotePcAuditCount),
-            true, overview.remotePcState.bridgeLabel(), overview.remotePcState == RemotePcState.CONNECTED) {
-            page = ConnectorPage.Remote
-        }
-        val mailbox = overview.proxyMailboxAddress
-        AppRow(SunaroIcons.Envelope, uiString(R.string.ui_connected_apps_proxy_mail_identity),
-            listOfNotNull(mailbox, uiString(R.string.ui_connected_apps_separate_sending_identity_isolated_from)).joinToString("\n"),
-            true, if (mailbox == null) uiString(R.string.ui_connected_apps_setup_needed) else uiString(R.string.ui_connected_apps_configured), mailbox != null) { page = ConnectorPage.Proxy }
-        AppRow(PreferenceIcons.Cloud, uiString(R.string.ui_connected_apps_encrypted_device_sync),
-            uiString(R.string.ui_connected_apps_end_end_encrypted_status_sync, overview.syncPendingCount),
-            true, if (overview.syncEnabled) uiString(R.string.ui_connected_apps_on) else uiString(R.string.ui_connected_apps_off), overview.syncEnabled) { page = ConnectorPage.Sync }
-    }
-    when (val current = page) {
-        is ConnectorPage.OAuth -> {
-            val app = overview.oauthApps.find { it.id == current.id }
-            if (app != null) OAuthConnectorDetailSheet(hub, app, close)
-            else LaunchedEffect(current) { close() }
-        }
-        ConnectorPage.Mcp -> McpManagerSheet(hub, overview.mcpServers, close)
-        ConnectorPage.Remote -> RemotePcSheet(hub, overview, close)
-        ConnectorPage.Proxy -> ProxyMailboxSheet(hub, overview, close)
-        ConnectorPage.Sync -> DeviceSyncSheet(hub, overview, close, onReconcile = onReconcileSync)
-        null -> Unit
     }
 }
 

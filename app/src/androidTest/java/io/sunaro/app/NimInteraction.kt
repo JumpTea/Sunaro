@@ -1021,8 +1021,10 @@ internal class NimInteraction(val lab: Instrumentation, val activity: MainActivi
                     say("查看家居设备")
                     node("还没有发现设备。可在「应用 → 智能家居」连接或刷新。")
                     say("开灯")
-                    node("没找到可用的灯。可以在「应用 → 智能家居」连接或刷新设备。")
+                    node(activity.getString(R.string.ui_cap_home_why))
+                    node(activity.getString(R.string.ui_cap_allow))
                     shot("no-lights")
+                    tap(activity.getString(R.string.ui_cap_later))
                     type("管理智能家居")
                     tap(activity.getString(R.string.action_send))
                     node("智能家居")
@@ -1099,15 +1101,21 @@ internal class NimInteraction(val lab: Instrumentation, val activity: MainActivi
                     shot("home-failure")
 
                     tap("应用")
-                    val appsWindow = waitForSheet("应用")
+                    val appsWindow = waitForSheet(activity.getString(R.string.ui_cap_hub_title))
+                    tapIn(activity.getString(R.string.ui_cap_more), appsWindow)
                     waitForWithScroll("connector scopes", maxScrolls = 10, forward = true, collect = true, windowId = appsWindow) { all ->
                         all.contains("连接状态") && all.contains("能读：") && all.contains("能写：") &&
                             all.contains("日历") && all.contains("智能家居") && all.contains("部分离线")
                     }
                     shot("connector-scopes")
 
+                    tapIn(activity.getString(R.string.ui_cap_apps), appsWindow, maxScrolls = 16)
                     tapIn("飞书 / Lark", appsWindow, maxScrolls = 16)
-                    val oauthWindow = waitForSheet("飞书 / Lark")
+                    val detailWindow = waitForSheet("飞书 / Lark")
+                    checkNotNull(findIn(activity.getString(R.string.ui_cap_try), detailWindow))
+                    tapIn(activity.getString(R.string.ui_cap_connect), detailWindow)
+                    val oauthWindow = waitForWindow("oauth permissions", "权限与授权范围")
+                    check(oauthWindow != detailWindow)
                     waitForWithScroll("oauth scope detail", maxScrolls = 6, forward = true, collect = true, windowId = oauthWindow) { all ->
                         all.contains("权限与授权范围") && all.contains("读取范围") && all.contains("写入范围")
                     }
@@ -1148,7 +1156,7 @@ internal class NimInteraction(val lab: Instrumentation, val activity: MainActivi
                         // title, source/scope and button pair in one viewport, in MemoryRow's order.
                         val labels = listOf(original.text, "来源：来自手动添加 · 用于：${scope.label}", edit, forget)
                         automation.waitForIdle(200, 4_000)
-                        val title = checkNotNull(scrollToIn(original.text, memoryWindow)) { "missing memory row" }
+                        val title = checkNotNull(scrollToIn(labels[1], memoryWindow)) { "missing memory source" }
                         val viewport = verticalScroller(memoryWindow, Node.ACTION_SCROLL_FORWARD)?.rect()
                         if (viewport != null && title.rect().top > viewport.centerY()) {
                             // A page scroll would skip a split card. Move it up within the sheet.
@@ -1300,13 +1308,24 @@ internal class NimInteraction(val lab: Instrumentation, val activity: MainActivi
                     }
                     shot("project-changes")
 
-                    say("核对跨设备进度")
+                    fun approveMerge() {
+                        val state = (activity.application as io.sunaro.app.core.CoreHost).core.letters.state
+                        val before = state.value.tasks
+                        say("核对跨设备进度")
+                        tap(activity.getString(R.string.ui_cap_manage))
+                        val window = waitForSheet("跨设备加密同步")
+                        check(state.value.tasks == before)
+                        tapIn(activity.getString(R.string.ui_cap_sync_approve), window)
+                    }
+                    approveMerge()
                     waitFor("sync reconciled") {
                         val all = nodes().mapNotNull { it.text?.toString() }.joinToString("\n")
                         all.contains("断线重连核对完成") && all.contains("拦截重复创建 1 项") &&
                             all.contains("新增接续 1 项") && all.contains("跳过已完成/已删除 1 项")
                     }
                     shot("sync-reconciled")
+                    lab.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                    waitFor("return to composer") { editorEmpty() }
 
                     say("还剩什么")
                     waitFor("deduped pending tasks") {
@@ -1315,18 +1334,22 @@ internal class NimInteraction(val lab: Instrumentation, val activity: MainActivi
                     }
                     shot("tasks-deduped")
 
-                    say("核对跨设备进度")
+                    approveMerge()
                     waitFor("reconcile idempotent") {
                         nodes().any { it.text?.toString()?.contains("新增接续 0 项") == true }
                     }
+                    lab.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                    waitFor("return to composer") { editorEmpty() }
 
                     tap("应用")
-                    val appsWindow = waitForSheet("应用")
-                    waitForWithScroll("connector status", maxScrolls = 6, windowId = appsWindow) { "连接状态" in it }
-                    tapIn("跨设备加密同步", appsWindow, maxScrolls = 12)
+                    val appsWindow = waitForSheet(activity.getString(R.string.ui_cap_hub_title))
+                    tapIn(activity.getString(R.string.ui_cap_apps), appsWindow)
+                    tapIn(activity.getString(R.string.ui_cap_other), appsWindow)
+                    tapIn(activity.getString(R.string.ui_cap_sync), appsWindow, maxScrolls = 12)
+                    tapIn(activity.getString(R.string.ui_cap_manage), waitForSheet(activity.getString(R.string.ui_cap_sync)))
                     val syncWindow = waitForSheet("跨设备加密同步")
                     waitForWithScroll("sync sheet policy", maxScrolls = 6, forward = true, collect = true, windowId = syncWindow) { all ->
-                        all.contains("同步设置") && all.contains("跨设备接续策略") && all.contains("核对跨设备进度")
+                        all.contains("同步设置") && all.contains("跨设备接续策略") && all.contains(activity.getString(R.string.ui_cap_sync_approve))
                     }
                     shot("sync-sheet")
                     check(sent.isEmpty())
@@ -1335,7 +1358,8 @@ internal class NimInteraction(val lab: Instrumentation, val activity: MainActivi
                     node("今天有什么要处理？")
                     shot("landing")
                     tap("应用")
-                    val appsWindow = waitForSheet("应用")
+                    val appsWindow = waitForSheet(activity.getString(R.string.ui_cap_hub_title))
+                    tapIn(activity.getString(R.string.ui_cap_more), appsWindow)
                     checkNotNull(scrollToIn("今日简报", appsWindow)) { "missing 今日简报" }
                     checkNotNull(scrollToIn("查看今天的邮件", appsWindow)) { "missing 查看今天的邮件" }
                     shot("applications")

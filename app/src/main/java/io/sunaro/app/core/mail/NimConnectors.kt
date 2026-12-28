@@ -142,7 +142,19 @@ internal object NimConnectors {
         return MailFollow(index, reply, text)
     }
 
+    private val undatedGaps = Regex(
+        """(?:请)?(?:帮我)?(?:查一下|查查|查|查看|看一下|看看|看|找)?\s*(?:我的)?\s*(?:日历|日程)(?:空档|空闲时间)|""" +
+            """(?:please +)?(?:(?:check|find|show|list) +)?(?:my +)?(?:calendar|schedule) (?:gaps?|availability)""",
+        RegexOption.IGNORE_CASE
+    )
+
     fun window(input: String, today: LocalDate, zone: ZoneId): CalendarWindow? {
+        if (input.length <= 80 && undatedGaps.matches(input.trim(' ').trimEnd('?', '？', '。', '.'))) {
+            val start = today.atTime(8, 0).uniqueEpochMillis(zone) ?: return null
+            val end = today.atTime(22, 0).uniqueEpochMillis(zone) ?: return null
+            if (end - start != 14 * 3_600_000L) return null
+            return CalendarWindow("$today 08:00–22:00", start, end, 30, zone)
+        }
         SlotParser.english(input)?.let { spec ->
             val date = runCatching { today.plusDays(spec.dayOffset!!.toLong()) }.getOrNull() ?: return null
             val start = date.atTime(spec.part.startHour, 0).uniqueEpochMillis(zone) ?: return null

@@ -210,7 +210,9 @@ class SmartHomeContinuityEdgeTest {
         hub.refreshNodes()
         assertEquals(listOf(one), controls.tryLocalLight("打开台灯 Ａ１")?.confirmation?.options)
         assertTrue(adapter.calls.isEmpty())
-        controls.tryLocalLight("打开台灯 A1")
+        val review = requireNotNull(controls.tryLocalLight("打开台灯 A1")?.confirmation)
+        assertTrue(adapter.calls.isEmpty())
+        controls.confirmLamp(review, one)
         assertEquals(one.id, adapter.calls.single().nodeId)
         assertEquals("on", adapter.calls.single().verb)
     }
