@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.sync
 
+import io.sunaro.app.core.privacy.OutboundPrivacyGateway
+import io.sunaro.app.core.privacy.SensitiveKind
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -315,6 +317,13 @@ object SyncPrivacyFilter {
             }
             if (looksLikePrivateFileReference(value)) {
                 add(PrivacyViolation.UNREDACTED_PRIVATE_FILE, path, "value references an unredacted private file")
+            }
+            val gatewayFindings = OutboundPrivacyGateway.inspect(value)
+            if (gatewayFindings.any { it != SensitiveKind.LOCAL_PATH }) {
+                add(PrivacyViolation.CREDENTIAL_OR_PRIVATE_KEY, path, "value contains sensitive data flagged by OutboundPrivacyGateway")
+            }
+            if (SensitiveKind.LOCAL_PATH in gatewayFindings) {
+                add(PrivacyViolation.UNREDACTED_PRIVATE_FILE, path, "value contains a local absolute path")
             }
         }
 

@@ -2,6 +2,7 @@
 package io.sunaro.app.core.letters
 
 import io.sunaro.app.core.brain.*
+import io.sunaro.app.core.privacy.OutboundPrivacyGateway
 import io.sunaro.app.core.session.SessionMeta
 import io.sunaro.app.core.session.SessionRepository
 import io.sunaro.app.core.session.SessionScope
@@ -50,8 +51,8 @@ internal object HomeContinuity {
                     reply.tags["persona"] !in setOf("DEFAULT", "SOLANO") ||
                     reply.tags["planSource"]?.let { it != meta.id } == true) continue
                 // Both turns passed the full privacy check. Preserve line breaks in short outlines.
-                val question = ask.text.takeWellFormed(160)
-                val answer = reply.text.takeWellFormed(320)
+                val question = OutboundPrivacyGateway.redact(ask.text.takeWellFormed(160)).text
+                val answer = OutboundPrivacyGateway.redact(reply.text.takeWellFormed(320)).text
                 val score = terms(question).count(keys::contains) * 2 + terms(answer).count(keys::contains)
                 if (score >= 2 || latest) hits += Hit(meta, score, reply.createdAt, "提问 $question\n回答 $answer")
             }

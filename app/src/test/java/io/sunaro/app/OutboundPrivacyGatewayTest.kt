@@ -4,6 +4,8 @@ package io.sunaro.app
 import io.sunaro.app.core.brain.*
 import io.sunaro.app.core.privacy.OutboundPrivacyGateway
 import io.sunaro.app.core.privacy.SensitiveKind
+import io.sunaro.app.core.sync.SyncPayload
+import io.sunaro.app.core.sync.SyncPrivacyFilter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -93,5 +95,48 @@ class OutboundPrivacyGatewayTest {
         assertEquals("系统提示保持不变", sent.turns[0].content)
         assertFalse("998877" in sent.turns[1].content)
         assertFalse("13900001111" in sent.turns[1].content)
+    }
+
+    @Test fun redactsInjectedSecretsInSystemTurnsWhileKeepingNormalSystemPrompt() {
+        val clean = BrainRequest(listOf(ChatTurn(ChatRole.SYSTEM, "你是温暖简洁的助手，不执行未授权操作。")))
+        assertEquals(clean, OutboundPrivacyGateway.redactRequest(clean))
+
+        val secret = "sk-" + "Z9y8X7w6V5u4T3s2R1q0P9o8N7m6"
+        val injected = BrainRequest(listOf(ChatTurn(ChatRole.SYSTEM, "参考笔记：密钥 $secret 手机号 13811112222")))
+        val scrubbed = OutboundPrivacyGateway.redactRequest(injected)
+        assertFalse(secret in scrubbed.turns[0].content)
+        assertFalse("13811112222" in scrubbed.turns[0].content)
+    }
+
+    @Test fun deepSeekMessagesPayloadAlwaysRedactsSensitiveTurns() {
+        val req = BrainRequest(
+            turns = listOf(
+                ChatTurn(ChatRole.SYSTEM, "系统指令：验证码 112233"),
+                ChatTurn(ChatRole.USER, "我的银行卡 4111 1111 1111 1111")
+            ),
+            homeText = true
+        )
+        val payload = DeepSeekChat.messages(req)
+        assertFalse("112233" in payload)
+        assertFalse("4111 1111" in payload)
+    }
+
+    @Test fun redactsFullWidthNfkcObfuscatedPhoneAndToken() {
+        val raw = "ｓｋ" + "－ａＢｃＤｅＦｇＨｉＪｋＬｍＮｏＰｑＲｓＴｕＶｗＸｙＺ１２ 和 １３８１２３４５６７８"
+        val res = OutboundPrivacyGateway.redact(raw)
+        assertTrue(SensitiveKind.SECRET_KEY in res.findings)
+        assertTrue(SensitiveKind.PHONE_OR_PASSWORD in res.findings)
+        assertFalse("13812345678" in res.text)
+    }
+
+    @Test fun syncPrivacyFilterRejectsCardsIdsAndBidiControls() {
+        val cardPayload = SyncPayload(title = "付款 4111 1111 1111 1111")
+        assertTrue(SyncPrivacyFilter.inspect(cardPayload).isNotEmpty())
+
+        val idPayload = SyncPayload(summary = "证件 110101199001011234")
+        assertTrue(SyncPrivacyFilter.inspect(idPayload).isNotEmpty())
+
+        val bidiPayload = SyncPayload(title = "正常标题\u202E反转")
+        assertTrue(SyncPrivacyFilter.inspect(bidiPayload).isNotEmpty())
     }
 }

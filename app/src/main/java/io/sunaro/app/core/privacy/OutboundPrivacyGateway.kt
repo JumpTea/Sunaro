@@ -194,13 +194,14 @@ object OutboundPrivacyGateway {
     fun isSafe(raw: String): Boolean = inspect(raw).isEmpty()
 
     /**
-     * Enforces mandatory redaction across user/assistant conversation turns in a [BrainRequest]
-     * while preserving system instructions and approved image attachments untouched.
+     * Enforces mandatory redaction across all non-empty conversation turns in a [BrainRequest],
+     * including [ChatRole.SYSTEM] turns that may carry injected user/note/home excerpts, while
+     * leaving clean system prompts and approved image attachments untouched.
      */
     fun redactRequest(request: BrainRequest): BrainRequest {
         var anyModified = false
         val safeTurns = request.turns.map { turn ->
-            if (turn.role == ChatRole.SYSTEM || turn.content.isEmpty()) turn
+            if (turn.content.isEmpty()) turn
             else {
                 val res = redact(turn.content)
                 if (res.modified) {

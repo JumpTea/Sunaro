@@ -2,6 +2,7 @@
 package io.sunaro.app.core.plans
 
 import android.graphics.BitmapFactory
+import io.sunaro.app.core.privacy.OutboundPrivacyGateway
 import io.sunaro.app.core.store.CoreHttp
 import io.sunaro.app.core.store.CoreJson
 import io.sunaro.app.core.store.SecretStore
@@ -77,7 +78,7 @@ internal class PlanPainter(private val secrets: SecretStore) {
         try {
             val config = read() ?: return null
             val json = buildJsonObject {
-                put("model", config.model); put("prompt", art.prompt); put("n", 1)
+                put("model", config.model); put("prompt", OutboundPrivacyGateway.redact(art.prompt).text); put("n", 1)
                 if (!config.model.startsWith("gpt-image")) put("response_format", "b64_json")
             }
             val request = Request.Builder().url(config.endpoint).header("Authorization", "Bearer ${config.key}")

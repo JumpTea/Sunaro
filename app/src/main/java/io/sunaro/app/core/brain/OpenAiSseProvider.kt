@@ -2,6 +2,7 @@
 package io.sunaro.app.core.brain
 
 import io.sunaro.app.core.letters.LetterTarget
+import io.sunaro.app.core.privacy.OutboundPrivacyGateway
 import io.sunaro.app.core.store.CoreHttp
 import io.sunaro.app.core.store.CoreJson
 import io.sunaro.app.core.store.SecretStore
@@ -109,7 +110,8 @@ class OpenAiSseProvider(
             close()
             return@callbackFlow
         }
-        val payload = openAiPayload(request, cfg)
+        val safeRequest = OutboundPrivacyGateway.redactRequest(request)
+        val payload = openAiPayload(safeRequest, cfg)
 
         val httpRequest = Request.Builder()
             .url(parsedUrl)
