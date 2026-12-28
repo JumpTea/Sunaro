@@ -33,17 +33,17 @@ internal fun NimInteraction.planCards() {
         return offer.id
     }
     val first = discussion("周末阅读计划", "周六读两章散文，周日写一页读书笔记。")
-    node("先不用")
-    tap("先不用")
-    waitFor("skip without saving") { first in deck.shelf.value.skipped && find("同意制卡") == null }
+    node(activity.getString(R.string.ui_plan_collection_not_now))
+    tap(activity.getString(R.string.ui_plan_collection_not_now))
+    waitFor("skip without saving") { first in deck.shelf.value.skipped && find(activity.getString(R.string.ui_plan_collection_create_card_2)) == null }
     check(deck.shelf.value.cards.isEmpty())
     val title = "海岛旅行计划"
     val steps = "第一天 沿海边骑车，傍晚看日落。\n第二天 坐早班船去灯塔。"
     val second = discussion(title, steps)
-    node("同意制卡")
+    node(activity.getString(R.string.ui_plan_collection_create_card_2))
     check(deck.shelf.value.cards.isEmpty())
     shot("plan-offer")
-    tap("同意制卡")
+    tap(activity.getString(R.string.ui_plan_collection_create_card_2))
     waitFor("one approved version") { deck.shelf.value.cards.singleOrNull()?.id == second }
     val card = deck.shelf.value.cards.single()
     check(card.body == "$title\n$steps" && card.art.scene == PlanScene.COAST && deck.image(card) == null)
@@ -75,7 +75,7 @@ internal fun NimInteraction.planCards() {
             it.role == ChatRole.USER && it.tags["planQuote"] == "true" && it.text == card.quote()
         } == 1
     }
-    check(find("引用到主页") == null && find("同意制卡") == null)
+    check(find("引用到主页") == null && find(activity.getString(R.string.ui_plan_collection_create_card_2)) == null)
     shot("plan-quoted")
     // A second discussion of the same version reopens the saved card without duplicating it.
     check(discussion(title, steps) == second)
@@ -83,11 +83,11 @@ internal fun NimInteraction.planCards() {
     tap(title)
     tap("删除")
     tap("删除卡片")
-    node("和主页聊聊你的下一份计划")
+    node(activity.getString(R.string.ui_plan_collection_talk_through_next_plan_home))
     check(deck.shelf.value.cards.isEmpty() && second in deck.shelf.value.skipped)
     check(core.store.read("plan-shelf", PlanShelf.serializer()) == deck.shelf.value)
     tap("关闭")
-    check(find(saved) == null && find("同意制卡") == null && sent.isEmpty())
+    check(find(saved) == null && find(activity.getString(R.string.ui_plan_collection_create_card_2)) == null && sent.isEmpty())
 }
 
 /** A pause can come from another surface while a send dialog is already open. */

@@ -21,7 +21,9 @@ import androidx.compose.ui.unit.dp
  * pulling in the multi-megabyte material-icons-extended artifact.
  */
 object SunaroIcons {
-    val ExpandNav = fill("expand_nav", "M5 15L11 8Q12 7 13 8L19 15Q20 16 18.5 16H5.5Q4 16 5 15Z")
+    val Plans = stroke("plans", "M3.5 7.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2z",
+        "M6.5 4h12a2 2 0 0 1 2 2", "M8 14l2.3 2.3L15 11.6")
+    val Pin = stroke("pin", "M9 4h10M11 4l-2 7-3 3h14l-3-3-1-7M13 14v6")
     val Tiles = stroke("tiles", "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z")
     val Pause = stroke("pause", "M9 6v12M15 6v12", width = 3f)
     val Play = fill("play", "M7 5L19 12L7 19Z")

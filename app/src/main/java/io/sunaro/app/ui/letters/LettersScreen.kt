@@ -10,7 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.platform.LocalWindowInfo
+import io.sunaro.app.ui.shell.ChatHeader
 import androidx.compose.ui.text.style.TextOverflow
 import io.sunaro.app.core.connectors.NimHome
 import io.sunaro.app.core.mail.HomeMailRequest
@@ -38,7 +38,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.R
 import io.sunaro.app.core.letters.*
+import io.sunaro.app.core.plans.PlanDiscussion
 import io.sunaro.app.ui.components.ChromeIconButton
+import io.sunaro.app.ui.home.PlanButton
+import io.sunaro.app.ui.home.PlanCollection
+import io.sunaro.app.ui.home.PlanPrompt
+import io.sunaro.app.ui.shell.MainPage
 import io.sunaro.app.ui.panels.*
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.shell.rememberReduceMotion
@@ -278,36 +283,62 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
     val calendarHandoff = sheets.calendarHandoff
-    val narrow = LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 350.dp.roundToPx() }
-    val gutter = if (narrow) 8.dp else 12.dp
-    Box(Modifier.fillMaxSize().swipeHome(!embedded && !panels.conversation && !typing && !listening && !connector.busy, back)) {
+    val gutter = ChatHeader.current().nimGutter
+    val session by vm.activeSessionId.collectAsStateWithLifecycle()
+    var showPlans by remember(session) { mutableStateOf(false) }
+    fun openPlans() {
+        focus.clearFocus()
+        keyboard?.hide()
+        voices.stop()
+        showPlans = true
+    }
+    if (!embedded && showPlans) {
+        PlanCollection(vm, session, dismiss = { showPlans = false }) { toNim ->
+            showPlans = false
+            if (!toNim) back()
+        }
+    }
+    val plan = if (embedded || busy || unreadable || live != null || pending != null ||
+        interpreting != null || panels.conversation || listening || connector.busy) null
+    else remember(box.messages, box.pending, box.paused, revision) { PlanDiscussion.nimOffer(box) }
+    val planEntry = plan?.let { offer ->
+        val shelf by vm.core.planCards.shelf.collectAsStateWithLifecycle()
+        if (offer.id in shelf.skipped) return@let null
+        InlineTurn("plan-" + offer.reply, box.messages.last().time) {
+            PlanPrompt(vm, offer, resolve = { service.resolvePlan(vm.core.planCards, offer, it) }, open = ::openPlans)
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
         Surface(Modifier.fillMaxSize(), color = if (embedded) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background) {
             val visual = LocalSunaroVisuals.current
             if (!embedded && visual.warmInk && vm.appearance.value.background.kind == io.sunaro.app.appearance.BackgroundKind.AMBIENT) {
                 io.sunaro.app.ui.home.SoftOrbGlow(io.sunaro.app.core.brain.Mood.CALM)
             }
-            val page = if (embedded) Modifier else if (visual.warmInk) Modifier.safeDrawingPadding().imePadding()
+            val page = if (embedded || visual.warmInk) Modifier
             else Modifier.background(Brush.verticalGradient(listOf(
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = .27f),
                 MaterialTheme.colorScheme.surface,
                 MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .18f)
-            ))).safeDrawingPadding().imePadding()
-            Column(page.padding(horizontal = gutter)) {
+            )))
+            MainPage(showBar = !panels.coversTimeline && !panels.discover && !manageHome &&
+                !panels.voiceMenu && !panels.dictate && !listening && !showPlans,
+                modifier = page, gutter = gutter, embedded = embedded) {
                 if (embedded) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.ui_letters_screen_nim_mail), Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
                         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     TextButton(back, enabled = !connector.sending, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_letters_screen_collapse_mail)) }
                 } else Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
                     .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ChromeIconButton(SunaroIcons.Back, stringResource(R.string.mail_back), back, size = 48.dp, iconSize = 20.dp,
+                    ChromeIconButton(SunaroIcons.Back, stringResource(R.string.mail_back), back, size = ChatHeader.action, iconSize = 20.dp,
                         container = androidx.compose.ui.graphics.Color.Transparent)
                     CompactPartnerHeader(config, box, busy) { panels.activity = "" }
+                    PlanButton(::openPlans)
                     ChromeIconButton(SunaroIcons.Link, uiString(R.string.ui_connected_apps_apps), {
                         tap()
                         focus.clearFocus()
                         keyboard?.hide()
                         panels.discover = true
-                    }, size = 48.dp, iconSize = 20.dp, container = androidx.compose.ui.graphics.Color.Transparent)
+                    }, size = ChatHeader.action, iconSize = 20.dp, container = androidx.compose.ui.graphics.Color.Transparent)
                     ChromeIconButton(SunaroIcons.Handset, if (panels.conversation) uiString(R.string.ui_letters_screen_return_call) else uiString(R.string.ui_letters_screen_start_voice_call), {
                         tap()
                         focus.clearFocus()
@@ -315,7 +346,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         voices.stop()
                         panels.collapsed = false
                         panels.conversation = true
-                    }, size = 48.dp, iconSize = 20.dp, container = androidx.compose.ui.graphics.Color.Transparent,
+                    }, size = ChatHeader.action, iconSize = 20.dp, container = androidx.compose.ui.graphics.Color.Transparent,
                         enabled = panels.conversation || (!listening && !busy && interpreting == null && !connector.busy))
                 }
                 if (!manageHome && !panels.conversation) {
@@ -366,7 +397,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             vm.core.notes.selectNote(id) != null
                         }
                     }, onOpenNotebook)
-                }) + extractedCards + listOfNotNull(morningCard, meetingReview, followup, feedback?.let { turn ->
+                }) + extractedCards + listOfNotNull(planEntry, morningCard, meetingReview, followup, feedback?.let { turn ->
                     InlineTurn("feedback", turn.at) {
                         NimBubble(turn.ask, true, config.shape)
                         if (turn.followup) FollowupAnswer(turn, connector, connectorHub.proactive,
@@ -393,7 +424,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     EmptyLetters(config.shape, connected, typing, edit = { if (panels.draft.isBlank()) panels.draft = it },
                         brief = if (canStart && !panels.conversation) ({ sheets.startApp(uiString(R.string.ui_composer_projects_what_needs_my_attention_today)) }) else null)
                 } else {
-                    val covered = panels.coversTimeline || errand != null
+                    val covered = panels.coversTimeline || showPlans || errand != null
                     CompositionLocalProvider(LocalMessageActions provides actions) {
                         LetterStream(timeline, config.shape, if (embedded || covered) null else service::read, { panels.activity = it }, { panels.project = it },
                             { ProjectReply(vm, service, it, config, target, box.paused) },
@@ -413,7 +444,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             },
                             anchor = when {
                                 pending != null -> "pending"
-                                live != null && !embedded -> null
+                                !embedded && (live != null || planEntry != null && box.messages.last().time >= connector.at) -> null
                                 followup != null -> followup.key
                                 meeting != null && meeting.at >= maxOf(connector.at, feedback?.at ?: 0L,
                                     callRecords.lastOrNull()?.time ?: 0L, voices.clips.lastOrNull()?.at ?: 0L) -> meeting.workflowId
@@ -658,7 +689,6 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     keyboard?.hide()
                     voices.stop()
                 }, listening = { listening = it })
-                if (!embedded && !panels.conversation && !listening) io.sunaro.app.ui.shell.CompactNavigation()
             }
         }
         // Keep the whole call surface edge-to-edge while the stream positions the receipt underneath.

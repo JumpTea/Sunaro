@@ -87,7 +87,9 @@ internal data class Letter(val text: String, val time: Long, val mine: Boolean =
     val citedSources: List<Int> = emptyList(),
     val dispatch: String = "", val fromHome: Boolean = false, val scheduledFor: Long = 0L,
     val checklistCheck: Boolean = false, val suggestedList: String = "",
-    val chatOnly: Boolean = false)
+    val chatOnly: Boolean = false,
+    // Only the final bubble of a regular text response identifies its originating question.
+    val textReplyTo: Long? = null)
 
 @Serializable
 internal data class NimCallRecord(val time: Long, val summary: String)

@@ -1,17 +1,14 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import io.sunaro.app.ui.shell.DragProgress
-import io.sunaro.app.ui.shell.LocalPageGesture
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -20,14 +17,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.core.session.SessionMeta
 import io.sunaro.app.core.session.historyScope
@@ -62,7 +57,6 @@ internal fun HomeDrawerContainer(
     onBrief: (String?) -> Unit = {},
     onMail: () -> Unit = {},
 ) {
-    val config by vm.appearance.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val allSessions by vm.sessions.collectAsStateWithLifecycle()
     val activeSessionId by vm.activeSessionId.collectAsStateWithLifecycle()
@@ -106,11 +100,7 @@ internal fun HomeDrawerContainer(
 
     val scope = rememberCoroutineScope()
     val progress = remember { DragProgress(scope) }
-    val peek = remember { DragProgress(scope) }
-    val gesture = LocalPageGesture.current
     val inTools = io.sunaro.app.ui.shell.LocalNavigation.current?.tab == io.sunaro.app.ui.shell.MainTab.TOOLS
-    val enterInbox by rememberUpdatedState(onLetters)
-    val showingHint by remember { derivedStateOf { peek.value > .001f } }
     val showDrawer by remember { derivedStateOf { progress.value > 0.002f } }
     val backEnabled by remember { derivedStateOf { progress.value > 0.05f } }
 
@@ -130,72 +120,47 @@ internal fun HomeDrawerContainer(
     ) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-        val exclusionWidthPx = with(density) { 36.dp.toPx() }
-        val exclusionHeightPx = with(density) { 200.dp.toPx() }
-
-        // Android 16 (API 36+) enables predictive back by default. Leave the left edge to the
-        // system back gesture instead of carving out an exclusion zone; the drawer can still be
-        // dragged open from the content area and opened via the explicit trigger.
-        val systemExclusion = if (Build.VERSION.SDK_INT >= 36) Modifier else
-            Modifier.systemGestureExclusion { coords ->
-                val h = coords.size.height.toFloat()
-                val top = ((h - exclusionHeightPx) / 2f).coerceAtLeast(0f)
-                Rect(0f, top, exclusionWidthPx, (top + exclusionHeightPx).coerceAtMost(h))
-            }
-
-        val gestureModifier = systemExclusion
-            .pointerInput(widthPx, panel) {
-                val speed = VelocityTracker()
-                var fromHome = false
-                var base = 0f
-                var dragAccumulated = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        speed.resetTracking()
-                        progress.grab()
-                        peek.grab()
-                        base = progress.value - peek.value
-                        fromHome = !showDrawer && panel == null && it.y < size.height * .84f
-                        dragAccumulated = 0f
-                    },
-                    onDragCancel = {
-                        peek.settle(0f)
-                        val target = if (progress.value >= 0.45f) 1f else 0f
-                        progress.settle(target)
-                    },
-                    onDragEnd = {
-                        val velocity = speed.calculateVelocity().x / this@pointerInput.density
-                        val open = fromHome && InboxSwipe.opens(-dragAccumulated / widthPx, -velocity)
-                        if (open) {
-                            gesture?.forward = peek.value
-                            enterInbox()
-                        }
-                        else peek.settle(0f)
-                        val target = when {
-                            velocity > 850f && dragAccumulated > 0 && progress.value > .06f -> 1f
-                            velocity < -850f && dragAccumulated < 0 && progress.value < .94f -> 0f
-                            dragAccumulated > widthPx * .16f -> 1f
-                            dragAccumulated < -widthPx * .16f -> 0f
-                            progress.value >= 0.45f -> 1f
-                            else -> 0f
-                        }
-                        progress.settle(target, velocity * this@pointerInput.density / widthPx)
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        dragAccumulated += dragAmount
-                        speed.addPosition(change.uptimeMillis, change.position)
-                        val next = (base + dragAccumulated / widthPx).coerceIn(0f, 1f)
-                        progress.move(next)
-                        peek.move(if (fromHome) (-(base + dragAccumulated / widthPx)).coerceIn(0f, .65f) else 0f)
+        val gestureModifier = Modifier.pointerInput(widthPx) {
+            val speed = VelocityTracker()
+            var base = 0f
+            var dragAccumulated = 0f
+            detectHorizontalDragGestures(
+                onDragStart = {
+                    speed.resetTracking()
+                    progress.grab()
+                    base = progress.value
+                    dragAccumulated = 0f
+                },
+                onDragCancel = {
+                    val target = if (progress.value >= 0.45f) 1f else 0f
+                    progress.settle(target)
+                },
+                onDragEnd = {
+                    val velocity = speed.calculateVelocity().x / this@pointerInput.density
+                    val target = when {
+                        InboxSwipe.opens(dragAccumulated / widthPx, velocity) -> 1f
+                        velocity < -850f && dragAccumulated < 0 && progress.value < .94f -> 0f
+                        dragAccumulated > widthPx * .16f -> 1f
+                        dragAccumulated < -widthPx * .16f -> 0f
+                        progress.value >= 0.45f -> 1f
+                        else -> 0f
                     }
-                )
-            }
+                    progress.settle(target, velocity * this@pointerInput.density / widthPx)
+                },
+                onHorizontalDrag = { change, dragAmount ->
+                    change.consume()
+                    dragAccumulated += dragAmount
+                    speed.addPosition(change.uptimeMillis, change.position)
+                    val next = (base + dragAccumulated / widthPx).coerceIn(0f, 1f)
+                    progress.move(next)
+                }
+            )
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (inTools || showToolGuide || voice) Modifier else gestureModifier)
+                .then(if (inTools || showToolGuide || voice || panel != null) Modifier else gestureModifier)
         ) {
             // Base layer: HomeScreen with subtle parallax shift as drawer slides over
             Box(
@@ -203,7 +168,7 @@ internal fun HomeDrawerContainer(
                     .fillMaxSize()
                     .then(if (showDrawer) Modifier.clearAndSetSemantics { } else Modifier)
                     .graphicsLayer {
-                        translationX = (progress.value - peek.value) * widthPx * .10f
+                        translationX = progress.value * widthPx * .10f
                     }
             ) {
                 HomeScreen(
@@ -215,6 +180,7 @@ internal fun HomeDrawerContainer(
                     panel = panel,
                     voiceRequested = voice, onVoiceRequest = { voice = it },
                     onPanel = { panel = if (inTools && it == HomePanel.TOOLS) null else it },
+                    onOpenSettings = onOpenSettings,
                     onOpenWorld = onOpenWorld,
                     onNotebook = onOpenNotebook,
                     onGallery = onOpenGallery,
@@ -227,14 +193,13 @@ internal fun HomeDrawerContainer(
                 )
             }
 
-            if (showDrawer || showingHint) {
+            if (showDrawer) {
                 val shade = MaterialTheme.colorScheme.scrim
                 androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
                     val open = progress.value.coerceIn(0f, 1f)
-                    drawRect(shade.copy(alpha = open * (2f - open) * .22f + peek.value * .13f))
+                    drawRect(shade.copy(alpha = open * (2f - open) * .22f))
                 }
             }
-            if (showingHint) InboxHint(settings.letters.shape) { peek.value }
 
             // Keep the panel opaque; only the moving edge casts a shadow.
             if (showDrawer) {

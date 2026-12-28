@@ -76,24 +76,20 @@ fun SunaroRoot(
         vm.updateAppearance { it.copy(playMeetOnLaunch = it.playMeetOnLaunch && !disable, meetHintShown = true) }
         vm.viewModelScope.launch { vm.flushAppearance() }
     }
+    // Keep the originating tab while a tool is open, including Info Center → Mail → Back.
     var toolsPage by rememberSaveable { mutableStateOf(false) }
-    var folded by rememberSaveable { mutableStateOf(true) }
     var importText by remember { mutableStateOf<String?>(null) }
     var previous by rememberSaveable { mutableStateOf(ShellPhase.HOME) }
-    var previousTools by rememberSaveable { mutableStateOf(false) }
     fun showTool(target: ShellPhase, text: String? = null) {
-        previousTools = phase == ShellPhase.HOME && toolsPage
         previous = when {
             phase == ShellPhase.INFO_CENTER -> phase
             phase == ShellPhase.LETTERS && target == ShellPhase.NOTEBOOK -> ShellPhase.LETTERS
             else -> ShellPhase.HOME
         }
         importText = text
-        toolsPage = false
         phase = target
     }
     fun closeTool() {
-        toolsPage = previous == ShellPhase.HOME && previousTools
         phase = previous
     }
     LaunchedEffect(phase) {
@@ -142,7 +138,6 @@ fun SunaroRoot(
         openAgenda = launchTarget == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_AGENDA
         if (destination != null) {
             previous = ShellPhase.HOME
-            previousTools = false
             toolsPage = false
             if (config.onboardingCompleted) {
                 pendingDesk = null
@@ -205,7 +200,7 @@ fun SunaroRoot(
                 showingTools -> MainTab.TOOLS
                 else -> MainTab.HOME
             }
-            val navigation = MainNavigation(tab, folded, { next ->
+            val navigation = MainNavigation(tab) { next ->
                 if (phase == target && (target != ShellPhase.HOME || toolsPage == showingTools)) {
                     nimQuery = null
                     tryReminder = false
@@ -213,7 +208,7 @@ fun SunaroRoot(
                     toolsPage = next == MainTab.TOOLS
                     phase = if (next == MainTab.NIM) ShellPhase.LETTERS else ShellPhase.HOME
                 }
-            }, { folded = it })
+            }
             androidx.compose.runtime.CompositionLocalProvider(LocalNavigation provides navigation) {
             when (target) {
                 ShellPhase.ONBOARDING -> io.sunaro.app.ui.onboarding.FirstRun(
@@ -238,13 +233,14 @@ fun SunaroRoot(
                     onOpenNotebook = { showTool(ShellPhase.NOTEBOOK) },
                     initialQuery = nimQuery?.first, initialIntent = nimQuery?.second, consumed = { nimQuery = null }) {
                     tryReminder = false
+                    toolsPage = false
                     phase = ShellPhase.HOME
                 }
                 ShellPhase.HOME -> HomeDrawerContainer(
                     tryLight = tryLight,
                     lightOpened = { tryLight = false },
-                    onLetters = { nimQuery = null; phase = ShellPhase.LETTERS },
-                    onNimQuery = { text, intent -> nimQuery = text to intent; phase = ShellPhase.LETTERS },
+                    onLetters = { toolsPage = false; nimQuery = null; phase = ShellPhase.LETTERS },
+                    onNimQuery = { text, intent -> toolsPage = false; nimQuery = text to intent; phase = ShellPhase.LETTERS },
                     showToolGuide = showToolGuide,
                     onToolGuide = { showToolGuide = it },
                     vm = vm,

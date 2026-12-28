@@ -22,7 +22,8 @@ internal data class PendingLetters(
     val offer: ResearchOffer? = null,
     val homeFacts: List<MemoryLink> = emptyList(),
     val suggestedList: String = "",
-    val expiresAt: Long = Long.MAX_VALUE
+    val expiresAt: Long = Long.MAX_VALUE,
+    val textReplyTo: Long? = null
 ) {
     private fun currentThread(box: Mailbox): Boolean {
         if (thread.isEmpty()) return true
@@ -55,7 +56,8 @@ internal data class PendingLetters(
         val last = remaining.size == 1
         val list = if (last) cleanLetterText(suggestedList).takeIf { it.isNotBlank() }.orEmpty() else ""
         val line = Letter(text, now, proactive = proactive, thread = thread, offer = offer.takeIf { last },
-            fromHome = sources.isNotEmpty(), dispatch = id, suggestedList = list)
+            fromHome = sources.isNotEmpty(), dispatch = id, suggestedList = list,
+            textReplyTo = textReplyTo.takeIf { last })
         val next = if (last) null else copy(due = nextTime(now, text), remaining = remaining.drop(1))
         val notes = if (thread.isEmpty()) box.thoughts else box.thoughts.map {
             if (it.id != thread) it else it.copy(answer = it.answer + "\n" + text, updated = now)
@@ -114,7 +116,8 @@ internal fun Mailbox.receiveFirst(
     proactive: Boolean = false,
     sources: List<String> = emptyList(),
     thought: Thought? = null,
-    expiresAt: Long = Long.MAX_VALUE
+    expiresAt: Long = Long.MAX_VALUE,
+    textReplyTo: Long? = null
 ): Mailbox {
     val lines = reply.lines.map(::cleanLetterText).filter { it.isNotBlank() }.take(3)
     val first = lines.firstOrNull() ?: return this
@@ -125,10 +128,11 @@ internal fun Mailbox.receiveFirst(
     val pending = if (lines.size == 1) null else PendingLetters(
         dispatch, PendingLetters.nextTime(time, first), time, lines.drop(1).take(2),
         proactive, grant, homes, thread, thought?.linked.orEmpty(), reply.offer,
-        suggestedList = checklist, expiresAt = expiresAt
+        suggestedList = checklist, expiresAt = expiresAt, textReplyTo = textReplyTo
     )
     val line = Letter(first, time, proactive = proactive, thread = thread,
         offer = reply.offer.takeIf { pending == null }, dispatch = dispatch, fromHome = homes.isNotEmpty(),
-        suggestedList = checklist.takeIf { pending == null }.orEmpty())
+        suggestedList = checklist.takeIf { pending == null }.orEmpty(),
+        textReplyTo = textReplyTo.takeIf { pending == null })
     return append(listOf(line)).copy(unread = true, pending = pending)
 }

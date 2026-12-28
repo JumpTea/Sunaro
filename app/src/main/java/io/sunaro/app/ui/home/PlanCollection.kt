@@ -25,8 +25,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.sunaro.app.core.brain.HomePersona
+import io.sunaro.app.core.brain.isTemporaryChat
 import io.sunaro.app.core.plans.*
+import io.sunaro.app.ui.components.ChromeIconButton
+import io.sunaro.app.ui.shell.ChatHeader
 import io.sunaro.app.ui.shell.SunaroViewModel
+import io.sunaro.app.ui.theme.LocalSunaroVisuals
+import io.sunaro.app.ui.theme.SunaroIcons
+import io.sunaro.app.ui.theme.SunaroRadius
+import io.sunaro.app.ui.theme.rememberActionHaptic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -35,10 +43,23 @@ import java.util.Base64
 import java.util.Date
 
 @Composable
-internal fun PlanPrompt(vm: SunaroViewModel, offer: PlanOffer, open: () -> Unit) {
+internal fun PlanButton(open: () -> Unit) {
+    val tap = rememberActionHaptic()
+    ChromeIconButton(SunaroIcons.Plans, stringResource(R.string.ui_home_tools_plan_cards),
+        { tap(); open() }, size = ChatHeader.action, iconSize = 21.dp, container = androidx.compose.ui.graphics.Color.Transparent)
+}
+
+@Composable
+internal fun PlanPrompt(
+    vm: SunaroViewModel,
+    offer: PlanOffer,
+    resolve: suspend (Boolean) -> Boolean = { accept ->
+        vm.core.planCards.resolve(offer, accept) { vm.core.conversation.currentPlan(offer) }
+    },
+    open: () -> Unit
+) {
     val deck = vm.core.planCards
     val shelf by deck.shelf.collectAsStateWithLifecycle()
-    val nimPaused = vm.core.letters.state.collectAsStateWithLifecycle().value.paused
     val scope = rememberCoroutineScope()
     var deciding by remember(offer) { mutableStateOf(false) }
     if (shelf.cards.any { it.id == offer.id }) {
@@ -50,22 +71,24 @@ internal fun PlanPrompt(vm: SunaroViewModel, offer: PlanOffer, open: () -> Unit)
         if (deciding) return
         deciding = true
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                deck.resolve(offer, accept) { vm.core.conversation.currentPlan(offer) }
-            }
+            val ok = withContext(Dispatchers.IO) { resolve(accept) }
             if (!ok) vm.showBanner(uiString(R.string.ui_plan_collection_plan_changed_could_not_be))
             deciding = false
         }
     }
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(20.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+    val materials = LocalSunaroVisuals.current.materials
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(SunaroRadius.Lg)
+        .background(materials.card)) {
         PlanIllustration(PlanArt.from(offer.title + "\n" + offer.body), Modifier.fillMaxWidth().height(88.dp))
-        Text(uiString(R.string.ui_plan_collection_create_card, offer.title), Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp),
+        Text(stringResource(R.string.ui_plan_collection_create_card), Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp),
             style = MaterialTheme.typography.titleSmall)
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { choose(false) }, enabled = !deciding) { Text(stringResource(R.string.ui_plan_collection_not_now)) }
-            FilledTonalButton(onClick = { choose(true) }, enabled = !deciding) { Text(stringResource(R.string.ui_plan_collection_create_card_2)) }
+            Button(onClick = { choose(true) }, enabled = !deciding,
+                colors = ButtonDefaults.buttonColors(containerColor = materials.ink, contentColor = materials.onInk)) {
+                Text(stringResource(R.string.ui_plan_collection_create_card_2))
+            }
         }
     }
 }
@@ -93,6 +116,7 @@ private fun PlanCover(deck: PlanCards, card: PlanCard) {
 @Composable
 internal fun PlanCollection(vm: SunaroViewModel, session: String, dismiss: () -> Unit, sent: (Boolean) -> Unit) {
     val deck = vm.core.planCards
+    val homeAvailable = !session.isTemporaryChat && vm.settings.collectAsStateWithLifecycle().value.persona == HomePersona.DEFAULT
     val shelf by deck.shelf.collectAsStateWithLifecycle()
     val nimPaused = vm.core.letters.state.collectAsStateWithLifecycle().value.paused
     val scope = rememberCoroutineScope()
@@ -157,7 +181,8 @@ internal fun PlanCollection(vm: SunaroViewModel, session: String, dismiss: () ->
                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                     if (card != null) Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton({ quote(false) }, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) { Text(stringResource(R.string.ui_plan_collection_quote_home)) }
+                            FilledTonalButton({ quote(false) }, Modifier.weight(1f), enabled = homeAvailable,
+                                contentPadding = PaddingValues(8.dp)) { Text(stringResource(R.string.ui_plan_collection_quote_home)) }
                             Button({ quote(true) }, Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) { Text(stringResource(R.string.ui_plan_collection_quote_nim)) }
                         }
                         OutlinedButton({

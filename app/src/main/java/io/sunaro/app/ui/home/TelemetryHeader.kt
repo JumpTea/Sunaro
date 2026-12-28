@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import io.sunaro.app.ui.shell.ChatHeader
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
@@ -41,21 +42,23 @@ fun TelemetryHeader(
     onOpenDigest: () -> Unit,
     onOpenSpirits: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenPlans: (() -> Unit)? = null,
     onOpenDrawer: () -> Unit = {}
 ) {
     val visuals = LocalSunaroVisuals.current
     val switchLabel = stringResource(R.string.switch_spirit, visuals.chatLabel)
     val brandInteraction = remember { MutableInteractionSource() }
     val largeType = LocalDensity.current.fontScale >= 1.25f
-    val gutter = if (largeType) SunaroSpace.sm else SunaroSpace.gutter
+    val header = ChatHeader.current()
+    val compact = header == ChatHeader.COMPACT
 
     Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = gutter, vertical = SunaroSpace.sm),
+        modifier = modifier.fillMaxWidth().padding(horizontal = header.homeGutter, vertical = SunaroSpace.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ChromeIconButton(
             modifier = Modifier.lensSurface(CircleShape),
-            size = 48.dp,
+            size = ChatHeader.action,
             iconSize = 22.dp,
             container = Color.Transparent,
             icon = SunaroIcons.Menu,
@@ -63,7 +66,8 @@ fun TelemetryHeader(
             onClick = onOpenDrawer
         )
 
-        Box(Modifier.weight(1f).padding(horizontal = SunaroSpace.sm), contentAlignment = Alignment.Center) {
+        if (onOpenPlans != null) PlanButton(onOpenPlans)
+        Box(Modifier.weight(1f).padding(horizontal = if (compact) SunaroSpace.xs else SunaroSpace.sm), contentAlignment = Alignment.Center) {
             Row(
                 Modifier
                     .pressScale(brandInteraction, pressedScale = 0.94f)
@@ -72,10 +76,10 @@ fun TelemetryHeader(
                         role = androidx.compose.ui.semantics.Role.Button,
                         onClickLabel = switchLabel, onClick = onOpenSpirits)
                     .semantics { contentDescription = switchLabel }
-                    .padding(horizontal = if (largeType) 8.dp else 14.dp)
+                    .padding(horizontal = if (compact) 8.dp else 14.dp)
                     .height(48.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (largeType) SunaroSpace.xs else 6.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (compact) SunaroSpace.xs else 6.dp)
             ) {
                 if (visuals.persona.isolated) PersonalPortrait(visuals.persona, Modifier.size(32.dp))
                 if (!largeType || !visuals.persona.isolated) Text(visuals.chatLabel,
@@ -91,7 +95,7 @@ fun TelemetryHeader(
         ) {
             mail()
             ChromeIconButton(
-                size = 48.dp,
+                size = ChatHeader.action,
                 iconSize = 22.dp,
                 container = Color.Transparent,
                 icon = SunaroIcons.Bell,

@@ -8,6 +8,9 @@ import io.sunaro.app.core.brain.*
 import io.sunaro.app.core.notebook.NoteContinuity
 import io.sunaro.app.core.notebook.NoteExcerpt
 import io.sunaro.app.core.notebook.NoteRepository
+import io.sunaro.app.core.plans.PlanCards
+import io.sunaro.app.core.plans.PlanDiscussion
+import io.sunaro.app.core.plans.PlanOffer
 import io.sunaro.app.core.profile.ProfileRequestSnapshot
 import io.sunaro.app.core.profile.ProfileSurface
 import io.sunaro.app.core.profile.UserProfileStore
@@ -448,6 +451,14 @@ internal class LetterBox(
         scope.launch(Dispatchers.IO) { respond(text, grant, snapshot = snapshot, paused = paused) }
     }
 
+    /** Serialize consent with pause, chat deletion and delivery of another reply. */
+    suspend fun resolvePlan(deck: PlanCards, offer: PlanOffer, accept: Boolean): Boolean = lock.withLock {
+        deck.resolve(offer, accept) {
+            val current = state.value
+            !busy.value && canAct(current.pauseRevision) && PlanDiscussion.nimOffer(current) == offer
+        }
+    }
+
     fun sendPlan(card: io.sunaro.app.core.plans.PlanCard): Boolean {
         val grant = access
         val recipient = ProjectRecipient.from(grant, target()) ?: return false
@@ -595,7 +606,8 @@ internal class LetterBox(
                         if (save(load().append(listOf(Letter(plain, now, chatOnly = true))))) answer = plain
                         return@withLock
                     }
-                    val updated = load().receiveFirst(result, now, initial)
+                    val updated = load().receiveFirst(result, now, initial,
+                        textReplyTo = time.takeUnless { voice || result.offer != null })
                     val next = when {
                         result.offer != null -> updated
                         initial.reflects -> Reflection.add(updated, input, "", time, initial)

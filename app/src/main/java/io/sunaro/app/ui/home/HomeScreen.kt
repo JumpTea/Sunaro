@@ -2,9 +2,8 @@
 package io.sunaro.app.ui.home
 
 import io.sunaro.app.uiString
-import io.sunaro.app.ui.letters.swipeHome
 import kotlinx.coroutines.launch
-import io.sunaro.app.ui.shell.CompactNavigation
+import io.sunaro.app.ui.shell.MainPage
 import io.sunaro.app.ui.shell.LocalHomeNotice
 import io.sunaro.app.ui.shell.LocalNavigation
 import io.sunaro.app.ui.shell.MainTab
@@ -40,11 +39,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -55,12 +50,10 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -110,6 +103,7 @@ internal fun HomeScreen(
     dismissGuide: () -> Unit,
     panel: HomePanel?,
     onPanel: (HomePanel?) -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenWorld: () -> Unit,
     onNotebook: () -> Unit,
     onGallery: () -> Unit,
@@ -190,27 +184,27 @@ internal fun HomeScreen(
             io.sunaro.app.ui.settings.AvatarPicker(vm)
         }
     }
-    var showHistory by remember { mutableStateOf(false) }
+    var showHistory by remember(session) { mutableStateOf(false) }
     if (showHistory) LiveHistory(vm, close = { showHistory = false })
     val toggleTemporary: () -> Unit = {
         onPanel(null)
         confirmScope.launch(Dispatchers.IO) { vm.core.conversation.toggleTemporary() }
     }
     val navigation = LocalNavigation.current
+    val native = settings.persona == io.sunaro.app.core.brain.HomePersona.NATIVE
     val plansEnabled = !temporary && settings.persona == io.sunaro.app.core.brain.HomePersona.DEFAULT
     var showPlans by remember(session, plansEnabled) { mutableStateOf(false) }
-    val openPlans: (() -> Unit)? = if (!plansEnabled) null else ({ onPanel(null); showPlans = true })
+    val openPlans: (() -> Unit)? = if (!plansEnabled) null else ({ focus.clearFocus(); onPanel(null); showPlans = true })
     if (showPlans && plansEnabled) PlanCollection(vm, session, dismiss = { showPlans = false }) { toNim ->
         showPlans = false
         inlineMail = null
-        navigation?.select(MainTab.HOME)
-        if (toNim) onLetters()
+        if (toNim) onLetters() else navigation?.select(MainTab.HOME)
     }
     val sending = busy || interpreting != null
     val offer = remember(plansEnabled, session, chatLines, sending) {
         if (plansEnabled && !sending) io.sunaro.app.core.plans.PlanDiscussion.offer(session, chatLines) else null
     }
-    panel?.let { current ->
+    panel?.takeUnless { it == HomePanel.TOOLS }?.let { current ->
         HomeTools(current, worldNodes, discovery, onPanel = { next ->
             if (next == HomePanel.TOOLS && navigation != null) {
                 onPanel(null)
@@ -218,31 +212,35 @@ internal fun HomeScreen(
             } else onPanel(next)
         },
             connect = { onPanel(null); onOpenWorld() },
-            brief = { onPanel(null); onBrief(null) },
-            mail = { onPanel(null); onMail() },
-            notebook = { onPanel(null); onNotebook() },
-            gallery = { onPanel(null); onGallery() },
-            temporary = temporary, toggleTemporary = if (sending) null else toggleTemporary,
-            history = { onPanel(null); showHistory = true }, plans = openPlans,
             run = { node, verb -> onPanel(null); vm.triggerWorldNode(node, verb) })
     }
     LaunchedEffect(navigation?.tab) {
         if (navigation?.tab == MainTab.TOOLS) inlineMail = null
     }
-    if (navigation?.tab == MainTab.TOOLS) {
-        val toolsActive = io.sunaro.app.ui.shell.LocalPageActive.current && panel == null && !showHistory && !showPlans
-        androidx.activity.compose.BackHandler(enabled = toolsActive && navigation.folded) { navigation.select(MainTab.HOME) }
-        androidx.compose.material3.Surface(Modifier.fillMaxSize().swipeHome(toolsActive) { navigation.select(MainTab.HOME) }) {
-            Column(Modifier.safeDrawingPadding().padding(horizontal = 18.dp)) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text(stringResource(R.string.ui_home_screen_all_tools), style = androidx.compose.material3.MaterialTheme.typography.headlineMedium)
-                    FeatureList(worldNodes, { onPanel(it.takeUnless { mode -> mode == HomePanel.TOOLS }) },
-                        { onBrief(null) }, onMail, onNotebook, onGallery, temporary,
-                        if (busy) null else { -> toggleTemporary(); navigation.select(MainTab.HOME) },
-                        { showHistory = true }, grouped = true, plans = openPlans)
+    if (navigation?.tab == MainTab.TOOLS || panel == HomePanel.TOOLS) {
+        val toolsActive = (panel == null || panel == HomePanel.TOOLS) && !showHistory && !showPlans
+        androidx.activity.compose.BackHandler(enabled = io.sunaro.app.ui.shell.LocalPageActive.current && toolsActive) {
+            onPanel(null)
+            navigation?.select(MainTab.HOME)
+        }
+        AllFeatures(vm.core.store, worldNodes.size, temporary = temporary, plansEnabled = plansEnabled,
+            native = native, busy = sending, showBar = toolsActive) { feature ->
+            when (feature) {
+                Feature.BRIEF -> onBrief(null)
+                Feature.MAIL -> onMail()
+                Feature.HOME -> onPanel(HomePanel.HOME)
+                Feature.PLANS -> openPlans?.invoke()
+                Feature.NOTES -> onNotebook()
+                Feature.GALLERY -> onGallery()
+                Feature.HISTORY -> showHistory = true
+                Feature.TEMPORARY -> confirmScope.launch {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) { vm.core.conversation.toggleTemporary() }
+                    onPanel(null)
+                    navigation?.select(MainTab.HOME)
                 }
-                CompactNavigation()
+                Feature.MARKET -> onPanel(HomePanel.MARKET)
+                Feature.INFO -> onOpenInfoCenter()
+                Feature.SETTINGS -> onOpenSettings()
             }
         }
         return
@@ -258,7 +256,7 @@ internal fun HomeScreen(
             }) { lamp, makeDefault -> vm.resolveLight(request, lamp, makeDefault) }
         }
     }
-    val obscured = agenda || covered || panel != null || voiceRequested || showToolGuide || showHistory || showSpirits ||
+    val obscured = agenda || covered || panel != null || voiceRequested || showToolGuide || showHistory || showPlans || showSpirits ||
         suggestion != null || lightRequest != null
     LaunchedEffect(obscured) {
         if (obscured) focus.clearFocus()
@@ -286,22 +284,18 @@ internal fun HomeScreen(
         // Layer 3: Subtle chromatic edge micro-FX
         ChromaticEdge(modifier = Modifier.fillMaxSize())
 
-        // Layer 4: Apple/Google-grade minimalist companion foreground
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (showVoiceLive) Modifier.clearAndSetSemantics { } else Modifier)
-                // safeDrawing takes the per-edge max of system bars, displayCutout and IME.
-                // Apply it once to the foreground so the ambient layers stay full-bleed.
-                .safeDrawingPadding()
+        MainPage(
+            showBar = inlineMail == null && !voiceRequested && !listening && !showToolGuide &&
+                !showHistory && !showPlans && panel == null,
+            modifier = if (showVoiceLive) Modifier.clearAndSetSemantics { } else Modifier
         ) {
-            val native = settings.persona == io.sunaro.app.core.brain.HomePersona.NATIVE
             if (showToolGuide) {
                 ToolGuide(Modifier.weight(1f), dismissGuide)
-                if (native) return@Column
+                if (native) return@MainPage
             } else {
                 TelemetryHeader(
                     infoCount = infoCount,
+                    onOpenPlans = openPlans,
                     onOpenDigest = onOpenInfoCenter,
                     mail = {
                         val mail by vm.core.letters.state.collectAsStateWithLifecycle()
@@ -341,8 +335,7 @@ internal fun HomeScreen(
                             }
                         }
                     }
-                    CompactNavigation()
-                    return@Column
+                    return@MainPage
                 }
                 // A transcript needs a dedicated row. EmptyGreeting can use the free space above its title.
                 if (chatLines.isNotEmpty()) notice?.invoke()
@@ -377,7 +370,7 @@ internal fun HomeScreen(
                         }
                     } else ChatStream(
                         lines = chatLines,
-                        afterReply = if (offer == null) null else ({ PlanPrompt(vm, offer) { showPlans = true } }),
+                        afterReply = if (offer == null) null else ({ PlanPrompt(vm, offer) { openPlans?.invoke() } }),
                         onOlder = if (earlier && !sending) vm.core.conversation::loadEarlier else null,
                         onReadingChanged = { readingHistory = it },
                         onFeedback = vm::feedback,
@@ -611,7 +604,6 @@ internal fun HomeScreen(
                     }
                 )
             }
-            if (inlineMail == null && !showVoiceLive && !showToolGuide && !listening) CompactNavigation()
         }
 
         // Layer 5: In-app eye-comfort dim/warm overlay

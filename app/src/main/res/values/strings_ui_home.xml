@@ -68,9 +68,9 @@
     <string name="ui_input_bar_voice_input_home">主页语音输入</string>
     <string name="ui_plan_collection_saved_plan_cards">"已存入计划卡包  ›"</string>
     <string name="ui_plan_collection_plan_changed_could_not_be">计划已变化或暂时无法保存，请重新核对。</string>
-    <string name="ui_plan_collection_create_card">要把「%1$s」整理成卡片吗？</string>
-    <string name="ui_plan_collection_not_now">先不用</string>
-    <string name="ui_plan_collection_create_card_2">同意制卡</string>
+    <string name="ui_plan_collection_create_card">要把这份计划整理成卡片吗？</string>
+    <string name="ui_plan_collection_not_now">略过</string>
+    <string name="ui_plan_collection_create_card_2">整理成卡片</string>
     <string name="ui_plan_collection_nim_busy_has_no_model">Nim 忙碌或未连接模型，卡片未发送。</string>
     <string name="ui_plan_collection_home_chat_changed_still_replying">主页会话已切换或正在回复，卡片未发送。</string>
     <string name="ui_plan_collection_close">关闭</string>
@@ -78,8 +78,8 @@
     <string name="ui_plan_collection_card_artwork">卡片插画</string>
     <string name="ui_plan_collection_artwork_settings">插画设置</string>
     <string name="ui_plan_collection_delete">删除</string>
-    <string name="ui_plan_collection_talk_through_next_plan_home">和主页聊聊你的下一份计划</string>
-    <string name="ui_plan_collection_once_you_have_plan_tap">聊出具体安排时，点「同意制卡」就会收在这里。</string>
+    <string name="ui_plan_collection_talk_through_next_plan_home">在主页或 Nim 聊聊你的下一份计划</string>
+    <string name="ui_plan_collection_once_you_have_plan_tap">聊出具体安排时，点「整理成卡片」就会收在这里。</string>
     <string name="ui_plan_collection_quote_home">引用到主页</string>
     <string name="ui_plan_collection_quote_nim">引用到 Nim</string>
     <string name="ui_plan_collection_convert_checklist">转为待办清单</string>
@@ -160,4 +160,16 @@
     <string name="ui_tool_guide_notes_gallery">笔记与图库</string>
     <string name="ui_tool_guide_capture_ideas_organize_photos">记下灵感，整理照片。</string>
     <string name="ui_tool_guide_give_try">试着点一下</string>
+    <string name="ui_features_search">搜索功能</string>
+    <string name="ui_features_clear">清除搜索</string>
+    <string name="ui_features_pin_hint">长按卡片可置顶或取消置顶</string>
+    <string name="ui_features_pin">置顶</string>
+    <string name="ui_features_unpin">取消置顶</string>
+    <string name="ui_features_pinned">已置顶</string>
+    <string name="ui_features_pin_error">无法保存置顶设置，请重试。</string>
+    <string name="ui_features_no_results">没有匹配的功能</string>
+    <string name="ui_features_info">查看通知与摘要</string>
+    <string name="ui_features_settings">外观、模型与隐私</string>
+    <string name="ui_features_regular">请切回默认 AI 的普通对话</string>
+    <string name="ui_features_wait">等待当前回复结束</string>
 </resources>

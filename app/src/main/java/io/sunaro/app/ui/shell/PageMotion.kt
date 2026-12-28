@@ -87,20 +87,11 @@ internal class DragProgress(private val scope: CoroutineScope) {
     }
 }
 
-internal class PageGesture {
-    var forward = 0f
-    var backward = 0f
-}
-
-internal val LocalPageGesture = staticCompositionLocalOf<PageGesture?> { null }
-
-/** True while a page matches the deck's current destination and may own page gestures. */
+/** Only the current page can handle Back during a transition. */
 internal val LocalPageActive = compositionLocalOf { true }
 
 /** Inline home content, available only after the previous page has fully left the screen. */
 internal val LocalHomeNotice = compositionLocalOf<(@Composable () -> Unit)?> { null }
-
-private data class GestureHandoff(val revealed: Float, val held: Float)
 
 /** Static, opaque theme backdrop so a dragged page never uncovers pure black. */
 @Composable
@@ -123,70 +114,44 @@ internal fun PageDeck(
     homeNotice: (@Composable () -> Unit)? = null,
     content: @Composable (ShellPhase, Boolean) -> Unit
 ) {
-    val gesture = remember { PageGesture() }
     val destination = phase to (tools && phase == ShellPhase.HOME)
+    val featureState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    LaunchedEffect(tools) { if (!tools) featureState.removeState("features") }
     val transition = updateTransition(destination, label = "shell")
     val reduceMotion = rememberReduceMotion()
-    // Snapshot the one-shot drag handoff before clearing it so an interrupted or repeated
-    // transition can never reuse a stale reveal/held offset.
-    val handoff = remember(destination) {
-        GestureHandoff(
-            revealed = if (destination.first == ShellPhase.LETTERS && gesture.forward.isFinite())
-                gesture.forward.coerceIn(0f, 1f) else 0f,
-            held = if (gesture.backward.isFinite()) gesture.backward.coerceIn(0f, 1f) else 0f
-        )
-    }
-    LaunchedEffect(destination) {
-        gesture.forward = 0f
-        gesture.backward = 0f
-    }
-    LaunchedEffect(transition.currentState, transition.targetState) {
-        if (transition.currentState == transition.targetState) {
-            gesture.forward = 0f
-            gesture.backward = 0f
-        }
-    }
-    CompositionLocalProvider(LocalPageGesture provides gesture) {
-        Box(Modifier.fillMaxSize().clipToBounds()) {
-            HomeBackdrop(Modifier.fillMaxSize())
-            transition.AnimatedContent(
-                modifier = Modifier.fillMaxSize(),
-                transitionSpec = {
-                    val home = ShellPhase.HOME to false
-                    val returning = targetState == home ||
-                        (initialState.first == ShellPhase.LETTERS && targetState.first == ShellPhase.HOME)
-                    val entering = initialState == home || targetState.first == ShellPhase.LETTERS
-                    val transform = if (reduceMotion) {
-                        EnterTransition.None togetherWith ExitTransition.None
-                    } else {
-                        val ease = CubicBezierEasing(.19f, .76f, .2f, 1f)
-                        val revealed = if (targetState.first == ShellPhase.LETTERS) handoff.revealed else 0f
-                        val held = handoff.held
-                        val completed = if (returning) held else revealed
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        HomeBackdrop(Modifier.fillMaxSize())
+        transition.AnimatedContent(
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                val tabs = setOf(ShellPhase.HOME, ShellPhase.LETTERS)
+                val transform = when {
+                    reduceMotion -> EnterTransition.None togetherWith ExitTransition.None
+                    initialState.first in tabs && targetState.first in tabs ->
+                        fadeIn(tween(150)) togetherWith fadeOut(tween(100))
+                    initialState.first == ShellPhase.ONBOARDING ->
+                        fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                    else -> {
                         val time = tween<androidx.compose.ui.unit.IntOffset>(
-                            durationMillis = (300 - 160 * completed).toInt(), easing = ease)
-                        when {
-                            initialState.first == ShellPhase.ONBOARDING ->
-                                fadeIn(tween(220)) togetherWith fadeOut(tween(180))
-                            returning -> (slideInHorizontally(time) { -it / 10 } togetherWith
-                                slideOutHorizontally(time) { (it * (1f - held)).toInt() }).apply {
-                                    targetContentZIndex = -1f
-                                }
-                            entering -> (slideInHorizontally(time) { (it * (1f - revealed)).toInt() } togetherWith
-                                slideOutHorizontally(time) { -it / 10 })
-                            else -> (slideInHorizontally(time) { it / 5 } togetherWith
-                                slideOutHorizontally(time) { -it / 12 })
-                        }
+                            durationMillis = 300, easing = CubicBezierEasing(.19f, .76f, .2f, 1f))
+                        if (targetState.first in tabs) {
+                            (slideInHorizontally(time) { -it / 10 } togetherWith
+                                slideOutHorizontally(time) { it }).apply { targetContentZIndex = -1f }
+                        } else slideInHorizontally(time) { it / 5 } togetherWith
+                            slideOutHorizontally(time) { -it / 12 }
                     }
-                    transform.using(null)
                 }
-            ) { (target, menu) ->
-                val active = target == destination.first && menu == destination.second
-                val notice = if (active && target == ShellPhase.HOME && !menu &&
-                    transition.currentState == destination && !transition.isRunning) homeNotice else null
-                CompositionLocalProvider(LocalPageActive provides active, LocalHomeNotice provides notice) {
-                    // The shared backdrop is already opaque; page layers keep their own backgrounds.
-                    Box(Modifier.fillMaxSize()) { content(target, menu) }
+                transform.using(null)
+            }
+        ) { (target, menu) ->
+            val active = target == destination.first && menu == destination.second
+            val notice = if (active && target == ShellPhase.HOME && !menu &&
+                transition.currentState == destination && !transition.isRunning) homeNotice else null
+            CompositionLocalProvider(LocalPageActive provides active, LocalHomeNotice provides notice) {
+                // The shared backdrop is already opaque; page layers keep their own backgrounds.
+                Box(Modifier.fillMaxSize()) {
+                    if (menu) featureState.SaveableStateProvider("features") { content(target, true) }
+                    else content(target, false)
                 }
             }
         }

@@ -1479,11 +1479,37 @@ internal class NimInteraction(val lab: Instrumentation, val activity: MainActivi
                     check(sent.isEmpty())
                 }
                 "navigation" -> {
-                    node("展开导航")
-                    check(find("收起导航") == null)
-                    shot("initial")
-                    tap("展开导航")
-                    node("收起导航")
+                    fun swipe(right: Boolean) {
+                        val width = activity.window.decorView.width
+                        val y = activity.window.decorView.height * .5f
+                        val down = SystemClock.uptimeMillis()
+                        for (i in 0..18) {
+                            val type = when (i) { 0 -> MotionEvent.ACTION_DOWN; 18 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
+                            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), type, width * (if (right) .18f + i * .034f else .82f - i * .034f), y, 0)
+                            event.source = InputDevice.SOURCE_TOUCHSCREEN
+                            check(automation.injectInputEvent(event, true))
+                            event.recycle()
+                            Thread.sleep(16)
+                        }
+                        automation.waitForIdle(350, 4000)
+                    }
+                    fun systemBack() {
+                        check(automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                        automation.waitForIdle(350, 4000)
+                    }
+                    fun checkPlanTarget() {
+                        val minSize = (48 * activity.resources.displayMetrics.density).toInt()
+                        val target = node("计划卡包").rect()
+                        check(target.width() >= minSize && target.height() >= minSize)
+                        tap("计划卡包")
+                        node("插画设置")
+                        tap("关闭")
+                    }
+                    node("主页")
+                    node("全部功能")
+                    checkPlanTarget()
+                    swipe(right = false)
+                    node("添加附件")
                     shot("home")
                     tap("添加附件")
                     node("相册")
@@ -1491,10 +1517,18 @@ internal class NimInteraction(val lab: Instrumentation, val activity: MainActivi
                     node("文件")
                     shot("attachments")
                     tap(activity.getString(R.string.action_close))
-                    node("收起导航")
                     tap("全部功能")
                     node("摘录分析")
                     shot("features")
+                    val first = node("摘录分析").rect()
+                    val second = node(activity.getString(R.string.brief_mails)).rect()
+                    check(first.top == second.top && first.right < second.left)
+                    swipe(right = true)
+                    node("摘录分析")
+                    systemBack()
+                    node("添加附件")
+                    tap("全部功能")
+                    node("摘录分析")
                     val home = activity.getString(R.string.item_world)
                     if (find(home) == null) bottom()
                     tap(home)
@@ -1502,25 +1536,16 @@ internal class NimInteraction(val lab: Instrumentation, val activity: MainActivi
                     node(home)
                     node(activity.getString(R.string.house_connect))
                     tap(activity.getString(R.string.action_close))
-                    tap("收起导航")
-                    node("展开导航")
-                    shot("folded")
-                    tap("展开导航")
+                    node("摘录分析")
                     automation.waitForIdle(350, 4000)
                     tap("Nim")
                     node("语音输入")
+                    checkPlanTarget()
                     shot("nim")
-                    val width = activity.window.decorView.width
-                    val y = activity.window.decorView.height * .5f
-                    val down = SystemClock.uptimeMillis()
-                    for (i in 0..18) {
-                        val type = when (i) { 0 -> MotionEvent.ACTION_DOWN; 18 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
-                        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), type, width * (.18f + i * .034f), y, 0)
-                        event.source = InputDevice.SOURCE_TOUCHSCREEN
-                        check(automation.injectInputEvent(event, true))
-                        event.recycle()
-                        Thread.sleep(16)
-                    }
+                    swipe(right = true)
+                    node("语音输入")
+                    check(find("添加附件") == null)
+                    systemBack()
                     node("添加附件")
                     shot("returned")
                     check(sent.isEmpty())

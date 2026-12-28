@@ -389,7 +389,6 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                         }
                     } else if (openingCase || interaction in listOf("navigation", "wave", "homeVoice", "homeMail", "homeNote", "agendaNote", "chainSlot", "meetingChange", "motion", "homeCards", "planCards") || media != null) {
                         var tab by remember { mutableStateOf(if (interaction in listOf("wave", "file", "agendaNote", "chainSlot", "meetingChange")) MainTab.NIM else MainTab.HOME) }
-                        var folded by remember { mutableStateOf(true) }
                         var nimQuery by remember { mutableStateOf<String?>(null) }
                         var noteOpen by remember { mutableStateOf(false) }
                         val fixture = remember { LabSpeech(interaction == "homeVoice") }
@@ -400,7 +399,7 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                                     disable = { disabled = true })
                             }) { page, tools ->
                         val active = if (page == ShellPhase.LETTERS) MainTab.NIM else if (tools) MainTab.TOOLS else MainTab.HOME
-                        CompositionLocalProvider(LocalNavigation provides MainNavigation(active, folded, { tab = it }, { folded = it }),
+                        CompositionLocalProvider(LocalNavigation provides MainNavigation(active) { tab = it },
                             androidx.activity.compose.LocalActivityResultRegistryOwner provides (media ?: activity),
                             LocalSpeechInput provides fixture,
                             io.sunaro.app.ui.letters.LocalMailConversation provides chat) {

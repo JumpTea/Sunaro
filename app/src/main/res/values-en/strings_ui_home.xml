@@ -44,7 +44,7 @@
     <string name="ui_home_attachments_remove_attachment">Remove attachment</string>
     <string name="ui_home_attachments_image">Image</string>
     <string name="ui_home_screen_sent_maps_lookup">Sent to Maps for lookup.</string>
-    <string name="ui_home_screen_all_tools">All tools</string>
+    <string name="ui_home_screen_all_tools">All Features</string>
     <string name="ui_home_screen_chat_changed_try_sending_again">Chat changed. Try sending again shortly.</string>
     <string name="ui_home_screen_reading_attachment_text_saved">Reading attachment. Your text is saved.</string>
     <string name="ui_home_screen_kept_device_text_saved">Kept on this device. Your text is saved.</string>
@@ -68,8 +68,8 @@
     <string name="ui_input_bar_voice_input_home">Voice input on Home</string>
     <string name="ui_plan_collection_saved_plan_cards">"Saved to plan cards  ›"</string>
     <string name="ui_plan_collection_plan_changed_could_not_be">The plan changed or could not be saved. Review it again.</string>
-    <string name="ui_plan_collection_create_card">Create a card for “%1$s”?</string>
-    <string name="ui_plan_collection_not_now">Not now</string>
+    <string name="ui_plan_collection_create_card">Turn this plan into a card?</string>
+    <string name="ui_plan_collection_not_now">Skip</string>
     <string name="ui_plan_collection_create_card_2">Create card</string>
     <string name="ui_plan_collection_nim_busy_has_no_model">Nim is busy or has no model connected. Card unsent.</string>
     <string name="ui_plan_collection_home_chat_changed_still_replying">Home chat changed or is still replying. Card unsent.</string>
@@ -78,8 +78,8 @@
     <string name="ui_plan_collection_card_artwork">Card artwork</string>
     <string name="ui_plan_collection_artwork_settings">Artwork settings</string>
     <string name="ui_plan_collection_delete">Delete</string>
-    <string name="ui_plan_collection_talk_through_next_plan_home">Talk through your next plan on Home</string>
-    <string name="ui_plan_collection_once_you_have_plan_tap">Once you have a plan, tap Create card to save it here.</string>
+    <string name="ui_plan_collection_talk_through_next_plan_home">Plan something on Home or in Nim</string>
+    <string name="ui_plan_collection_once_you_have_plan_tap">When you have a plan, tap Create card to save it here.</string>
     <string name="ui_plan_collection_quote_home">Quote in Home</string>
     <string name="ui_plan_collection_quote_nim">Quote in Nim</string>
     <string name="ui_plan_collection_convert_checklist">Convert to checklist</string>
@@ -160,4 +160,16 @@
     <string name="ui_tool_guide_notes_gallery">Notes and gallery</string>
     <string name="ui_tool_guide_capture_ideas_organize_photos">Capture ideas and organize photos.</string>
     <string name="ui_tool_guide_give_try">Give it a try</string>
+    <string name="ui_features_search">Search features</string>
+    <string name="ui_features_clear">Clear search</string>
+    <string name="ui_features_pin_hint">Press and hold a feature to pin or unpin it</string>
+    <string name="ui_features_pin">Pin</string>
+    <string name="ui_features_unpin">Unpin</string>
+    <string name="ui_features_pinned">Pinned</string>
+    <string name="ui_features_pin_error">Could not save pinned features. Try again.</string>
+    <string name="ui_features_no_results">No matching features</string>
+    <string name="ui_features_info">Review notifications and summaries</string>
+    <string name="ui_features_settings">Appearance, models and privacy</string>
+    <string name="ui_features_regular">Switch to a regular chat with the default AI</string>
+    <string name="ui_features_wait">Wait for the current reply to finish</string>
 </resources>

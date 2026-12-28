@@ -25,43 +25,6 @@ import io.sunaro.app.core.world.*
 import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.theme.*
 
-@Composable
-internal fun FeatureList(
-    nodes: List<PhysicalNode>, onPanel: (HomePanel?) -> Unit,
-    brief: () -> Unit, mail: () -> Unit, notebook: () -> Unit, gallery: () -> Unit,
-    temporary: Boolean, toggleTemporary: (() -> Unit)?, history: () -> Unit,
-    grouped: Boolean = false, plans: (() -> Unit)? = null
-) {
-        if (grouped) Text(stringResource(R.string.ui_home_tools_reading_messages), style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
-        ToolRow(SunaroIcons.Note, stringResource(R.string.brief_title),
-            stringResource(R.string.brief_manual), brief)
-        ToolRow(SunaroIcons.Chat, stringResource(R.string.brief_mails),
-            stringResource(R.string.brief_mail_hint), mail)
-        if (grouped) Text(stringResource(R.string.ui_home_tools_devices_connections), style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
-        ToolRow(SunaroIcons.Home, stringResource(R.string.item_world),
-            if (nodes.isEmpty()) stringResource(R.string.house_discover)
-            else stringResource(R.string.house_devices, nodes.size)) { onPanel(HomePanel.HOME) }
-        if (grouped) Text(stringResource(R.string.ui_home_tools_personal_space), style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp))
-        if (plans != null) ToolRow(SunaroIcons.Sparkle, uiString(R.string.ui_home_tools_plan_cards), uiString(R.string.ui_home_tools_browse_plans_quote_them_home), plans)
-        ToolRow(SunaroIcons.Note, stringResource(R.string.home_tools_notes),
-            stringResource(R.string.home_tools_notes_info), notebook)
-        ToolRow(SunaroIcons.Photo, stringResource(R.string.home_tools_gallery),
-            stringResource(R.string.home_tools_gallery_info), gallery)
-        if (!temporary) ToolRow(SunaroIcons.History, stringResource(R.string.history_open),
-            stringResource(R.string.history_tool_note), history)
-        if (toggleTemporary != null) ToolRow(
-            SunaroIcons.Incognito,
-            stringResource(if (temporary) R.string.history_temporary_end else R.string.history_temporary),
-            stringResource(if (temporary) R.string.history_temporary_exit else R.string.history_temporary_hint),
-            toggleTemporary
-        )
-        ToolRow(SunaroIcons.Sparkle, stringResource(R.string.drawer_market),
-            stringResource(R.string.home_tools_market_info)) { onPanel(HomePanel.MARKET) }
-}
-
 internal enum class HomePanel(val title: Int) {
     TOOLS(R.string.home_tools_title), HOME(R.string.item_world),
     MARKET(R.string.drawer_market), SAVED(R.string.house_saved), STUDIO(R.string.home_tools_studio)
@@ -71,10 +34,7 @@ internal enum class HomePanel(val title: Int) {
 internal fun HomeTools(
     panel: HomePanel,
     nodes: List<PhysicalNode>, discovery: DiscoveryState, onPanel: (HomePanel?) -> Unit,
-    connect: () -> Unit, notebook: () -> Unit, gallery: () -> Unit,
-    brief: () -> Unit, mail: () -> Unit,
-    temporary: Boolean, toggleTemporary: (() -> Unit)?, history: () -> Unit,
-    plans: (() -> Unit)? = null, run: (PhysicalNode, String) -> Unit
+    connect: () -> Unit, run: (PhysicalNode, String) -> Unit
 ) {
     if (panel == HomePanel.MARKET || panel == HomePanel.SAVED || panel == HomePanel.STUDIO) {
         val initialTab = when (panel) {
@@ -87,59 +47,49 @@ internal fun HomeTools(
         })
         return
     }
-    key(panel) {
-        SunaroSheet(stringResource(panel.title), onDismiss = { onPanel(null) }) {
-            when (panel) {
-                HomePanel.TOOLS -> {
-                    FeatureList(nodes, onPanel, brief, mail, notebook, gallery, temporary, toggleTemporary, history, plans = plans)
-                }
-                HomePanel.HOME -> {
-                    val tap = rememberActionHaptic()
-                    discovery.homeAssistantMessage()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                    if (!discovery.loading) LampGuide(nodes)
-                    val first = nodes.isEmpty() && discovery.failures.isEmpty()
-                    ToolRow(SunaroIcons.Link, stringResource(if (first) R.string.house_connect else R.string.house_manage),
-                        stringResource(if (first) R.string.house_setup else R.string.house_refresh)) { tap(); connect() }
-                    val context = LocalContext.current
-                    val savedCount = remember { extensionStore(context).getStringSet("lamps", emptySet()).orEmpty().size }
-                    if (savedCount > 0) {
-                        ToolRow(SunaroIcons.Sparkle, stringResource(R.string.house_saved),
-                            stringResource(R.string.house_saved_count, savedCount)) {
-                            tap()
-                            onPanel(HomePanel.SAVED)
-                        }
-                    }
-                    ToolRow(SunaroIcons.Sparkle, stringResource(R.string.house_template), stringResource(R.string.house_preview)) {
-                        tap()
-                        onPanel(HomePanel.STUDIO)
-                    }
-                    var limit by remember(nodes) { mutableIntStateOf(12) }
-                    nodes.take(limit).forEach { node ->
-                        val verb = node.lampAction()?.verb ?: node.quickVerb()
-                        ListItem(headlineContent = { Text(node.name) },
-                            supportingContent = { Text(listOfNotNull(node.id, node.deviceReport()).joinToString(" · ")) },
-                            trailingContent = {
-                                if (verb != null) TextButton(enabled = !discovery.loading, onClick = { tap(); run(node, verb) }) {
-                                    Text(stringResource(when {
-                                        node.kind == NodeKind.SCENE && verb == "on" -> R.string.house_start
-                                        verb == "on" -> R.string.house_on
-                                        verb == "off" -> R.string.house_off
-                                        node.protocol == WorldProtocol.HOME_ASSISTANT -> R.string.house_toggle
-                                        else -> R.string.house_trigger
-                                    }))
-                                }
-                            })
-                    }
-                    if (nodes.size > limit) TextButton(onClick = { limit += 12 }) { Text(stringResource(R.string.house_more)) }
-                }
-                else -> Unit
+    SunaroSheet(stringResource(panel.title), onDismiss = { onPanel(null) }) {
+        val tap = rememberActionHaptic()
+        discovery.homeAssistantMessage()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        if (!discovery.loading) LampGuide(nodes)
+        val first = nodes.isEmpty() && discovery.failures.isEmpty()
+        ToolRow(SunaroIcons.Link, stringResource(if (first) R.string.house_connect else R.string.house_manage),
+            stringResource(if (first) R.string.house_setup else R.string.house_refresh)) { tap(); connect() }
+        val context = LocalContext.current
+        val savedCount = remember { extensionStore(context).getStringSet("lamps", emptySet()).orEmpty().size }
+        if (savedCount > 0) {
+            ToolRow(SunaroIcons.Sparkle, stringResource(R.string.house_saved),
+                stringResource(R.string.house_saved_count, savedCount)) {
+                tap()
+                onPanel(HomePanel.SAVED)
             }
-            if (panel != HomePanel.TOOLS) OutlinedButton(onClick = { onPanel(HomePanel.TOOLS) },
-                modifier = Modifier.fillMaxWidth()) {
-                SunaroIcon(SunaroIcons.Tiles, null, size = 18.dp)
-                Spacer(Modifier.width(SunaroSpace.sm))
-                Text(stringResource(R.string.home_tools_all))
-            }
+        }
+        ToolRow(SunaroIcons.Sparkle, stringResource(R.string.house_template), stringResource(R.string.house_preview)) {
+            tap()
+            onPanel(HomePanel.STUDIO)
+        }
+        var limit by remember(nodes) { mutableIntStateOf(12) }
+        nodes.take(limit).forEach { node ->
+            val verb = node.lampAction()?.verb ?: node.quickVerb()
+            ListItem(headlineContent = { Text(node.name) },
+                supportingContent = { Text(listOfNotNull(node.id, node.deviceReport()).joinToString(" · ")) },
+                trailingContent = {
+                    if (verb != null) TextButton(enabled = !discovery.loading, onClick = { tap(); run(node, verb) }) {
+                        Text(stringResource(when {
+                            node.kind == NodeKind.SCENE && verb == "on" -> R.string.house_start
+                            verb == "on" -> R.string.house_on
+                            verb == "off" -> R.string.house_off
+                            node.protocol == WorldProtocol.HOME_ASSISTANT -> R.string.house_toggle
+                            else -> R.string.house_trigger
+                        }))
+                    }
+                })
+        }
+        if (nodes.size > limit) TextButton(onClick = { limit += 12 }) { Text(stringResource(R.string.house_more)) }
+        OutlinedButton(onClick = { onPanel(HomePanel.TOOLS) },
+            modifier = Modifier.fillMaxWidth()) {
+            SunaroIcon(SunaroIcons.Tiles, null, size = 18.dp)
+            Spacer(Modifier.width(SunaroSpace.sm))
+            Text(stringResource(R.string.home_tools_all))
         }
     }
 }

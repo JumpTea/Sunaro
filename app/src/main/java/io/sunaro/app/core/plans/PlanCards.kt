@@ -5,7 +5,10 @@ import io.sunaro.app.core.brain.ChatLine
 import io.sunaro.app.core.brain.ChatLineKind
 import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.isTemporaryChat
+import io.sunaro.app.core.letters.HomeContinuity
+import io.sunaro.app.core.letters.Letter
 import io.sunaro.app.core.letters.LetterPolicy
+import io.sunaro.app.core.letters.Mailbox
 import io.sunaro.app.core.store.JsonStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,40 +31,80 @@ internal data class PlanOffer(val session: String, val reply: String, val title:
 }
 
 internal object PlanDiscussion {
-    private val plan = Regex("计划|行程|安排|攻略|路线|规划|方案|打卡|日程表|时间表|备考|训练表|清单|\\b(plan|itinerary|schedule|roadmap)\\b", RegexOption.IGNORE_CASE)
-    private val revised = Regex("改成|改为|换成|提前|推迟|调整|第一项|第二项|再加|重排|缩短|延长|新版|改一下|改下|换一下")
-    private val decline = Regex("不做卡|不要.*卡片|别.*制卡|不用.*卡|别再.*提|取消计划|算了|暂时不")
-    private val step = Regex("(?:^|\\n)\\s*(?:[-*•]|[0-9一二三四五六七八九十]+[、.．)]|第.{1,3}[天周日步]|Day ?[0-9])|上午|下午|晚上|早上|周[一二三四五六日]|首先|然后|最后|\\d{1,2}[:：]\\d{2}", RegexOption.IGNORE_CASE)
+    private val plan = Regex("计划|行程|安排|攻略|路线|规划|方案|打卡|日程表|时间表|备考|训练表|清单|\\b(plan|itinerary|schedule|roadmap|checklist)\\b", RegexOption.IGNORE_CASE)
+    private val revised = Regex("改成|改为|换成|提前|推迟|调整|第一项|第二项|再加|重排|缩短|延长|新版|改一下|改下|换一下|\\b(?:revise|reschedule|replace|move|postpone)\\b", RegexOption.IGNORE_CASE)
+    private val decline = Regex("不做卡|不要.*卡片|别.*制卡|不用.*卡|别再.*提|取消计划|算了|暂时不|\\b(?:no|skip|do not|don['’]t)\\b.{0,30}\\bcards?\\b", RegexOption.IGNORE_CASE)
+    private val step = Regex("(?:^|\\n)\\s*(?:[-*•]|[0-9一二三四五六七八九十]+[、.．)]|第.{1,3}[天周日步]|(?:Day|Week|Step) ?[0-9]|[☐□])|上午|下午|晚上|早上|(?:周|星期)[一二三四五六日天]|\\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\\b|首先|然后|最后|\\d{1,2}[:：]\\d{2}", RegexOption.IGNORE_CASE)
     private fun eligible(line: ChatLine) = line.kind == ChatLineKind.TEXT && !line.streaming && !line.thinking &&
         line.text.isNotBlank() && line.task == null && line.tags["persona"] in setOf(null, "DEFAULT", "SOLANO") && line.tags.keys.none {
             it in setOf("localOnly", "source", "error", "cardId", "planQuote", "retryPrompt")
-        } && !io.sunaro.app.core.letters.HomeContinuity.privateContent(line.text)
+        } && !HomeContinuity.privateContent(line.text)
 
     fun offer(session: String, lines: List<ChatLine>): PlanOffer? {
         if (session.isBlank() || session.isTemporaryChat || lines.size < 2) return null
         val answer = lines.last()
         val ask = lines[lines.lastIndex - 1]
         if (answer.tags["planSource"] != session || answer.role != ChatRole.ASSISTANT || ask.role != ChatRole.USER ||
-            !eligible(ask) || !eligible(answer) || decline.containsMatchIn(ask.text)) return null
-        val current = answer.text.trim()
-        if (current.length !in 15..12000) return null
-        val outline = step.findAll(current).take(2).count() >= 2
+            !eligible(ask) || !eligible(answer)) return null
         val previous = lines.dropLast(2).takeLast(6).asReversed().takeWhile(::eligible)
-        val origin = previous.firstOrNull { it.role == ChatRole.USER && plan.containsMatchIn(it.text) }
-        val revision = origin != null && revised.containsMatchIn(ask.text)
-        if (!revision && !(plan.containsMatchIn(ask.text) && (outline || current.length >= 60)) &&
-            !(outline && plan.containsMatchIn(current))) return null
+        return detect(session, answer.id, ask.text, answer.text, requireOutline = false,
+            origin = previous.firstOrNull { it.role == ChatRole.USER && plan.containsMatchIn(it.text) }?.text,
+            prior = previous.firstOrNull { it.role == ChatRole.ASSISTANT && it.tags["planSource"] == session }?.text)
+    }
+
+    private fun ordinary(line: Letter) = !line.chatOnly && !line.proactive && !line.fromHome &&
+        line.thread.isEmpty() && line.taskId.isEmpty() && line.projectRef.isEmpty() &&
+        line.offer == null && !line.offerClosed && !line.checklistCheck && line.suggestedList.isEmpty() &&
+        line.scheduledFor == 0L && line.citedSources.isEmpty() && line.text.length in 1..12000 &&
+        line.text.isNotBlank() && !HomeContinuity.privateContent(line.text)
+
+    /** Only adjacent, fully delivered text turns. A receipt or private exchange ends revision history. */
+    fun nimOffer(box: Mailbox): PlanOffer? {
+        if (box.paused || box.pauseRevision < 0 || box.pending != null) return null
+        val lines = box.messages
+        var end = lines.lastIndex
+        val turns = mutableListOf<Pair<String, String>>()
+        while (end > 0 && turns.size < 4) {
+            val last = lines[end]
+            val question = last.textReplyTo ?: break
+            if (last.mine || last.dispatch.isBlank()) break
+            var start = end
+            while (start > 0 && lines[start - 1].dispatch == last.dispatch) start--
+            val ask = lines.getOrNull(start - 1) ?: break
+            if (!ask.mine || ask.time != question || !ordinary(ask)) break
+            val parts = lines.subList(start, end + 1)
+            if (parts.size > 3 || parts.any { it.mine || !ordinary(it) }) break
+            val response = parts.joinToString("\n") { it.text }
+            if (response.length > 12000 || parts.size > 1 && HomeContinuity.privateContent(response)) break
+            turns += ask.text to response
+            end = start - 2
+        }
+        val (ask, response) = turns.firstOrNull() ?: return null
+        val previous = turns.drop(1)
+        return detect("nim-" + box.pauseRevision, lines.last().dispatch, ask, response, requireOutline = true,
+            origin = previous.firstOrNull { plan.containsMatchIn(it.first) }?.first,
+            prior = previous.firstOrNull()?.second)
+    }
+
+    private fun detect(session: String, reply: String, ask: String, response: String, requireOutline: Boolean,
+                       origin: String?, prior: String?): PlanOffer? {
+        val current = response.trim()
+        if (current.length !in 15..12000 || decline.containsMatchIn(ask)) return null
+        val outline = step.findAll(current).take(2).count() == 2
+        val revision = origin != null && revised.containsMatchIn(ask)
+        val request = plan.containsMatchIn(ask)
+        val concrete = outline && (request || plan.containsMatchIn(current))
+        val longHomeReply = !requireOutline && request && current.length >= 60
+        if (!revision && !concrete && !longHomeReply) return null
+        if (requireOutline && !outline && (prior == null || step.findAll(prior).take(2).count() < 2)) return null
         val heading = current.lineSequence().first().trim(' ', '#', '*', '【', '】', '：', ':')
             .takeIf { it.length in 3..30 && plan.containsMatchIn(it) && !it.startsWith("好") }
-        val topic = heading ?: (if (revision) origin!!.text else ask.text).substringBefore('\n')
+        val topic = heading ?: (if (revision) origin!! else ask).substringBefore('\n')
             .replace(Regex("^(?:请|帮我|给我|做一个|做一份|制定|整理|我想|一份|一个|设计|规划一下|拟定)+"), "")
             .trim(' ', '。', '，', '?', '？', '！', '：').ifBlank { "我的计划" }
-        val prior = if (revision && !outline) previous.firstOrNull {
-            it.role == ChatRole.ASSISTANT && it.tags["planSource"] == session
-        }?.text else null
-        val body = if (prior == null) current else "$prior\n\n最新调整\n$current"
+        val body = if (revision && !outline && prior != null) "$prior\n\n最新调整\n$current" else current
         if (body.length > 12000) return null
-        return PlanOffer(session, answer.id, LetterPolicy.safePrefix(topic, 32), body)
+        return PlanOffer(session, reply, LetterPolicy.safePrefix(topic, 32), body)
     }
 }
 

@@ -30,8 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
+import io.sunaro.app.ui.shell.ChatHeader
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -184,8 +183,7 @@ internal fun RowScope.CompactPartnerHeader(config: LetterAccess, box: Mailbox, b
         pending > 0 -> stringResource(R.string.nim_status_active, pending)
         else -> stringResource(R.string.nim_status_idle)
     }
-    val density = LocalDensity.current
-    val compact = LocalWindowInfo.current.containerSize.width < with(density) { 350.dp.roundToPx() } || density.fontScale >= 1.25f
+    val compact = ChatHeader.current() == ChatHeader.COMPACT
     val colors = MaterialTheme.colorScheme
     val statusColor = when {
         box.paused || !(thinking || busy || decisions > 0 || pending > 0) -> colors.onSurfaceVariant
@@ -202,7 +200,7 @@ internal fun RowScope.CompactPartnerHeader(config: LetterAccess, box: Mailbox, b
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
     ) {
-        Jelly(config.shape, Modifier.size(28.dp), busy || thinking, interactive = false)
+        if (!compact) Jelly(config.shape, Modifier.size(28.dp), busy || thinking, interactive = false)
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.nim_name), style = MaterialTheme.typography.titleSmall,
                 color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)

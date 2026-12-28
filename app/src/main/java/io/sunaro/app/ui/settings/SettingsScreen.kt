@@ -2,7 +2,6 @@
 package io.sunaro.app.ui.settings
 
 import androidx.activity.compose.BackHandler
-import io.sunaro.app.ui.letters.swipeHome
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,7 +60,7 @@ fun SettingsScreen(vm: SunaroViewModel, onBack: () -> Unit, onOpenThemeGallery: 
     }
     BackHandler(onBack = back)
     val scope = rememberCoroutineScope()
-    BoxWithConstraints(Modifier.fillMaxSize().swipeHome(page == null && query.isEmpty(), back)
+    BoxWithConstraints(Modifier.fillMaxSize()
         .background(MaterialTheme.colorScheme.background)
         .safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
         val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
