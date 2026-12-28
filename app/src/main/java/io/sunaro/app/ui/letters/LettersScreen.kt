@@ -19,7 +19,6 @@ import io.sunaro.app.core.connectors.NimConnectorCommands
 import io.sunaro.app.core.mail.HomeMailRequest
 import io.sunaro.app.core.mail.CaptureCommand
 import io.sunaro.app.core.mail.NimPlan
-import io.sunaro.app.core.notebook.NoteContinuity
 import io.sunaro.app.core.brain.AgentIntent
 import io.sunaro.app.core.brain.AgentTool
 import kotlinx.coroutines.Job
@@ -157,7 +156,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var listening by remember { mutableStateOf(false) }
     var voiceMenu by remember { mutableStateOf(false) }
     var dictate by remember { mutableStateOf(false) }
-    data class PendingChat(val at: Long, val text: String, val before: Letter?, val privateInput: Boolean) {
+    var sendToken by remember { mutableLongStateOf(0L) }
+    data class PendingChat(val at: Long, val text: String, val before: Letter?, val privateInput: Boolean, val token: Long) {
         fun recorded(messages: List<Letter>) = messages.lastOrNull { it.mine }?.let {
             it !== before && it.text == text.trim()
         } == true
@@ -242,6 +242,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     }
     val reduceMotion = rememberReduceMotion()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        if (interpreting != null) vm.showBanner("已切到后台，本次消息未发送。")
         if (connector.active || protectedInput || interpreting != null) draft = ""
         voiceMenu = false
         dictate = false
@@ -261,6 +262,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         connector.resumeFromBackground()
+    }
+    connector.handoffReceipt?.let { receipt ->
+        LaunchedEffect(receipt) { connector.expireReceipt(receipt) }
     }
     var tools by remember { mutableStateOf(false) }
     val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -318,7 +322,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     }
     var center by remember { mutableStateOf(false) }
     fun handleHome(words: String, command: NimHome) {
-        if (homeRequest != null || homeWorking != null || connector.editing) return
+        if (homeRequest != null || homeWorking != null || connector.editing) {
+            vm.showBanner("请先处理当前确认或邮件草稿，未操作设备。")
+            return
+        }
         if (command !in listOf(NimHome.Manage, NimHome.ListDevices) && !service.canAct(revision)) {
             feedback = ConnectorChat.Turn(words, "Nim 已暂停，恢复后再操作设备。", System.currentTimeMillis())
             return
@@ -547,30 +554,92 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             }
         }
     }
+    val connectorHub = vm.core.connectorHub
+    val mailFormPreview = remember(connector.selected?.header?.subject, connector.body?.text) {
+        val subject = connector.selected?.header?.subject.orEmpty()
+        val bodyText = connector.body?.text.orEmpty()
+        if (bodyText.isBlank()) null
+        else io.sunaro.app.core.connectors.extract.MailFormExtractor.extract(subject, bodyText)
+    }
+    val mailTripItinerary = remember(connector.selected?.header?.subject, connector.body?.text) {
+        val subject = connector.selected?.header?.subject.orEmpty()
+        val bodyText = connector.body?.text.orEmpty()
+        if (bodyText.isBlank()) null
+        else io.sunaro.app.core.connectors.extract.TripItineraryExtractor.extract(subject, bodyText)
+    }
+    fun handleSkill(text: String, skill: NimLocalSkill) {
+        fun respondHere(answer: String) {
+            feedback = ConnectorChat.Turn(text, answer, System.currentTimeMillis())
+        }
+        when (skill) {
+            is NimLocalSkill.Memory -> handleMemoryCommand(text, skill.command)
+            is NimLocalSkill.Routine -> handleRoutineCommand(text, skill.command)
+            is NimLocalSkill.Project -> handleContinuityCommand(text, skill.command)
+            is NimLocalSkill.Note -> resolveNoteCommand(
+                cmd = skill.command, notes = vm.core.notes, paused = box.paused,
+                onFeedback = ::respondHere, onDialog = { noteDialog = it }
+            )
+            is NimLocalSkill.Home -> handleHome(text, skill.command)
+            is NimLocalSkill.HomeIssue -> respondHere(if (box.paused) "Nim 已暂停，恢复后再操作设备。" else skill.message)
+            is NimLocalSkill.Connector -> {
+                val connectorCmd = skill.command
+                val ov = connectorHub.overview.value
+                when (connectorCmd) {
+                    NimConnectorCommands.ConnectorCommand.Overview ->
+                        respondHere(connectorHub.statusSummaryText() + "\n智能家居 · 已发现 ${devices.size} 台设备")
+                    NimConnectorCommands.ConnectorCommand.McpList -> {
+                        val summary = if (ov.mcpServers.isEmpty()) "当前尚未添加自定义 MCP 服务，点右上角「应用」即可添加 HTTPS MCP 网关。"
+                        else "已配置 ${ov.mcpServers.size} 个 MCP 服务：" + ov.mcpServers.joinToString("、") { "${it.name}（${it.statusLabel}）" }
+                        respondHere(summary)
+                    }
+                    is NimConnectorCommands.ConnectorCommand.WorkspaceRecent -> {
+                        val app = ov.oauthApps.firstOrNull { it.id == connectorCmd.providerId }
+                        val msg = if (app == null) "未找到对应连接器，可在右上角「应用」查看连接器目录。"
+                        else if (app.connected) "${app.displayName} 已授权连接，可拉取近期只读摘要；所有写操作均需人工审批确认。"
+                        else "${app.displayName} 当前状态：${app.statusLabel}。${app.statusDetail}（点右上角「应用」可配置并完成 OAuth2 PKCE 接入）"
+                        respondHere(msg)
+                    }
+                    NimConnectorCommands.ConnectorCommand.RemotePcStatus ->
+                        respondHere("远程电脑桥接状态：${ov.remotePcState.name}" +
+                            (ov.remotePcHostName?.let { " · 主机 $it" } ?: "（点右上角「应用」发起安全配对，所有高危动作强制审批）"))
+                    NimConnectorCommands.ConnectorCommand.ProxyMailStatus ->
+                        respondHere(ov.proxyMailboxAddress?.let { "代理收信身份：$it（与私人发信账户严格隔离，绝不静默切换发信人）" }
+                            ?: "尚未配置代理邮箱（nim+<alias>@<domain>），可在右上角「应用」中设置。")
+                    NimConnectorCommands.ConnectorCommand.DeviceSyncStatus ->
+                        respondHere("跨设备端到端加密同步（AES-GCM-256）：${if (ov.syncEnabled) "已开启" else "未开启"} · 待同步 ${ov.syncPendingCount} 条。隐私硬红线：仅同步任务板与摘要，不上传明文邮件正文与密钥。")
+                    NimConnectorCommands.ConnectorCommand.WorkflowStatus,
+                    NimConnectorCommands.ConnectorCommand.ProactiveCheck -> {
+                        taskQuery(text)
+                    }
+                    NimConnectorCommands.ConnectorCommand.ExtractForm ->
+                        respondHere(mailFormPreview?.let { "已在本机提取表单预览「${it.title}」（共 ${it.fields.size} 项字段，仅预览不自动提交），见上方卡片。" }
+                            ?: "当前未打开包含表单或回执的邮件。打开邮件后会自动展示本机表单预览卡。")
+                    NimConnectorCommands.ConnectorCommand.ExtractTrip ->
+                        respondHere(mailTripItinerary?.let { "已在本机提取多段行程「${it.title}」（共 ${it.segments.size} 段，冲突 ${it.conflicts.size} 处），见上方行程时间轴。" }
+                            ?: "当前未打开包含航班/列车/酒店行程的邮件。打开行程邮件后会自动生成时间轴卡片。")
+                }
+            }
+        }
+    }
+
+    fun acceptConnector(text: String, request: HomeMailRequest?, intent: AgentIntent? = null) =
+        connector.accept(text, request, intent) { action ->
+            action.localResult(service.state.value) { NimHome.describeDevices(vm.worldNodes.value) }
+        }
+
     LaunchedEffect(initialQuery, ready) {
         if (ready && initialQuery != null) {
-            val home = NimHome.parse(initialQuery, vm.worldNodes.value)
-            val homeIssue = if (home == null && !connector.editing) {
-                NimHome.issueNotice(initialQuery, vm.worldNodes.value, discovery)
-            } else null
-            val memCmd = if (!connector.editing) NimMemoryCommand.parse(initialQuery) else null
-            val routineCmd = if (!connector.editing) NimRoutines.parse(initialQuery) else null
-            val contCmd = if (!connector.editing) ProjectContinuity.parse(initialQuery) else null
-            if (memCmd != null) handleMemoryCommand(initialQuery, memCmd)
-            else if (routineCmd != null) handleRoutineCommand(initialQuery, routineCmd)
-            else if (contCmd != null) handleContinuityCommand(initialQuery, contCmd)
-            else if (CaptureCommand.parse(initialQuery) != null) connector.accept(initialQuery, null)
-            else if (NimConnectorCommands.isTaskQuery(initialQuery)) taskQuery(initialQuery)
-            else if (home != null) handleHome(initialQuery, home)
-            else if (homeIssue != null) {
-                feedback = ConnectorChat.Turn(
-                    initialQuery,
-                    if (box.paused) "Nim 已暂停，恢复后再操作设备。" else homeIssue,
-                    System.currentTimeMillis()
-                )
-            }
-            else connector.accept(initialQuery, HomeMailRequest.nim(initialQuery), initialIntent) { action ->
-                action.localResult(service.state.value) { NimHome.describeDevices(vm.worldNodes.value) }
+            val request = HomeMailRequest.nim(initialQuery)
+            val skill = if (initialIntent == null && !connector.editing && request == null &&
+                CaptureCommand.parse(initialQuery) == null
+            ) NimLocalSkill.parse(initialQuery, vm.worldNodes.value, vm.discovery.value) else null
+            if (skill != null) handleSkill(initialQuery, skill)
+            else if (!acceptConnector(initialQuery, request, initialIntent)) {
+                if (draft.isEmpty()) {
+                    draft = initialQuery
+                    protectedInput = true
+                }
+                vm.showBanner("当前操作尚未结束，请核对输入后重试。")
             }
             consumed()
         }
@@ -750,27 +819,15 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     io.sunaro.app.ui.home.StatusBanner(vm, obscured = manageMail || options || tools || homeRequest != null)
                 }
                 if (config.checksMail && initialQuery == null)
-                    MailArrivalHint(connector, interpreting == null && !connector.active && !typing && draft.isBlank() && !options && !manageMail)
+                    MailArrivalHint(connector, canRead && pending == null && feedback == null && connector.handoffReceipt == null &&
+                        !connector.active && !typing && !options && !manageMail)
                 if (!embedded && !typing && !connector.active) LocalSourceHints(vm)
                 if (!embedded && box.monitors.any { it.change.isNotEmpty() } && !typing) TextButton({ center = true }) {
                     Text(stringResource(R.string.nt_changed))
                 }
                 if (box.paused && !typing) Text(stringResource(R.string.task_pause_hint), style = MaterialTheme.typography.bodySmall)
-                val connectorHub = vm.core.connectorHub
                 val meetingWorkflow = vm.core.meetingWorkflow
                 val activeWorkflows by connectorHub.workflows.snapshots.collectAsStateWithLifecycle()
-                val mailFormPreview = remember(connector.selected?.header?.subject, connector.body?.text) {
-                    val subject = connector.selected?.header?.subject.orEmpty()
-                    val bodyText = connector.body?.text.orEmpty()
-                    if (bodyText.isBlank()) null
-                    else io.sunaro.app.core.connectors.extract.MailFormExtractor.extract(subject, bodyText)
-                }
-                val mailTripItinerary = remember(connector.selected?.header?.subject, connector.body?.text) {
-                    val subject = connector.selected?.header?.subject.orEmpty()
-                    val bodyText = connector.body?.text.orEmpty()
-                    if (bodyText.isBlank()) null
-                    else io.sunaro.app.core.connectors.extract.TripItineraryExtractor.extract(subject, bodyText)
-                }
                 val extractedCards = buildList {
                     if (connector.tool == NimPlan.Meeting || connector.tool == NimPlan.Capture) return@buildList
                     val at = connector.at
@@ -825,7 +882,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     }
                 }
                 val followup = automaticFollowup(service, box, config, canStart && !embedded && !typing &&
-                    !connector.active && feedback == null && !conversation && !options && !agenda && !discover &&
+                    !connector.active && connector.handoffReceipt == null && feedback == null && !conversation && !options && !agenda && !discover &&
                     !manageMail && project == null && activity == null && !voiceMenu && !dictate && pending == null,
                     open = { agenda = true })
                 val replies = personal.filter { reply ->
@@ -888,6 +945,12 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                                     it.dispatch.isNotEmpty() && it.dispatch == letter.dispatch
                                 }.joinToString("\n") { it.text }.ifBlank { letter.text }.take(600).dropLastWhile(Char::isHighSurrogate)))
                             }, stop = { service.stopRemaining(it) }, inline = entries,
+                            reveal = when {
+                                feedback != null -> "feedback"
+                                connector.handoffReceipt != null -> "handoff"
+                                connector.tool is NimPlan.External && connector.message.isNotEmpty() -> "question"
+                                else -> null
+                            },
                             anchor = when {
                                 pending != null -> "pending"
                                 live != null && !embedded -> null
@@ -895,7 +958,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                                 meeting != null && meeting.at >= maxOf(connector.at, feedback?.at ?: 0L,
                                     callRecords.lastOrNull()?.time ?: 0L, voices.clips.lastOrNull()?.at ?: 0L) -> meeting.workflowId
                                 !connector.active && connector.handoffReceipt?.at?.let {
-                                    it > maxOf(callRecords.lastOrNull()?.time ?: 0L, voices.clips.lastOrNull()?.at ?: 0L,
+                                    it >= maxOf(callRecords.lastOrNull()?.time ?: 0L, voices.clips.lastOrNull()?.at ?: 0L,
                                         feedback?.at ?: 0L)
                                 } == true -> "handoff"
                                 voices.clips.lastOrNull()?.at?.let { it > connector.at && it > (feedback?.at ?: 0L) &&
@@ -939,13 +1002,25 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     protectedInput = it.isNotBlank() && (connector.active || protectedInput)
                 }, conversation || busy || connector.busy || pending != null || interpreting != null || homeWorking != null, send = {
                     val text = draft
-                    if (conversation || text.isBlank() || pending != null || interpreting != null || connector.busy || busy ||
-                        homeWorking != null || homeRequest != null) return@LetterComposer
+                    val blocked = when {
+                        homeRequest != null -> "请先确认或取消家居操作，输入已保留。"
+                        homeWorking != null -> "正在处理家居操作，输入已保留。"
+                        conversation -> "请先结束通话，输入已保留。"
+                        !ready -> "Nim 正在准备，输入已保留。"
+                        connector.busy || connector.appLaunch != null || connector.capture != null -> "请先完成当前操作，输入已保留。"
+                        pending != null || interpreting != null || service.busy.value -> "上一条消息还在处理，输入已保留。"
+                        text.isBlank() -> "请输入消息。"
+                        else -> null
+                    }
+                    if (blocked != null) {
+                        vm.showBanner(blocked)
+                        return@LetterComposer
+                    }
                     tap()
                     keyboard?.hide()
                     feedback = null
                     val turn = PendingChat(System.currentTimeMillis(), text, box.messages.lastOrNull { it.mine },
-                        protectedInput || connector.active)
+                        protectedInput || connector.active, ++sendToken)
                     var accepted = false
                     var recording = false
                     fun clearInput() {
@@ -965,6 +1040,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(text) != null
                     ) {
                         if (connector.accept(text, null)) consume()
+                        else vm.showBanner("空档安排已变化，输入已保留。")
                         return@LetterComposer
                     }
                     CaptureCommand.parse(text)?.let { command ->
@@ -975,6 +1051,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         } else if (box.paused) vm.showBanner("Nim 已暂停，输入已保留。")
                         else if (problem != null) vm.showBanner(problem)
                         else if (connector.accept(text, null)) consume()
+                        else vm.showBanner("请先结束当前操作，笔记内容已保留。")
                         return@LetterComposer
                     }
                     val local = HomeMailRequest.nim(text)
@@ -983,117 +1060,56 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         vm.showBanner("Nim 已暂停，输入已保留。")
                         return@LetterComposer
                     }
+                    if (local?.invalid == true) {
+                        vm.showBanner(resources.getString(if (local.invalidDraft) R.string.nim_write_hint else R.string.home_mail_invalid))
+                        return@LetterComposer
+                    }
+                    if (local == null) {
+                        NimLocalSkill.parse(text, vm.worldNodes.value, vm.discovery.value)?.let {
+                            if (connector.editing) {
+                                connector.ordinaryTurn()
+                                vm.showBanner("请先保存或关闭邮件草稿，输入已保留。")
+                            } else {
+                                consume()
+                                handleSkill(text, it)
+                            }
+                            return@LetterComposer
+                        }
+                    }
+                    // Includes mail selection, draft edits and confirmations that have no standalone plan.
+                    if (acceptConnector(text, local)) {
+                        consume()
+                        return@LetterComposer
+                    }
+                    if (local != null || connector.editing && connector.localPlan(text, local) != null) {
+                        vm.showBanner(if (connector.editing) "请先保存或关闭邮件草稿，输入已保留。" else "当前操作未完成，输入已保留。")
+                        return@LetterComposer
+                    }
+                    NimLocalSkill.errand(text, true) { resources.getString(it) }?.let {
+                        if (connector.editing || embedded) {
+                            connector.ordinaryTurn()
+                            vm.showBanner("请先收起邮件，再添加提醒或清单。")
+                        } else quick(it, true)
+                        return@LetterComposer
+                    }
                     val safe = connector.modelInput(text, local)
                     val context = connector.turnContext()
                     val draftRevision = connector.reply
                     val stamp = connector.at
-                    val memCmd = if (!connector.editing) NimMemoryCommand.parse(text) else null
-                    if (memCmd != null) {
-                        consume()
-                        handleMemoryCommand(text, memCmd)
-                        return@LetterComposer
-                    }
-                    val routineCmd = if (!connector.editing) NimRoutines.parse(text) else null
-                    if (routineCmd != null) {
-                        consume()
-                        handleRoutineCommand(text, routineCmd)
-                        return@LetterComposer
-                    }
-                    val contCmd = if (!connector.editing) ProjectContinuity.parse(text) else null
-                    if (contCmd != null) {
-                        consume()
-                        handleContinuityCommand(text, contCmd)
-                        return@LetterComposer
-                    }
-                    val noteCmd = if (!connector.editing) NoteContinuity.parseCommand(text) else null
-                    if (noteCmd != null) {
-                        consume()
-                        resolveNoteCommand(
-                            cmd = noteCmd,
-                            notes = vm.core.notes,
-                            paused = box.paused,
-                            onFeedback = { feedback = ConnectorChat.Turn(text, it, System.currentTimeMillis()) },
-                            onDialog = { noteDialog = it }
-                        )
-                        return@LetterComposer
-                    }
-                    val home = NimHome.parse(text, vm.worldNodes.value)
-                    if (home != null && !connector.editing) {
-                        if (box.paused && home !in listOf(NimHome.Manage, NimHome.ListDevices)) respondHere("Nim 已暂停，恢复后再操作设备。")
-                        else {
-                            consume()
-                            handleHome(text, home)
-                        }
-                        return@LetterComposer
-                    }
-                    val homeIssue = if (!connector.editing) NimHome.issueNotice(text, vm.worldNodes.value, discovery) else null
-                    if (homeIssue != null) {
-                        if (box.paused) respondHere("Nim 已暂停，恢复后再操作设备。")
-                        else {
-                            consume()
-                            feedback = ConnectorChat.Turn(text, homeIssue, System.currentTimeMillis())
-                        }
-                        return@LetterComposer
-                    }
-                    val connectorCmd = io.sunaro.app.core.connectors.NimConnectorCommands.parse(text)
-                    if (connectorCmd != null && !connector.editing) {
-                        val ov = connectorHub.overview.value
-                        when (connectorCmd) {
-                            io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.Overview ->
-                                respondHere(connectorHub.statusSummaryText() + "\n智能家居 · 已发现 ${devices.size} 台设备")
-                            io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.McpList -> {
-                                val summary = if (ov.mcpServers.isEmpty()) "当前尚未添加自定义 MCP 服务，点右上角「应用」即可添加 HTTPS MCP 网关。"
-                                else "已配置 ${ov.mcpServers.size} 个 MCP 服务：" + ov.mcpServers.joinToString("、") { "${it.name}（${it.statusLabel}）" }
-                                respondHere(summary)
-                            }
-                            is io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.WorkspaceRecent -> {
-                                val app = ov.oauthApps.firstOrNull { it.id == connectorCmd.providerId }
-                                val msg = if (app == null) "未找到对应连接器，可在右上角「应用」查看连接器目录。"
-                                else if (app.connected) "${app.displayName} 已授权连接，可拉取近期只读摘要；所有写操作均需人工审批确认。"
-                                else "${app.displayName} 当前状态：${app.statusLabel}。${app.statusDetail}（点右上角「应用」可配置并完成 OAuth2 PKCE 接入）"
-                                respondHere(msg)
-                            }
-                            io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.RemotePcStatus ->
-                                respondHere("远程电脑桥接状态：${ov.remotePcState.name}" +
-                                    (ov.remotePcHostName?.let { " · 主机 $it" } ?: "（点右上角「应用」发起安全配对，所有高危动作强制审批）"))
-                            io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.ProxyMailStatus ->
-                                respondHere(ov.proxyMailboxAddress?.let { "代理收信身份：$it（与私人发信账户严格隔离，绝不静默切换发信人）" }
-                                    ?: "尚未配置代理邮箱（nim+<alias>@<domain>），可在右上角「应用」中设置。")
-                            io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.DeviceSyncStatus ->
-                                respondHere("跨设备端到端加密同步（AES-GCM-256）：${if (ov.syncEnabled) "已开启" else "未开启"} · 待同步 ${ov.syncPendingCount} 条。隐私硬红线：仅同步任务板与摘要，不上传明文邮件正文与密钥。")
-                            NimConnectorCommands.ConnectorCommand.WorkflowStatus,
-                            NimConnectorCommands.ConnectorCommand.ProactiveCheck -> {
-                                taskQuery(text)
-                                consume()
-                            }
-                            io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.ExtractForm ->
-                                respondHere(mailFormPreview?.let { "已在本机提取表单预览「${it.title}」（共 ${it.fields.size} 项字段，仅预览不自动提交），见上方卡片。" }
-                                    ?: "当前未打开包含表单或回执的邮件。打开邮件后会自动展示本机表单预览卡。")
-                            io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand.ExtractTrip ->
-                                respondHere(mailTripItinerary?.let { "已在本机提取多段行程「${it.title}」（共 ${it.segments.size} 段，冲突 ${it.conflicts.size} 处），见上方行程时间轴。" }
-                                    ?: "当前未打开包含航班/列车/酒店行程的邮件。打开行程邮件后会自动生成时间轴卡片。")
-                        }
-                        return@LetterComposer
-                    }
                     fun handle(intent: AgentIntent?, capabilities: String) {
-                        if (local?.invalid == true) {
-                            vm.showBanner(resources.getString(if (local.invalidDraft) R.string.nim_write_hint else R.string.home_mail_invalid))
-                            return
-                        }
                         val proposal = intent?.errand(text)
                         if (proposal != null) {
                             quick(proposal, true)
                             sourceDraft = text
                             return
                         }
-                        if (intent?.tool != AgentTool.CHAT && connector.accept(text, local, intent) { action ->
-                                action.localResult(service.state.value) { vm.worldNodes.value.map { it.name } }
-                            }) {
+                        if (intent != null && intent.tool != AgentTool.CHAT && acceptConnector(text, local, intent)) {
                             consume()
                             return
                         }
                         connector.ordinaryTurn()
-                        if (safe == null || safe != text.trim() || intent == null && (local != null || connector.privateFollowUp(text)) ||
+                        if (safe == null || safe != text.trim() || connector.privateFollowUp(text) ||
+                            intent == null && connector.editing ||
                             intent != null && intent.tool != AgentTool.CHAT) {
                             respondHere(if (connector.editing) "这封草稿还在，想改哪里？也可以说“不发了”。"
                                 else "这句留在本机。可以说“读第一封”或“回复这封，说……”")
@@ -1104,10 +1120,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             return
                         }
                         if (intent == null && recipient == null) {
-                            val offline = LocalInitiative.checklist(text, true) { resources.getString(it) }
-                                ?: NimErrand.from(text, System.currentTimeMillis())
-                            if (offline != null) quick(offline, true)
-                            else respondHere("还没有连接聊天模型。仍可查邮件、写信或查看日历。")
+                            respondHere("还没有连接聊天模型。仍可查邮件、写信或查看日历。")
                         } else if (recipient != null && service.continueChat(text, recipient, capabilities,
                                 profileGeneration = profileBase.generation)) {
                             consume()
@@ -1124,24 +1137,34 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         connector.ordinaryTurn()
                         val profileAtSend = profileBase.generation
                         val allowed = connector.captureAllowed
+                        // The editor is already clear when the coroutine starts. Bind to this send and grant only.
+                        fun current() = pending?.token == turn.token && allowed() &&
+                            vm.core.profileBase.current.generation == profileAtSend &&
+                            recipient == ProjectRecipient.from(vm.settings.value.letters, service.target())
                         val task = turnScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                             try {
                                 withFrameNanos { }
-                                val permissions = connector.capabilities()
-                                if (!allowed()) return@launch
-                                val intent = if (modelIntent != null) modelIntent(safe, permissions + context)
-                                    else service.interpret(safe, requireNotNull(recipient), permissions + context)
-                                if (vm.core.profileBase.current.generation != profileAtSend ||
-                                    pending !== turn || connector.busy || connector.at != stamp || connector.reply !== draftRevision ||
-                                    recipient != ProjectRecipient.from(vm.settings.value.letters, service.target()) ||
-                                    !allowed()) return@launch
-                                if (intent == null && (local != null || io.sunaro.app.core.mail.NimRegistry.default.resolve(
-                                        io.sunaro.app.core.mail.NimInput(text, local, connector.rows.indexOf(connector.selected),
-                                            connector.rows.size, connector.editing)) != null)) handle(null, permissions)
-                                else if (intent == null) {
-                                    vm.showBanner("模型这次没能判断你的意思，请重试。")
-                                } else handle(intent, permissions)
+                                var permissions = ""
+                                val inferred = try {
+                                    permissions = connector.capabilities()
+                                    when {
+                                        !current() -> null
+                                        modelIntent != null -> modelIntent(safe, permissions + context)
+                                        else -> service.interpret(safe, requireNotNull(recipient), permissions + context)
+                                    }
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) { null }
+                                if (!current()) {
+                                    vm.showBanner("模型或授权已变化，未发送消息。")
+                                    return@launch
+                                }
+                                val intent = connector.afterInference(turn.text, safe, local, inferred,
+                                    recipient != null, stamp, draftRevision)
+                                if (intent != null) handle(intent, permissions)
+                                else vm.showBanner("无法安全处理这条消息，输入已保留。")
                             } catch (e: kotlinx.coroutines.CancellationException) {
+                                if (pending === turn && !allowed()) vm.showBanner("授权状态已变化，本次消息未发送。")
                                 throw e
                             } catch (_: Exception) {
                                 vm.showBanner("暂时无法发送，请重试。")
@@ -1197,37 +1220,21 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 }
                 service.recordCall(summary)
             }, { words, intent ->
-                val task = intent?.errand(words)
-                val home = NimHome.parse(words, vm.worldNodes.value)
-                val homeIssue = if (home == null && !connector.editing) {
-                    NimHome.issueNotice(words, vm.worldNodes.value, discovery)
-                } else null
-                val memCmd = if (!connector.editing) NimMemoryCommand.parse(words) else null
-                val routineCmd = if (!connector.editing) NimRoutines.parse(words) else null
-                val contCmd = if (!connector.editing) ProjectContinuity.parse(words) else null
-                val noteCmd = if (!connector.editing) NoteContinuity.parseCommand(words) else null
-                if (memCmd != null) handleMemoryCommand(words, memCmd)
-                else if (routineCmd != null) handleRoutineCommand(words, routineCmd)
-                else if (contCmd != null) handleContinuityCommand(words, contCmd)
-                else if (noteCmd != null) resolveNoteCommand(
-                    cmd = noteCmd,
-                    notes = vm.core.notes,
-                    paused = box.paused,
-                    onFeedback = { feedback = ConnectorChat.Turn(words, it, System.currentTimeMillis()) },
-                    onDialog = { noteDialog = it }
-                )
-                else if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
-                    io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(words) != null
+                val request = HomeMailRequest.nim(words)
+                val skill = if (!connector.editing && request == null && CaptureCommand.parse(words) == null)
+                    NimLocalSkill.parse(words, vm.worldNodes.value, vm.discovery.value) else null
+                val task = intent?.errand(words) ?: if (intent == null && request == null && !connector.editing)
+                    NimLocalSkill.errand(words, true) { resources.getString(it) } else null
+                if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
+                    SlotParser.parseSwitchCommand(words) != null
                 ) connector.accept(words, null)
-                else if (CaptureCommand.parse(words) != null) connector.accept(words, null)
-                else if (NimConnectorCommands.isTaskQuery(words)) taskQuery(words)
-                else if (home != null) handleHome(words, home)
-                else if (homeIssue != null) {
-                    feedback = ConnectorChat.Turn(
-                        words,
-                        if (box.paused) "Nim 已暂停，恢复后再操作设备。" else homeIssue,
-                        System.currentTimeMillis()
-                    )
+                else if (skill != null) handleSkill(words, skill)
+                else if (intent == null && (request != null || connector.localPlan(words, request) != null)) {
+                    if (!acceptConnector(words, request)) {
+                        draft = words
+                        protectedInput = true
+                        vm.showBanner("已转入文字输入框，请核对后再发送。")
+                    }
                 }
                 else if (task != null) quick(task)
                 else {
@@ -1247,8 +1254,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             protectedInput = true
                             feedback = ConnectorChat.Turn(words, liveBridge.spokenNotice, System.currentTimeMillis())
                         }
-                        null -> connector.accept(words, HomeMailRequest.nim(words), intent) { action ->
-                            action.localResult(service.state.value) { NimHome.describeDevices(vm.worldNodes.value) }
+                        null -> if (!acceptConnector(words, request, intent)) {
+                            draft = words
+                            protectedInput = true
+                            vm.showBanner("已转入文字输入框，请核对后再发送。")
                         }
                     }
                 }

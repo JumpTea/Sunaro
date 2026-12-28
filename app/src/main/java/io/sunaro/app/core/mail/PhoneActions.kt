@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
 import android.provider.AlarmClock
+import io.sunaro.app.core.brain.AgentIntent
 import io.sunaro.app.core.hub.BusySlot
 import io.sunaro.app.core.letters.AppStep
 import io.sunaro.app.core.letters.NimTool
@@ -31,22 +32,35 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
     }
 
     companion object {
-        private val prefix = Regex("""^(?:(?:请|麻烦你?|帮我|给我|帮忙)\s*)+""")
+        private val prefix = Regex("""^(?:(?:请|麻烦你?|帮我|给我|帮忙|(?i:please) +)\s*)++""")
         private val cancelled = Regex("""^(?:不要|不用|别再|别(?!的)|取消|勿|请勿|无需|不需要|不想|算了)""")
         private val control = Regex("""[\p{Cc}\p{Cf}]""")
 
-        // Atomic keyword group: a bare command such as 地图搜索 must fail instead of backtracking to 地图搜 + 索.
-        private val map = Regex(
-            """(?>(?:打开|用|查一下|查查|查|看看|看一下)?(?:高德|百度|腾讯|系统)?地图""" +
-            """(?:搜索|搜一下|搜搜|搜|查找|查一下|查查|查|找一下|找)?""" +
-            """|在地图上(?:搜索|搜一下|搜搜|搜|查找|找一下|找)?""" +
-            """|导航到|导航去|带我去|带我到""" +
-            """|(?:搜一下|搜搜|搜|找一下|找找|找|查一下|查查)(?=附近|周围|周边))""" +
-            """[：:\s]*(.{1,80})"""
+        // Consume the longest command before inspecting the destination. An empty search must stay empty.
+        private val mapPrefix = Regex(
+            """^(?:(?:在(?:高德|百度|腾讯|系统)?地图上|(?:打开|用|查一下|查查|查|看看|看一下)?(?:高德|百度|腾讯|系统)?地图)\s*""" +
+                """(?:导航[去到]?|搜索|搜一下|搜搜|搜|查找|查一下|查查|查|找一下|找)?""" +
+                """|(?:用?(?:高德|百度|腾讯|系统))?导航(?!栏|条|键|模式|功能)[去到]?|带我[去到]|怎么去(?!掉|除|做|理解|处理|解决)""" +
+                """|(?:搜一下|搜搜|搜|找一下|找找|找|查一下|查查|查)?(?=附近|周围|周边)""" +
+                """|(?i:navigate +to|directions +to|route +to|open +maps? +for|search +maps? +for|map +search)(?= |[:：]|$)""" +
+                """|(?i:(?:find +)?(?=nearby(?: |$))))"""
         )
+        private val route = Regex("""^查(?:一下|查)?(?:去)?\s*(.*?)\s*的?路线$""")
+        private val nearby = Regex("""^(?:(?:附近|周围|周边)\s*(?:有什么|有哪些)?(?:最近)?的?|(?i:nearby)(?: +|$))\s*""")
+        private val notPlace = Regex(
+            """^(?:我|你|他|她|它|咱|这|那|哪|大家|谁|什么|怎么|刚才|刚刚|今天|昨天|明天|现在|最近的?$)""" +
+                """|(?:邮件|邮箱|文件|笔记|草稿|消息|密码|记忆|设置|问题|功能|按钮|菜单|选项|导航栏|代码|资料|图片|照片|文档|任务|清单)""" +
+                """|^(?:地图|地图搜索|搜索|导航[去到]?|路线|去|到|一下|的|附近|周围|周边|有|有没有|入口|在哪[里儿]?""" +
+                """|接下来|下一步|以后|将来|未来|人生|流程|进度|(?i:me|here|there))$"""
+        )
+        private val otherRequest = Regex(
+            """[：:，,。！!；;？?]|^(?:本[地机]搜索|写|回复|回第|回这封|回那封|正文|主题|标题|收件人|改成|改为|就说""" +
+                """|打开|读|发|给|添加|安排|预约|新建|记|提醒|讲|解释|告诉|如果|假如|请问|第.+封)"""
+        )
+        private val uri = Regex("""(?i)//|www\.|[a-z][a-z0-9+.-]*[:：]|\\|[@＠]""")
 
         private val dial = Regex(
-            """^(?:(?:打开拨号盘|拨号|拨打|呼叫|打(?:个)?电话给?|打)|拨(?!号))\s*(\+?[0-9]{3,15})$""" +
+            """^(?:打开拨号盘|拨号|拨打|呼叫|打(?:个)?电话给?|打|拨(?!号)|(?i:call|dial|phone) +)\s*(\+?[0-9]{3,15})$""" +
             """|^给\s*(\+?[0-9]{3,15})\s*(?:打(?:个)?电话|拨电话|呼叫)$"""
         )
 
@@ -55,14 +69,24 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
         private val smsIncoming = Regex(
             """^给\s*(\+?[0-9]{3,15})\s*(?:发(?:个|条|封)?|写(?:个|条)?)?短信(.*)$"""
         )
+        private val englishSms = Regex(
+            """(?i)(?:send +(?:an? +)?)?(?:sms|text(?: +message)?) +(?:to +)?(\+?[0-9]{3,15})[ ,:：]++(.+)"""
+        )
         private val smsSeparator = Regex("""^[，,：:\s]+""")
         private val smsSpeech = Regex("""^(?:说(?:一下)?|内容是?|内容|写(?:的是)?)\s*[：:]?\s*""")
 
         private val event = Regex(
-            """(?:添加日程|安排日程|新建日程|创建日程|添加到日历|日历添加|加个日程|加日程|记一下日程|记个日程|安排|预约|约)[：:\s]*""" +
-            """((?:今天|明天|后天)(?:上午|下午|晚上|早上|中午)""" +
-            """(?:\d{1,2}|十[一二]?|[一二三四五六七八九两])(?:[点时](?:半|一刻|[0-5]?\d分|[零〇一二两三四五六七八九十]{1,3}分)?|[:：][0-5]\d))""" +
-            """[，,:：\s]*(.{1,80})"""
+            """(?:(?:添加|安排|新建|创建|加|设|记一下|记)(?:一?个)?(?:日程|日历事件|会议)|添加到日历|日历添加|安排(?:一?个)?|预约|约)[：:\s]*""" +
+            """((?:今天|明天|后天)\s*(?:(?:上午|下午|晚上|早上|中午)\s*""" +
+            // Do not backtrack a minute suffix into the title of an otherwise empty event.
+            """(?:\d{1,2}|十[一二]?|[一二三四五六七八九两])(?:[点时](?:半|一刻|[0-5]?\d分|[零〇一二两三四五六七八九十]{1,3}分)?+|[:：][0-5]\d)""" +
+            """|(?:[01][0-9]|2[0-3])[:：][0-5][0-9]))""" +
+            """[，,:：\s]*+(?:的)?+(.{1,80})"""
+        )
+        private val englishEvent = Regex(
+            """(?i)(?:add|create|schedule) +(?:an? +)?(?:calendar +)?(?:event|meeting) +(?:for +)?""" +
+                """(today|tomorrow|the day after tomorrow) +(?:at +)?""" +
+                """([0-9]{1,2})(?::([0-5][0-9]))? *(am|pm)?[ ,:]+(.{1,80})"""
         )
         private val ambiguousHour = Regex("""(?:晚上|上午|早上|下午)(?:十二|12)""")
         private val clockValue = """(?:\d{1,2}|十[一二]?|[一二三四五六七八九两])"""
@@ -72,19 +96,28 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
             """|$clockValue\s*[点时]""" +
             """|\d{1,2}[:：]\d{2}""" +
             """|$clockValue\s*(?:分钟|小时|秒钟?)""" +
-            """|^(?:半|分|到|至|改|或|和|[0-9])"""
+            """|^(?:半|分|到|至|改|或|和|[0-9])""" +
+            """|(?i:\b(?:today|tomorrow|yesterday|am|pm|utc|gmt|pst|est|cst|jst|cet|bst)\b|\d\s*(?:am|pm)\b|^(?:to|or|until)\b)"""
         )
 
         private val durationPart = Regex(
             """^(\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百]+)(?:个)?(小时|钟头|分钟|分|秒钟|秒)"""
         )
+        private val englishTimer = Regex(
+            """(?i)(?:(?:set|start) +(?:a +)?)?(?:timer +(?:for +)?(.+)|(.+) +timer)"""
+        )
+        private val englishDuration = Regex("""(?i)([0-9]+(?:\.[0-9]+)?)(?: *|-)(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)""")
         private val zhDigits = mapOf(
             '零' to 0, '〇' to 0, '一' to 1, '二' to 2, '两' to 2, '三' to 3,
             '四' to 4, '五' to 5, '六' to 6, '七' to 7, '八' to 8, '九' to 9
         )
 
+        // Editors trim before matching other commands. A handoff must also pass the original input checks.
+        fun validInput(input: String) = input.length in 2..600 && !control.containsMatchIn(input) &&
+            MailIntake.blocked(input) == null && "仅留在本地" !in input && "仅限本机" !in input
+
         fun parse(input: String, now: Long, zone: ZoneId): PhoneAction? {
-            if (input.length !in 2..600 || control.containsMatchIn(input) || MailIntake.blocked(input) != null) return null
+            if (!validInput(input)) return null
             val command = input.trim().replaceFirst(prefix, "").trim()
             if (command.isEmpty() || cancelled.containsMatchIn(command)) return null
             parseSms(command)?.let { return it }
@@ -98,10 +131,11 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
         }
 
         private fun parseSms(command: String): PhoneAction? {
-            val (to, tail) = smsOutgoing.matchEntire(command)?.let { it.groupValues[1] to it.groupValues[2] }
-                ?: smsIncoming.matchEntire(command)?.let { it.groupValues[1] to it.groupValues[2] }
-                ?: return null
-            val body = smsBody(tail) ?: return null
+            val english = englishSms.matchEntire(command)
+            val match = english ?: smsOutgoing.matchEntire(command) ?: smsIncoming.matchEntire(command) ?: return null
+            val (to, tail) = match.destructured
+            val body = if (english != null) tail.trim() else smsBody(tail) ?: return null
+            if (body.length !in 1..500 || AgentIntent.privateTurn(body)) return null
             val step = AppStep(NimTool.SMS, to, body)
             return if (step.valid()) Draft(step, "短信", "$to\n" + step.text) else null
         }
@@ -124,33 +158,47 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
         }
 
         private fun parseMap(command: String): PhoneAction? {
-            val match = map.matchEntire(command) ?: return null
-            val query = match.groupValues[1].trim()
-            if (query.isEmpty() || query.all { it.isWhitespace() || it in "。.,，、!！?？:：;；" }) return null
-            if (query.first() in ":： " || "://" in command || query.startsWith("//")) return null
+            val text = command.trimEnd { it.isWhitespace() || it in "啊呢吗？?。！!" }
+                .let { if (it.endsWith("酒吧") || it.endsWith("网吧")) it else it.removeSuffix("吧") }
+            val start = mapPrefix.find(text)
+            val query = when {
+                start != null -> text.drop(start.value.length).trimStart(' ', ':', '：')
+                text.endsWith("路线") -> route.matchEntire(text)?.groupValues?.get(1) ?: return null
+                text.endsWith("怎么走") -> text.dropLast(3).removePrefix("去")
+                text.endsWith("在哪里") -> text.dropLast(3)
+                text.endsWith("在哪") -> text.dropLast(2)
+                else -> return null
+            }.trim()
+            if (query.length !in 1..80 || uri.containsMatchIn(query) || query.startsWith('/')) return null
+            if (start == null && otherRequest.containsMatchIn(query)) return null
+            // Keep the proximity qualifier in the actual geo query, but require a real search term after it.
+            val subject = query.replaceFirst(nearby, "").trim()
+            if (subject.none(Char::isLetterOrDigit) || notPlace.containsMatchIn(subject) || AgentIntent.privateTurn(query)) return null
             return Map(query)
         }
 
         private fun parseTimer(command: String): PhoneAction? {
             val s = trimTimerTail(command)
             if (s.isEmpty()) return null
-            val start = listOf("倒计时", "计时器", "计时").firstOrNull { s.startsWith(it) }
-            if (start != null) {
-                var rest = s.removePrefix(start).trim()
-                listOf("的倒计时", "的计时器", "的计时", "倒计时", "计时器", "计时")
-                    .firstOrNull { rest.length > it.length && rest.endsWith(it) }
-                    ?.let { rest = rest.removeSuffix(it).trim() }
-                val (seconds, label) = parseDuration(rest) ?: return null
-                return Timer(seconds, label)
+            englishTimer.matchEntire(s)?.let { match ->
+                val raw = match.groupValues[1].ifEmpty { match.groupValues[2] }.trim()
+                val (count, unit) = englishDuration.matchEntire(raw)?.destructured ?: return null
+                val suffix = when (unit.first().lowercaseChar()) {
+                    'h' -> "小时"
+                    'm' -> "分钟"
+                    else -> "秒"
+                }
+                return Timer(parseDuration(count + suffix)?.first ?: return null, raw)
             }
             val verb = listOf("设置", "设定", "开启", "启动", "开始", "设", "定", "开").firstOrNull { s.startsWith(it) }
-                ?: return null
-            var rest = s.removePrefix(verb).trim()
-            if (rest.startsWith("一个")) rest = rest.removePrefix("一个").trimStart()
-            else if (rest.startsWith("个")) rest = rest.removePrefix("个").trimStart()
-            val suffix = listOf("的倒计时", "的计时器", "的计时", "倒计时", "计时器", "计时")
-                .firstOrNull { rest.length > it.length && rest.endsWith(it) } ?: return null
-            val (seconds, label) = parseDuration(rest.removeSuffix(suffix).trim()) ?: return null
+            var rest = if (verb == null) s else s.removePrefix(verb).trimStart().removePrefix("一个").removePrefix("个").trimStart()
+            val keywords = listOf("倒计时", "计时器", "计时")
+            val start = keywords.firstOrNull(rest::startsWith)
+            if (start != null) rest = rest.removePrefix(start).trimStart()
+            val end = keywords.firstOrNull(rest::endsWith)
+            if (start == null && end == null) return null
+            if (end != null) rest = rest.removeSuffix(end).trimEnd().removeSuffix("的").removeSuffix("后")
+            val (seconds, label) = parseDuration(rest) ?: return null
             return Timer(seconds, label)
         }
 
@@ -234,11 +282,30 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
             return total.toDouble()
         }
 
+        // Convert explicit English clocks into the same unambiguous local window used for Chinese drafts.
+        private fun englishEventParts(command: String): Pair<String, String>? {
+            val (day, hourText, minute, meridiem, title) = englishEvent.matchEntire(command)?.destructured ?: return null
+            val dayName = when (day.lowercase()) {
+                "today" -> "今天"
+                "tomorrow" -> "明天"
+                else -> "后天"
+            }
+            val hour = hourText.toIntOrNull() ?: return null
+            val clockHour = when {
+                meridiem.isEmpty() -> hour.takeIf { minute.isNotEmpty() && it in 0..23 } ?: return null
+                hour !in 1..12 -> return null
+                meridiem.equals("pm", ignoreCase = true) -> hour % 12 + 12
+                else -> hour % 12
+            }
+            return "$dayName$clockHour:" + minute.ifEmpty { "00" } to title
+        }
+
         private fun parseEvent(command: String, now: Long, zone: ZoneId): PhoneAction? {
-            val match = event.matchEntire(command) ?: return null
-            val moment = match.groupValues[1]
-            val title = match.groupValues[2].trim().trimEnd('。')
-            if (title.isBlank() || anotherTime.containsMatchIn(title) || ambiguousHour.containsMatchIn(moment)) return null
+            val (moment, rawTitle) = event.matchEntire(command)?.let { it.groupValues[1].replace(" ", "") to it.groupValues[2] }
+                ?: englishEventParts(command) ?: return null
+            val title = rawTitle.trim().trimEnd('。')
+            if (title.none(Char::isLetterOrDigit) || anotherTime.containsMatchIn(title) || ambiguousHour.containsMatchIn(moment) ||
+                AgentIntent.privateTurn(title)) return null
             val today = runCatching { Instant.ofEpochMilli(now).atZone(zone).toLocalDate() }.getOrNull() ?: return null
             val start = NimConnectors.window(moment + "有空吗", today, zone)?.start ?: return null
             if (start <= now) return null
@@ -249,10 +316,17 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
 }
 
 internal object DayBrief {
-    fun requested(text: String) = text.trim().trimEnd('？', '?', '。') in setOf(
+    private val requests = setOf(
         "今日简报", "今天的简报", "早间简报", "今天有什么要处理", "今天有什么要处理的", "今天要忙什么",
-        "今天有什么安排", "今天有哪些安排", "看看今天的邮件和日程", "汇总今天的邮件和待办", "今日概览", "今天要做什么"
+        "今天有什么安排", "今天有哪些安排", "看看今天的邮件和日程", "汇总今天的邮件和待办", "今日概览", "今天要做什么",
+        "晨报", "早报", "每日简报", "今天的早报", "今天的晨报"
     )
+    private val english = Regex("""(?i)(?:please +)?(?:(?:show|give) +me +)?(?:my +|a +)?(?:morning|daily|today's) +brief(?:ing)?""")
+
+    fun requested(text: String): Boolean {
+        val query = text.trim().trimEnd('？', '?', '。', '.', '！', '!')
+        return query in requests || english.matches(query)
+    }
 
     fun calendar(now: Long, zone: ZoneId, slots: List<BusySlot>?): String {
         if (slots == null) return "日历暂时读不到"

@@ -61,7 +61,8 @@ internal fun ColumnScope.LetterStream(
     remind: ((Letter) -> Unit)? = null,
     stop: ((String) -> Unit)? = null,
     inline: List<InlineTurn> = emptyList(),
-    anchor: String? = null
+    anchor: String? = null,
+    reveal: String? = null
 ) {
     val messages = remember(box.messages) { box.messages.visibleReceipts() }
     val arrivals = remember { NimArrivals() }
@@ -111,9 +112,23 @@ internal fun ColumnScope.LetterStream(
     // transient position while Compose replaces pending → live → recorded rows.
     val followNewest = !reading && !dragging
     val viewport by remember { derivedStateOf { state.layoutInfo.viewportSize } }
-    LaunchedEffect(anchor, newest.first, newest.second, latest, inline.size, keyboardVisible, viewport, followNewest) {
+    val receipt = inline.firstOrNull { it.key == reveal }?.let { it.key to it.at }
+    var revealed by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    LaunchedEffect(anchor, newest.first, newest.second, latest, inline.size, keyboardVisible, viewport, followNewest,
+        receipt, dragging) {
+        // Reveal the result of an explicit action once, even if it was requested while reading older rows.
+        // Ordinary incoming messages still respect the reader's position and an active drag always wins.
+        if (receipt != null && receipt != revealed && !dragging) {
+            val index = timeline.indexOfFirst { it.second == receipt.first }
+            if (index >= 0) {
+                state.scrollToItem(index)
+                revealed = receipt
+                return@LaunchedEffect
+            }
+        }
         if (!followNewest) return@LaunchedEffect
         if (newest.third >= 0 || anchor == null || newest.second == "pending" || newest.second == "feedback" ||
+            newest.second == "handoff" || newest.second == reveal ||
             newest.second.startsWith("call-") || newest.second.startsWith("audio-") ||
             newest.second.startsWith("live-") || newest.second.startsWith("personal-")) {
             state.scrollToItem(0)
@@ -399,7 +414,8 @@ internal fun LetterComposer(
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                     imeAction = androidx.compose.ui.text.input.ImeAction.Send),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = {
-                    if (!busy && draft.isNotBlank()) send()
+                    // The parent checks the latest text, including a same-frame IME commit.
+                    if (!busy) send()
                 }),
                 maxLines = if (typing) 2 else 4,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),

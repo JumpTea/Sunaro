@@ -39,7 +39,8 @@ internal class CaptureCommand private constructor(
         private const val SAVE = """(?:保存为|保存成|保存到|存为|存成|存到|存进|记为|记成|记到|记进|写入|加入|添加到|放进|转为|转成|整理成)"""
         private const val TASKS = """(?:待办(?:事项|清单)?|任务(?:清单)?|行动项|清单)"""
         private val directNote = Regex(
-            "^" + POLITE + """(?:记|写|新建|创建|新增|添加|保存)(?:一?[条篇个份则])?(?:本地)?笔记"""
+            "^" + POLITE + """(?:记|写|新建|创建|新增|添加|保存)(?:一?[条篇个份则])?(?:本地)?笔记""" +
+                """|^(?i:(?:please +)?(?:save|add|create|take) +(?:a +)?note)(?=\s*[:：]|$)"""
         )
         private val mail = Regex(
             "^" + POLITE + """(?:把|将|从)?(整理一下|整理|提取|列出|找出)?""" +

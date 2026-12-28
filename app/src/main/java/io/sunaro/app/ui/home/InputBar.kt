@@ -113,9 +113,12 @@ internal fun InputBar(
 
     val tap = rememberActionHaptic()
     val submit = {
-        if (canSend) {
-            val accepted = if (attachment && draft.isBlank() && editor.text == draft) onSend("")
-                else editor.submit(draft, onSend)
+        // The IME may commit its composing span immediately before Send, in the same frame.
+        // Editor.submit still checks the live editor, session ownership and duplicate submissions.
+        val input = editor.text
+        if (!busy && (input.isNotBlank() || attachment)) {
+            val accepted = if (attachment && input.isBlank() && input == draft) onSend("")
+                else editor.submit(input, onSend)
             if (accepted) tap()
         }
     }

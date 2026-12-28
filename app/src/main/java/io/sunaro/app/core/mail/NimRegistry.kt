@@ -104,7 +104,16 @@ internal class NimRegistry(val tools: List<NimConnectorTool>) {
         }
 
         val default = NimRegistry(listOf(
-            NimConnectorTool("phone", "手机应用", "") { direct(it.text, it.zone) },
+            // A search term is literal, even when it looks like directions or a calendar question.
+            NimConnectorTool("local.search", "搜索", "本地搜索 会议") {
+                when {
+                    it.text.startsWith("本地搜索") -> NimPlan.Search(it.text.removePrefix("本地搜索").trim())
+                    it.text.startsWith("本机搜索") -> NimPlan.Search(it.text.removePrefix("本机搜索").trim())
+                    else -> null
+                }
+            },
+            // Never treat a location question inside a mail body as an app handoff.
+            NimConnectorTool("phone", "手机应用", "") { if (it.request == null) direct(it.text, it.zone) else null },
             NimConnectorTool("mail.style", "回复偏好", "") { i ->
                 when (i.text) {
                     "以后邮件简短些", "以后回复简短些", "以后邮件简短一点" -> NimPlan.Preference(true)
@@ -138,9 +147,6 @@ internal class NimRegistry(val tools: List<NimConnectorTool>) {
             },
             NimConnectorTool("photos.pick", "相册", "选择照片") {
                 if (it.text in setOf("选择照片", "从相册选照片", "打开相册")) NimPlan.Photo else null
-            },
-            NimConnectorTool("local.search", "搜索", "本地搜索 会议") {
-                if (it.text.startsWith("本地搜索")) NimPlan.Search(it.text.removePrefix("本地搜索").trim()) else null
             },
             NimConnectorTool("home.list", "家居", "查看家居设备") {
                 if (it.text in setOf("查看家居设备", "我的家居设备", "查看智能家居")) NimPlan.Devices else null

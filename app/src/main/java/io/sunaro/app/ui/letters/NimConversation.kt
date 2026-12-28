@@ -239,14 +239,21 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
                 val resolved = assessed.text
                 transcript = resolved
                 val local = io.sunaro.app.core.mail.HomeMailRequest.nim(resolved)
-                val direct = io.sunaro.app.core.mail.NimRegistry.direct(resolved.trim())
+                val direct = connector.localPlan(resolved, local)
+                val skill = NimLocalSkill.parse(resolved, vm.worldNodes.value, vm.discovery.value)
                 val slotSwitch = connector.pendingSlot != null && !connector.editing && connector.capture == null &&
                     SlotParser.parseSwitchCommand(resolved) != null
-                if ((slotSwitch || direct != null || io.sunaro.app.core.connectors.NimConnectorCommands.isTaskQuery(resolved) ||
-                    io.sunaro.app.core.connectors.NimHome.parse(resolved, vm.worldNodes.value) != null) &&
-                    !connector.editing) {
+                if (slotSwitch || local != null || direct != null || skill != null ||
+                    NimLocalSkill.errand(resolved, true) { context.getString(it) } != null) {
                     finishCall(if (assessed.corrected) "已按纠正后的指令转入文字核对" else "已转到聊天中处理")
-                    onTool(resolved, null)
+                    // A speech recognition result cannot approve an existing draft or change a saved rule.
+                    if (connector.editing || local?.invalid == true || direct == io.sunaro.app.core.mail.NimPlan.Confirm ||
+                        direct is io.sunaro.app.core.mail.NimPlan.Preference ||
+                        skill is NimLocalSkill.Routine && skill.command !is RoutineCommand.DryRun &&
+                            skill.command != RoutineCommand.OpenPanel && skill.command != RoutineCommand.History ||
+                        skill is NimLocalSkill.Memory && skill.command == NimMemoryCommand.REVOKE_SHARING ||
+                        skill is NimLocalSkill.Project && skill.command == ContinuityCommand.ReconcileSync
+                    ) onEditInText(resolved) else onTool(resolved, null)
                     break
                 }
                 val safe = connector.modelInput(resolved, local)
@@ -261,7 +268,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
                     onTool(resolved, requireNotNull(intent))
                     break
                 }
-                if (safe != resolved.trim() || intent == null) {
+                if (safe != resolved.trim() || connector.privateFollowUp(resolved) || intent == null && connector.editing) {
                     status = R.string.nt_call_failure
                     break
                 }

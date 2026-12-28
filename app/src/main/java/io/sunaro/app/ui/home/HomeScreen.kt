@@ -10,13 +10,21 @@ import io.sunaro.app.ui.shell.MainTab
 import io.sunaro.app.core.brain.AgentTool
 import io.sunaro.app.core.brain.AgentIntent
 import io.sunaro.app.core.brain.BrainMode
+import io.sunaro.app.core.connectors.NimHome
 import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import io.sunaro.app.core.brain.isTemporaryChat
 import io.sunaro.app.core.digest.MessageBrief
 import io.sunaro.app.core.letters.NimErrand
-import io.sunaro.app.core.letters.LocalInitiative
+import io.sunaro.app.core.letters.NimLocalSkill
 import io.sunaro.app.core.letters.NimAgenda
+import io.sunaro.app.core.mail.CaptureCommand
+import io.sunaro.app.core.mail.HomeMailRequest
+import io.sunaro.app.core.mail.NimInput
+import io.sunaro.app.core.mail.NimPlan
+import io.sunaro.app.core.mail.NimRegistry
+import io.sunaro.app.core.mail.PhoneAction
+import io.sunaro.app.ui.letters.open
 import io.sunaro.app.ui.letters.NimAgendaSheet
 import io.sunaro.app.ui.letters.ErrandSheet
 import io.sunaro.app.ui.vision.*
@@ -91,9 +99,6 @@ import io.sunaro.app.ui.theme.SunaroSpace
 import io.sunaro.app.ui.theme.LocalSunaroVisuals
 import kotlinx.coroutines.delay
 
-/** Explicit local mailbox commands; never sent to a model for intent inference. */
-private val connectMailCommands = setOf("连接邮箱", "添加邮箱", "管理邮箱", "绑定邮箱", "连接我的邮箱")
-
 @Composable
 internal fun HomeScreen(
     vm: SunaroViewModel,
@@ -125,8 +130,11 @@ internal fun HomeScreen(
     val session = vm.activeSessionId.collectAsStateWithLifecycle().value
     val temporary = session.isTemporaryChat
     var inlineMail by remember(session, settings.persona, settings.brain) { mutableStateOf<Pair<String, AgentIntent?>?>(null) }
+    var mapNotice by remember { mutableStateOf<String?>(null) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         inlineMail = null
+        if (mapNotice != null && vm.statusBanner.value == mapNotice) vm.showBanner("已交给地图查找。")
+        mapNotice = null
     }
     val canViewAgenda = !temporary && !settings.persona.isolated
     var agenda by remember(session, canViewAgenda) { mutableStateOf(false) }
@@ -433,48 +441,85 @@ internal fun HomeScreen(
                     mood = mood,
                     busy = sending,
                     onSend = { text ->
-                        if (attachments.loading) return@InputBar false
-                        if (attachments.item != null) return@InputBar attachments.submit(vm, text)
-                        io.sunaro.app.core.mail.CaptureCommand.parse(text)?.let { command ->
-                            if (interpreting != null || vm.activeSessionId.value != session || vm.busy.value)
-                                return@InputBar false
-                            val issue = when {
-                                !canViewAgenda || vm.core.conversation.isolated -> "请在普通主页对话中使用 Nim。"
-                                vm.core.letters.state.value.paused -> "Nim 已暂停，输入已保留。"
-                                else -> command.inputProblem
-                            }
-                            if (issue != null) {
-                                vm.showBanner(issue)
-                                return@InputBar false
-                            }
-                            focus.clearFocus()
-                            onNimQuery(text, null)
+                        fun reject(reason: String): Boolean {
+                            vm.showBanner(reason)
+                            return false
+                        }
+                        if (interpreting != null || vm.activeSessionId.value != session || vm.busy.value ||
+                            settings.persona != vm.settings.value.persona || settings.brain != vm.settings.value.brain ||
+                            !lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+                        ) return@InputBar reject("对话状态已变化，请稍后再发送。")
+                        if (attachments.loading) return@InputBar reject("正在读取附件，输入已保留。")
+                        if (attachments.item != null) {
+                            if (text.isNotBlank() && AgentIntent.privateTurn(text))
+                                return@InputBar reject("这段内容留在本机，输入已保留。")
+                            return@InputBar attachments.submit(vm, text)
+                        }
+
+                        val original = vm.homeDrafts[session]
+                        val personal = canViewAgenda && !vm.core.conversation.isolated
+                        val imported = settings.persona == io.sunaro.app.core.brain.HomePersona.CARD
+                        val online = vm.core.brain.usesAccountForChat() || vm.brainMode.value == BrainMode.CLOUD
+                        // Pasted excerpts and note bodies are data. Do not interpret their contents as commands.
+                        if (!imported) MessageBrief.fromHome(text)?.let { excerpt ->
+                            if (excerpt.length > MessageBrief.INPUT_LIMIT) return@InputBar reject(context.getString(R.string.brief_over))
+                            if (excerpt.isBlank()) onOpenInfoCenter() else onBrief(excerpt)
                             return@InputBar true
                         }
-                        val localMail = io.sunaro.app.core.mail.HomeMailRequest.nim(text)
-                        val connectMail = text.trim().takeIf { it in connectMailCommands }
-                        val taskQuery = io.sunaro.app.core.connectors.NimConnectorCommands.isTaskQuery(text)
-                        if (settings.persona == io.sunaro.app.core.brain.HomePersona.CARD) {
-                            if (localMail != null || connectMail != null || taskQuery) {
-                                vm.showBanner(context.getString(R.string.home_mail_personal))
-                                return@InputBar false
-                            }
-                            if ((vm.core.brain.usesAccountForChat() || vm.brainMode.value == BrainMode.CLOUD) &&
-                                AgentIntent.privateTurn(text)
-                            ) {
-                                vm.showBanner("这段内容留在本机，输入已保留。")
-                                return@InputBar false
-                            }
-                            return@InputBar vm.sendDraft(session, text)
+                        val capture = CaptureCommand.parse(text)
+                        val localMail = HomeMailRequest.nim(text)
+                        val skill = if (capture == null && localMail == null)
+                            NimLocalSkill.parse(text, vm.worldNodes.value, vm.discovery.value) else null
+                        val plan = if (skill == null) NimRegistry.default.resolve(NimInput(text, localMail, -1, 0, false)) else null
+                        val openInbox = text in setOf("整理邮件", "打开邮箱")
+                        // Preserve the Home lamp picker/demo and the existing confirmation for an exact switch.
+                        if (personal && localMail == null && plan == null && (skill == null ||
+                                skill is NimLocalSkill.Home && (skill.command == NimHome.Missing || skill.command is NimHome.Device)) &&
+                            vm.core.controlDispatcher.hasLocalPlan(text) && !AgentIntent.privateTurn(text)
+                        ) return@InputBar vm.sendDraft(session, text, AgentIntent(AgentTool.CONTROL)).also {
+                            if (!it) vm.showBanner("暂时无法处理，输入已保留。")
                         }
-                        val excerpt = MessageBrief.fromHome(text)
-                        val personal = excerpt == null && canViewAgenda && !vm.core.conversation.isolated
-                        val online = vm.core.brain.usesAccountForChat() || vm.brainMode.value == BrainMode.CLOUD
-                        val original = vm.homeDrafts[session]
-                        val safe = if (online && !temporary && connectMail == null && !taskQuery && excerpt.isNullOrEmpty())
-                            AgentIntent.modelText(text, localMail) else null
-                        if (interpreting != null || vm.activeSessionId.value != session || vm.busy.value) false
-                        else if (safe != null) {
+                        if (capture != null || localMail != null || skill != null || plan != null || openInbox) {
+                            if (!personal) return@InputBar reject("请在普通主页对话中使用此功能，输入已保留。")
+                            if (localMail?.invalid == true) return@InputBar reject(context.getString(
+                                if (localMail.invalidDraft) R.string.nim_write_hint else R.string.home_mail_invalid))
+                            if (capture != null) {
+                                if (vm.core.letters.state.value.paused) return@InputBar reject("Nim 已暂停，输入已保留。")
+                                capture.inputProblem?.let { return@InputBar reject(it) }
+                            }
+                            if (plan is NimPlan.External) {
+                                val mailbox = vm.core.letters.state.value
+                                if (mailbox.paused) return@InputBar reject("Nim 已暂停，未打开应用。")
+                                if (!vm.core.letters.canAct(mailbox.pauseRevision))
+                                    return@InputBar reject("Nim 暂时不可用，输入已保留。")
+                                // Editor.submit trims the draft. Revalidate untrimmed length and control characters.
+                                val action = if (original == text) plan.action else PhoneAction.parse(
+                                    original, System.currentTimeMillis(), java.time.ZoneId.systemDefault()
+                                ) ?: return@InputBar reject("指令过长或有控制字符，未打开应用。")
+                                val outcome = action.open(context::startActivity)
+                                if (outcome.started && action is PhoneAction.Map) mapNotice = outcome.message
+                                vm.showBanner(outcome.message)
+                                if (outcome.started) focus.clearFocus()
+                                return@InputBar outcome.started
+                            }
+                            focus.clearFocus()
+                            when {
+                                openInbox -> onMail()
+                                plan == NimPlan.Agenda -> agenda = true
+                                plan is NimPlan.Mail || plan == NimPlan.Restore -> inlineMail = text to null
+                                else -> onNimQuery(text, null)
+                            }
+                            return@InputBar true
+                        }
+
+                        if (personal) NimLocalSkill.errand(text, false) { context.getString(it) }?.let { request ->
+                            focus.clearFocus()
+                            // Keep the editor until the user has saved the local task.
+                            errand = original to request
+                            return@InputBar false
+                        }
+                        val safe = if (online && !temporary && !imported) AgentIntent.modelText(text, localMail) else null
+                        if (safe != null) {
                             val account = vm.core.brain.usesAccountForChat()
                             val grant = vm.settings.value
                             fun current() = vm.activeSessionId.value == session && !vm.busy.value &&
@@ -485,11 +530,18 @@ internal fun HomeScreen(
                                 try {
                                     // Let Editor.submit finish clearing the accepted draft first.
                                     androidx.compose.runtime.withFrameNanos { }
-                                    if (!current()) return@launch
-                                    val intent = vm.core.conversation.interpretHome(session, safe)
-                                    if (!current()) return@launch
+                                    if (!current()) {
+                                        vm.showBanner("对话或模型已切换，未发送消息。")
+                                        return@launch
+                                    }
+                                    val inferred = vm.core.conversation.interpretHome(session, safe)
+                                    if (!current()) {
+                                        vm.showBanner("对话或模型已切换，未发送消息。")
+                                        return@launch
+                                    }
+                                    val intent = inferred ?: AgentIntent.chatFallback(original, safe, localMail)
                                     if (intent == null) {
-                                        vm.showBanner("这次没能判断你的意思，请重试。")
+                                        vm.showBanner("这段内容留在本机，输入已保留。")
                                         return@launch
                                     }
                                     val task = intent.errand(text)
@@ -507,8 +559,7 @@ internal fun HomeScreen(
                                         }
                                         plan != null -> {
                                             focus.clearFocus()
-                                            if (plan is io.sunaro.app.core.mail.NimPlan.Mail ||
-                                                intent.tool == AgentTool.RESTORE) inlineMail = text to intent
+                                            if (plan is NimPlan.Mail || intent.tool == AgentTool.RESTORE) inlineMail = text to intent
                                             else onNimQuery(text, intent)
                                             true
                                         }
@@ -516,8 +567,14 @@ internal fun HomeScreen(
                                             vm.showBanner("地址留在本机。请说明要用这个地址做什么。")
                                             false
                                         }
-                                        else -> vm.sendDraft(session, text, intent)
+                                        else -> vm.sendDraft(session, text, intent).also {
+                                            if (!it) vm.showBanner("暂时无法发送，输入已保留。")
+                                        }
                                     }
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    vm.showBanner("暂时无法发送，输入已保留。")
                                 } finally {
                                     if (interpreting === coroutineContext[kotlinx.coroutines.Job]) {
                                         if (!accepted && vm.settings.value.persona == grant.persona &&
@@ -535,68 +592,11 @@ internal fun HomeScreen(
                             interpreting = job
                             job.start()
                             true
-                        } else {
-                            val request = if (!personal) null else
-                                LocalInitiative.checklist(text, false) { context.getString(it) }
-                                    ?: NimErrand.from(text, System.currentTimeMillis())
-                            when {
-                                vm.activeSessionId.value != session || vm.busy.value -> false
-                                connectMail != null || taskQuery -> {
-                                    // Local mailbox shortcut: never inferred by a model, and blocked for
-                                    // temporary chats or Whale persona conversations.
-                                    if (!personal) vm.showBanner(context.getString(R.string.home_mail_personal))
-                                    else {
-                                        focus.clearFocus()
-                                        onNimQuery(connectMail ?: text.trim(), null)
-                                    }
-                                    true
-                                }
-                                localMail != null -> {
-                                    when {
-                                        !personal -> vm.showBanner(context.getString(R.string.home_mail_personal))
-                                        localMail.invalidDraft -> vm.showBanner(context.getString(R.string.nim_write_hint))
-                                        localMail.invalid -> vm.showBanner(context.getString(R.string.home_mail_invalid))
-                                        else -> {
-                                            focus.clearFocus()
-                                            inlineMail = text to null
-                                        }
-                                    }
-                                    true
-                                }
-                                excerpt != null && excerpt.length > MessageBrief.INPUT_LIMIT -> {
-                                    vm.showBanner(context.getString(R.string.brief_over))
-                                    false
-                                }
-                                excerpt != null -> {
-                                    if (excerpt.isBlank()) onOpenInfoCenter() else onBrief(excerpt)
-                                    true
-                                }
-                                text in setOf("整理邮件", "打开邮箱") -> {
-                                    if (!personal) {
-                                        vm.showBanner(context.getString(R.string.home_mail_personal))
-                                        false
-                                    } else {
-                                        onMail()
-                                        true
-                                    }
-                                }
-                                personal && NimAgenda.requested(text) -> {
-                                    focus.clearFocus()
-                                    agenda = true
-                                    true
-                                }
-                                request != null -> {
-                                    focus.clearFocus()
-                                    // The original stays in this editor until the local task has been saved.
-                                    errand = vm.homeDrafts[session] to request
-                                    false
-                                }
-                                online && AgentIntent.privateTurn(text) -> {
-                                    vm.showBanner("这段内容留在本机，输入已保留。")
-                                    false
-                                }
-                                vm.needsModelHint(text) -> { modelPrompt = true; false }
-                                else -> vm.sendDraft(session, text)
+                        } else when {
+                            AgentIntent.privateTurn(text) -> reject("这段内容留在本机，输入已保留。")
+                            !imported && vm.needsModelHint(text) -> { modelPrompt = true; false }
+                            else -> vm.sendDraft(session, text).also {
+                                if (!it) vm.showBanner("暂时无法发送，输入已保留。")
                             }
                         }
                     },

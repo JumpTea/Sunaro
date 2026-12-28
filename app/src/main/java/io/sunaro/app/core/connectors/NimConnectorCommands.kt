@@ -35,7 +35,7 @@ object NimConnectorCommands {
         register(ConnectorCommand.RemotePcStatus, "远程电脑状态", "远程控制", "pc桥接")
         register(ConnectorCommand.ProxyMailStatus, "代理邮箱", "中转邮箱")
         register(ConnectorCommand.DeviceSyncStatus, "跨设备同步", "同步状态")
-        register(ConnectorCommand.WorkflowStatus, "工作流状态", "进行中的任务", "并发任务")
+        register(ConnectorCommand.WorkflowStatus, "工作流状态", "进行中的任务", "并发任务", "workflowstatus")
         register(ConnectorCommand.ProactiveCheck, "主动跟进", "空档建议", "日历空档建议", "给待办找个空档",
             "给待办找个空档吧", "待办空档建议", "今天的空档建议")
         register(ConnectorCommand.ExtractForm, "预览表单", "提取表单", "分析报名表")
@@ -47,6 +47,10 @@ object NimConnectorCommands {
     private val followupQuestion = Regex(
         "^(?:我)?(?:还)?(?:有(?:什么|哪些|没有)|哪些)(?:事|事情|任务|待办)?(?:我)?(?:要|需要|得)(?:我)?" +
             "跟进(?:的(?:事|事情|任务|待办)?)?(?:吗|呢)?$"
+    )
+    private val englishFollowup = Regex(
+        """(?:please)?(?:(?:show(?:me)?|list|check)?(?:my|any)?follow-?ups?|whatneedsfollow-?up""" +
+            """|(?:whatshouldi|whatdoineedto|anythingto)follow-?upon)"""
     )
     private val todoSlotRequest = Regex(
         "^(?:给|帮)待办找(?:一个|个)?[^@]{0,24}(?:空档|空闲)(?:吧)?$"
@@ -69,7 +73,8 @@ object NimConnectorCommands {
         var candidate = text
         while (candidate.isNotEmpty()) {
             commands[candidate]?.let { return it }
-            if (followupQuestion.matches(candidate) || (candidate.length <= 40 && todoSlotRequest.matches(candidate))) {
+            if (followupQuestion.matches(candidate) || englishFollowup.matches(candidate) ||
+                (candidate.length <= 40 && todoSlotRequest.matches(candidate))) {
                 return ConnectorCommand.ProactiveCheck
             }
             val next = stripLeadingPrefix(candidate)

@@ -372,12 +372,22 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     fun resumeFromBackground(now: Long = clock()): HandoffEnvelope? {
         armedHandoff = null
         val receipt = handoffReceipt ?: return null
-        if (!handoffWithinTtl(receipt.at, now)) {
-            handoffReceipt = null
-            if (receipt.kind == HandoffKind.ACCOUNT) explicitConnect = false
-            return null
-        }
-        return receipt
+        if (handoffWithinTtl(receipt.at, now)) return receipt
+        dismissReceipt(receipt)
+        return null
+    }
+
+    /** Release queued notices when the receipt expires, even if Nim stays in the foreground. */
+    suspend fun expireReceipt(receipt: HandoffEnvelope) {
+        val now = clock()
+        if (handoffWithinTtl(receipt.at, now)) delay(HANDOFF_TTL_MS - (now - receipt.at) + 1)
+        dismissReceipt(receipt)
+    }
+
+    private fun dismissReceipt(receipt: HandoffEnvelope) {
+        if (handoffReceipt !== receipt) return
+        handoffReceipt = null
+        if (receipt.kind == HandoffKind.ACCOUNT) explicitConnect = false
     }
 
     private fun run(block: suspend () -> Unit) {
@@ -527,7 +537,7 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     val writing get() = restoring || lookup?.compose != null
 
     fun arrivals(notices: Set<String>) {
-        if (!captureAllowed() || active || busy || notices.isEmpty()) return
+        if (!captureAllowed() || active || busy || handoffReceipt != null || notices.isEmpty()) return
         turn("有新邮件")
         run {
             val watched = accounts.notifiedAccounts(notices)
@@ -640,21 +650,34 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
         else -> ""
     }
 
+    fun localPlan(input: String, request: HomeMailRequest?): NimPlan? =
+        NimRegistry.default.resolve(NimInput(input.trim(), request, rows.indexOf(selected), rows.size, editing))
+
     // Keep sensitive values, primary approvals and explicit local draft fields on the device.
     fun modelInput(input: String, request: HomeMailRequest?): String? {
         val text = input.trim()
-        if (NimRegistry.direct(text) != null) return null
+        if (request != null || localPlan(input, request) != null) return null
         if (pendingSlot != null && io.sunaro.app.core.letters.SlotParser.parseSwitchCommand(text) != null) return null
         if (text in setOf("确认发送", "确认发送这封邮件", "取消写信", "取消邮件", "不发了", "关闭草稿") ||
             choices.isNotEmpty() || copiedPrivate(text) || editing && '@' in text) return null
-        return AgentIntent.modelText(text, request)
+        val safe = AgentIntent.modelText(text, request) ?: return null
+        return safe.takeUnless { it == text && privateFollowUp(text) }
+    }
+
+    /** A new inbox notice can invalidate an ordinal or an edit. It does not own the user's chat turn. */
+    fun afterInference(input: String, safe: String, request: HomeMailRequest?, inferred: AgentIntent?,
+        connected: Boolean, previousAt: Long, previousDraft: MailDraft?): AgentIntent? {
+        if (request != null || reply !== previousDraft) return null
+        if (inferred != null && inferred.tool != AgentTool.CHAT) return inferred.takeIf { !busy && at == previousAt }
+        if (!connected || safe != input.trim() || privateFollowUp(input)) return null
+        return inferred ?: if (!editing) AgentIntent.chatFallback(input, safe, request) else null
     }
 
     fun blockedByPause(input: String, request: HomeMailRequest?): Boolean {
         if (captureAllowed()) return false
         val text = input.trim()
         if (editing && text in setOf("取消写信", "取消邮件", "不发了", "关闭草稿")) return false
-        val plan = NimRegistry.default.resolve(NimInput(text, request, rows.indexOf(selected), rows.size, editing))
+        val plan = localPlan(input, request)
         if (plan != null) return !plan.readOnlyDuringPause()
         return editing && (incomplete || '@' in text || LetterWriting.requested(text))
     }
@@ -751,12 +774,17 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
                     NimPlan.Read(follow, suggestedPlan.window) else suggestedPlan
             }
             else -> suggestedPlan
-        } ?: NimRegistry.default.resolve(NimInput(text, request, rows.indexOfFirst { it == selected },
-            rows.size, editing)) ?: if (active && (rows.isNotEmpty() || lookup != null) &&
+        } ?: localPlan(input, request) ?: if (active && (rows.isNotEmpty() || lookup != null) &&
             Regex("^(?:请)?(?:帮我)?(?:回信|回复|回他|回她|那封|这封|刚才|第.+封|改成|发给|收件人|正文|主题)").containsMatchIn(text)) {
             message = "未能确定邮件或操作。请用“回第一封”或打开草稿再编辑。"
             return true
         } else return false
+        if (plan is NimPlan.External && input != text && !PhoneAction.validInput(input)) {
+            ordinaryTurn()
+            turn("手机应用")
+            message = "指令过长或有控制字符，未打开应用。"
+            return true
+        }
         if (!captureAllowed() && !plan.readOnlyDuringPause()) {
             ordinaryTurn()
             message = "Nim 已暂停，恢复后再操作。"
@@ -1112,7 +1140,9 @@ internal class ConnectorChat(internal val accounts: MailAccounts, private val sc
     fun claimLaunch(plan: NimPlan): Boolean {
         if (appLaunch !== plan || busy) return false
         appLaunch = null
-        return plan.readOnlyDuringPause() || captureAllowed()
+        if (plan.readOnlyDuringPause() || captureAllowed()) return true
+        message = "Nim 已暂停，未打开应用。"
+        return false
     }
 
     fun pickedDocument(context: android.content.Context, uri: android.net.Uri?) {

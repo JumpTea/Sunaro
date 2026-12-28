@@ -4,6 +4,7 @@ package io.sunaro.app.core.brain
 import io.sunaro.app.core.letters.NimErrand
 import io.sunaro.app.core.letters.TaskKind
 import io.sunaro.app.core.mail.*
+import io.sunaro.app.core.privacy.OutboundPrivacyGateway
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withTimeoutOrNull
@@ -49,8 +50,14 @@ internal data class AgentIntent(val tool: AgentTool, val argument: String = "", 
 
     companion object {
         private val localOnly = Regex("仅留在本地|不要上传|别发给模型|仅限本机")
-        fun privateTurn(text: String) = '@' in text || MailIntake.blocked(text) != null ||
-            localOnly.containsMatchIn(text) || CaptureCommand.parse(text) != null
+        private val privateValue = Regex("""[@＠]|授权码|验证码|口令|密码|支付码|付款码|取款码|(?:\p{Nd}[ -]?){13,19}""")
+        fun privateTurn(text: String) = MailIntake.blocked(text) != null || privateValue.containsMatchIn(text) ||
+            localOnly.containsMatchIn(text) || CaptureCommand.parse(text) != null || !OutboundPrivacyGateway.isSafe(text)
+
+        /** A redacted classification request is never permission to send the original as chat. */
+        fun chatFallback(input: String, safe: String?, request: HomeMailRequest?): AgentIntent? =
+            if (request == null && safe != null && safe == input.trim() && shareable(safe)) AgentIntent(AgentTool.CHAT)
+            else null
 
         // Only permission flags and local selection numbers. No mailbox data or device inventory.
         fun prompt(context: String, home: Boolean) = buildString {
@@ -66,9 +73,17 @@ internal data class AgentIntent(val tool: AgentTool, val argument: String = "", 
             append(context)
         }
 
+        private val singleToken = Regex("""[A-Za-z]+[.。]?""")
+        private val ordinal = Regex("""[1-9][0-9]?|100""")
+
         fun parse(output: String, input: String, home: Boolean): AgentIntent? {
-            val raw = output.trim()
-            if (raw.length !in 1..160 || '\uFFFD' in raw || MailIntake.blocked(raw) != null) return null
+            if (output.length !in 1..160 || output.any { it.isISOControl() && it !in "\r\n" }) return null
+            val original = output.trim()
+            if ('\uFFFD' in original || MailIntake.blocked(original) != null) return null
+            // Only a complete, argument-free token may be decorated. Never repair arguments or extra lines.
+            val token = if (original.startsWith("```")) original.removeSurrounding("```").trim(' ', '\r', '\n')
+                else original.removeSurrounding("`")
+            val raw = if (singleToken.matches(token)) token.trimEnd('.', '。').uppercase() else original
             val line = raw.substringBefore('\n').trim()
             val tool = AgentTool.entries.singleOrNull { it.name == line.substringBefore(' ') } ?: return null
             if (home && tool in setOf(AgentTool.DAY, AgentTool.DOCUMENT, AgentTool.AUTHOR, AgentTool.CONTENT, AgentTool.SUBJECT)) return null
@@ -82,7 +97,7 @@ internal data class AgentIntent(val tool: AgentTool, val argument: String = "", 
                     Regex("""[@:/\n<>]|密码|授权|验证码|已发|确认|发送成功|https?|[A-Za-z]{5}""").containsMatchIn(question))) return null
             when (tool) {
                 AgentTool.CHAT -> if (arg.isNotEmpty() && (home || arg !in setOf("👍", "❤️", "😄", "🎉", "🤔"))) return null
-                AgentTool.READ, AgentTool.REPLY -> if (arg.isNotEmpty() && arg.toIntOrNull() !in 1..100) return null
+                AgentTool.READ, AgentTool.REPLY -> if (arg.isNotEmpty() && !ordinal.matches(arg)) return null
                 AgentTool.CALENDAR -> if (arg.length !in 2..48 || NimInput(arg, null, -1, 0, false).window == null) return null
                 AgentTool.SEARCH -> if (arg.length !in 1..80 || arg !in input) return null
                 else -> if (arg.isNotEmpty()) return null

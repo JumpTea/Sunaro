@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.mail
 
+import io.sunaro.app.core.brain.AgentIntent
+
 /** Explicit local requests only. Never infer recipients, credentials or consent from free text. */
 internal class HomeMailRequest private constructor(val filter: String, val invalid: Boolean,
     val period: MailPeriod? = null, val compose: MailDraft? = null, val replyText: String? = null,
@@ -173,9 +175,9 @@ internal fun quickBlocked(raw: String): MailBlock? {
 internal object LetterWriting {
     fun content(input: String) = input.trim().replaceFirst(
         Regex("""^(?:内容|正文|就说|告诉他|告诉她)(?:是|为)?[：:，, ]*"""), "").trim()
-    fun requested(text: String) = Regex("""自由发挥|代拟|代写|帮我(?:写|拟|润色|改写)|(?:你|模型)(?:来|帮忙)?(?:写|拟|发挥|决定)|润色一下|重新写|写得|写一封|改得|扩写|重写""")
+    fun requested(text: String) = Regex("""自由发挥|代拟|代写|帮我(?:写|拟|润色|改写)|^给我(?:写|拟)几句|(?:你|模型)(?:来|帮忙)?(?:写|拟|发挥|决定)|润色一下|重新写|写得|写一封|改得|扩写|重写""")
         .containsMatchIn(text)
-    fun safe(text: String) = text.length in 1..600 && quickBlocked(text) == null && !hasInvisibleMark(text) &&
+    fun safe(text: String) = text.length in 1..600 && !AgentIntent.privateTurn(text) && !hasInvisibleMark(text) &&
         !Regex("""@|授权码|密码|验证码|收件人|发件人|转发|原信|刚才的邮件|[0-9]{7,}""").containsMatchIn(text)
 
     fun generated(raw: String?, base: MailDraft): MailDraft? {

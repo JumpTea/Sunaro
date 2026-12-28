@@ -25,11 +25,12 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class LaunchOutcome(val started: Boolean, val message: String)
+internal data class LaunchOutcome(val started: Boolean, val message: String)
 
-private fun PhoneAction.open(launch: (Intent) -> Unit): LaunchOutcome = try {
+/** Only foreground UI sees a place. The background handoff envelope keeps the generic result. */
+internal fun PhoneAction.open(launch: (Intent) -> Unit): LaunchOutcome = try {
     launch(intent())
-    LaunchOutcome(true, result + "。")
+    LaunchOutcome(true, if (this is PhoneAction.Map) "$result：$place" else result + "。")
 } catch (_: RuntimeException) {
     LaunchOutcome(false, "没有可用的" + label + "应用，未完成操作。")
 }
@@ -47,7 +48,7 @@ internal fun PhoneLaunch(chat: ConnectorChat, manage: () -> Unit) {
         }
     }
     val plan = chat.appLaunch
-    LaunchedEffect(plan, state) {
+    LaunchedEffect(plan, state, chat.busy) {
         if (state != Lifecycle.State.RESUMED || plan == null || !chat.claimLaunch(plan)) return@LaunchedEffect
         when (plan) {
             is NimPlan.External -> {
