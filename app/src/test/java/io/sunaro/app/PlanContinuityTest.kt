@@ -83,7 +83,7 @@ class PlanContinuityTest {
         assertEquals(updated.body, PlanCards(open(), this).shelf.value.cards.single().body)
     }
 
-    @Test fun retrievalIsAnExplicitBoundedGrantWithLiveSourceValidation() {
+    @Test fun retrievalIsBoundedByDefaultWithLiveSourceValidation() {
         val sessions = SessionRepository(open())
         val id = sessions.createSession(SessionScope.MAIN).id
         val whale = sessions.createSession(SessionScope.WHALE).id
@@ -94,13 +94,13 @@ class PlanContinuityTest {
             pair(id, response = "海岛验证码 123456") + pair(id, "绘画课", "周三上课")))
         val grant = LetterAccess(since = 1).allowModel("model", 2)
         fun lookup(g: LetterAccess) = HomeContinuity.find("海岛那趟旅行", g, sessions)
-        assertNull(lookup(grant))
-        val permitted = grant.copy(homeHistorySince = 3)
+        assertNull(lookup(grant.copy(crossLookup = false)))
+        val permitted = grant
         val excerpt = requireNotNull(lookup(permitted))
         assertTrue(text in excerpt.block)
         assertFalse(listOf("鲸鱼", "绘画课", "语音", "验证码", "另一个模型").any { it in excerpt.block })
         assertNull(lookup(permitted.offline()))
-        assertNull(lookup(permitted.allowModel("replacement", 4)))
+        assertNull(lookup(permitted.copy(crossLookup = false).allowModel("replacement", 4)))
         assertNull(HomeContinuity.find("图书馆开门吗", permitted, sessions))
         sessions.deleteSession(id)
         assertFalse(excerpt.current(sessions))
@@ -113,8 +113,8 @@ class PlanContinuityTest {
         val base = PartnerMemory(1, "model", learning = true).learn("我喜欢蓝色风筝", 2)
         val reviewed = requireNotNull(base.store("我喜欢简洁的回答", 3))
         val private = requireNotNull(reviewed.store("我喜欢把项目原信抄送给同事", 4))
-        assertTrue(private.homePreferences(grant).isEmpty())
-        val shared = private.copy(shareWithHome = true)
+        assertTrue(private.copy(shareWithHome = false).homePreferences(grant).isEmpty())
+        val shared = private
         assertEquals(listOf("我喜欢简洁的回答"), shared.homePreferences(grant))
         assertTrue(shared.copy(enabled = false).homePreferences(grant).isEmpty())
         assertTrue(shared.revokeAllSharing().homePreferences(grant).isEmpty())
@@ -147,7 +147,7 @@ class PlanContinuityTest {
         val config = BrainConfig("https://offline.invalid", "fixture")
         val settings = CoreSettingsRepository(store)
         val target = requireNotNull(LetterTarget.api(config)).id
-        val grant = LetterAccess().allowModel(target, 1L).copy(homeHistorySince = 2L)
+        val grant = LetterAccess().allowModel(target, 1L)
         val memory = MemoryStore(store)
         val base = UserProfileStore(store)
         init {

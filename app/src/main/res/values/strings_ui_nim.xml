@@ -550,9 +550,6 @@
     <string name="ui_letters_commands_review_pending_meeting_confirm_you">有一场会议在等你核对。确认日历已保存后，我才能添加提醒。</string>
     <string name="ui_letters_commands_workflows_active_steps_awaiting_confirmation">有 %1$s 个流程进行中，%2$s 步等你确认。</string>
     <string name="ui_letters_commands_no_cross_app_actions_progress">没有正在进行的跨应用操作。</string>
-    <string name="ui_letters_commands_resume_nim_change_memory_sharing">Nim 已暂停，恢复后再修改记忆共享。</string>
-    <string name="ui_letters_commands_no_active_shared_memories">当前没有生效的共享记忆。</string>
-    <string name="ui_letters_commands_no_home_memories_are_being">当前没有正在共享的主页记忆。</string>
     <string name="ui_letters_commands_all_home_memory_sharing_revoked">已撤销全部主页记忆共享。Nim 专属记忆和画像底座的设置保持不变。</string>
     <string name="ui_letters_commands_could_not_update_sharing_try">未能更新记忆共享，请打开「管理记忆」重试。</string>
     <string name="ui_letters_commands_resume_nim_save_routines">Nim 已暂停，恢复后再保存例行任务。</string>
@@ -588,8 +585,6 @@
     <string name="ui_letters_commands_hotel">酒店</string>
     <string name="ui_letters_commands_meeting">会议</string>
     <string name="ui_letters_commands_transfer">接驳</string>
-    <string name="ui_letters_header_and_options_continue_regular_home_chat">接续普通主页的讨论</string>
-    <string name="ui_letters_header_and_options_search_recent_older_regular_home">在本机检索过往与近期普通主页对话。只把相关片段发给 %1$s，包括其他模型的回答。临时对话、独立 AI 和角色对话除外。</string>
     <string name="ui_letters_header_and_options_search_local_notes_as_needed">按需检索本机笔记</string>
     <string name="ui_letters_header_and_options_by_default_at_level_2">2 档连接模型时默认开启，0/1 档默认关闭。仅在本机选取相关片段并强制脱敏后供本次回答参考，不授予操作权限，也不会自动写入长期记忆。</string>
     <string name="ui_letters_screen_message_unsaved_try_again">消息未保存，请重试。</string>
@@ -648,9 +643,6 @@
     <string name="ui_memory_panel_task_scope">用于哪个任务</string>
     <string name="ui_memory_panel_source_used">来源：%1$s · 用于：%2$s</string>
     <string name="ui_memory_panel_privacy_check_export">隐私体检与导出</string>
-    <string name="ui_memory_panel_use_confirmed_preferences_home">让普通主页使用已确认的偏好</string>
-    <string name="ui_memory_panel_only_general_preferences_you_add">仅向普通主页的聊天模型提供你手动添加或确认的通用偏好，不含任务资料和未确认的学习内容。</string>
-    <string name="ui_memory_panel_revoke_all_sharing">撤销全部共享</string>
     <string name="ui_memory_panel_memory_privacy_check_export">记忆隐私体检与导出</string>
     <string name="ui_memory_panel_no_sensitive_data_found">体检健康 · 未发现敏感信息</string>
     <string name="ui_memory_panel_items_review">发现 %1$s 项待核查内容</string>

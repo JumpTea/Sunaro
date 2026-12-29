@@ -21,8 +21,9 @@ data class LetterAccess(
     val independentChat: Boolean = false,
     val initiativeLevel: Int? = null,
     val useConnectedModel: Boolean = true,
-    // Separate opt-in including prior discussions. The old 'since' grant is prospective only.
-    val homeHistorySince: Long = 0L,
+    // Preserve a previously disabled history switch on connected installations.
+    val homeHistorySince: Long? = null,
+    val crossLookup: Boolean = homeHistorySince != 0L || cloudSince == 0L,
     // Nullable for backward compatibility: null defaults ON for Tier 2 cloud-connected, OFF for Tier 0/1.
     val noteSearchEnabled: Boolean? = null
 ) {
@@ -39,9 +40,9 @@ data class LetterAccess(
         destination.isNotEmpty() && cloudSince > 0
     fun withinBudget(count: Int) = uncapped || count < limit.coerceIn(1, 16)
     // The original "since" field remains the prospective permission for ordinary home text.
-    // Authorizing Nim's own chat must never opt someone into sharing their home conversations.
-    val watchesHome get() = since > 0
-    val enabled get() = watchesHome || (independentChat && cloudSince > 0 && destination.isNotBlank())
+    // On-demand lookup never starts proactive monitoring.
+    val watchesHome get() = since > 0 && crossLookup
+    val enabled get() = since > 0 || (independentChat && cloudSince > 0 && destination.isNotBlank())
     fun allows(source: String, created: Long): Boolean = enabled && created >= since &&
         (source.isBlank() || watchesHome) && (destination.isEmpty() || (cloudSince > 0 && created >= cloudSince))
     internal fun connectedTo(id: String, at: Long): LetterAccess {
@@ -51,10 +52,10 @@ data class LetterAccess(
     }
 
     fun allowModel(id: String, at: Long) = copy(destination = id, cloudSince = at, useConnectedModel = true,
-        reflectSince = 0L, independentChat = true, homeHistorySince = 0L)
-    fun withoutHome() = if (!independentChat && destination.isNotEmpty()) stop() else copy(since = 0, homeHistorySince = 0L)
+        reflectSince = 0L, independentChat = true, homeHistorySince = null)
+    fun withoutHome() = if (!independentChat && destination.isNotEmpty()) stop() else copy(since = 0)
     fun offline() = copy(destination = "", cloudSince = 0, uncapped = false, reflectSince = 0,
-        independentChat = false, homeHistorySince = 0L)
+        independentChat = false, homeHistorySince = null)
     fun stop() = offline().copy(since = 0, notify = false)
 }
 

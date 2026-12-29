@@ -98,7 +98,7 @@
     <string name="ui_cap_summary_levels">Warmth %1$d/5 · Detail %2$d/5 · Structure %3$d/5</string>
     <string name="ui_cap_summary_access">Profile shared with · %1$s</string>
     <string name="ui_cap_none">No sharing</string>
-    <string name="ui_cap_summary_shared">Nim shares only confirmed general preferences with the default Home AI.</string>
+    <string name="ui_cap_summary_shared">Only default Home and Nim can look up relevant chats and preferences.</string>
     <string name="ui_cap_summary_private">Private Nim memories stay out of Home.</string>
     <string name="ui_cap_summary_inbound">Nim can use Home memories you authorized.</string>
     <string name="ui_cap_summary_nosync">Device sync excludes this summary and your task instructions.</string>
@@ -215,4 +215,26 @@
     <string name="ui_cap_skill_text_only">Local skills use text only. Remove the attachments to continue. Your draft is saved.</string>
     <string name="ui_cap_feishu_setup">PKCE · Broker required</string>
     <string name="ui_cap_sync_approve">Confirm and merge task progress</string>
+    <string name="nav_expand">Expand navigation</string>
+    <string name="nav_collapse">Collapse navigation</string>
+    <string name="ui_cap_cross_lookup">Let Home and Nim look up context</string>
+    <string name="ui_cap_cross_info">Home and Nim keep separate memories. Each can find relevant chats and confirmed preferences on this device and send excerpts to the current model.</string>
+    <string name="ui_cap_home_learning">Learn how to reply from explicit, lasting requests in regular Home chats. Turning this off clears learned preferences.</string>
+    <string name="ui_cap_timezone">Time zone · %1$s</string>
+    <string-array name="home_expression_labels">
+        <item>Reply in Chinese</item>
+        <item>Reply in Traditional Chinese</item>
+        <item>Reply in English</item>
+        <item>Reply in Japanese</item>
+        <item>Short replies</item>
+        <item>Detailed replies</item>
+        <item>Conclusion first</item>
+        <item>Step by step</item>
+        <item>Bullet points</item>
+        <item>Casual tone</item>
+        <item>Formal tone</item>
+        <item>No emoji</item>
+        <item>Use emoji occasionally</item>
+    </string-array>
+    <string name="ui_cap_cross_boundary">Home and Nim keep separate memories. With context lookup on, they can refer to relevant chats and confirmed preferences. Extra AIs, Whale, imported characters and temporary chats are excluded.</string>
 </resources>

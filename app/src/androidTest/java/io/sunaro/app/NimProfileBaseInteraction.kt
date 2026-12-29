@@ -19,7 +19,7 @@ private const val ISOLATED = "Nim 专属隔离记忆"
 private const val MAIL = "邮件回复先给结论"
 private const val CALENDAR = "我偏好日程提醒提前十五分钟"
 private const val HOME = "周末上午不排会"
-private const val SHARING = "共享范围：默认 AI、Nim 个人智能体、大肥鱼"
+private const val SHARING = "共享范围：默认 AI、Nim 个人智能体"
 
 /** Only the production editor writes the profile. The lab reads back both memory and disk. */
 internal fun NimInteraction.profileBase() {
@@ -32,20 +32,18 @@ internal fun NimInteraction.profileBase() {
     val originals = mailbox.memory.saved.associateBy { it.id }
     check(originals.size == 2 && originals.values.map { it.text }.toSet() == setOf(MAIL, CALENDAR))
     check(facts.any { it.summary == HOME })
-    check(!initial.enabled && !initial.hasContent() && !store.unreadable.value && !file.exists())
+    check(initial.enabled && !initial.hasContent() && !store.unreadable.value && !file.exists())
     fun checkMemories() {
         val current = core.letters.state.value
         check(current.memory.saved.associateBy { it.id } == originals && current.memory == mailbox.memory)
         check(current.messages == mailbox.messages && core.memory.profile.value.facts == facts)
     }
 
-    waitForWithScroll("disabled profile in settings", 8, collect = true) { BASE in it && "未启用" in it }
+    waitForWithScroll("empty profile in settings", 8, collect = true) { BASE in it && "尚未填写" in it }
     val settings = checkNotNull(scrollToIn("编辑画像底座")).windowId
     val editor = openProfileEditor(settings, "编辑画像底座")
     val master = profileSwitch(editor, MASTER)
-    check(!master.isChecked && master.isEnabled) { "unexpected profile default" }
-    tapIn(MASTER, editor)
-    waitFor("profile enabled in draft") { findIn(MASTER, editor)?.switchRow()?.isChecked == true }
+    check(master.isChecked && master.isEnabled) { "unexpected profile default" }
     enterProfileName(editor, "demo@example.invalid")
     tapIn("保存", editor)
     waitForWithScroll("email rejection", 4, forward = false, windowId = editor) {
@@ -68,7 +66,7 @@ internal fun NimInteraction.profileBase() {
             .any { it.isCheckable && it.isChecked }
     }
     automation.waitForIdle(250, 3_000)
-    val defaults = setOf(ProfileSurface.HOME_DEFAULT, ProfileSurface.NIM, ProfileSurface.WHALE)
+    val defaults = setOf(ProfileSurface.HOME_DEFAULT, ProfileSurface.NIM)
     for (surface in ProfileSurface.entries) {
         check(profileSwitch(editor, surface.label).isChecked == (surface in defaults)) {
             "unexpected profile switch $surface"
@@ -131,13 +129,13 @@ internal fun NimInteraction.profileBase() {
     check(store.current == saved && UserProfileStore(core.store).current == saved)
     tapIn(confirm, requestClear())
     val cleared = waitForSheet(title)
-    waitForWithScroll("profile disabled after clear", 5, forward = false, windowId = cleared) {
-        "当前未启用" in it && NAME !in it
+    waitForWithScroll("empty profile after clear", 5, forward = false, windowId = cleared) {
+        "尚未填写" in it && NAME !in it
     }
-    check(!store.current.enabled && !store.current.hasContent() && store.current.generation > saved.generation)
+    check(store.current.enabled && !store.current.hasContent() && store.current.generation > saved.generation)
     check(!file.exists() && !store.unreadable.value)
     val reloaded = UserProfileStore(core.store)
-    check(!reloaded.unreadable.value && !reloaded.current.enabled && !reloaded.current.hasContent())
+    check(!reloaded.unreadable.value && reloaded.current.enabled && !reloaded.current.hasContent())
     check(ProfileSurface.entries.all { store.snapshotFor(it).block.isEmpty() })
     shot("profile-base-cleared")
     tapIn(activity.getString(R.string.action_close), cleared)

@@ -50,12 +50,12 @@ class UserProfileBaseTest {
     }
 
     @Test
-    fun defaultsAreStrictOptInAndThirdPartySurfacesDefaultOff() {
+    fun defaultsAllowOnlyRegularHomeAndNim() {
         val base = UserProfileBase()
-        assertFalse(base.enabled)
+        assertTrue(base.enabled)
         assertTrue(base.sharePolicy.homeDefault)
         assertTrue(base.sharePolicy.nim)
-        assertTrue(base.sharePolicy.whale)
+        assertFalse(base.sharePolicy.whale)
         assertFalse(base.sharePolicy.nativeExtra)
         assertFalse(base.sharePolicy.characterCard)
         for (surface in ProfileSurface.entries) {
@@ -247,7 +247,8 @@ class UserProfileBaseTest {
             assertEquals("ok", store.ifCurrent(saved.generation) { "ok" })
             assertTrue(store.clear(expectedGeneration = saved.generation))
             assertTrue(store.current.generation > saved.generation)
-            assertFalse(store.current.enabled)
+            assertTrue(store.current.enabled)
+            assertFalse(store.current.hasContent())
             assertEquals(null, store.ifCurrent<String>(saved.generation) { error("stale dispatch") })
             assertTrue(store.save(saved) is ProfileSaveResult.Failed)
             assertTrue(store.save(saved, expectedGeneration = store.current.generation) is ProfileSaveResult.Failed)
@@ -268,7 +269,7 @@ class UserProfileBaseTest {
         val native = ProfileSurface.NATIVE_EXTRA
         val imported = ProfileSurface.CHARACTER_CARD
         val nativeFingerprint = "a".repeat(64)
-        val grants = ProfileSharePolicy(nim = false)
+        val grants = ProfileSharePolicy(nim = false, whale = true)
             .withEntity(native, "ai-1", nativeFingerprint, true)
             .withEntity(imported, card.id, cardFingerprint, true)
         assertFalse(grants.allows(native, "ai-1", nativeFingerprint))

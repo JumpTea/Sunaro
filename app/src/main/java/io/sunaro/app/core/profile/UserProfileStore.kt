@@ -44,7 +44,7 @@ class UserProfileStore(private val store: JsonStore) {
             }
             else -> {
                 // Fail-closed: do not inject and do not silently overwrite corrupt/tampered state.
-                _state = MutableStateFlow(UserProfileBase())
+                _state = MutableStateFlow(UserProfileBase(enabled = false))
                 _unreadable = MutableStateFlow(true)
             }
         }

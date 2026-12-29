@@ -31,19 +31,19 @@ import io.sunaro.app.core.brain.ImageAttachment
 import io.sunaro.app.core.brain.isTemporaryChat
 import io.sunaro.app.core.session.LiveMediaRef
 import io.sunaro.app.core.session.LiveRecording
-import io.sunaro.app.core.brain.VisionTarget
 import io.sunaro.app.core.vision.*
 import io.sunaro.app.core.voice.LiveSpeechPlan
 import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.panels.VisionBrainSettingsSection
 import io.sunaro.app.ui.shell.SunaroViewModel
-import io.sunaro.app.ui.shell.voiceLiveState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** Local preview is layered into the ongoing voice session. Transfer the mic only after approval. */
+/** One camera generation owns the microphone and a frozen model route until pause or close. */
 private class LensState(
     private val vm: SunaroViewModel,
     private val router: BrainRouter,
@@ -61,7 +61,9 @@ private class LensState(
     var blockedMic by mutableStateOf(false)
     var fault by mutableStateOf<LiveFault?>(null)
     var voice by mutableStateOf(preferVoice)
-    var review by mutableStateOf(false)
+    var needsModel by mutableStateOf(false)
+    var voiceUnavailable by mutableStateOf(false)
+    var compare by mutableStateOf<Pair<ImageAttachment, String>?>(null)
     var settings by mutableStateOf(false)
     var run by mutableStateOf<LiveVisionSession?>(null)
     var previousRequests by mutableIntStateOf(0)
@@ -85,6 +87,18 @@ private class LensState(
         fault = if (opened) null else LiveFault.CAMERA
     }
 
+    fun flip() {
+        if (!ready || !canFlip || !foreground || !opened) return
+        // Only the preview surface changes. The conversation, microphone and caption stay in place.
+        generation++
+        front = !front
+        ready = false
+        canFlip = false
+        camera?.close()
+        camera = null
+        run?.focus?.select(null, automatic = true)
+    }
+
     private fun holdVoice() {
         if (held) return
         originallyPaused = audio.state.value.paused
@@ -95,11 +109,14 @@ private class LensState(
 
     private fun release() {
         generation++
-        review = false
-        reference = null
+        needsModel = false
+        voiceUnavailable = false
+        compare = null
         run?.let {
-            voice = !it.status.value.muted
-            returnMuted = !voice
+            if (voice && it.status.value.phase != LivePhase.ENDED) {
+                voice = !it.status.value.muted
+                returnMuted = !voice
+            }
             previousRequests = it.status.value.requests
             it.close()
         }
@@ -118,7 +135,7 @@ private class LensState(
     }
 
     fun backToVoice() {
-        val paused = originallyPaused || !opened || !foreground
+        val paused = originallyPaused || !foreground
         release()
         if (held && micAllowed()) audio.returnToVoice(muted = returnMuted, paused = paused)
         held = false
@@ -127,6 +144,7 @@ private class LensState(
     fun attach(view: TextureView, id: Int) {
         if (!foreground || !opened || id != generation) return
         val controller = LiveCamera(view, front, { facing, available ->
+            if (id != generation) return@LiveCamera
             front = facing
             canFlip = available
             ready = true
@@ -137,10 +155,25 @@ private class LensState(
         controller.attach()
     }
 
-    fun share(target: VisionTarget, plan: LiveSpeechPlan?, compare: Pair<ImageAttachment, String>?) {
-        if (!review || !ready || !foreground || run != null || (reference != null) != (compare != null)) return
-        review = false
-        reference = null
+    suspend fun start(id: Int) {
+        if (!ready || !foreground || run != null || id != generation) return
+        holdVoice()
+        originalJob?.join()
+        val (destination, available) = withContext(Dispatchers.IO) {
+            router.visionTarget() to audio.visionSpeechPlan()
+        }
+        if (!ready || !foreground || run != null || id != generation) return
+        when (liveEntry(cameraAllowed(), destination, vm.core.conversation.whale)) {
+            LiveEntry.PERMISSION -> return pause(LiveFault.CAMERA)
+            LiveEntry.MODEL -> {
+                needsModel = true
+                return
+            }
+            LiveEntry.START -> Unit
+        }
+        val target = requireNotNull(destination)
+        val startMuted = !voice
+        val plan = available.takeIf { micAllowed() }
         val saveMedia = vm.settings.value.saveLiveMedia
         val memory = vm.settings.value.access.shares("MAIN")
         fun allowed() = cameraAllowed() && session == vm.activeSessionId.value &&
@@ -151,7 +184,7 @@ private class LensState(
             pause(LiveFault.DESTINATION)
             return
         }
-        holdVoice()
+        voiceUnavailable = available == null && micAllowed()
         voice = plan != null
         previousRequests = 0
         val record = vm.core.liveArchive.recording(session)
@@ -159,6 +192,8 @@ private class LensState(
             scope, router, target, plan?.let { makeSpeech(it, record) },
             conversation = vm.core.conversation, recording = record, compare = compare, stillAllowed = ::allowed
         )
+        if (startMuted && plan != null) active.toggleMute()
+        compare = null
         run = active
         scope.launch {
             val ended = active.status.first { it.phase == LivePhase.ENDED }
@@ -167,17 +202,23 @@ private class LensState(
     }
 
     fun chooseHistory() {
-        if (temporary || run != null || !foreground) return
+        if (temporary || !foreground) return
         pause()
         picking = true
     }
 
     fun leaveHistory(item: LiveMediaRef?) {
         picking = false
+        if (!foreground) return
+        reference = item
+        if (item == null) preview()
+    }
+
+    fun resumeWith(item: Pair<ImageAttachment, String>?) {
+        reference = null
         if (foreground) {
             preview()
-            reference = item
-            review = item != null
+            compare = item
         }
     }
 
@@ -195,7 +236,9 @@ internal fun CameraConversation(
     val scope = rememberCoroutineScope()
     val state = remember { LensState(vm, router, context, scope, makeSpeech, preferVoice) }
     val owner = LocalLifecycleOwner.current
-    val voiceState by vm.voiceLiveState.collectAsStateWithLifecycle()
+    LaunchedEffect(state.generation, state.foreground, state.ready) {
+        state.start(state.generation)
+    }
     var localCaptions by remember { mutableStateOf(captions) }
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -203,6 +246,7 @@ internal fun CameraConversation(
                 Lifecycle.Event.ON_RESUME -> state.foreground = true
                 Lifecycle.Event.ON_PAUSE -> {
                     state.foreground = false
+                    state.reference = null
                     state.pause()
                 }
                 else -> Unit
@@ -214,14 +258,10 @@ internal fun CameraConversation(
             state.dispose()
         }
     }
-    var micReference by remember { mutableStateOf<LiveMediaRef?>(null) }
     val micGrant = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         state.blockedMic = !granted
-        state.voice = granted
         state.preview()
-        state.reference = micReference
-        micReference = null
-        state.review = true
+        state.voice = granted
     }
     val openSettings = {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
@@ -249,36 +289,43 @@ internal fun CameraConversation(
             val session = state.run
             val status = session?.status?.collectAsStateWithLifecycle()?.value
             val conversion = remember(session) { VisionConversionState() }
-            val latest = status?.run { caption.ifBlank { question } }.orEmpty()
+            val latest = status?.transcript.orEmpty()
             if (session != null) FocusOverlay(session.focus)
             LensControls(
                 state.ready, state.front, state.canFlip, status, session, paused = !state.opened,
-                voice = if (state.held || !state.micAllowed()) null else voiceState,
+                needsModel = state.needsModel, configure = configure,
                 captions = if (onCaptions == null) localCaptions else captions,
                 onCaptions = onCaptions ?: { localCaptions = it },
-                review = {
-                    if (!state.held) state.voice = preferVoice
-                    state.review = true
-                },
-                flip = { state.front = !state.front; state.preview() },
+                flip = state::flip,
                 mute = {
                     when {
                         !state.opened -> state.preview()
-                        session == null && !state.held && state.micAllowed() -> onVoiceMic()
                         session != null && state.voice -> session.toggleMute()
+                        !state.micAllowed() && state.blockedMic -> openSettings()
+                        !state.micAllowed() -> micGrant.launch(Manifest.permission.RECORD_AUDIO)
+                        session == null && !state.held -> onVoiceMic()
                         else -> {
-                            if (session != null) state.preview()
+                            state.preview()
                             state.voice = true
-                            state.review = true
                         }
                     }
                 },
                 history = if (!state.temporary) state::chooseHistory else null,
-                warning = { LiveStorageNotice(vm) },
+                warning = {
+                    LiveStorageNotice(vm)
+                    if (state.voiceUnavailable) {
+                        androidx.compose.material3.Text(stringResource(R.string.live_voice_unavailable))
+                    }
+                    if (state.blockedMic && !state.micAllowed()) {
+                        androidx.compose.material3.TextButton(onClick = openSettings) {
+                            androidx.compose.material3.Text(stringResource(R.string.live_mic_denied))
+                        }
+                    }
+                },
                 conversions = {
                     if (latest.isNotBlank()) Surface(
                         modifier = Modifier.padding(bottom = 6.dp), shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = .68f)
                     ) {
                         VisionConversionBar(latest, conversion, Modifier.padding(horizontal = 6.dp))
                     }
@@ -292,14 +339,8 @@ internal fun CameraConversation(
                 LensPaused(state.fault, state.previousRequests, openSettings, configure)
             }
             VisionConversionDialog(vm, conversion)
-            if (state.review && state.ready) {
-                LiveReviewSheet(
-                    vm, router, state.voice, state.blockedMic, state.micAllowed(), state.reference,
-                    onVoice = { state.voice = it },
-                    requestMic = { micReference = state.reference; micGrant.launch(Manifest.permission.RECORD_AUDIO) },
-                    settings = openSettings, configure = configure, onConfirm = state::share,
-                    onDismiss = { state.review = false; state.reference = null }
-                )
+            state.reference?.let { item ->
+                HistoryComparison(vm, item, state::resumeWith) { state.resumeWith(null) }
             }
         }
     }
@@ -307,7 +348,10 @@ internal fun CameraConversation(
         LiveHistory(vm, close = { state.leaveHistory(null) }, pick = { state.leaveHistory(it) })
     }
     if (state.settings) {
-        SunaroSheet(stringResource(R.string.section_vision_brain), { state.settings = false }) {
+        SunaroSheet(stringResource(R.string.section_vision_brain), {
+            state.settings = false
+            if (state.foreground) state.preview()
+        }) {
             VisionBrainSettingsSection(vm, standalone = true)
         }
     }

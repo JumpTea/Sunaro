@@ -27,15 +27,9 @@
     <string name="nim_memory_forget">忘记</string>
     <string name="nim_memory_shared">关联 Sunaro 长期记忆</string>
     <string name="nim_memory_off">主页记忆共享已关闭，不会读取。</string>
-    <string name="nim_memory_link_info">开启后按需引用主页偏好和手动保存的短记忆，随原文更新。关闭后只用逐条关联的内容。暂停主页记忆不影响 Nim 自己的记忆。</string>
-    <string name="nim_memory_pick">选择已有记忆</string>
-    <string name="nim_memory_no_facts">暂无可关联的短记忆。</string>
-    <string name="nim_memory_link">允许 Nim 引用这一条</string>
-    <string name="nim_memory_unlink">取消关联</string>
     <string name="nim_memory_reset">清空 Nim 专属记忆</string>
     <string name="nim_memory_reset_info">删除本页记忆、关联与建议，关闭学习和引用。不会清除原始聊天、项目、工作指令、线索或 Sunaro 长期记忆，也无法收回已发出的请求。</string>
     <string name="nim_memory_failed">未保存。请检查重复内容、记忆数量、模型授权和可用空间。</string>
-    <string name="nim_memory_auto_share">跟随主页记忆更新</string>
     <string name="nim_memory_preview">查看可引用的内容 · %1$d</string>
     <string name="nim_memory_learned">自动记住 · %1$s</string>
     <string name="nim_memory_source">选入的记忆</string>

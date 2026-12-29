@@ -9,7 +9,7 @@ import io.sunaro.app.core.session.SessionScope
 import io.sunaro.app.core.session.takeWellFormed
 
 /** Only a pair of ordinary, completed turns can supply context. Titles and previews are never sent. */
-internal data class HomeExcerpt(val sources: List<SessionMeta>, val block: String) {
+internal data class HomeExcerpt(val sources: List<SessionMeta>, val block: String, val facts: List<MemoryLink> = emptyList()) {
     fun current(sessions: SessionRepository) = sources.all { sessions.getMeta(it.id) === it }
 }
 
@@ -18,9 +18,9 @@ internal object HomeContinuity {
         "cardId", "planQuote", "inReplyTo")
     private val privateText = Regex("@|原信|邮件正文|身份证|手机号|银行卡|住址|病历|口令|不要分享|不要记|密码|password|secret|token|api[ _-]?key", RegexOption.IGNORE_CASE)
     private val word = Regex("[a-z]{3,}|[一-鿿]{2,}")
-    private val filler = Regex("普通主页|在主页|上次|刚才|之前|最近|那个|这个|我们|继续|说过|聊过|讨论|一下|帮我|可以|怎么|什么|如何|计划|安排|the|and|that|this|last|about")
-    private val recent = Regex("(?:刚才|刚刚|上次|最近).{0,8}(?:主页|聊|提到|说过|讨论)|主页.{0,6}(?:刚才|刚刚|上次|最近|接着|继续)")
-    private fun terms(value: String) = word.findAll(filler.replace(value.lowercase(), " ")).flatMap {
+    private val filler = Regex("普通主页|在主页|上次|刚才|之前|最近|那个|这个|我们|继续|说过|聊过|讨论|一下|帮我|可以|怎么|什么|如何|计划|安排|喜欢|偏好|\\b(?:the|and|that|this|last|about|like|prefer|what|how|can|you|please)\\b")
+    private val recent = Regex("(?i)(?:刚才|刚刚|上次|最近).{0,8}(?:主页|聊|提到|说过|讨论)|主页.{0,6}(?:刚才|刚刚|上次|最近|接着|继续)|(?:last|recent) (?:chat with home|home chat)")
+    internal fun terms(value: String) = word.findAll(filler.replace(value.lowercase(), " ")).flatMap {
         if (it.value.first() in 'a'..'z') sequenceOf(it.value) else it.value.windowedSequence(2)
     }.toSet()
 
@@ -35,7 +35,7 @@ internal object HomeContinuity {
     private data class Hit(val source: SessionMeta, val score: Int, val at: Long, val text: String)
 
     fun find(query: String, grant: LetterAccess, sessions: SessionRepository): HomeExcerpt? {
-        if (!grant.enabled || grant.homeHistorySince <= 0 || grant.cloudSince <= 0 || grant.destination.isBlank() ||
+        if (!grant.enabled || !grant.crossLookup || grant.cloudSince <= 0 || grant.destination.isBlank() ||
             query.length !in 2..600 || privateContent(query)) return null
         val keys = terms(query)
         val latest = recent.containsMatchIn(query)
@@ -51,8 +51,8 @@ internal object HomeContinuity {
                     reply.tags["persona"] !in setOf("DEFAULT", "SOLANO") ||
                     reply.tags["planSource"]?.let { it != meta.id } == true) continue
                 // Both turns passed the full privacy check. Preserve line breaks in short outlines.
-                val question = OutboundPrivacyGateway.redact(ask.text.takeWellFormed(160)).text
-                val answer = OutboundPrivacyGateway.redact(reply.text.takeWellFormed(320)).text
+                val question = OutboundPrivacyGateway.redactText(ask.text).takeWellFormed(160)
+                val answer = OutboundPrivacyGateway.redactText(reply.text).takeWellFormed(320)
                 val score = terms(question).count(keys::contains) * 2 + terms(answer).count(keys::contains)
                 if (score >= 2 || latest) hits += Hit(meta, score, reply.createdAt, "提问 $question\n回答 $answer")
             }

@@ -4,19 +4,19 @@
     <string name="live_vision">Live Vision</string>
     <string name="live_camera">Open camera</string>
     <string name="live_camera_close">Close camera and return to voice</string>
-    <string name="live_local_talking">Voice active · Private preview</string>
+
     <string name="live_local">Local preview</string>
     <string name="live_intro">Look around together</string>
-    <string name="live_privacy">Frame your view while chatting. The model sees it only after you confirm sharing. Tap the camera icon to return to voice.</string>
-    <string name="live_open">Open private preview</string>
+    <string name="live_privacy">Allow camera access to ask about what you see. The model gets a frame when you ask and follows up on significant changes.</string>
+    <string name="live_open">Allow camera access</string>
     <string name="live_denied">Camera access off</string>
     <string name="live_denied_note">Live Vision needs camera access. Change it in system settings. Other chats and albums are unaffected.</string>
     <string name="live_permissions">App settings</string>
     <string name="live_paused">Paused</string>
-    <string name="live_paused_note">Camera and voice off. Resume in private preview.</string>
+    <string name="live_paused_note">Camera and microphone paused. Resume to ask a new question.</string>
     <string name="live_stopped">Sharing stopped</string>
     <string name="live_error_camera">No usable frames. Check permissions, the system camera switch and other camera apps.</string>
-    <string name="live_error_change">Model, account or voice settings changed. Reconfirm services.</string>
+    <string name="live_error_change">Settings changed. Tap resume to reconnect.</string>
     <string name="live_error_response">Incomplete vision reply. Check network and image support. No automatic retry or provider switch.</string>
     <string name="live_error_timeout">Vision request timed out. Sending stopped. Restart later.</string>
     <string name="live_error_mic">Dictation unavailable. Microphone muted. Type or tap to retry.</string>
@@ -24,33 +24,26 @@
     <string name="live_mic_denied">Microphone off. Type or allow access in system settings.</string>
     <string name="live_flip_front">Front camera</string>
     <string name="live_flip_back">Rear camera</string>
-    <string name="live_flip_during">Switching cameras returns to private preview first.</string>
+
     <string name="live_configure">Set up vision model</string>
-    <string name="live_start">Share camera</string>
-    <string name="live_review">Confirm sharing</string>
-    <string name="live_no_model">Connect a vision model such as DeepSeek Flash first.</string>
-    <string name="live_preparing">Checking model settings…</string>
-    <string name="live_use_voice">Chat while viewing</string>
-    <string name="live_voice_note">The microphone stays active for questions. Replies use a fresh frame and play aloud. Muting continues frame sharing.</string>
+
+    <string name="live_no_model">Connect a model that understands images to start asking questions.</string>
+
     <string name="live_voice_unavailable">Voice unavailable. Type a question or check voice settings.</string>
-    <string name="live_review_scope">People and text may be visible. Aim only at what you want to share. Pausing, locking or leaving stops sharing. Sent requests cannot be recalled.</string>
-    <string name="live_review_audio">Speech recognition · %1$s\nSpoken replies · %2$s\nAudio and replies go to the respective services. Network access and separate fees may apply.</string>
-    <string name="live_system_audio">System speech</string>
-    <string name="live_account_audio">DeepSeek account</string>
-    <string name="live_review_confirm">Agree and share</string>
-    <string name="live_enable_voice">Enable voice</string>
+
     <string name="live_wait">Opening camera…</string>
-    <string name="live_observing">Observing</string>
+    <string name="live_observing">Type a question</string>
     <string name="live_listening">Listening</string>
-    <string name="live_describing">Looking at a new frame</string>
+
     <string name="live_answering">Replying</string>
     <string name="live_speaking">Speaking · Tap to interrupt</string>
     <string name="live_interrupt">Interrupt reply</string>
     <string name="live_keyboard">Type a question</string>
     <string name="live_close_keyboard">Hide keyboard</string>
     <string name="live_question">Ask about what you see…</string>
-    <string name="live_preview_hint">Only you can see this</string>
+
     <string name="live_captions_hide">Hide captions</string>
     <string name="live_captions_show">Show captions</string>
     <string name="live_usage">%1$d vision requests sent</string>
+    <string name="live_supervising">Coaching</string>
 </resources>

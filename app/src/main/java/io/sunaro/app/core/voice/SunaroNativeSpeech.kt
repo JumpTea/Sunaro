@@ -62,7 +62,7 @@ internal class SunaroNativeSpeech(private val appContext: Context, private val c
         if (appContext.resources.configuration.locales[0].language == "zh") {
             return@withContext try {
                 val words = MandarinSpeech.listen(appContext, stop, {}, onEnergy, onPartial)
-                if (words.isBlank()) Result.failure(IllegalStateException("没有听清，请再说一次"))
+                if (words.isBlank()) Result.failure(NoSpeechDetected("没有听清，请再说一次"))
                 else Result.success(words)
             } catch (e: SpeechFailure) {
                 Result.failure(IllegalStateException(appContext.getString(e.messageId), e))
@@ -97,14 +97,15 @@ internal class SunaroNativeSpeech(private val appContext: Context, private val c
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "语音识别正忙，请稍候"
                     else -> "系统语音识别暂不可用"
                 }
-                outcome.complete(Result.failure(IllegalStateException(msg)))
+                val quiet = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                outcome.complete(Result.failure(if (quiet) NoSpeechDetected(msg) else IllegalStateException(msg)))
             }
 
             override fun onResults(results: Bundle?) {
                 val text = extractTopCandidate(results)
                 outcome.complete(
                     if (text.isNotBlank()) Result.success(text)
-                    else Result.failure(IllegalStateException("未听清语音内容"))
+                    else Result.failure(NoSpeechDetected("未听清语音内容"))
                 )
             }
 
@@ -584,3 +585,5 @@ internal class SunaroNativeSpeech(private val appContext: Context, private val c
         private const val TAG = "SunaroNativeSpeech"
     }
 }
+
+internal class NoSpeechDetected(message: String) : IllegalStateException(message)

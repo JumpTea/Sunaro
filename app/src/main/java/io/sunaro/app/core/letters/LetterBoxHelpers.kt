@@ -119,18 +119,22 @@ internal class LetterRequests(
         val request = BrainRequest(listOf(ChatTurn(ChatRole.SYSTEM, prompt + ResearchOffer.INSTRUCTION),
             ChatTurn(ChatRole.USER, evidence + "近期来信\n" + history)),
             homeText = grant.destination == LetterTarget.ACCOUNT, letterDestination = grant.destination)
-        return complete(request, grant, caption)?.let(PartnerReply::parse)
+        return complete(request, grant, caption, fromHome = grant.watchesHome && box.source.isNotEmpty())?.let(PartnerReply::parse)
     }
 
     suspend fun complete(request: BrainRequest, grant: LetterAccess): String? =
         complete(request, grant, null)
 
     private suspend fun complete(request: BrainRequest, grant: LetterAccess,
-        caption: (suspend (String) -> Unit)?): String? {
+        caption: (suspend (String) -> Unit)?, fromHome: Boolean = false): String? {
         val box = state.value
         val book = box.memory
         val guidance = box.workGuidance.nimSnippet(grant)
-        val facts = if (book.active(grant)) book.select(request.turns.last().content, availableFacts()) else emptyList()
+        // Ordinary text lookup is revocable, display-only context in LetterBox.respond.
+        // Tool, mail, voice and background calls do not automatically inherit this grant.
+        fun selected() = if (!book.active(grant)) emptyList() else book.select(request.turns.last().content,
+            if (fromHome && grant.crossLookup) availableFacts() else emptyList())
+        val facts = selected()
         val actual = request.copy(turns = request.turns.mapIndexed { index, turn ->
             when {
                 index == 0 && guidance.isNotEmpty() -> turn.copy(content = turn.content + guidance)
@@ -143,12 +147,12 @@ internal class LetterRequests(
             val latest = state.value
             if (!latest.paused && grant == access && grant.destination == target()?.id &&
                 latest.workGuidance == box.workGuidance && latest.memory == book &&
-                (facts.isEmpty() || facts == book.select(request.turns.last().content, availableFacts()))) caption(partial)
+                (facts.isEmpty() || facts == selected())) caption(partial)
         }
         val result = query(actual, grant, progress)
         val latest = state.value
         if (latest.workGuidance != box.workGuidance || latest.memory != book ||
-            (facts.isNotEmpty() && facts != book.select(request.turns.last().content, availableFacts()))) return null
+            (facts.isNotEmpty() && facts != selected())) return null
         return result
     }
 

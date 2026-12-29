@@ -100,7 +100,7 @@
     <string name="ui_cap_summary_levels">亲切 %1$d/5 · 详略 %2$d/5 · 结构 %3$d/5</string>
     <string name="ui_cap_summary_access">画像共享范围 · %1$s</string>
     <string name="ui_cap_none">未共享</string>
-    <string name="ui_cap_summary_shared">Nim 仅与默认主页 AI 共享已确认的通用偏好。</string>
+    <string name="ui_cap_summary_shared">仅默认主页和 Nim 可互查相关对话与偏好。</string>
     <string name="ui_cap_summary_private">Nim 的私有记忆不与主页共享。</string>
     <string name="ui_cap_summary_inbound">Nim 可参考你授权的主页记忆。</string>
     <string name="ui_cap_summary_nosync">设备同步不会共享这份摘要或工作指令。</string>
@@ -215,4 +215,26 @@
     <string name="ui_cap_skill_notes_desc">整理以下笔记之间的联系，标出共识与待核实之处。</string>
     <string name="ui_cap_skill_focus">专注节奏提醒</string>
     <string name="ui_cap_skill_focus_desc">为接下来的工作建议专注时段、休息间隔和提醒时间。</string>
+    <string name="nav_expand">展开导航</string>
+    <string name="nav_collapse">收起导航</string>
+    <string name="ui_cap_cross_lookup">主页与 Nim 互调上下文</string>
+    <string name="ui_cap_cross_info">在本机查找相关的普通对话和已确认的偏好，只把相关片段发给当前模型。两边分别保存记忆。</string>
+    <string name="ui_cap_home_learning">只在普通主页对话中，从明确的长期要求学习回答方式。关闭后清除这些偏好。</string>
+    <string name="ui_cap_timezone">时区 · %1$s</string>
+    <string-array name="home_expression_labels">
+        <item>用中文回答</item>
+        <item>用繁体中文回答</item>
+        <item>用英文回答</item>
+        <item>用日语回答</item>
+        <item>回答简短一些</item>
+        <item>回答详细一些</item>
+        <item>先说结论</item>
+        <item>分步骤说明</item>
+        <item>分点回答</item>
+        <item>语气自然轻松</item>
+        <item>语气正式一些</item>
+        <item>不用表情符号</item>
+        <item>适当使用表情符号</item>
+    </string-array>
+    <string name="ui_cap_cross_boundary">主页与 Nim 分别保存记忆。开启互调时只参考相关对话和已确认的偏好。独立新增 AI、大肥鱼、导入的角色卡和临时聊天不参与。</string>
 </resources>

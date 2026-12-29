@@ -11,7 +11,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** Freeze each destination at review. Do not change vendor after an error. */
+/** Freeze each destination at session start. Do not change vendor after an error. */
 internal class LiveSpeechPlan private constructor(
     val config: VoiceConfig,
     val listenOrigin: String?,
@@ -62,16 +62,29 @@ internal class CameraSpeech(
     private val homeAudio: Boolean = false,
     private val allowed: () -> Boolean
 ) : LiveSpeech {
-    private val recorder = VoiceAudioRecorder(context)
+    @Volatile private var capturing = false
+    override val inputActive get() = capturing
+    private val recorder = VoiceAudioRecorder(context) { capturing = true }
     private val native = SunaroNativeSpeech(context, communication = homeAudio)
     private val cfg = plan.config
     @Volatile private var closed = false
 
-    override suspend fun listen(level: (Float) -> Unit): String? {
+    override suspend fun listen(level: (Float) -> Unit): String? = listen(level) {}
+
+    override suspend fun listen(level: (Float) -> Unit, partial: (String) -> Unit): String? {
         check(!closed && recorder.hasRecordPermission() && allowed())
         if (!cfg.accountVoice && cfg.asrVendor == VoiceVendor.SYSTEM_NATIVE) {
-            return native.listenOnce(stop = { closed }, onEnergy = level) {}.getOrThrow()
+            return native.listenOnce(stop = { closed }, onEnergy = level, onPartial = partial)
+                .getOrElse { if (it is NoSpeechDetected) null else throw it }
         }
+        try {
+            return transcribe(level)
+        } finally {
+            capturing = false
+        }
+    }
+
+    private suspend fun transcribe(level: (Float) -> Unit): String? {
         val wav = recorder.captureUtterance(cfg.endPauseMs, level) { closed } ?: return null
         try {
             currentCoroutineContext().ensureActive()

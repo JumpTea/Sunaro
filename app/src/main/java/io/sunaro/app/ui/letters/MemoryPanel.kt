@@ -76,13 +76,13 @@ internal fun MemoryPanel(
         }
         if (!grant.enabled || target == null || target.id != grant.destination || grant.cloudSince <= 0) {
             Text(stringResource(R.string.nim_memory_setup))
-            Text(NimMemoryAudit.BOUNDARY_NOTE, style = MaterialTheme.typography.bodySmall,
+            Text(stringResource(R.string.ui_cap_cross_boundary), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(settings) { Text(stringResource(R.string.mail_settings)) }
             return@SunaroSheet
         }
         Text(stringResource(R.string.nim_memory_info, target.label), style = MaterialTheme.typography.bodySmall)
-        Text(NimMemoryAudit.BOUNDARY_NOTE, style = MaterialTheme.typography.bodySmall,
+        Text(stringResource(R.string.ui_cap_cross_boundary), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (failed) Text(stringResource(R.string.nim_memory_failed), color = MaterialTheme.colorScheme.error)
         if (adding || editor != null) {
@@ -171,55 +171,15 @@ internal fun MemoryPanel(
         Text(stringResource(R.string.nim_memory_shared), style = MaterialTheme.typography.titleMedium)
         if (!sharing) Text(stringResource(R.string.nim_memory_off))
         else {
-            ToggleRow(stringResource(R.string.nim_memory_auto_share), book.shareHome, { on ->
-                change { it.copy(shareHome = on) }
-            }, subtitle = stringResource(R.string.nim_memory_link_info))
-            ToggleRow(uiString(R.string.ui_memory_panel_use_confirmed_preferences_home), book.shareWithHome, { on ->
-                change { it.copy(shareWithHome = on) }
-            }, subtitle = uiString(R.string.ui_memory_panel_only_general_preferences_you_add))
-            if (book.shareHome || book.shareWithHome || book.links.isNotEmpty()) {
-                OutlinedButton(
-                    onClick = { tap(); change(reversible = true) { it.revokeAllSharing() } },
-                    enabled = !saving
-                ) { Text(stringResource(R.string.ui_memory_panel_revoke_all_sharing)) }
-            }
-            if (book.shareHome) {
-                OutlinedButton({ choose = !choose }) { Text(stringResource(R.string.nim_memory_preview, facts.size)) }
-                if (choose) facts.forEach { fact ->
-                    Text(fact.summary)
-                    Text(
-                        uiString(R.string.ui_memory_panel_source_used, NimMemoryAudit.factOriginLabel(fact), MemoryTaskScope.infer(fact.summary).label),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                book.linked(facts).forEach { (key, fact) ->
-                    Text(fact.summary)
-                    Text(
-                        uiString(R.string.ui_memory_panel_source_used, NimMemoryAudit.factOriginLabel(fact), MemoryTaskScope.infer(fact.summary).label),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    TextButton({ tap(); change { it.copy(links = it.links - key) } }) { Text(stringResource(R.string.nim_memory_unlink)) }
-                }
-                OutlinedButton({ choose = !choose }) { Text(stringResource(R.string.nim_memory_pick)) }
-                if (choose) {
-                    val available = facts.filter { MemoryLink.of(it) !in book.links }
-                    if (available.isEmpty()) Text(stringResource(R.string.nim_memory_no_facts))
-                    available.forEach { fact ->
-                        Text(fact.summary)
-                        Text(
-                            uiString(R.string.ui_memory_panel_source_used, NimMemoryAudit.factOriginLabel(fact), MemoryTaskScope.infer(fact.summary).label),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        TextButton({ tap(); change { it.copy(links = it.links + MemoryLink.of(fact)) } },
-                            enabled = !saving && book.saved.size + book.links.size < 16) {
-                            Text(stringResource(R.string.nim_memory_link))
-                        }
-                    }
-                }
+            OutlinedButton({ choose = !choose }) { Text(stringResource(R.string.nim_memory_preview, facts.size)) }
+            if (choose) facts.forEach { fact ->
+                Text(fact.summary)
+                Text(
+                    uiString(R.string.ui_memory_panel_source_used, NimMemoryAudit.factOriginLabel(fact),
+                        MemoryTaskScope.infer(fact.summary).label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
         TextButton({ clearing = true }) { Text(stringResource(R.string.nim_memory_reset)) }

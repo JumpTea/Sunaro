@@ -12,40 +12,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.R
 import io.sunaro.app.core.session.ArchiveProblem
-import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.panels.ToggleRow
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-@Composable
-internal fun LiveDisclosure(vm: SunaroViewModel, dismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var enabled by remember { mutableStateOf(true) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(false) }
-    SunaroSheet(stringResource(R.string.history_intro), dismiss) {
-        Text(stringResource(R.string.history_intro_note))
-        ToggleRow(stringResource(R.string.history_media), enabled, { enabled = it },
-            subtitle = stringResource(R.string.history_media_hint))
-        Text(stringResource(R.string.history_choice), style = MaterialTheme.typography.bodySmall,
-            color = LocalSunaroVisuals.current.muted)
-        if (error) Text(stringResource(R.string.history_preference_failed), color = MaterialTheme.colorScheme.error)
-        Button(
-            onClick = {
-                saving = true
-                val selected = enabled
-                scope.launch {
-                    error = !withContext(Dispatchers.IO) { vm.core.settings.update { it.copy(saveLiveMedia = selected) } }
-                    saving = false
-                }
-            }, enabled = !saving, modifier = Modifier.fillMaxWidth()
-        ) { Text(stringResource(R.string.history_advance)) }
-        TextButton(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_cancel)) }
-    }
-}
 
 @Composable
 internal fun MediaPreference(vm: SunaroViewModel) {

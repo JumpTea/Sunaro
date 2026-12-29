@@ -181,7 +181,8 @@ class ProfileIsolationRegressionTest {
         with(Fixture(scope)) {
             assertEquals(savedId, id)
             assertTrue(sessions.loadLines(id).any { it.text == "海边有哪些树" })
-            assertFalse(profile.current.enabled)
+            assertTrue(profile.current.enabled)
+            assertFalse(profile.current.hasContent())
             enable("冬日云雀")
             val next = ask("再举一个例子")
             next.onlyInSystem("冬日云雀")
@@ -193,7 +194,7 @@ class ProfileIsolationRegressionTest {
     @Test fun whaleAndHomeKeepTheirOwnNotesAndTemporaryChatGetsNeither() = scenario {
         assertTrue(memory.editFact(null, homeFact))
         assertTrue(whale.save("", whaleNote))
-        enable()
+        enable(policy = ProfileSharePolicy(whale = true))
         val main = ask("谈谈书架", repeated)
         main.onlyInSystem(name)
         main.onlyInSystem(homeFact)

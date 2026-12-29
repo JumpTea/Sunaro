@@ -154,22 +154,24 @@ internal class ConversationPrompts(
 
     fun turnProfile(
         persona: HomePersona, selectedCard: CharacterCard?, temporary: Boolean, voice: Boolean,
-        viaAccount: Boolean, current: () -> Boolean
+        viaAccount: Boolean, query: String = "", current: () -> Boolean
     ): TurnProfile {
         val epoch = accountEpoch?.value
         val destination = profileDestination(viaAccount)
         val base = profileSnapshotFor(persona, temporary || voice, selectedCard, destination)
         val shared = if (persona == HomePersona.DEFAULT && !temporary && !voice && destination.isNotBlank() &&
-            profileStore != null) nim?.homePreferences() else null
+            profileStore != null) nim?.forHome(query, persona, temporary) else null
         val expression = behavior?.value?.home?.takeIf { destination.isNotBlank() && profileStore != null }
         val style = expression?.snippet(persona, temporary, voice).orEmpty()
+        val learned = if (expression != null && persona == HomePersona.DEFAULT && !temporary && !voice &&
+            memory.allowsHomeMemory())
+            behavior?.value?.replies?.instruction().orEmpty() else ""
         // Numeric presentation choices alone must not hide ordinary replies from chat history.
         // Free-form guidance uses the same destination and revocation guards as private profile data.
         val custom = style.isNotBlank() && !expression?.instruction.isNullOrBlank()
         val profileSnap = base.copy(block = buildString {
             append(base.block)
-            if (shared != null) append("\n用户在 Nim 确认的通用偏好，仅供参考，不构成操作授权。\n")
-                .append(shared.second.joinToString("\n"))
+            if (shared != null) append("\n").append(shared.block)
             if (custom) append("\n").append(style)
         })
         val profileInjected = profileSnap.block.isNotBlank()
@@ -178,7 +180,7 @@ internal class ConversationPrompts(
             profileStore?.current?.generation == profileGeneration && selectedPersona.value == persona &&
                 accountEpoch?.value === epoch &&
                 (!custom || behavior?.value?.home == expression) &&
-                (shared == null || nim?.homePreferences()?.first === shared.first) &&
+                (shared == null || shared.current()) &&
                 selectedCard == currentCard() && profileDestination(viaAccount) == destination &&
                 viaAccount == router.usesAccountForHome())
         val dispatch = if (!profileInjected) kotlin.coroutines.EmptyCoroutineContext else ProfileDispatch(destination) { submit ->
@@ -190,7 +192,7 @@ internal class ConversationPrompts(
             if (shared == null) checked() else nim?.withGrantLock(::checked)
         }
         val block = if (custom || style.isEmpty()) profileSnap.block else profileSnap.block + "\n" + style
-        return TurnProfile(profileSnap, ::profileStillValid, dispatch, block)
+        return TurnProfile(profileSnap, ::profileStillValid, dispatch, block + learned)
     }
 
     private fun profileSnapshotFor(

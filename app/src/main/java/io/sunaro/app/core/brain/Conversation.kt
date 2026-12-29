@@ -154,7 +154,7 @@ class ConversationEngine internal constructor(
             synchronized(this@ConversationEngine) {
                 if (id == _activeSessionId.value && !_busy.value && all.size > before.count { "profileGen" !in it.tags } &&
                     _lines.compareAndSet(before, all)) {
-                    visibleProfileValid = null
+                    visibleProfileChecks.clear()
                     _earlier.value = false
                 }
             }
@@ -213,13 +213,18 @@ class ConversationEngine internal constructor(
     }
 
     private val profileSources = listOfNotNull(profileStore?.state, cards?.entries, profileSettings, accountEpoch, nim?.state, behavior)
-    private var visibleProfileValid: (() -> Boolean)? = null
+    // A profile-only turn must not replace the revocation guard of an earlier Nim excerpt.
+    private val visibleProfileChecks = mutableMapOf<String, () -> Boolean>()
 
     @Synchronized
     private fun discardStaleProfileReplies() {
-        if (visibleProfileValid?.invoke() != false) return
-        visibleProfileValid = null
-        _lines.update { list -> list.filterNot { "profileGen" in it.tags } }
+        if (visibleProfileChecks.isEmpty()) return
+        val visible = _lines.value.mapTo(mutableSetOf()) { it.id }
+        visibleProfileChecks.keys.retainAll(visible)
+        val stale = visibleProfileChecks.filterValues { valid -> !valid() }.keys
+        if (stale.isEmpty()) return
+        visibleProfileChecks.keys.removeAll(stale)
+        _lines.update { list -> list.filterNot { it.id in stale } }
     }
 
     fun start() {
@@ -441,14 +446,15 @@ class ConversationEngine internal constructor(
 
         val liveCtx = if (temporary || dedicated || quote) "" else liveContextBuilder?.buildContext(text).orEmpty()
         val selectedCard = card
-        val profile = prompts.turnProfile(persona, selectedCard, temporary, voice, viaAccount, ::current)
+        val profile = prompts.turnProfile(persona, selectedCard, temporary, voice, viaAccount,
+            if (quote) "" else text, ::current)
         val profileInjected = profile.snapshot.block.isNotBlank()
         val profileStillValid = profile.stillValid
         val turns = prompts.buildPromptTurns(text, prompts.signature(), liveCtx, persona, history, profile.promptBlock, selectedCard)
         // Tag before the first token. A concurrent feedback, stop or switch can save the UI snapshot.
         val placeholder = if (!profileInjected) assistantPlaceholder else assistantPlaceholder.copy(
             tags = assistantPlaceholder.tags + ("profileGen" to profile.snapshot.generation.toString()))
-        if (profileInjected) visibleProfileValid = profileStillValid
+        if (profileInjected) visibleProfileChecks[replyId] = profileStillValid
         val submitted = (history + userLine + placeholder).window()
         _lines.value = submitted
         if (!current()) {
@@ -577,7 +583,7 @@ class ConversationEngine internal constructor(
                     }
                     if (current() && profileStillValid() && !temporary && !dedicated && response.completed && !response.errorOccurred && response.acc.isNotBlank() &&
                         !quote && localLight == null && liveCtx.isBlank()) {
-                        if (!voice) onOrdinaryText(sessionId, text, userLine.createdAt)
+                        if (!voice && persona == HomePersona.DEFAULT) onOrdinaryText(sessionId, text, userLine.createdAt)
                         if (!profileInjected) {
                             runCatching { memory.observe(text, contextReply, response.replyMood.key, scope = SessionScope.MAIN.name) }
                         }
@@ -607,7 +613,7 @@ class ConversationEngine internal constructor(
         _lightConfirmation.value = null
         activeJob?.cancel()
         activeJob = null
-        visibleProfileValid = null
+        visibleProfileChecks.clear()
         _busy.value = false
         _lines.update { list ->
             list.mapNotNull { line ->

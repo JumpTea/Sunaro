@@ -73,6 +73,7 @@ class LiveVisionSessionTest {
         with(Fixture(this)) {
             val live = start()
             live.frame(0)
+            live.ask("看这张卡片")
             live.frame(300)
             live.pinLatest(true, 0)
             assertNull(live.status.value.pinnedAt)
@@ -80,6 +81,7 @@ class LiveVisionSessionTest {
             assertEquals(1, live.status.value.pinnedAt)
             colour = 0xee7733
             response = "换成橙色"
+            live.ask("再看这张")
             live.frame(1800)
             live.frame(2120)
             live.ask("刚才发生了什么")
@@ -133,10 +135,11 @@ class LiveVisionSessionTest {
         for (reading in listOf(false, true)) with(Fixture(this)) {
             val mic = Audio()
             val live = start(mic)
-            if (reading) live.ask("读一行") else delayMs = 8_000
+            if (!reading) delayMs = 8_000
+            live.ask("读一行")
             live.frame(0)
             live.frame(300)
-            assertEquals(if (reading) LivePhase.SPEAKING else LivePhase.DESCRIBING, live.status.value.phase)
+            assertEquals(if (reading) LivePhase.SPEAKING else LivePhase.ANSWERING, live.status.value.phase)
             allow = false
             live.frame(610)
             assertEquals(LiveFault.DESTINATION, live.status.value.fault)
@@ -186,6 +189,7 @@ class LiveVisionSessionTest {
             val host = CoroutineScope(env.backgroundScope.coroutineContext + Job())
             val live = LiveVisionSession(host, BrainRouter(this, MimicBrain()), checkNotNull(selected),
                 mic, StandardTestDispatcher(env.testScheduler))
+            live.ask("看一下")
             live.frame(0)
             live.frame(300)
             assertTrue(live.status.value.caption.isNotEmpty())
@@ -206,9 +210,11 @@ class LiveVisionSessionTest {
             live.frame(0)
             live.frame(330)
             repeat(1200) { live.frame(it * 30L + 360) }
-            assertEquals(1, requests.size)
-            assertEquals(1, decoded)
-            assertTrue(sampled <= 123)
+            assertTrue(requests.isEmpty())
+            assertEquals(0, decoded)
+            assertEquals(0, sampled)
+            assertTrue(live.ask("看这张卡片"))
+            live.frame(36_500)
             assertTrue(live.ask("  那是什么？ "))
             live.frame(36_600)
             val followup = requests.last()
@@ -232,6 +238,7 @@ class LiveVisionSessionTest {
         with(Fixture(this)) {
             delayMs = 8_000
             val live = start()
+            live.ask("先看这张卡片")
             live.frame(0)
             live.frame(300)
             repeat(80) { colour += 16; live.frame(800L + it * 100) }
@@ -251,50 +258,35 @@ class LiveVisionSessionTest {
         }
     }
 
-    @Test fun changedSceneDoesNotInheritStaleCaptionOrPrompt() = runTest {
+    @Test fun silentCheckKeepsCaptionAndLastRealObservationForFollowUp() = runTest {
         with(Fixture(this)) {
-            val live = start()
+            val live = start(Audio())
+            live.ask("帮我分辨颜色")
             live.frame(0)
-            live.frame(300)
-            val first = live.status.value.caption
+            advanceTimeBy(2100)
+            val first = live.status.value
             colour = 0xa95566
             response = "NO_CHANGE"
-            live.frame(1900)
-            live.frame(2200)
-            assertTrue(first.isNotBlank())
-            assertFalse(requests.last().turns.last().content.contains(first))
-            assertEquals("", live.status.value.caption)
-            colour = 0xccffff
-            response = "有一只橘猫。"
             live.frame(4000)
             live.frame(4300)
-            assertEquals(3, requests.size)
-            assertEquals(response, live.status.value.caption)
-            live.close()
-        }
-    }
-
-    @Test fun automaticObservationIsIndependentButFollowUpUsesLatestScene() = runTest {
-        with(Fixture(this)) {
-            val live = start()
-            response = "左蓝右黄"
-            live.frame(0)
-            live.frame(300)
-            colour = 0xcc3344
+            assertTrue(first.caption.isNotBlank())
+            assertTrue(requests.last().turns.last().content.contains(first.caption))
+            assertEquals(first, live.status.value)
+            colour = 0xccffff
             response = "左蓝右红"
             delayMs = 120
-            live.frame(1900)
-            live.frame(2200)
-            assertEquals("", live.status.value.caption)
-            assertEquals(requests.first().turns.last().content, requests.last().turns.last().content)
+            live.frame(8400)
+            live.frame(8700)
+            assertEquals(first, live.status.value)
+            assertEquals(3, requests.size)
             assertEquals(1, requests.last().turns.last().images.size)
-            advanceTimeBy(121)
-            assertEquals("左蓝右红", live.status.value.caption)
+            advanceTimeBy(2200)
+            assertEquals(response, live.status.value.caption)
             live.ask("那右边呢")
-            live.frame(2500)
+            live.frame(8900)
             val prompt = requests.last().turns.last().content
             assertTrue(prompt.contains("左蓝右红"))
-            assertFalse(prompt.contains("左蓝右黄"))
+            assertFalse(prompt.contains(first.caption))
             live.close()
         }
     }
@@ -303,6 +295,7 @@ class LiveVisionSessionTest {
         with(Fixture(this)) {
             val live = start()
             blocked = true
+            live.ask("这是什么")
             live.frame(0)
             live.frame(330)
             allow = false
@@ -323,6 +316,7 @@ class LiveVisionSessionTest {
             decode = fault != LiveFault.CAMERA
             done = false
             val live = start()
+            live.ask("请看")
             live.frame(0)
             live.frame(360)
             advanceTimeBy(25_000)
@@ -377,12 +371,14 @@ class LiveVisionSessionTest {
             live.close()
         }
     }
-    @Test fun comparisonUsesEarlierThenCurrentEvenAfterAutomaticObservation() = runTest {
+    @Test fun comparisonUsesEarlierThenCurrentAfterExplicitObservation() = runTest {
         with(Fixture(this)) {
             val live = start()
             live.frame(0)
+            live.ask("先看看")
             live.frame(300)
             colour = 0xee7733
+            live.ask("再看这张")
             live.frame(1800)
             live.frame(2120)
             live.ask("跟刚才比有什么变化")

@@ -550,9 +550,6 @@
     <string name="ui_letters_commands_review_pending_meeting_confirm_you">Review the pending meeting. Confirm you saved it in Calendar before I add a reminder.</string>
     <string name="ui_letters_commands_workflows_active_steps_awaiting_confirmation">%1$s workflows active, %2$s steps awaiting confirmation.</string>
     <string name="ui_letters_commands_no_cross_app_actions_progress">No cross-app actions in progress.</string>
-    <string name="ui_letters_commands_resume_nim_change_memory_sharing">Resume Nim to change memory sharing.</string>
-    <string name="ui_letters_commands_no_active_shared_memories">No active shared memories.</string>
-    <string name="ui_letters_commands_no_home_memories_are_being">No Home memories are being shared.</string>
     <string name="ui_letters_commands_all_home_memory_sharing_revoked">All Home memory sharing revoked. Nim memories and profile settings are unchanged.</string>
     <string name="ui_letters_commands_could_not_update_sharing_try">Could not update sharing. Try again in Manage memory.</string>
     <string name="ui_letters_commands_resume_nim_save_routines">Resume Nim to save routines.</string>
@@ -588,8 +585,6 @@
     <string name="ui_letters_commands_hotel">Hotel</string>
     <string name="ui_letters_commands_meeting">Meeting</string>
     <string name="ui_letters_commands_transfer">Transfer</string>
-    <string name="ui_letters_header_and_options_continue_regular_home_chat">Continue a regular Home chat</string>
-    <string name="ui_letters_header_and_options_search_recent_older_regular_home">Search recent and older regular Home chats locally. Send relevant excerpts to %1$s, including other models’ replies. Excludes temporary chats, separate AIs and characters.</string>
     <string name="ui_letters_header_and_options_search_local_notes_as_needed">Search local notes as needed</string>
     <string name="ui_letters_header_and_options_by_default_at_level_2">On by default at level 2 with a connected model. Off at levels 0 and 1. Only relevant, redacted excerpts inform this reply. No action permissions or automatic long-term memory updates.</string>
     <string name="ui_letters_screen_message_unsaved_try_again">Message unsaved. Try again.</string>
@@ -648,9 +643,6 @@
     <string name="ui_memory_panel_task_scope">Task scope</string>
     <string name="ui_memory_panel_source_used">Source · %1$s · Used for %2$s</string>
     <string name="ui_memory_panel_privacy_check_export">Privacy check and export</string>
-    <string name="ui_memory_panel_use_confirmed_preferences_home">Use confirmed preferences on Home</string>
-    <string name="ui_memory_panel_only_general_preferences_you_add">Only general preferences you add or confirm go to the regular Home chat model. Task data and unconfirmed suggestions stay private.</string>
-    <string name="ui_memory_panel_revoke_all_sharing">Revoke all sharing</string>
     <string name="ui_memory_panel_memory_privacy_check_export">Memory privacy check and export</string>
     <string name="ui_memory_panel_no_sensitive_data_found">No sensitive data found</string>
     <string name="ui_memory_panel_items_review">%1$s items to review</string>

@@ -26,14 +26,14 @@ internal object MemorySummaryBuilder {
         grant: LetterAccess = LetterAccess(),
         home: HomeExpression = HomeExpression(),
         nim: Boolean = false,
-        sharing: Boolean = false
+        sharing: Boolean = true
     ): MemorySummary {
         val profile = mutableListOf<String>()
         val style = mutableListOf<String>()
         val policy = base.sharePolicy
         val usable = base.enabled && base.isStructurallyValid() && base.hasContent()
         if (usable && (if (nim) policy.nim else policy.homeDefault)) {
-            listOf(base.preferredName, base.roleHint, base.routineNote).filterTo(profile, ::safe)
+            listOf(base.preferredName, base.roleHint, base.routineNote, base.timeZoneId).filterTo(profile, ::safe)
             language(base.language)?.let { profile += uiString(it) }
             schedule(base.schedulePreset)?.let { profile += uiString(it) }
             expression(base.expressionStyle)?.let { style += uiString(it) }
@@ -48,7 +48,7 @@ internal object MemorySummaryBuilder {
         val active = memory.enabled && memory.active(grant)
         val preferences = when {
             !active -> emptyList()
-            !nim -> memory.homePreferences(grant)
+            !nim -> if (sharing && grant.crossLookup) memory.homePreferences(grant) else emptyList()
             else -> memory.saved.filter {
                 !it.suggested && (it.source.isEmpty() || MemorySource.fromKey(it.source) in
                     setOf(MemorySource.MANUAL, MemorySource.REVIEWED, MemorySource.EDITED_LEARNED))
@@ -65,8 +65,8 @@ internal object MemorySummaryBuilder {
         }
         val boundaries = buildList {
             add(uiString(R.string.ui_cap_summary_access, recipients.joinToString(" · ").ifBlank { uiString(R.string.ui_cap_none) }))
-            add(uiString(if (active && memory.shareWithHome) R.string.ui_cap_summary_shared else R.string.ui_cap_summary_private))
-            if (active && sharing && (memory.shareHome || memory.links.isNotEmpty()))
+            add(uiString(if (active && sharing && grant.crossLookup && memory.shareWithHome) R.string.ui_cap_summary_shared else R.string.ui_cap_summary_private))
+            if (active && sharing && grant.crossLookup && (memory.shareHome || memory.links.isNotEmpty()))
                 add(uiString(R.string.ui_cap_summary_inbound))
             add(uiString(R.string.ui_cap_summary_nosync))
         }

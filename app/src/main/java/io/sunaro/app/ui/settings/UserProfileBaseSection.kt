@@ -316,6 +316,14 @@ internal fun UserProfileBaseSheet(
             }
         }
 
+        val zone = remember { java.time.ZoneId.systemDefault().id }
+        if (zone in remember { java.time.ZoneId.getAvailableZoneIds() }) {
+            ToggleRow(
+                label = stringResource(R.string.ui_cap_timezone, draft.timeZoneId.ifBlank { zone }),
+                checked = draft.timeZoneId.isNotBlank(),
+                onCheckedChange = { draft = draft.copy(timeZoneId = if (it) zone else "") }
+            )
+        }
         OutlinedTextField(
             value = draft.routineNote,
             onValueChange = {

@@ -300,8 +300,8 @@ private fun ProjectMemories(vm: SunaroViewModel, goal: String, items: List<Evide
     val book = box.memory
     if (!book.active(settings.letters) || !book.enabled || goal.isBlank()) return
     val profile by vm.core.memory.profile.collectAsStateWithLifecycle()
-    val matches = remember(book, profile, settings.access, goal) {
-        book.select(goal, if (settings.access.shares("MAIN")) profile.facts else emptyList())
+    val matches = remember(book, profile, settings.access, settings.letters, goal) {
+        book.select(goal, if (CrossEntityLookup.permitted(settings, book)) profile.facts else emptyList())
     }
     val title = stringResource(R.string.nim_memory_source)
     val available = matches.filter { text -> items.none { it.excerpt == text } }

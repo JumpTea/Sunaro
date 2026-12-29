@@ -36,6 +36,8 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
     )
     val profile: StateFlow<MemoryProfile> = _profile.asStateFlow()
 
+    internal fun allowsHomeMemory() = access().shares("MAIN")
+
     fun recentWorkingTurns(): List<WorkingTurn> = synchronized(lock) {
         val policy = access()
         workingWindow.filter { policy.shares(it.sourceScope) }

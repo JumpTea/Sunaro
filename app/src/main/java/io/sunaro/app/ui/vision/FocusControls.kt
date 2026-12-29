@@ -50,7 +50,7 @@ internal fun FocusToolbar(session: LiveVisionSession, status: LiveStatus) {
     val focus = session.focus
     val state by focus.state.collectAsStateWithLifecycle()
     var menu by remember(session) { mutableStateOf(false) }
-    val label = when (state.event) {
+    val label = when (state.event.takeIf { state.reminders }) {
         FocusEvent.LOST -> R.string.focus_lost
         FocusEvent.WEAK -> R.string.focus_weak
         FocusEvent.UP -> R.string.focus_up

@@ -44,7 +44,7 @@ enum class ProfileSurface(val key: String, val label: String) {
 data class ProfileSharePolicy(
     val homeDefault: Boolean = true,
     val nim: Boolean = true,
-    val whale: Boolean = true,
+    val whale: Boolean = false,
     // Opt-in strictly OFF by default for third-party endpoints and imported roleplay cards.
     val nativeExtra: Boolean = false,
     val characterCard: Boolean = false,
@@ -113,7 +113,7 @@ data class ProfileValidationIssue(
 @Serializable
 data class UserProfileBase(
     val version: Int = CURRENT_VERSION,
-    val enabled: Boolean = false,
+    val enabled: Boolean = true,
     val preferredName: String = "",
     val language: ProfileLanguage = ProfileLanguage.UNSPECIFIED,
     val expressionStyle: ProfileStyle = ProfileStyle.UNSPECIFIED,
@@ -123,7 +123,8 @@ data class UserProfileBase(
     val roleHint: String = "",
     val sharePolicy: ProfileSharePolicy = ProfileSharePolicy(),
     val generation: Long = 0L,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    val timeZoneId: String = ""
 ) {
     fun hasContent(): Boolean =
         preferredName.isNotBlank() ||
@@ -131,7 +132,7 @@ data class UserProfileBase(
             expressionStyle != ProfileStyle.UNSPECIFIED ||
             expressionNote.isNotBlank() ||
             schedulePreset != ProfileSchedulePreset.UNSPECIFIED ||
-            routineNote.isNotBlank() ||
+            routineNote.isNotBlank() || timeZoneId.isNotBlank() ||
             roleHint.isNotBlank()
 
     fun isStructurallyValid(): Boolean = validate(this).isEmpty()
@@ -147,6 +148,7 @@ data class UserProfileBase(
         val scheduleParts = buildList {
             if (schedulePreset != ProfileSchedulePreset.UNSPECIFIED) add(schedulePreset.label)
             routineNote.trim().takeIf(String::isNotBlank)?.let(::add)
+            timeZoneId.takeIf(String::isNotBlank)?.let(::add)
         }
         if (scheduleParts.isNotEmpty()) add("作息" to scheduleParts.joinToString(" · "))
         roleHint.trim().takeIf(String::isNotBlank)?.let { add("角色背景" to it) }
@@ -175,7 +177,7 @@ data class UserProfileBase(
                 .filter(String::isNotBlank)
                 .joinToString("；")
             if (style.isNotBlank()) appendLine("表达偏好：$style")
-            val routine = listOf(schedulePreset.promptLine, routineNote.trim())
+            val routine = listOf(schedulePreset.promptLine, routineNote.trim(), timeZoneId)
                 .filter(String::isNotBlank)
                 .joinToString("；")
             if (routine.isNotBlank()) appendLine("作息参考：$routine")
@@ -210,6 +212,10 @@ data class UserProfileBase(
             }
             validateField("称呼", profile.preferredName, MAX_PREFERRED_NAME)?.let(::add)
             validateField("表达补充", profile.expressionNote, MAX_EXPRESSION_NOTE)?.let(::add)
+            if (profile.timeZoneId.isNotEmpty() && (profile.timeZoneId.length > 64 ||
+                    profile.timeZoneId !in java.time.ZoneId.getAvailableZoneIds())) {
+                add(ProfileValidationIssue("timeZoneId", "请选择有效时区"))
+            }
             validateField("作息补充", profile.routineNote, MAX_ROUTINE_NOTE)?.let(::add)
             validateField("角色背景", profile.roleHint, MAX_ROLE_HINT)?.let(::add)
             if (isNotEmpty()) return@buildList

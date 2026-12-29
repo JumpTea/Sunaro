@@ -77,6 +77,7 @@ fun SunaroRoot(
         vm.viewModelScope.launch { vm.flushAppearance() }
     }
     // Keep the originating tab while a tool is open, including Info Center → Mail → Back.
+    var navigationCollapsed by rememberSaveable { mutableStateOf(false) }
     var toolsPage by rememberSaveable { mutableStateOf(false) }
     var importText by remember { mutableStateOf<String?>(null) }
     var previous by rememberSaveable { mutableStateOf(ShellPhase.HOME) }
@@ -200,7 +201,9 @@ fun SunaroRoot(
                 showingTools -> MainTab.TOOLS
                 else -> MainTab.HOME
             }
-            val navigation = MainNavigation(tab) { next ->
+            val navigation = MainNavigation(tab, navigationCollapsed, {
+                navigationCollapsed = !navigationCollapsed
+            }) { next ->
                 if (phase == target && (target != ShellPhase.HOME || toolsPage == showingTools)) {
                     nimQuery = null
                     tryReminder = false

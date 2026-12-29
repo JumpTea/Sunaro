@@ -2,6 +2,7 @@
 package io.sunaro.app.core.letters
 
 import io.sunaro.app.core.brain.HomePersona
+import io.sunaro.app.core.brain.ReplyPreferences
 import io.sunaro.app.core.brain.SkillPackEntry
 import io.sunaro.app.core.privacy.OutboundPrivacyGateway
 import io.sunaro.app.core.store.JsonStore
@@ -53,7 +54,8 @@ internal fun WorkGuidance.nimSnippet(grant: LetterAccess): String {
 @Serializable
 internal data class BehaviorPreferences(
     val home: HomeExpression = HomeExpression(),
-    val skills: Set<String> = emptySet()
+    val skills: Set<String> = emptySet(),
+    val replies: ReplyPreferences = ReplyPreferences(enabled = true)
 ) {
     fun toggle(key: String): BehaviorPreferences {
         require(key.matches(Regex("""builtin:[a-z]+|pack:[a-f0-9]{64}""")))
@@ -76,6 +78,8 @@ internal class BehaviorStore(private val store: JsonStore) {
     @Synchronized
     fun update(change: (BehaviorPreferences) -> BehaviorPreferences): Boolean {
         val next = change(current.value)
+        if (!next.replies.valid()) return false
+        if (next == current.value) return true
         val clean = next.copy(home = next.home.normalized())
         if (!store.write(file, record, clean)) return false
         current.value = clean

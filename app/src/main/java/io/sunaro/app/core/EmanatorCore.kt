@@ -238,7 +238,14 @@ class EmanatorCore(
         isStreamingEnabled = { settings.current().streamReply }
     )
     init {
-        conversation.onOrdinaryText = letters::observe
+        conversation.onOrdinaryText = { session, text, created ->
+            letters.observe(session, text, created)
+            if (text.length <= 96 && behavior.state.value.replies.enabled && settings.current().access.shares("MAIN")) {
+                scope.launch(Dispatchers.IO) {
+                    behavior.update { if (memory.allowsHomeMemory()) it.copy(replies = it.replies.observe(text)) else it }
+                }
+            }
+        }
     }
     val voiceLive: VoiceLiveController = VoiceLiveController(
         appContext = appContext.applicationContext,

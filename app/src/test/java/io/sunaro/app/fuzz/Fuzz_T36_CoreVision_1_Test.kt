@@ -869,6 +869,8 @@ class Fuzz_T36_CoreVision_1_Test {
                             else -> rng.nextLong()
                         }
                         try {
+                            // Standby deliberately skips frame sampling. Exercise the error on a real question.
+                            if (session.status.value.phase != LivePhase.ANSWERING) session.ask("inspect")
                             session.onFrame(CameraOnlySource(null), now)
                         } catch (t: Throwable) {
                             record(

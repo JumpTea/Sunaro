@@ -87,8 +87,8 @@ internal fun LettersPanels.ProfileAndProjectPanels(
     else if (memories) {
         val profile by vm.core.memory.profile.collectAsStateWithLifecycle()
         MemoryPanel(service, box.memory, config, target,
-            if (settings.access.shares("MAIN")) profile.facts.filter(PartnerMemory::eligible) else emptyList(),
-            settings.access.shares("MAIN"), { memories = false; options = true },
+            if (CrossEntityLookup.permitted(settings, box.memory)) profile.facts.filter(PartnerMemory::eligible) else emptyList(),
+            CrossEntityLookup.permitted(settings, box.memory), { memories = false; options = true },
             profileBase = profileBase,
             onEditProfileBase = { editingProfile = true },
             behavior = {

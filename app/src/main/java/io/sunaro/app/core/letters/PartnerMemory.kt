@@ -131,8 +131,8 @@ internal data class PartnerMemory(
     val saved: List<NimMemory> = emptyList(),
     val suggestions: List<NimMemory> = emptyList(),
     val links: List<MemoryLink> = emptyList(),
-    val shareHome: Boolean = false,
-    val shareWithHome: Boolean = false
+    val shareHome: Boolean = true,
+    val shareWithHome: Boolean = true
 ) {
     fun active(grant: LetterAccess) = grant.enabled && since > 0 && since == grant.cloudSince &&
         destination.isNotEmpty() && destination == grant.destination
@@ -218,7 +218,7 @@ internal data class PartnerMemory(
     }
 
     fun homePreferences(grant: LetterAccess): List<String> {
-        if (!shareWithHome || !enabled || !active(grant)) return emptyList()
+        if (!grant.crossLookup || !shareWithHome || !enabled || !active(grant)) return emptyList()
         return saved.asSequence().filter {
             !it.suggested && MemorySource.fromKey(it.source) in setOf(MemorySource.MANUAL, MemorySource.REVIEWED,
                 MemorySource.EDITED_LEARNED) && it.resolvedScope() == MemoryTaskScope.GENERAL &&

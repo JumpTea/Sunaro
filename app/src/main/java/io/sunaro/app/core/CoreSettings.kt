@@ -76,7 +76,7 @@ data class CoreSettings(
     val globalComfortOverlay: Boolean = false,
     val access: AccessOptions = AccessOptions(),
     val modelHintSeen: Boolean = false,
-    // null until the first Live disclosure. Only an explicit selection enables capture.
+    // Only an explicit choice in Settings enables media capture.
     val saveLiveMedia: Boolean? = null,
     val backgroundDigestEnabled: Boolean = false,
     @Serializable(with = DigestIntervalSerializer::class)

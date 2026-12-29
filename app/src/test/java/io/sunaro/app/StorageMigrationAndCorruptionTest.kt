@@ -23,7 +23,9 @@ class StorageMigrationAndCorruptionTest {
         val legacyAccess = """{"shape":1,"since":100,"destination":"d1","cloudSince":100,"initiativeLevel":2}"""
         val access = CoreJson.decodeFromString(LetterAccess.serializer(), legacyAccess)
         assertNull(access.noteSearchEnabled)
-        assertEquals(0L, access.homeHistorySince)
+        assertTrue(access.crossLookup)
+        val disabled = legacyAccess.dropLast(1) + ""","homeHistorySince":0}"""
+        assertFalse(CoreJson.decodeFromString(LetterAccess.serializer(), disabled).crossLookup)
 
         val legacyRoutine = """{"id":"11111111-1111-1111-1111-111111111111","title":"晨间汇总","schedule":"WEEKDAY_MORNING","steps":[{"kind":"READ_CALENDAR","allowAutoRun":true}]}"""
         val routine = CoreJson.decodeFromString(NimRoutine.serializer(), legacyRoutine)

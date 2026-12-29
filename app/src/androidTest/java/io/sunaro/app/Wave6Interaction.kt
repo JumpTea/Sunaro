@@ -84,6 +84,7 @@ private var previewMailbox by mutableStateOf<Mailbox?>(null)
 /** LiveVisionLab, nimInteraction=wave6. Exercise the production pages at 320dp and 130% font scale. */
 @Composable
 internal fun Wave6Host(vm: SunaroViewModel, chat: ConnectorChat) {
+    var collapsed by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(MainTab.HOME) }
     var settings by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -115,7 +116,7 @@ internal fun Wave6Host(vm: SunaroViewModel, chat: ConnectorChat) {
                 research = {}, dismiss = {}, follow = {})
         } else PageDeck(phase, tab == MainTab.TOOLS) { page, tools ->
             val active = if (page == ShellPhase.LETTERS) MainTab.NIM else if (tools) MainTab.TOOLS else MainTab.HOME
-            CompositionLocalProvider(LocalNavigation provides MainNavigation(active) { tab = it }) {
+            CompositionLocalProvider(LocalNavigation provides MainNavigation(active, collapsed, { collapsed = !collapsed }) { tab = it }) {
                 when (page) {
                     ShellPhase.SETTINGS -> SettingsScreen(vm, onBack = { settings = false }, onOpenThemeGallery = {})
                     ShellPhase.LETTERS -> LettersScreen(vm, connector = chat) { tab = MainTab.HOME }
@@ -482,6 +483,14 @@ internal fun NimInteraction.wave6() {
     checkBar(MainTab.HOME)
     quickThinking()
     voiceSpacingAndPhoto()
+    val before = node("input").rect()
+    tapIn(label(R.string.nav_collapse))
+    val handle = node(label(R.string.nav_expand)).rect()
+    waitFor("navigation collapsed") { find(label(R.string.ui_compact_navigation_home)) == null }
+    val after = node("input").rect()
+    check(after.bottom > before.bottom && after.right <= handle.left)
+    tapIn(label(R.string.nav_expand))
+    checkBar(MainTab.HOME)
     planEntry(R.string.cd_attach)
     saveHomePlan()
     searchAndPin()

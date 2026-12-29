@@ -265,9 +265,7 @@ internal fun HomeScreen(
         }
         return
     }
-    val showVoiceLive = voiceRequested && (temporary || settings.saveLiveMedia != null ||
-        settings.persona == io.sunaro.app.core.brain.HomePersona.WHALE)
-    if (voiceRequested && !showVoiceLive) LiveDisclosure(vm) { onVoiceRequest(false) }
+    val showVoiceLive = voiceRequested
     val active = io.sunaro.app.ui.shell.LocalPageActive.current
     LaunchedEffect(attachments, active) {
         if (active) vm.homeDrafts.takeReference(session, settings.persona)?.let(attachments::reuse)

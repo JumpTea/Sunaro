@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.vision
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -30,15 +31,15 @@ import io.sunaro.app.R
 import io.sunaro.app.core.vision.LivePhase
 import io.sunaro.app.core.vision.LiveStatus
 import io.sunaro.app.ui.home.LiveDock
-import io.sunaro.app.core.voice.VoiceLiveState
-import io.sunaro.app.core.voice.VoicePhase
+import io.sunaro.app.ui.shell.rememberReduceMotion
+import io.sunaro.app.core.vision.LiveSpeaker
 import io.sunaro.app.ui.panels.PillButton
 import io.sunaro.app.ui.theme.*
 
 @Composable
 internal fun LensControls(
     ready: Boolean, front: Boolean, canFlip: Boolean, status: LiveStatus?, session: io.sunaro.app.core.vision.LiveVisionSession?,
-    paused: Boolean, voice: VoiceLiveState?, review: () -> Unit, flip: () -> Unit, mute: () -> Unit,
+    paused: Boolean, needsModel: Boolean, configure: () -> Unit, flip: () -> Unit, mute: () -> Unit,
     ask: (String) -> Boolean, interrupt: () -> Unit, cameraOff: () -> Unit, pause: () -> Unit, end: () -> Unit,
     history: (() -> Unit)?, warning: @Composable () -> Unit, conversions: @Composable () -> Unit,
     captions: Boolean, onCaptions: (Boolean) -> Unit, pausedContent: @Composable () -> Unit
@@ -74,7 +75,11 @@ internal fun LensControls(
                         when {
                             !ready -> stringResource(R.string.live_wait)
                             status == null -> stringResource(R.string.live_local)
-                            else -> stringResource(R.string.history_live_short, status.requests)
+                            status.phase == LivePhase.SUPERVISING -> stringResource(R.string.live_supervising)
+                            status.phase == LivePhase.ANSWERING -> stringResource(R.string.live_answering)
+                            status.phase == LivePhase.SPEAKING -> stringResource(R.string.live_speaking)
+                            status.muted -> stringResource(R.string.live_observing)
+                            else -> stringResource(R.string.live_listening)
                         }, modifier = if (description == null) Modifier else
                             Modifier.semantics { contentDescription = description },
                         style = MaterialTheme.typography.labelLarge, maxLines = 2,
@@ -83,7 +88,7 @@ internal fun LensControls(
                 }
             }
             }
-            if (status == null && history != null) LensIcon(
+            if (status != null && history != null) LensIcon(
                 SunaroIcons.History, R.string.history_pick_label, surface, history
             )
             if (status != null) LensIcon(
@@ -92,7 +97,7 @@ internal fun LensControls(
                 if (keyboard) colors.primaryContainer else surface,
                 onClick = { keyboard = !keyboard }
             )
-            if (status != null || voice != null) LensIcon(
+            if (status != null) LensIcon(
                 SunaroIcons.Captions, if (captions) R.string.live_captions_hide else R.string.live_captions_show,
                 if (captions) colors.primaryContainer else surface,
                 onClick = { onCaptions(!captions) }
@@ -103,39 +108,22 @@ internal fun LensControls(
         }
         if (session != null && status != null && !keyboard) FocusToolbar(session, status)
         warning()
-        Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.BottomCenter) {
-            if (paused) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { pausedContent() }
-            } else if (status != null) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    LensCaption(status, captions, interrupt)
-                    Spacer(Modifier.height(8.dp))
+        Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.BottomCenter) {
+            when {
+                paused -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { pausedContent() }
+                needsModel -> Surface(shape = RoundedCornerShape(24.dp), color = surface) {
+                    Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(stringResource(R.string.live_no_model))
+                        PillButton(stringResource(R.string.live_configure), configure, emphasized = true)
+                    }
                 }
-            } else if (ready) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (captions && voice?.phase == VoicePhase.SPEAKING && voice.assistantTranscript.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp), color = surface,
-                            onClick = interrupt, modifier = Modifier.widthIn(max = 520.dp)
-                        ) {
-                            Text(
-                                voice.assistantTranscript.takeLast(96), Modifier.padding(12.dp), maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Surface(shape = RoundedCornerShape(18.dp), color = surface) {
-                        val talking = voice != null && !voice.muted && !voice.paused
-                        Text(
-                            stringResource(if (talking) R.string.live_local_talking else R.string.live_preview_hint),
-                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    PillButton(stringResource(R.string.live_start), review, emphasized = true)
+                status != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (!keyboard) conversions()
+                    LensCaption(status, captions, interrupt)
                 }
             }
         }
-        conversions()
         if (keyboard && status != null) {
             fun send() {
                 if (ask(question)) {
@@ -165,7 +153,7 @@ internal fun LensControls(
         }
 
         LiveDock(
-            camera = true, muted = status?.muted ?: (voice == null || voice.muted || voice.paused),
+            camera = true, muted = status?.muted ?: true,
             paused = paused, onCamera = cameraOff, onMic = mute, onPause = pause, onEnd = end
         )
     }
@@ -183,36 +171,27 @@ private fun LensIcon(
 
 @Composable
 private fun LensCaption(status: LiveStatus, captions: Boolean, interrupt: () -> Unit) {
-    val label = when (status.phase) {
-        LivePhase.ANSWERING -> R.string.live_answering
-        LivePhase.SPEAKING -> R.string.live_speaking
-        LivePhase.DESCRIBING -> R.string.live_describing
-        else -> if (status.muted) R.string.live_observing else R.string.live_listening
-    }
-    val canInterrupt = status.phase == LivePhase.ANSWERING || status.phase == LivePhase.SPEAKING
+    val text = status.transcript
+    val interruptible = status.phase == LivePhase.ANSWERING || status.phase == LivePhase.SPEAKING
+    val reduced = rememberReduceMotion()
     val scroll = rememberScrollState()
-    LaunchedEffect(status.caption, status.question) { scroll.scrollTo(scroll.maxValue) }
+    LaunchedEffect(text, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    status.voiceFault?.let {
+        Text(stringResource(it.description), style = MaterialTheme.typography.bodySmall)
+    }
+    if (!captions || text.isBlank()) return
+    val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = Modifier.widthIn(max = 580.dp).heightIn(max = 210.dp),
-        shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+        modifier = Modifier.widthIn(max = 520.dp).heightIn(max = 148.dp)
+            .then(if (reduced) Modifier else Modifier.animateContentSize(SunaroMotion.expressiveSpring())),
+        shape = RoundedCornerShape(28.dp),
+        color = colors.scrim.copy(alpha = if (status.speaker == LiveSpeaker.USER) .46f else .56f),
+        contentColor = Color.White
     ) {
-        Column(
-            Modifier.verticalScroll(scroll).clickable(
-                enabled = canInterrupt, onClickLabel = stringResource(R.string.live_interrupt),
-                role = Role.Button, onClick = interrupt
-            ).padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            status.voiceFault?.let {
-                Text(stringResource(it.description), style = MaterialTheme.typography.bodySmall)
-            }
-            if (captions) {
-                if (status.question.isNotBlank()) Text(
-                    status.question, style = MaterialTheme.typography.bodySmall, color = LocalSunaroVisuals.current.muted
-                )
-                if (status.caption.isNotBlank()) Text(status.caption, style = MaterialTheme.typography.bodyLarge)
-            }
-        }
+        Text(text, Modifier.clickable(
+            enabled = interruptible, onClickLabel = stringResource(R.string.live_interrupt),
+            role = Role.Button, onClick = interrupt
+        ).verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 12.dp),
+            style = MaterialTheme.typography.bodyLarge)
     }
 }

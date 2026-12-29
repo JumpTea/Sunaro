@@ -116,16 +116,59 @@ internal class LetterBox(
     fun homePreferences(): Pair<PartnerMemory, List<String>>? {
         val box = state.value
         val grant = access
-        if (box.paused || !box.memory.shareWithHome || grant.destination != target()?.id) return null
+        if (box.paused || !CrossEntityLookup.permitted(settings.current(), box.memory) || grant.destination != target()?.id) return null
         val facts = box.memory.homePreferences(grant)
         return if (facts.isEmpty()) null else box.memory to facts
+    }
+
+    @Volatile private var lookupRevision = 0L
+    internal class NimExcerpt(val block: String, val current: () -> Boolean)
+
+    fun forHome(query: String, persona: HomePersona, temporary: Boolean): NimExcerpt? {
+        val box = state.value
+        val config = settings.current()
+        val grant = config.letters
+        if (unreadable.value || grant.destination != target()?.id) return null
+        val revision = lookupRevision
+        val block = CrossEntityLookup.fromNim(query, config, box, persona, temporary) ?: return null
+        return NimExcerpt(block) {
+            val latest = state.value
+            revision == lookupRevision && !unreadable.value && !latest.paused && latest.pauseRevision == box.pauseRevision &&
+                latest.messages === box.messages && latest.memory == box.memory &&
+                grant.sameSources(access) && grant.destination == target()?.id &&
+                CrossEntityLookup.permitted(settings.current(), latest.memory)
+        }
+    }
+
+    private fun HomeExcerpt.valid() = current(sessions) &&
+        CrossEntityLookup.permitted(settings.current(), state.value.memory) &&
+        (facts.isEmpty() || facts.all { link -> availableFacts().any { it.id == link.id && MemoryLink.of(it) == link } })
+
+    suspend fun setCrossLookup(enabled: Boolean): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            val book = box.memory
+            // A single explicit re-enable also restores legacy per-direction switches.
+            if (enabled && book.active(access) && (!book.shareHome || !book.shareWithHome) &&
+                !save(box.copy(memory = book.copy(shareHome = true, shareWithHome = true)))) return@withLock false
+            if (!settings.update { it.copy(letters = it.letters.copy(crossLookup = enabled, homeHistorySince = null)) }) {
+                return@withLock false
+            }
+            if (!enabled) {
+                lookupRevision++
+                personal.update { replies -> replies.filter { it.excerpt == null } }
+                _live.value = null
+                generating?.cancel()
+            }
+            true
+        }
     }
 
     fun <T> withGrantLock(block: () -> T) = authority.locked(block)
 
     suspend fun backgroundAllowed() = lock.withLock { !load().paused && !unreadable.value }
 
-    fun availableFacts() = if (settings.current().access.shares("MAIN"))
+    fun availableFacts() = if (access.crossLookup && settings.current().access.shares("MAIN"))
         profile?.value?.facts.orEmpty().filter(PartnerMemory::eligible) else emptyList()
 
     suspend fun updateMemory(expected: PartnerMemory, grant: LetterAccess,
@@ -314,7 +357,7 @@ internal class LetterBox(
                         val reconciled = dispatch.reconcile(box, box.reconcileProjects(access, now).checkedRoutines())
                         personal.update { replies -> replies.filter {
                             it.grant.sameSources(access) &&
-                                it.excerpt?.current(sessions) != false &&
+                                it.excerpt?.valid() != false &&
                                 (notes == null || it.noteExcerpt?.current(notes) != false)
                         } }
                         reconcileSchedule(box, reconciled)
@@ -338,7 +381,8 @@ internal class LetterBox(
         }
     }
 
-    private fun homeExists(id: String) = !id.isTemporaryChat && sessions.getMeta(id)?.scope == SessionScope.MAIN
+    private fun homeExists(id: String) = access.watchesHome && !id.isTemporaryChat &&
+        sessions.getMeta(id)?.let { it.scope == SessionScope.MAIN && it.cardId.isEmpty() } == true
 
     private fun exists(box: Mailbox) = box.source.isEmpty() || homeExists(box.source)
 
@@ -527,7 +571,10 @@ internal class LetterBox(
                     return@withContext null
                 }
                 val turn = currentCoroutineContext().job
-                val excerpt = if (voice || quote || paused || attachments != null) null else HomeContinuity.find(input, initial, sessions)
+                val excerpt = if (voice || quote || paused || attachments != null || unreadable.value) null else {
+                    val book = lock.withLock { load().memory }
+                    CrossEntityLookup.fromHome(input, settings.current(), book, sessions, ::availableFacts)
+                }
                 val noteExcerpt = if (!voice && !quote && !paused && attachments == null && notes != null &&
                     NoteContinuity.isCloudRetrievalEnabled(
                         effectiveRoutineTier(initial),
@@ -539,7 +586,7 @@ internal class LetterBox(
                 val chatOnly = paused || quote || personalTurn || attachments != null
                 fun current() = turn.isActive && initial == access && initial.destination == target()?.id &&
                     (attachments == null || !paused && attachments.valid(router, target())) &&
-                    state.value.paused == paused && excerpt?.current(sessions) != false &&
+                    state.value.paused == paused && excerpt?.valid() != false &&
                     (notes == null || noteExcerpt?.current(notes) != false) &&
                     (paused || snapshot == null || profileBase?.current?.generation == snapshot.generation)
                 val time = now
@@ -583,7 +630,7 @@ internal class LetterBox(
                             profileBase?.state ?: flowOf(null),
                             settings.settings,
                             router.mode,
-                            sessions.index,
+                            combine(sessions.index, profile ?: flowOf(MemoryProfile()), state) { _, _, _ -> Unit },
                             notes?.index ?: flowOf(null)
                         ) { _, _, _, _, _ -> current() }.first { !it }
                         _live.value = null

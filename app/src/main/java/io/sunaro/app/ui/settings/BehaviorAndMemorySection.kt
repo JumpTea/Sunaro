@@ -17,6 +17,8 @@ import io.sunaro.app.R
 import io.sunaro.app.core.letters.*
 import io.sunaro.app.ui.letters.NimPreference
 import io.sunaro.app.ui.panels.HairlineDivider
+import io.sunaro.app.ui.panels.ToggleRow
+import io.sunaro.app.core.brain.ReplyPreferences
 import io.sunaro.app.ui.panels.SettingsGroupCard
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.theme.*
@@ -38,10 +40,36 @@ internal fun BehaviorAndMemorySection(vm: SunaroViewModel, startWithNim: Boolean
     val prefs by vm.core.behavior.state.collectAsStateWithLifecycle()
     var nim by remember { mutableStateOf(startWithNim) }
     val active = !box.paused && grant.destination == target?.id && box.memory.active(grant)
+    val linked = grant.crossLookup && (!box.memory.active(grant) || box.memory.shareHome && box.memory.shareWithHome)
     val summary = MemorySummaryBuilder.build(profile, if (active) box.memory else PartnerMemory(),
-        grant, prefs.home, nim, settings.access.shares("MAIN"))
+        grant, prefs.home, nim, linked && settings.access.shares("MAIN"))
     val scope = rememberCoroutineScope()
     var failed by remember(nim, box.memory) { mutableStateOf(false) }
+    SettingsGroupCard {
+        ToggleRow(stringResource(R.string.ui_cap_cross_lookup), linked, { enabled ->
+            scope.launch { failed = !service.setCrossLookup(enabled) }
+        }, subtitle = stringResource(R.string.ui_cap_cross_info))
+        if (!settings.access.shares("MAIN")) Text(stringResource(R.string.nim_memory_off))
+        fun updateReplies(edit: (ReplyPreferences) -> ReplyPreferences) {
+            scope.launch {
+                failed = !withContext(Dispatchers.IO) {
+                    vm.core.behavior.update { it.copy(replies = edit(it.replies)) }
+                }
+            }
+        }
+        ToggleRow(stringResource(R.string.np_auto), prefs.replies.enabled, { enabled ->
+            updateReplies { ReplyPreferences(enabled = enabled) }
+        }, subtitle = stringResource(R.string.ui_cap_home_learning))
+        val labels = androidx.compose.ui.res.stringArrayResource(R.array.home_expression_labels)
+        prefs.replies.learned.forEach { item ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(labels[item.ordinal], Modifier.weight(1f))
+                TextButton({ updateReplies { it.copy(learned = it.learned - item) } }) {
+                    Text(stringResource(R.string.ui_cap_forget))
+                }
+            }
+        }
+    }
     SettingsGroupCard {
         Text(stringResource(R.string.ui_cap_behavior), style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth().selectableGroup()

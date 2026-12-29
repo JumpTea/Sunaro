@@ -215,28 +215,20 @@ internal class LettersCommands(
             NimMemoryCommand.EXPLAIN -> {
                 val facts = vm.core.memory.profile.value.facts
                 val audit = NimMemoryAudit.inspect(
-                    box.memory, config, facts, settings.access.shares("MAIN"), box.currentGuidance(),
+                    box.memory, config, facts, CrossEntityLookup.permitted(settings, box.memory), box.currentGuidance(),
                     profileBase = if (connected && !box.paused) profileBase else profileBase.copy(
                         sharePolicy = profileBase.sharePolicy.copy(nim = false))
                 )
                 feedback = ConnectorChat.Turn(words, NimMemoryAudit.formatExplanation(audit), System.currentTimeMillis())
             }
-            NimMemoryCommand.REVOKE_SHARING -> {
-                when {
-                    box.paused -> feedback = ConnectorChat.Turn(words, uiString(R.string.ui_letters_commands_resume_nim_change_memory_sharing), System.currentTimeMillis())
-                    !box.memory.active(config) -> feedback = ConnectorChat.Turn(words, uiString(R.string.ui_letters_commands_no_active_shared_memories), System.currentTimeMillis())
-                    !box.memory.shareHome && !box.memory.shareWithHome && box.memory.links.isEmpty() ->
-                        feedback = ConnectorChat.Turn(words, uiString(R.string.ui_letters_commands_no_home_memories_are_being), System.currentTimeMillis())
-                    else -> turnScope.launch {
-                        val ok = service.updateMemory(box.memory, config) { it.revokeAllSharing() }
-                        feedback = ConnectorChat.Turn(
-                            words,
-                            if (ok) uiString(R.string.ui_letters_commands_all_home_memory_sharing_revoked)
-                            else uiString(R.string.ui_letters_commands_could_not_update_sharing_try),
-                            System.currentTimeMillis()
-                        )
-                    }
-                }
+            NimMemoryCommand.REVOKE_SHARING -> turnScope.launch {
+                val ok = service.setCrossLookup(false)
+                feedback = ConnectorChat.Turn(
+                    words,
+                    if (ok) uiString(R.string.ui_letters_commands_all_home_memory_sharing_revoked)
+                    else uiString(R.string.ui_letters_commands_could_not_update_sharing_try),
+                    System.currentTimeMillis()
+                )
             }
         }
     }

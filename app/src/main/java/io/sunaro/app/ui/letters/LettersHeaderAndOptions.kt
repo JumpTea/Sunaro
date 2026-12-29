@@ -104,7 +104,7 @@ internal fun MailOptions(vm: SunaroViewModel) {
     val target = remember(settings.brain, account, mode) { box.target() }
     var budget by remember { mutableStateOf(false) }
     PreferenceGroup(stringResource(R.string.preference_nim_title)) {
-        PreferenceToggle(SunaroIcons.Chat, stringResource(R.string.mail_local), access.watchesHome, { enabled ->
+        if (access.crossLookup) PreferenceToggle(SunaroIcons.Chat, stringResource(R.string.mail_local), access.watchesHome, { enabled ->
             box.change { if (enabled) it.copy(since = System.currentTimeMillis()) else it.withoutHome() }
         }, stringResource(if (access.destination.isNotBlank() && !access.independentChat)
             R.string.nim_home_legacy else R.string.mail_scope))
@@ -126,12 +126,6 @@ internal fun MailOptions(vm: SunaroViewModel) {
                     }
                 }, stringResource(R.string.mail_target, target.label))
             if (access.destination.isNotBlank() && target.id == access.destination) {
-                PreferenceToggle(SunaroIcons.Chat, uiString(R.string.ui_letters_header_and_options_continue_regular_home_chat), access.homeHistorySince > 0, { enabled ->
-                    box.change { old ->
-                        if (old.destination != target.id || old.cloudSince != access.cloudSince || box.target()?.id != target.id) old
-                        else old.copy(homeHistorySince = if (enabled) System.currentTimeMillis() else 0L)
-                    }
-                }, uiString(R.string.ui_letters_header_and_options_search_recent_older_regular_home, target.label))
                 val noteSearchOn = NoteContinuity.isCloudRetrievalEnabled(
                     effectiveRoutineTier(access),
                     hasCloudModel = true,

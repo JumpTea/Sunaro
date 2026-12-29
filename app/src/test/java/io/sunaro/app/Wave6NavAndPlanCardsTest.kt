@@ -4,6 +4,7 @@ package io.sunaro.app
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.ui.shell.ChatHeader
 import io.sunaro.app.ui.shell.MainTab
+import io.sunaro.app.ui.shell.MainNavigation
 import io.sunaro.app.ui.theme.SunaroSpace
 import io.sunaro.app.core.CoreSettingsRepository
 import io.sunaro.app.core.brain.*
@@ -41,6 +42,25 @@ class Wave6NavAndPlanCardsTest {
         val icons = MainTab.entries.flatMap { listOf(it.icon(false), it.icon(true)) }
         assertEquals(6, icons.map { it.name }.distinct().size)
         assertTrue(icons.all { it.defaultWidth == 24.dp && it.defaultHeight == 24.dp })
+    }
+
+    @Test fun collapsedDockPersistsAcrossTabsAndHidesForKeyboardAndOverlays() {
+        var collapsed = false
+        var tab = MainTab.HOME
+        fun nav() = MainNavigation(tab, collapsed, { collapsed = !collapsed }, { tab = it })
+        assertEquals(R.string.nav_collapse, nav().toggleLabel)
+        nav().toggle()
+        for (target in MainTab.entries) {
+            nav().select(target)
+            assertEquals(target, nav().tab)
+            assertEquals(R.string.nav_expand, nav().toggleLabel)
+            assertTrue(nav().visible(true, false, false))
+            assertFalse(nav().visible(true, false, true))
+            assertFalse(nav().visible(true, true, false))
+            assertFalse(nav().visible(false, false, false))
+        }
+        nav().toggle()
+        assertFalse(nav().collapsed)
     }
 
     @Test fun narrowHeadersKeepFullTouchTargetsAndRoomForTheirLabel() {

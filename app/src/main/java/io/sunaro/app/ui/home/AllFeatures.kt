@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
+import io.sunaro.app.ui.shell.navigationHandlePadding
 import android.annotation.SuppressLint
 import android.content.res.Configuration
 import androidx.annotation.StringRes
@@ -184,7 +185,7 @@ internal fun AllFeatures(
             OutlinedTextField(query, {
                 query = it
                 state.requestScrollToItem(0)
-            }, Modifier.fillMaxWidth().padding(vertical = SunaroSpace.sm).heightIn(min = 60.dp),
+            }, Modifier.fillMaxWidth().navigationHandlePadding().padding(vertical = SunaroSpace.sm).heightIn(min = 60.dp),
                 singleLine = true, shape = SunaroRadius.Pill,
                 leadingIcon = { SunaroIcon(SunaroIcons.Search, null, size = 20.dp) },
                 placeholder = { Text(stringResource(R.string.ui_features_search)) },

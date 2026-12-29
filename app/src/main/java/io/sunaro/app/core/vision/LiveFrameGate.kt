@@ -16,7 +16,6 @@ internal class LiveFrameGate {
     private var sentAt: Long? = null
     private var previous: VisualSignature? = null
     private var sent: VisualSignature? = null
-    private var movementSince: Long? = null
 
     fun isDue(now: Long, question: Boolean) =
         question || lastSampleAt?.let { gap(now, it) >= SAMPLE_MS } != false
@@ -27,18 +26,14 @@ internal class LiveFrameGate {
         previous = sample
         lastSampleAt = now
         if (!question) {
-            if (sent?.let { !sample.changedFrom(it) } == true) {
-                movementSince = null
-                return false
-            }
-            val since = movementSince ?: now.also { movementSince = now }
+            val baseline = sent ?: return false
             if (sentAt?.let { gap(now, it) < SPACING_MS } == true) return false
-            // Let exposure settle, but keep following a slow pan.
-            if ((before == null || sample.changedFrom(before)) && gap(now, since) < PAN_MS) return false
+            // Two successive samples must agree on a different scene. A long pan is not progress.
+            if (before == null || !before.changedFrom(baseline) || !sample.changedFrom(baseline) ||
+                sample.changedFrom(before)) return false
         }
         sent = sample
         sentAt = now
-        movementSince = null
         return true
     }
 
@@ -53,7 +48,6 @@ internal class LiveFrameGate {
 
     companion object {
         const val SAMPLE_MS = 300L
-        const val SPACING_MS = 1_300L
-        const val PAN_MS = 1_500L
+        const val SPACING_MS = 4_000L
     }
 }

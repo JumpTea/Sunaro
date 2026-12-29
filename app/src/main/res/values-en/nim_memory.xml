@@ -28,15 +28,9 @@
     <string name="nim_memory_forget">Forget</string>
     <string name="nim_memory_shared">Link Sunaro long-term memory</string>
     <string name="nim_memory_off">Home memory sharing off. No access.</string>
-    <string name="nim_memory_link_info">Use current Home preferences and short manual memories as needed. Off allows individually linked items only. Pausing Home memory leaves Nim memory unchanged.</string>
-    <string name="nim_memory_pick">Choose existing memory</string>
-    <string name="nim_memory_no_facts">No short memories to link.</string>
-    <string name="nim_memory_link">Let Nim use this</string>
-    <string name="nim_memory_unlink">Unlink</string>
     <string name="nim_memory_reset">Clear Nim memories</string>
     <string name="nim_memory_reset_info">Delete these memories, links and suggestions. Disable learning and recall. Original chats, projects, instructions, leads and Sunaro memories remain. Sent requests cannot be recalled.</string>
     <string name="nim_memory_failed">Check duplicates, memory limit, model access and storage.</string>
-    <string name="nim_memory_auto_share">Follow Home memory updates</string>
     <string name="nim_memory_preview">Available memories · %1$d</string>
     <string name="nim_memory_learned">Learned automatically · %1$s</string>
     <string name="nim_memory_source">Selected memory</string>

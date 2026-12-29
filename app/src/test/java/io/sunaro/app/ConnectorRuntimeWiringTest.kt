@@ -321,7 +321,7 @@ class ConnectorRuntimeWiringTest {
             assertEquals(all, another.summary in selected)
             assertEquals(listOf(local), before.homePreferences(grant))
             val revoked = reload(before.revokeAllSharing())
-            assertEquals(base, revoked)
+            assertEquals(base.copy(shareHome = false, shareWithHome = false), revoked)
             assertEquals(revoked, revoked.revokeAllSharing())
             assertEquals(listOf(local), revoked.select(context, facts))
             assertTrue(revoked.linked(facts).isEmpty())

@@ -1,18 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
 <resources>
-    <string name="history_intro">Revisit this later</string>
-    <string name="history_intro_note">Voice and video continue this chat. Questions and answers stay as text. Enable media history to replay audio and compare earlier frames.</string>
+
     <string name="history_media">Save audio and frames</string>
-    <string name="history_media_hint">Encrypt shared frames, automatic observations and available audio locally. Preview frames stay unsaved. Some speech services provide only text.</string>
-    <string name="history_choice">Ask people nearby for consent first. Recordings use storage. View or delete in + → Audio and frames. Turning off keeps existing records.</string>
-    <string name="history_advance">Continue</string>
+    <string name="history_media_hint">Save frames used for answers and coaching, and available audio, encrypted on this device. Preview frames are never saved.</string>
+
     <string name="history_preference_failed">Settings unsaved. Check space and retry.</string>
     <string name="history_open">Audio and frames</string>
     <string name="history_tool_note">Replay local history or manage storage</string>
     <string name="history_pick">Choose an earlier frame</string>
     <string name="history_pick_label">Review and compare</string>
-    <string name="history_pick_note">Preview before confirming. Other chat content stays private.</string>
+    <string name="history_pick_note">Preview a frame, then tap Compare to send it.</string>
     <string name="history_compare">Compare with now</string>
     <string name="history_compare_question">What changed since this earlier frame?</string>
     <string name="history_compare_hint">The old frame is sent only with the first question. The model receives both frames and may charge for two images.</string>
@@ -49,13 +47,10 @@
     <string name="history_temporary_done">End</string>
     <string name="history_temporary_help">Temporary context clears when you switch or end chats. Model and voice providers still process submitted data under their policies.</string>
     <string name="history_older">Earlier messages</string>
-    <string name="history_live_saved">Shared frames, observations and available audio are encrypted locally. Camera previews stay unsaved.</string>
-    <string name="history_live_text">Only explicit questions and replies are saved as text. Frames, observations and audio stay unsaved.</string>
-    <string name="history_live_context">Includes recent chat excerpts. Depending on memory settings, questions may inform memory and relevant preferences may be included.</string>
-    <string name="history_live_context_off">Includes recent chat excerpts. Long-term memory off.</string>
-    <string name="history_live_scope">Compressed frames are sent on start, major changes and questions. Comparisons can include a recent or locked frame. Process questions may include five recent observations. Provider fees have no total cap.</string>
+
+
     <string name="history_live_counts">Sharing · %1$d requests · %2$d frames</string>
-    <string name="history_live_short">%1$d sent</string>
+
     <string name="history_live_source_voice">Voice</string>
     <string name="history_session_delete">Permanently delete “%1$s”, its messages, audio and shared frames? Manage long-term memory separately.</string>
 </resources>

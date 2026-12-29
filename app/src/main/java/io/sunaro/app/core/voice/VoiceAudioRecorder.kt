@@ -22,7 +22,7 @@ import kotlin.math.sqrt
 /**
  * Low-latency 16kHz PCM audio capture with VAD silence detection and Full-Duplex AEC barge-in monitoring.
  */
-class VoiceAudioRecorder(private val appContext: Context) {
+class VoiceAudioRecorder(private val appContext: Context, private val onSpeechStarted: () -> Unit = {}) {
 
     fun hasRecordPermission(): Boolean =
         ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -83,6 +83,7 @@ class VoiceAudioRecorder(private val appContext: Context) {
                     preRoll.addLast(frameBytes)
                     if (rms >= SPEECH_ONSET_RMS) {
                         speechStarted = true
+                        onSpeechStarted()
                         speechStartMs = now
                         lastVoiceMs = now
                         preRoll.forEach { pcmOut.write(it) }

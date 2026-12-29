@@ -38,7 +38,7 @@ internal data class MemoryAudit(
 )
 
 internal object NimMemoryAudit {
-    const val BOUNDARY_NOTE = "记忆边界：普通主页仅可按授权使用已确认的通用偏好，不会共享给独立新增 AI、大肥鱼或导入的角色卡。"
+    val BOUNDARY_NOTE get() = io.sunaro.app.uiString(io.sunaro.app.R.string.ui_cap_cross_boundary)
 
     fun factOriginLabel(fact: LongTermFact): String = when (fact.sourceScope) {
         "USER" -> "来自主页共享 · 个人设定"
@@ -193,7 +193,7 @@ internal object NimMemoryAudit {
                 append("\n另有 ${audit.pendingSuggestions.size} 条待确认学习建议，可在「管理记忆」核对或忽略。")
             }
             append("\n${audit.boundaryNote}")
-            append("\n你可以说「管理记忆」修改或忘记，或说「撤销记忆共享」停止使用主页共享偏好。")
+            append("\n你可以说「管理记忆」修改或忘记，或说「撤销记忆共享」停止主页与 Nim 互调上下文。")
         }
     }
 }
