@@ -204,7 +204,7 @@
     <string name="ui_cap_pc_1">查看连接状态</string>
     <string name="ui_cap_pc_2">查看操作记录数</string>
     <string name="ui_cap_skill_brief">晨报速览</string>
-    <string name="ui_cap_skill_brief_desc">按紧急程度整理今天的日程、来信和待办，注明缺失的信息。</string>
+    <string name="ui_cap_skill_brief_desc">按紧急程度整理以下日程、来信和待办，并标出缺失的信息：</string>
     <string name="ui_cap_skill_mail">写邮件润色</string>
     <string name="ui_cap_skill_mail_desc">润色以下邮件，保留我的原意，只给我看草稿。</string>
     <string name="ui_cap_skill_meeting">会议冲突核对</string>

@@ -55,7 +55,7 @@ internal suspend fun BrainRouter.homeVoiceReply(
         return false
     }
     val concurrent = if (expanded) async(Dispatchers.IO) { writtenAttempt() } else null
-    val spoken = oral(instructed("这是语音对话。用用户的语言直接、自然地口头回答，控制在一到三句话，不朗读 Markdown、链接或代码。" +
+    val spoken = oral(instructed("这是语音对话。用用户的语言直接、自然地口头回答，控制在一到三句话，用纯口语自然段落，不使用星号、标题、列表符号、Markdown、链接或代码。" +
         if (expanded) "抓住最重要的结论，细节另有文字展示。" else "简短但要答完整。"))
     if (!spoken) concurrent?.cancel()
     else if (concurrent != null && !concurrent.await()) {

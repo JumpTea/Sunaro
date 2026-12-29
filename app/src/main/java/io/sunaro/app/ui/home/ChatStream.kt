@@ -326,7 +326,7 @@ private fun ChatBubble(
         val visible = if (animate) spokenText(line.id, displayText, line.streaming) else displayText
         Column(if (animate) Modifier.animateContentSize(animationSpec = SunaroMotion.expressiveSpring()) else Modifier) {
             if (visible.isNotBlank()) {
-                if (line.kind == ChatLineKind.TEXT && !line.streaming && !voice) {
+                if (line.kind == ChatLineKind.TEXT && !line.streaming && (!voice || visible == displayText)) {
                     SimpleMarkdownView(markdown = displayText, textColor = bodyColor)
                 } else {
                     Text(visible, style = MaterialTheme.typography.bodyLarge.copy(

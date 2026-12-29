@@ -201,7 +201,7 @@
     <string name="ui_cap_pc_1">Review connection status</string>
     <string name="ui_cap_pc_2">Count activity records</string>
     <string name="ui_cap_skill_brief">Morning brief</string>
-    <string name="ui_cap_skill_brief_desc">Organize today’s schedule, mail and tasks by urgency. Note any missing information.</string>
+    <string name="ui_cap_skill_brief_desc">Organize the schedule, mail and tasks below by urgency, and note any missing details:</string>
     <string name="ui_cap_skill_mail">Polish an email</string>
     <string name="ui_cap_skill_mail_desc">Polish the email below, keep my meaning and show me only a draft.</string>
     <string name="ui_cap_skill_meeting">Meeting conflicts</string>
