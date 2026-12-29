@@ -237,4 +237,16 @@
         <item>适当使用表情符号</item>
     </string-array>
     <string name="ui_cap_cross_boundary">主页与 Nim 分别保存记忆。开启互调时只参考相关对话和已确认的偏好。独立新增 AI、大肥鱼、导入的角色卡和临时聊天不参与。</string>
+    <string name="ui_seek_response_timeout">DeepSeek 响应超时，请稍后重试</string>
+    <string name="ui_seek_unreachable">无法连接 DeepSeek 服务，请检查网络</string>
+    <string name="ui_seek_expired">DeepSeek 授权已过期，请重新登录</string>
+    <string name="ui_seek_forbidden">DeepSeek 拒绝访问，请检查账号权限</string>
+    <string name="ui_seek_rate_limit">DeepSeek 请求过于频繁，请稍后重试</string>
+    <string name="ui_seek_service_error">DeepSeek 服务暂时不可用（HTTP %1$d），请稍后重试</string>
+    <string name="ui_seek_request_error">DeepSeek 拒绝了本次请求（HTTP %1$d）</string>
+    <string name="ui_seek_interrupted">DeepSeek 回复中断，请重试</string>
+    <string name="ui_seek_incomplete">DeepSeek 账号服务未完成本次请求</string>
+    <string name="ui_chat_state_changed">当前状态已变化，请重新发送</string>
+    <string name="ui_chat_incomplete">回复未完成，请重试</string>
+    <string name="ui_nav_new_activity">有新动态</string>
 </resources>

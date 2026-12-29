@@ -168,7 +168,7 @@
     <string name="ui_model_local">本机回复</string>
     <string name="ui_model_api">自定义模型</string>
     <string name="ui_effort_default">默认</string>
-    <string name="ui_effort_off">关闭</string>
+    <string name="ui_effort_off">思考关闭</string>
     <string name="ui_effort_low">轻度</string>
     <string name="ui_effort_medium">均衡</string>
     <string name="ui_effort_high">深度</string>

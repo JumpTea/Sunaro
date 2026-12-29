@@ -237,4 +237,16 @@
         <item>Use emoji occasionally</item>
     </string-array>
     <string name="ui_cap_cross_boundary">Home and Nim keep separate memories. With context lookup on, they can refer to relevant chats and confirmed preferences. Extra AIs, Whale, imported characters and temporary chats are excluded.</string>
+    <string name="ui_seek_response_timeout">DeepSeek timed out. Try again later.</string>
+    <string name="ui_seek_unreachable">Cannot reach DeepSeek. Check your connection.</string>
+    <string name="ui_seek_expired">Your DeepSeek session expired. Sign in again.</string>
+    <string name="ui_seek_forbidden">DeepSeek denied access. Check your account permissions.</string>
+    <string name="ui_seek_rate_limit">Too many DeepSeek requests. Try again later.</string>
+    <string name="ui_seek_service_error">DeepSeek is temporarily unavailable (HTTP %1$d). Try again later.</string>
+    <string name="ui_seek_request_error">DeepSeek rejected the request (HTTP %1$d).</string>
+    <string name="ui_seek_interrupted">The DeepSeek reply was interrupted. Try again.</string>
+    <string name="ui_seek_incomplete">DeepSeek could not complete the request.</string>
+    <string name="ui_chat_state_changed">The chat settings changed. Send your message again.</string>
+    <string name="ui_chat_incomplete">The reply was incomplete. Try again.</string>
+    <string name="ui_nav_new_activity">New activity</string>
 </resources>

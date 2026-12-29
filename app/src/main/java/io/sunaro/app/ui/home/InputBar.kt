@@ -1,7 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
-import io.sunaro.app.ui.shell.navigationHandlePadding
 import io.sunaro.app.uiString
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
@@ -134,7 +133,7 @@ internal fun InputBar(
 
     val reduced = rememberReduceMotion()
     AnimatedContent(
-        targetState = voice, modifier = modifier.navigationHandlePadding(), contentAlignment = Alignment.BottomCenter,
+        targetState = voice, modifier = modifier, contentAlignment = Alignment.BottomCenter,
         transitionSpec = {
             if (reduced) (EnterTransition.None togetherWith ExitTransition.None).using(null)
             else (fadeIn(SunaroMotion.enter()) + scaleIn(SunaroMotion.enter(), initialScale = .97f))

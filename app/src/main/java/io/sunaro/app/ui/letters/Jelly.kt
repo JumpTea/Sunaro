@@ -6,14 +6,8 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import io.sunaro.app.ui.theme.rememberActionHaptic
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -22,14 +16,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import io.sunaro.app.R
-import io.sunaro.app.ui.fx.pressScale
 import io.sunaro.app.ui.theme.LocalSunaroVisuals
 import io.sunaro.app.ui.theme.SunaroMotion
 import kotlinx.coroutines.delay
@@ -123,38 +114,6 @@ internal fun Jelly(
                     drawCircle(Color.White.copy(.78f), 7f, Offset(75f, 75f))
                     drawCircle(Color.White.copy(.58f), 3f, Offset(87f, 68f))
                 }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun MailButton(shape: Int, unread: Boolean, onOpen: () -> Unit, latest: Long? = null) {
-    val label = stringResource(R.string.mail_title)
-    val status = stringResource(if (unread) R.string.nim_inbox_unread else R.string.nim_inbox_read)
-    val interactions = remember { MutableInteractionSource() }
-    val visuals = LocalSunaroVisuals.current
-    IconButton(
-        onClick = onOpen,
-        modifier = Modifier.size(48.dp).semantics {
-            contentDescription = label
-            stateDescription = status
-        },
-        interactionSource = interactions
-    ) {
-        Box(
-            Modifier.size(36.dp)
-                .then(if (visuals.microFx.breathingGlow) Modifier.pressScale(interactions, .9f) else Modifier)
-                .background(visuals.materials.chrome, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Jelly(shape, Modifier.fillMaxSize(), arrival = if (unread) latest ?: 0L else null)
-            if (unread) {
-                Box(
-                    Modifier.align(Alignment.TopEnd).size(12.dp)
-                        .background(MaterialTheme.colorScheme.error, CircleShape)
-                        .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
-                )
             }
         }
     }

@@ -2,6 +2,7 @@
 package io.sunaro.app.core.brain
 
 import io.sunaro.app.R
+import io.sunaro.app.uiString
 import io.sunaro.app.core.agent.AgentTask
 import io.sunaro.app.core.bus.Signal
 import io.sunaro.app.core.bus.SignalBus
@@ -175,9 +176,9 @@ internal class ConversationPrompts(
             if (custom) append("\n").append(style)
         })
         val profileInjected = profileSnap.block.isNotBlank()
-        val profileGeneration = profileSnap.generation
+        val usesBase = base.block.isNotBlank()
         fun profileStillValid() = !profileInjected || (
-            profileStore?.current?.generation == profileGeneration && selectedPersona.value == persona &&
+            (!usesBase || profileStore?.current?.generation == profileSnap.generation) && selectedPersona.value == persona &&
                 accountEpoch?.value === epoch &&
                 (!custom || behavior?.value?.home == expression) &&
                 (shared == null || shared.current()) &&
@@ -185,9 +186,8 @@ internal class ConversationPrompts(
                 viaAccount == router.usesAccountForHome())
         val dispatch = if (!profileInjected) kotlin.coroutines.EmptyCoroutineContext else ProfileDispatch(destination) { submit ->
             fun checked() {
-                profileStore?.ifCurrent(profileSnap.generation) {
-                    if (current() && profileStillValid()) submit()
-                }
+                fun enqueue() { if (current() && profileStillValid()) submit() }
+                if (usesBase) profileStore?.ifCurrent(profileSnap.generation, ::enqueue) else enqueue()
             }
             if (shared == null) checked() else nim?.withGrantLock(::checked)
         }
@@ -326,7 +326,7 @@ internal class ConversationReply(private val text: String, private val bus: Sign
             is BrainChunk.Error -> {
                 errorOccurred = true
                 if (acc.isEmpty()) {
-                    acc.append("连接出现波动：${chunk.message}")
+                    acc.append(chunk.message)
                 }
                 update {
                     it.copy(
@@ -346,10 +346,10 @@ internal class ConversationReply(private val text: String, private val bus: Sign
         }
     }
 
-    fun fail(t: Throwable) {
+    fun fail() {
         errorOccurred = true
         if (acc.isEmpty()) {
-            acc.append("连接出现波动：${t.message ?: "网络异常"}")
+            acc.append(uiString(R.string.ui_chat_incomplete))
         }
     }
 

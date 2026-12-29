@@ -155,6 +155,13 @@ internal class DeepSeekBrowser(
                 .callTimeout(25, TimeUnit.SECONDS).build()
         }
 
+        val streamClient by lazy {
+            CoreHttp.shared.newBuilder().retryOnConnectionFailure(false).followRedirects(false)
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .callTimeout(0, TimeUnit.MILLISECONDS).build()
+        }
+
         fun validToken(input: String) = input.length in 1..8192 && input.all { it.code in 33..126 }
 
         fun destination(data: JsonObject, field: String, path: String): HttpUrl {

@@ -83,6 +83,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     }
     val busy by service.busy.collectAsStateWithLifecycle()
     val failed by service.problem.collectAsStateWithLifecycle()
+    val chatProblem by service.chatProblem.collectAsStateWithLifecycle()
     val unreadable by service.unreadable.collectAsStateWithLifecycle()
     val profileBaseState = vm.core.profileBase.state.collectAsStateWithLifecycle()
     val profileBase by profileBaseState
@@ -321,7 +322,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             )))
             MainPage(showBar = !panels.coversTimeline && !panels.discover && !manageHome &&
                 !panels.voiceMenu && !panels.dictate && !listening && !showPlans && !attachments.vaultOpen,
-                modifier = page, gutter = gutter, embedded = embedded) {
+                modifier = page, gutter = gutter, embedded = embedded) { composer ->
                 if (embedded) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.ui_letters_screen_nim_mail), Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
                         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -469,8 +470,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         }
                     }) { Text(stringResource(R.string.ui_letters_screen_allow_nim_use) + target.label + uiString(R.string.ui_letters_screen_understand_chat)) }
                 }
-                if (unreadable || failed) Text(if (unreadable) uiString(R.string.ui_letters_screen_cannot_read_local_inbox_original)
-                    else stringResource(R.string.mail_failed),
+                if (unreadable || failed || chatProblem != null) Text(if (unreadable) uiString(R.string.ui_letters_screen_cannot_read_local_inbox_original)
+                    else chatProblem ?: stringResource(R.string.mail_failed),
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 activeWorkflows.values.firstOrNull {
@@ -710,7 +711,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     tap()
                     focus.clearFocus()
                     panels.tools = true
-                }, online = connected, attachment = attachments.attached, voice = {
+                }, modifier = composer, online = connected, attachment = attachments.attached, voice = {
                     focus.clearFocus()
                     voices.stop()
                     panels.voiceMenu = true

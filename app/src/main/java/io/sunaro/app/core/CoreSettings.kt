@@ -2,6 +2,7 @@
 package io.sunaro.app.core
 
 import io.sunaro.app.core.brain.BrainConfig
+import io.sunaro.app.core.letters.LetterTarget
 import io.sunaro.app.core.letters.RoutineAuthority
 import io.sunaro.app.core.letters.RoutineScheduler
 import io.sunaro.app.core.store.JsonStore
@@ -152,8 +153,11 @@ class CoreSettingsRepository(private val store: JsonStore) {
     fun update(transform: (CoreSettings) -> CoreSettings) = synchronized(lock) {
         val before = _settings.value
         val candidate = transform(before)
-        // A verbosity change leaves the model destination and existing Nim grants intact.
-        val changedModel = before.brain.endpoint != candidate.brain.endpoint || before.brain.model != candidate.brain.model
+        // Nim routes to its signed-in account independently of the Home API selector.
+        // Never transfer an existing API grant to another endpoint or model.
+        val destination = before.letters.destination
+        val changedModel = (before.brain.endpoint != candidate.brain.endpoint || before.brain.model != candidate.brain.model) &&
+            destination.isNotEmpty() && destination != LetterTarget.ACCOUNT && destination != LetterTarget.api(candidate.brain)?.id
         val next = (if (changedModel)
             candidate.copy(letters = candidate.letters.offline().copy(useConnectedModel = false))
         else candidate).sanitized()

@@ -3,6 +3,7 @@ package io.sunaro.app
 
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.ui.shell.ChatHeader
+import io.sunaro.app.ui.shell.HomeActivity
 import io.sunaro.app.ui.shell.MainTab
 import io.sunaro.app.ui.shell.MainNavigation
 import io.sunaro.app.ui.theme.SunaroSpace
@@ -47,13 +48,15 @@ class Wave6NavAndPlanCardsTest {
     @Test fun collapsedDockPersistsAcrossTabsAndHidesForKeyboardAndOverlays() {
         var collapsed = false
         var tab = MainTab.HOME
-        fun nav() = MainNavigation(tab, collapsed, { collapsed = !collapsed }, { tab = it })
+        fun nav() = MainNavigation(tab, collapsed, { collapsed = !collapsed }) { tab = it }
         assertEquals(R.string.nav_collapse, nav().toggleLabel)
+        assertEquals(0f, nav().chevronRotation)
         nav().toggle()
         for (target in MainTab.entries) {
             nav().select(target)
             assertEquals(target, nav().tab)
             assertEquals(R.string.nav_expand, nav().toggleLabel)
+            assertEquals(180f, nav().chevronRotation)
             assertTrue(nav().visible(true, false, false))
             assertFalse(nav().visible(true, false, true))
             assertFalse(nav().visible(true, true, false))
@@ -63,15 +66,37 @@ class Wave6NavAndPlanCardsTest {
         assertFalse(nav().collapsed)
     }
 
+    @Test fun activeTabsNeverShowDotsAndTheCollapsedHandleAggregatesHiddenActivity() {
+        for (tab in MainTab.entries) for (home in listOf(true, false)) for (nim in listOf(true, false)) {
+            val nav = MainNavigation(tab, false, {}, home, nim) {}
+            assertEquals(home && tab != MainTab.HOME, nav.dotFor(MainTab.HOME))
+            assertEquals(nim && tab != MainTab.NIM, nav.dotFor(MainTab.NIM))
+            assertFalse(nav.dotFor(MainTab.TOOLS))
+            assertFalse(nav.handleDot)
+            assertEquals(MainTab.entries.any(nav::dotFor), nav.copy(collapsed = true).handleDot)
+        }
+    }
+
+    @Test fun homeActivityRecognizesUpdatesAndCompletionButIgnoresReplayedStateAndRemovals() {
+        val line = ChatLine(role = ChatRole.ASSISTANT, text = "partial", streaming = true)
+        val before = HomeActivity("session", line, setOf("existing"))
+        assertFalse(before.hasUpdate(before))
+        assertFalse(before.copy(reply = null, proposals = emptySet()).hasUpdate(before))
+        assertFalse(before.copy(session = "other", reply = line.copy(text = "history")).hasUpdate(before))
+        assertFalse(before.copy(reply = line.copy(text = "")).hasUpdate(before))
+        assertTrue(before.copy(reply = line.copy(text = "updated")).hasUpdate(before))
+        assertTrue(before.copy(reply = line.copy(streaming = false)).hasUpdate(before))
+        assertTrue(before.copy(proposals = setOf("new")).hasUpdate(before))
+    }
+
     @Test fun narrowHeadersKeepFullTouchTargetsAndRoomForTheirLabel() {
         assertEquals(48.dp, ChatHeader.action)
         for (scale in listOf(1f, 1.3f, 2f)) {
             val header = ChatHeader.forSpace(320.dp, scale)
             assertEquals(ChatHeader.COMPACT, header)
-            val remaining = 320.dp - ChatHeader.action * 4
-            val home = remaining - header.homeGutter * 2 - SunaroSpace.xxs * 2 - SunaroSpace.xs * 2
-            assertEquals(100.dp, home)
-            assertEquals(112.dp, remaining - header.nimGutter * 2)
+            val home = 320.dp - ChatHeader.action * 3 - header.homeGutter * 2 - SunaroSpace.xs * 2
+            assertEquals(152.dp, home)
+            assertEquals(112.dp, 320.dp - ChatHeader.action * 4 - header.nimGutter * 2)
         }
         assertEquals(ChatHeader.REGULAR, ChatHeader.forSpace(412.dp, 1f))
     }

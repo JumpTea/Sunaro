@@ -16,14 +16,12 @@ import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
 import io.sunaro.app.ui.components.ChromeIconButton
 import io.sunaro.app.ui.theme.SunaroIcons
-import io.sunaro.app.ui.theme.SunaroRadius
 import io.sunaro.app.ui.theme.SunaroSpace
 import io.sunaro.app.ui.theme.lensSurface
 
 @Composable
 fun TelemetryHeader(
     infoCount: Int,
-    mail: @Composable () -> Unit,
     onOpenDigest: () -> Unit,
     vm: io.sunaro.app.ui.shell.SunaroViewModel,
     modifier: Modifier = Modifier,
@@ -52,12 +50,9 @@ fun TelemetryHeader(
         Box(Modifier.weight(1f).padding(horizontal = if (compact) SunaroSpace.xs else SunaroSpace.sm), contentAlignment = Alignment.Center) {
             HomeModelPill(vm, compact)
         }
-        if (voiceControls != null) voiceControls() else Row(
-            Modifier.lensSurface(SunaroRadius.Pill).padding(horizontal = SunaroSpace.xxs),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            mail()
+        if (voiceControls != null) voiceControls() else {
             ChromeIconButton(
+                modifier = Modifier.lensSurface(CircleShape),
                 size = ChatHeader.action,
                 iconSize = 22.dp,
                 container = Color.Transparent,

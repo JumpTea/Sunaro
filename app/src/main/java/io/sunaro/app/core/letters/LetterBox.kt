@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.letters
 
+import io.sunaro.app.R
 import io.sunaro.app.core.CoreSettingsRepository
 import io.sunaro.app.core.withIntelligence
 import io.sunaro.app.core.evolution.MemoryProfile
@@ -62,6 +63,8 @@ internal class LetterBox(
     private val _live = MutableStateFlow<LiveReply?>(null)
     internal val live: kotlinx.coroutines.flow.StateFlow<LiveReply?> = _live
     val problem = MutableStateFlow(false)
+    private val chatIssue = MutableStateFlow<String?>(null)
+    val chatProblem = chatIssue.asStateFlow()
     private val _unreadable = MutableStateFlow(false)
     val unreadable = _unreadable.asStateFlow()
     private var loaded = false
@@ -134,10 +137,20 @@ internal class LetterBox(
         return NimExcerpt(block) {
             val latest = state.value
             revision == lookupRevision && !unreadable.value && !latest.paused && latest.pauseRevision == box.pauseRevision &&
-                latest.messages === box.messages && latest.memory == box.memory &&
+                latest.stillContainsLookup(box) && latest.memory == box.memory &&
                 grant.sameSources(access) && grant.destination == target()?.id &&
                 CrossEntityLookup.permitted(settings.current(), latest.memory)
         }
+    }
+
+    // Appending an unrelated letter does not revoke the original projection. Match by object
+    // identity so deleting, editing or reloading the source cannot revive an old disclosure.
+    private fun Mailbox.stillContainsLookup(original: Mailbox): Boolean {
+        if (messages === original.messages) return true
+        val window = original.messages.takeLast(40)
+        if (window.isEmpty()) return true
+        val first = messages.indexOfFirst { it === window.first() }
+        return first >= 0 && window.indices.all { messages.getOrNull(first + it) === window[it] }
     }
 
     private fun HomeExcerpt.valid() = current(sessions) &&
@@ -256,6 +269,7 @@ internal class LetterBox(
     }
 
     private fun cancelReply() {
+        chatIssue.value = null
         personal.value = emptyList()
         _live.value = null
         generating?.cancel()
@@ -563,10 +577,12 @@ internal class LetterBox(
         return try {
             withContext(Dispatchers.IO) {
                 var answer: String? = null
+                if (!voice) chatIssue.value = null
                 if (recipient != null && ProjectRecipient.from(initial, target()) != recipient) return@withContext null
                 if (initial != access || state.value.paused != paused || input.isEmpty()) return@withContext null
                 if (!initial.enabled || initial.cloudSince <= 0 || initial.destination.isEmpty() ||
                     initial.destination != target()?.id) {
+                    if (!voice) chatIssue.value = resource(R.string.ui_chat_state_changed)
                     problem.value = true
                     return@withContext null
                 }
@@ -614,7 +630,7 @@ internal class LetterBox(
                         fun checkProfile() {
                             if (snapshot == null || paused) checked() else profileBase?.ifCurrent(snapshot.generation, ::checked)
                         }
-                        if (excerpt == null) checkProfile() else sessions.ifCurrent(excerpt.sources, ::checkProfile)
+                        if (excerpt == null) checkProfile() else excerpt.ifCurrent(sessions, ::checkProfile)
                     }
                 }
                 val start = LiveReply(time, profileGeneration = snapshot?.generation)
@@ -622,7 +638,13 @@ internal class LetterBox(
                 val update: (suspend (String) -> Unit)? = if (recipient == null) caption else { value ->
                     authorized { if (_live.value?.at == time) _live.value = start.copy(text = value) }
                 }
-                val result = if (!personalTurn && !chatOnly) requests.generate(initial, pending, false, update, capabilities)
+                var failure: String? = null
+                val chatError: ((String) -> Unit)? = if (voice) null else { message ->
+                    // A third-party API error may include private text echoed by that server.
+                    if (initial.destination == LetterTarget.ACCOUNT) failure = message
+                }
+                val result = if (!personalTurn && !chatOnly)
+                    requests.generate(initial, pending, false, update, capabilities, chatError = chatError)
                 else {
                     val block = if (paused) "" else listOfNotNull(snapshot?.block, excerpt?.block, noteExcerpt?.block).joinToString("\n")
                     val revoke = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -640,7 +662,7 @@ internal class LetterBox(
                         val destination = attachments?.destination ?: initial.destination
                         withContext(ProfileDispatch(destination) { submit -> authorized(submit) }) {
                             if (!current()) null
-                            else if (attachments == null) requests.generate(initial, pending, false, update, capabilities, block)
+                            else if (attachments == null) requests.generate(initial, pending, false, update, capabilities, block, chatError)
                             else requests.analyze(attachments, input, initial, update, ::current)
                         }
                     } finally {
@@ -648,9 +670,14 @@ internal class LetterBox(
                     }
                 }
                 lock.withLock {
+                    if (!voice && (initial.destination != target()?.id || initial != access)) {
+                        chatIssue.value = failure ?: resource(R.string.ui_chat_state_changed)
+                        return@withLock
+                    }
                     if (!current() || load().messages.lastOrNull { it.mine } != pending.messages.lastOrNull() ||
                         load().workGuidance != pending.workGuidance || load().memory != pending.memory) return@withLock
                     if (result == null || result.lines.isEmpty()) {
+                        if (!voice) chatIssue.value = failure ?: resource(R.string.ui_chat_incomplete)
                         problem.value = true
                         return@withLock
                     }
@@ -687,6 +714,10 @@ internal class LetterBox(
                 }
                 answer
             }
+        } catch (e: CancellationException) {
+            if (!voice && (initial.destination != target()?.id || !initial.sameSources(access)))
+                chatIssue.value = resource(R.string.ui_chat_state_changed)
+            throw e
         } finally {
             withContext(NonCancellable) { lock.withLock { generating = null } }
             _live.value = null

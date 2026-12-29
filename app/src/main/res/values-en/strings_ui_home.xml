@@ -168,7 +168,7 @@
     <string name="ui_model_local">On-device replies</string>
     <string name="ui_model_api">Custom model</string>
     <string name="ui_effort_default">Default</string>
-    <string name="ui_effort_off">Off</string>
+    <string name="ui_effort_off">Thinking off</string>
     <string name="ui_effort_low">Low</string>
     <string name="ui_effort_medium">Balanced</string>
     <string name="ui_effort_high">High</string>

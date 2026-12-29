@@ -78,7 +78,8 @@ internal class LetterRequests(
     }
 
     suspend fun generate(grant: LetterAccess, box: Mailbox, proactive: Boolean,
-        caption: (suspend (String) -> Unit)? = null, capabilities: String = "", profileBlock: String = ""): PartnerReply? {
+        caption: (suspend (String) -> Unit)? = null, capabilities: String = "", profileBlock: String = "",
+        chatError: ((String) -> Unit)? = null): PartnerReply? {
         if (grant.destination != target()?.id || grant.cloudSince <= 0 ||
             (proactive && (box.received < grant.cloudSince || !exists(box)))) return null
         val transcript = if (box.paused) box.messages.takeLast(1) else box.messages.filter {
@@ -97,8 +98,8 @@ internal class LetterRequests(
             val request = BrainRequest(turns, homeText = grant.destination == LetterTarget.ACCOUNT,
                 letterDestination = grant.destination)
             val response = if (box.paused) query(request.copy(turns = listOf(
-                ChatTurn(ChatRole.SYSTEM, "你是 Nim。仅回答当前文字问题，后台、学习和操作均已暂停。"), turns.last())), grant, caption)
-                else complete(request, grant, caption)
+                ChatTurn(ChatRole.SYSTEM, "你是 Nim。仅回答当前文字问题，后台、学习和操作均已暂停。"), turns.last())), grant, caption, chatError)
+                else complete(request, grant, caption, chatError = chatError)
             val raw = response?.trim()?.takeIf { '\uFFFD' !in it } ?: return null
             // Do not parse a profile echo into actions, a research offer or a future delivery.
             if (profileBlock.isNotEmpty() || transcript.last().chatOnly) return cleanLetterText(raw).takeIf { it.isNotBlank() }?.let {
@@ -126,7 +127,7 @@ internal class LetterRequests(
         complete(request, grant, null)
 
     private suspend fun complete(request: BrainRequest, grant: LetterAccess,
-        caption: (suspend (String) -> Unit)?, fromHome: Boolean = false): String? {
+        caption: (suspend (String) -> Unit)?, fromHome: Boolean = false, chatError: ((String) -> Unit)? = null): String? {
         val box = state.value
         val book = box.memory
         val guidance = box.workGuidance.nimSnippet(grant)
@@ -149,7 +150,7 @@ internal class LetterRequests(
                 latest.workGuidance == box.workGuidance && latest.memory == book &&
                 (facts.isEmpty() || facts == selected())) caption(partial)
         }
-        val result = query(actual, grant, progress)
+        val result = query(actual, grant, progress, chatError)
         val latest = state.value
         if (latest.workGuidance != box.workGuidance || latest.memory != book ||
             (facts.isNotEmpty() && facts != selected())) return null
@@ -157,15 +158,21 @@ internal class LetterRequests(
     }
 
     private suspend fun query(request: BrainRequest, grant: LetterAccess,
-        caption: (suspend (String) -> Unit)? = null): String? {
+        caption: (suspend (String) -> Unit)? = null, chatError: ((String) -> Unit)? = null): String? {
         if (grant.destination != target()?.id || grant.cloudSince <= 0) return null
         return try {
-            withTimeoutOrNull(30_000) {
+            suspend fun read(): String? {
                 val text = StringBuilder()
                 var done = false
                 var lastCaptionAt = 0L
-                if (grant != access || grant.destination != target()?.id) return@withTimeoutOrNull null
-                router.stream(request).collect { chunk ->
+                if (grant != access || grant.destination != target()?.id) return null
+                router.stream(request).takeWhile { chunk ->
+                    if (chunk !is BrainChunk.Error) true else {
+                        done = false
+                        chatError?.invoke(chunk.message)
+                        false
+                    }
+                }.collect { chunk ->
                     currentCoroutineContext().ensureActive()
                     when (chunk) {
                         is BrainChunk.Token -> {
@@ -178,12 +185,14 @@ internal class LetterRequests(
                             }
                         }
                         BrainChunk.Done -> done = true
-                        is BrainChunk.Error -> error("delivery")
                         else -> Unit
                     }
                 }
-                if (!done || text.isBlank()) null else ActionTagMask.maskForDisplay(text.toString()).takeIf { it.isNotBlank() }
+                return if (!done || text.isBlank()) null else ActionTagMask.maskForDisplay(text.toString()).takeIf { it.isNotBlank() }
             }
+            // Foreground chat uses the transport's idle timeout. Keep background work bounded.
+            if (chatError != null) read()
+            else withTimeoutOrNull(30_000) { read() }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
 }

@@ -47,7 +47,7 @@ internal object CrossEntityLookup {
             matches.forEach { appendLine(clip(it.summary, 160)) }
             if (excerpt != null) append(excerpt.block)
         }
-        return HomeExcerpt(excerpt?.sources.orEmpty(), clip(block, MAX_CHARS), matches.map(MemoryLink::of))
+        return (excerpt ?: HomeExcerpt(emptyList(), "")).copy(block = clip(block, MAX_CHARS), facts = matches.map(MemoryLink::of))
     }
 
     private fun Letter.ordinary(since: Long) = time >= since && !chatOnly && !fromHome && !proactive &&

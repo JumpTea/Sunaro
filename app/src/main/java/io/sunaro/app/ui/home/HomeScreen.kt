@@ -97,6 +97,9 @@ import io.sunaro.app.ui.theme.SunaroSpace
 import io.sunaro.app.ui.theme.LocalSunaroVisuals
 import kotlinx.coroutines.delay
 
+internal val io.sunaro.app.core.CoreSettings.homeRoute
+    get() = Triple(brain.endpoint, brain.model, preferHomeApi)
+
 @Composable
 internal fun HomeScreen(
     vm: SunaroViewModel,
@@ -128,8 +131,10 @@ internal fun HomeScreen(
     // Capture this composition's ID. An old IME event must never read the next session's ID.
     val session = vm.activeSessionId.collectAsStateWithLifecycle().value
     val temporary = session.isTemporaryChat
-    var inlineMail by remember(session, settings.persona, settings.brain, settings.preferHomeApi) { mutableStateOf<Pair<String, AgentIntent?>?>(null) }
-    var capability by remember(session, settings.persona, settings.brain, settings.preferHomeApi) { mutableStateOf<Pair<ChatLine, Capability>?>(null) }
+    // Changing the reasoning level does not redirect an in-flight intent or change its consent.
+    val route = settings.homeRoute
+    var inlineMail by remember(session, settings.persona, route) { mutableStateOf<Pair<String, AgentIntent?>?>(null) }
+    var capability by remember(session, settings.persona, route) { mutableStateOf<Pair<ChatLine, Capability>?>(null) }
     var mapNotice by remember { mutableStateOf<String?>(null) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         inlineMail = null
@@ -152,10 +157,10 @@ internal fun HomeScreen(
     val discovery by vm.discovery.collectAsStateWithLifecycle()
     val suggestion by vm.core.conversation.suggestion.collectAsStateWithLifecycle()
     val confirmScope = androidx.compose.runtime.rememberCoroutineScope()
-    var interpreting by remember(session, settings.persona, settings.brain, settings.preferHomeApi) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var interpreting by remember(session, settings.persona, route) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     // Classification can route to a local tool. Its preview must never enter saved/model history.
-    var preview by remember(session, settings.persona, settings.brain, settings.preferHomeApi) { mutableStateOf(emptyList<ChatLine>()) }
-    androidx.compose.runtime.DisposableEffect(session, settings.persona, settings.brain, settings.preferHomeApi) {
+    var preview by remember(session, settings.persona, route) { mutableStateOf(emptyList<ChatLine>()) }
+    androidx.compose.runtime.DisposableEffect(session, settings.persona, route) {
         onDispose { interpreting?.cancel() }
     }
     suggestion?.let { request ->
@@ -319,7 +324,7 @@ internal fun HomeScreen(
             showBar = inlineMail == null && !voiceRequested && !listening && !obscured &&
                 !attachments.menu && !attachments.vaultOpen,
             modifier = if (video) Modifier.clearAndSetSemantics { } else Modifier
-        ) {
+        ) { composer ->
             if (showToolGuide) {
                 ToolGuide(Modifier.weight(1f), dismissGuide)
                 if (native) return@MainPage
@@ -329,12 +334,6 @@ internal fun HomeScreen(
                     onOpenPlans = if (homeVoice == null) openPlans else null,
                     voiceControls = homeVoice?.let { voice -> { HomeVoiceControls(voice) } },
                     onOpenDigest = onOpenInfoCenter,
-                    mail = {
-                        val mail by vm.core.letters.state.collectAsStateWithLifecycle()
-                        io.sunaro.app.ui.letters.MailButton(
-                            settings.letters.shape, mail.unread, onLetters, mail.messages.lastOrNull()?.time
-                        )
-                    },
                     vm = vm,
                     onOpenDrawer = onOpenDrawer
                 )
@@ -358,7 +357,8 @@ internal fun HomeScreen(
                     } else {
                         key(snapshot.active) {
                             if (selected.history.isNotEmpty()) notice?.invoke()
-                            NativeChat(vm, snapshot, onCopied = { vm.showBanner(context.getString(R.string.chat_copied_banner)) }) {
+                            NativeChat(vm, snapshot, onCopied = { vm.showBanner(context.getString(R.string.chat_copied_banner)) },
+                                modifier = composer) {
                                 EmptyGreeting(
                                     { onPanel(HomePanel.HOME) }, worldNodes.isNotEmpty(), infoCount, onOpenInfoCenter,
                                     onOpenSpirits = openAvatarPicker, agendaCount = 0, onAgenda = {},
@@ -448,7 +448,7 @@ internal fun HomeScreen(
             if (inlineMail == null) key(session) {
                 var modelPrompt by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 if (modelPrompt) io.sunaro.app.ui.onboarding.ModelPrompt(vm) { modelPrompt = false }
-                var errand by remember(session, settings.persona, settings.brain, settings.preferHomeApi) { mutableStateOf<Pair<String, NimErrand>?>(null) }
+                var errand by remember(session, settings.persona, route) { mutableStateOf<Pair<String, NimErrand>?>(null) }
                 errand?.let { (original, request) ->
                     val box by vm.core.letters.state.collectAsStateWithLifecycle()
                     ErrandSheet(vm.core.letters.tasks, request, settings.letters.notify,
@@ -468,7 +468,7 @@ internal fun HomeScreen(
                     canListen = !covered && !voiceRequested && !attachments.loading && panel == null,
                     onListening = { listening = it },
                     drafts = vm.homeDrafts,
-                    modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 760.dp),
+                    modifier = composer.align(Alignment.CenterHorizontally).widthIn(max = 760.dp),
                     mood = mood,
                     busy = sending,
                     onSend = { text ->
@@ -477,8 +477,7 @@ internal fun HomeScreen(
                             return false
                         }
                         if (interpreting != null || vm.activeSessionId.value != session || vm.busy.value ||
-                            settings.persona != vm.settings.value.persona || settings.brain != vm.settings.value.brain ||
-                            settings.preferHomeApi != vm.settings.value.preferHomeApi ||
+                            settings.persona != vm.settings.value.persona || route != vm.settings.value.homeRoute ||
                             !lifecycle.isAtLeast(Lifecycle.State.RESUMED)
                         ) return@InputBar reject(uiString(R.string.ui_home_screen_chat_changed_try_sending_again))
                         if (attachments.loading) return@InputBar reject(uiString(R.string.ui_home_screen_reading_attachment_text_saved))
@@ -563,7 +562,7 @@ internal fun HomeScreen(
                             val account = vm.core.brain.usesAccountForHome()
                             val grant = vm.settings.value
                             fun current() = vm.activeSessionId.value == session && !vm.busy.value &&
-                                grant.persona == vm.settings.value.persona && grant.brain == vm.settings.value.brain &&
+                                grant.persona == vm.settings.value.persona && grant.homeRoute == vm.settings.value.homeRoute &&
                                 account == vm.core.brain.usesAccountForHome() && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
                             val job = confirmScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                                 var accepted = false

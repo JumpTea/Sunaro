@@ -1,7 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
-import io.sunaro.app.ui.shell.navigationHandlePadding
 import io.sunaro.app.uiString
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -24,6 +23,7 @@ internal fun ColumnScope.NativeChat(
     vm: SunaroViewModel,
     book: NativeBook,
     onCopied: () -> Unit,
+    modifier: Modifier = Modifier,
     empty: @Composable () -> Unit
 ) {
     val profile = book.selected ?: return
@@ -59,7 +59,7 @@ internal fun ColumnScope.NativeChat(
         modifier = Modifier.weight(1f), onCopied = onCopied, emptyContent = empty)
     if (failed) Text(stringResource(R.string.np_error), Modifier.padding(horizontal = SunaroSpace.gutter),
         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-    Row(Modifier.fillMaxWidth().navigationHandlePadding().padding(horizontal = SunaroSpace.gutter, vertical = SunaroSpace.sm)
+    Row(modifier.fillMaxWidth().padding(horizontal = SunaroSpace.gutter, vertical = SunaroSpace.sm)
         .lensSurface(LocalSunaroVisuals.current.shapes.input).padding(6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         // Keep a retry copy in the profile editor until its private/persisted reply succeeds.

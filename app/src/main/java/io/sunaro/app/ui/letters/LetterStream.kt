@@ -1,7 +1,6 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
-import io.sunaro.app.ui.shell.navigationHandlePadding
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.graphicsLayer
@@ -367,6 +366,7 @@ internal fun LetterComposer(
     busy: Boolean,
     send: () -> Unit,
     tools: (() -> Unit)?,
+    modifier: Modifier = Modifier,
     online: Boolean = true,
     attachment: Boolean = false,
     voice: (() -> Unit)? = null,
@@ -402,7 +402,7 @@ internal fun LetterComposer(
     }
     val gutter = if (typing) SunaroSpace.md else SunaroSpace.gutter
     val extra = if (tools == null) 0.dp else gutter - io.sunaro.app.ui.shell.ChatHeader.current().nimGutter
-    Column(Modifier.navigationHandlePadding().padding(horizontal = extra, vertical = if (typing) SunaroSpace.xs else SunaroSpace.sm)) {
+    Column(modifier.padding(horizontal = extra, vertical = if (typing) SunaroSpace.xs else SunaroSpace.sm)) {
         if (draft.length >= 540) {
             Text(stringResource(R.string.nim_draft_size, draft.length),
                 Modifier.align(Alignment.End).padding(end = 12.dp, bottom = 4.dp),

@@ -3,16 +3,21 @@ package io.sunaro.app
 
 import io.sunaro.app.core.CoreSettings
 import io.sunaro.app.core.brain.*
+import io.sunaro.app.core.letters.LetterTarget
 import io.sunaro.app.core.store.CoreJson
 import io.sunaro.app.core.store.SecretStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.*
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URL
@@ -21,6 +26,84 @@ import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 
 class DeepSeekSessionTest {
+    private val chatRequest = BrainRequest(listOf(ChatTurn(ChatRole.USER, "private prompt")), homeText = true)
+    private val delta = """data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"}}"""
+    private val warnings = CopyOnWriteArrayList<String>()
+
+    private fun chat(code: Int = 200, body: () -> String): DeepSeekChat {
+        val transport = DeepSeekBrowser.streamClient.newBuilder().addInterceptor { chain ->
+            check(chain.request().url.encodedPath == "/anthropic/v1/messages")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(code).message("private response").body(body().toResponseBody()).build()
+        }.build()
+        return DeepSeekChat(Fixture().apply { stored = "test-grant" }, transport, { warnings.add(it) })
+    }
+
+    @Test fun onlyChatUsesAnIdleDeadline() {
+        assertEquals(25_000, DeepSeekBrowser.client.callTimeoutMillis)
+        with(DeepSeekBrowser.streamClient) {
+            assertEquals(0, callTimeoutMillis)
+            assertEquals(15_000, connectTimeoutMillis)
+            assertEquals(60_000, readTimeoutMillis)
+            assertFalse(retryOnConnectionFailure || followRedirects)
+        }
+    }
+
+    @Test fun accountEnqueueAndEofCompleteExactlyOnceAfterText() = runBlocking {
+        for (ending in listOf("", "\n", "\r\n\r\ndata: {\"type\":\"message_stop\"}\n\n")) {
+            var calls = 0
+            val provider = chat { calls++; ": ping\n\n$delta$ending" }
+            val chunks = withContext(ProfileDispatch(LetterTarget.ACCOUNT) { submit -> submit(); submit() }) {
+                provider.stream(chatRequest).toList()
+            }
+            assertEquals(listOf(BrainChunk.Token("hello"), BrainChunk.Done), chunks)
+            assertEquals(1, calls)
+        }
+        assertTrue(warnings.isEmpty())
+        for (empty in listOf("", ": ping\n", "data: {\"type\":\"message_stop\"}\n")) {
+            assertTrue(chat { empty }.stream(chatRequest).toList().single() is BrainChunk.Error)
+        }
+        val failed = chat { "$delta\ndata: {\"type\":\"error\"}\n" }.stream(chatRequest).toList()
+        assertTrue(failed.last() is BrainChunk.Error && BrainChunk.Done !in failed)
+    }
+
+    @Test fun staleGrantIsNotANetworkErrorAndCancellationPropagates() = runBlocking {
+        val provider = chat { error("must not enqueue") }
+        val denied = withContext(ProfileDispatch(LetterTarget.ACCOUNT) { }) { provider.stream(chatRequest).toList() }
+        assertEquals(BrainChunk.Error("当前状态已变化，请重新发送"), denied.single())
+        warnings.clear()
+        try {
+            withContext(ProfileDispatch(LetterTarget.ACCOUNT) { throw CancellationException("cancelled") }) {
+                provider.stream(chatRequest).toList()
+            }
+            fail("Cancellation converted to an error chunk")
+        } catch (_: CancellationException) {
+            assertTrue(warnings.isEmpty())
+        }
+    }
+
+    @Test fun transportDiagnosticsNeverEchoExceptionBodiesOrGrants() = runBlocking {
+        for ((exception, expected) in listOf(
+            SocketTimeoutException("private prompt") to "DeepSeek 响应超时，请稍后重试",
+            UnknownHostException("private prompt") to "无法连接 DeepSeek 服务，请检查网络",
+            IOException("private prompt") to "DeepSeek 回复中断，请重试"
+        )) {
+            val result = chat { throw exception }.stream(chatRequest).toList()
+            assertEquals(BrainChunk.Error(expected), result.single())
+            assertEquals("DeepSeek stream failed: ${exception.javaClass.simpleName}", warnings.last())
+        }
+        for (code in listOf(400, 401, 403, 429, 503)) {
+            val type = if (code == 400) "invalid_request_error" else "private prompt"
+            val provider = chat(code) { """{"error":{"type":"$type","message":"private prompt test-grant"}}""" }
+            val failure = provider.stream(chatRequest).toList().single() as BrainChunk.Error
+            assertEquals(code != 401, provider.isReady())
+            assertTrue(warnings.last().startsWith("DeepSeek HTTP $code: "))
+            if (code == 400) assertTrue(warnings.last().endsWith("invalid_request_error"))
+            assertFalse("private" in failure.message || "test-grant" in failure.message)
+        }
+        assertTrue(warnings.none { "private" in it || "test-grant" in it })
+    }
+
     /** All Platform calls stop at the application interceptor. Only the callback uses a socket. */
     private class Fixture : AccountCredentials {
         var stored: String? = null

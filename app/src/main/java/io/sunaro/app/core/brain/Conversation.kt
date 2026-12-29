@@ -531,8 +531,8 @@ class ConversationEngine internal constructor(
             } catch (e: CancellationException) {
                 cancelled = true
                 throw e
-            } catch (t: Throwable) {
-                response.fail(t)
+            } catch (_: Exception) {
+                response.fail()
             } finally {
                 watchers.forEach { it.cancel() }
                 if (cancelled || !current() || !profileStillValid()) {

@@ -1,11 +1,14 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.brain
 
+import android.util.Log
+import io.sunaro.app.R
 import io.sunaro.app.core.letters.LetterTarget
 import io.sunaro.app.core.privacy.OutboundPrivacyGateway
 import io.sunaro.app.core.store.CoreJson
 import io.sunaro.app.core.store.SecretStore
 import io.sunaro.app.core.store.awaitResponse
+import io.sunaro.app.uiString
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
@@ -13,15 +16,22 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 
 internal class DeepSeekChat(
-    secrets: SecretStore,
+    credentials: AccountCredentials,
+    private val transport: okhttp3.Call.Factory? = null,
+    private val warn: (String) -> Unit = { Log.w("SunaroBrain", it) },
     private val homeEffort: () -> ReasoningEffort = { ReasoningEffort.DEFAULT },
     resetUses: () -> Unit = {}
 ) : BrainProvider {
+    constructor(secrets: SecretStore, homeEffort: () -> ReasoningEffort = { ReasoningEffort.DEFAULT },
+        resetUses: () -> Unit = {}) : this(StoredGrant(secrets), homeEffort = homeEffort, resetUses = resetUses)
+
     private val active = ConcurrentHashMap.newKeySet<okhttp3.Call>()
-    val session = DeepSeekSession(StoredGrant(secrets), resetUses, cancelCalls = {
+    val session = DeepSeekSession(credentials, resetUses, cancelCalls = {
         active.forEach { it.cancel() }
         active.clear()
     })
@@ -70,61 +80,107 @@ internal class DeepSeekChat(
 
     override fun stream(request: BrainRequest): Flow<BrainChunk> = flow {
         val epoch = session.generation
-        check(isReady())
-        if (request.isVision) check(request.approvedVision?.matches(visionTarget()) == true)
+        fun approved() = !request.isVision || request.approvedVision?.matches(visionTarget()) == true
+        if (!isReady() || !approved()) throw IOException(AUTH_CHANGED)
         val safeRequest = OutboundPrivacyGateway.redactRequest(request)
         val json = messages(safeRequest, homeEffort())
-        val grant = checkNotNull(session.current(epoch))
+        val grant = session.current(epoch) ?: throw IOException(AUTH_CHANGED)
         val req = DeepSeekBrowser.request("https://api.deepseek.com/anthropic/v1/messages".toHttpUrl(), grant)
             .header("anthropic-version", "2023-06-01")
             .header("Accept", "text/event-stream")
             .post(json.toRequestBody("application/json".toMediaType())).build()
-        val call = DeepSeekBrowser.client.newCall(req)
+        val call = (transport ?: DeepSeekBrowser.streamClient).newCall(req)
         active.add(call)
         val cancel = currentCoroutineContext().job
         val guard = CoroutineScope(currentCoroutineContext()).launch(start = CoroutineStart.UNDISPATCHED) {
             try { awaitCancellation() } finally { call.cancel() }
         }
         try {
-            check(call in active && session.current(epoch) == grant)
-            if (request.isVision) check(request.approvedVision?.matches(visionTarget()) == true)
+            if (call !in active || session.current(epoch) != grant || !approved()) throw IOException(AUTH_CHANGED)
             val dispatch = currentCoroutineContext()[ProfileDispatch]
             val result = if (dispatch == null) call.awaitResponse() else call.awaitResponse { enqueue ->
                 dispatch.submit(LetterTarget.ACCOUNT, enqueue) != null
             }
             result.use { response ->
-                if (response.code == 401) {
-                    session.expire(epoch)
-                    emit(BrainChunk.Error("DeepSeek 授权已过期，请重新登录"))
-                    return@flow
-                }
                 if (!response.isSuccessful) {
-                    emit(BrainChunk.Error("DeepSeek 账号请求失败（HTTP ${response.code}），未自动切换密钥"))
+                    val code = response.code
+                    warn("DeepSeek HTTP $code: ${safeReason(response)}")
+                    if (code == 401) session.expire(epoch)
+                    emit(BrainChunk.Error(when (code) {
+                        401 -> uiString(R.string.ui_seek_expired)
+                        403 -> uiString(R.string.ui_seek_forbidden)
+                        429 -> uiString(R.string.ui_seek_rate_limit)
+                        in 500..599 -> uiString(R.string.ui_seek_service_error, code)
+                        else -> uiString(R.string.ui_seek_request_error, code)
+                    }))
                     return@flow
                 }
                 val source = checkNotNull(response.body).source()
                 var received = false
                 while (true) {
                     cancel.ensureActive()
-                    val line = source.readUtf8LineStrict(262144)
+                    // Bound each event even if a peer never sends a newline. Allow a final unterminated line.
+                    if (source.indexOf(10, 0, LINE_LIMIT + 1) < 0 && source.buffer.size > LINE_LIMIT)
+                        throw IOException()
+                    val line = source.readUtf8Line()
+                    cancel.ensureActive()
+                    if (call !in active) throw IOException(AUTH_CHANGED)
+                    if (line == null) {
+                        if (!received) throw IOException()
+                        emit(BrainChunk.Done)
+                        return@flow
+                    }
                     if (!line.startsWith("data:")) continue
                     val chunk = parseEvent(line.drop(5).trim()) ?: continue
-                    if (call !in active) return@flow
-                    if (chunk is BrainChunk.Token) received = true
+                    if (chunk is BrainChunk.Token && chunk.text.isNotEmpty()) received = true
                     if (chunk == BrainChunk.Done && !received) throw IOException()
                     emit(chunk)
                     if (chunk == BrainChunk.Done || chunk is BrainChunk.Error) return@flow
                 }
             }
+        } catch (e: IOException) {
+            if (session.generation !== epoch) throw IOException(AUTH_CHANGED)
+            throw e
         } finally {
             active.remove(call)
             guard.cancel()
             call.cancel()
         }
-    }.catch { emit(BrainChunk.Error("DeepSeek 账号对话中断，请检查网络和授权")) }.flowOn(Dispatchers.IO)
+    }.catch { e ->
+        if (e is CancellationException) throw e
+        currentCoroutineContext().ensureActive()
+        warn("DeepSeek stream failed: ${e::class.java.simpleName}")
+        emit(BrainChunk.Error(uiString(when (e) {
+            is SocketTimeoutException -> R.string.ui_seek_response_timeout
+            is UnknownHostException -> R.string.ui_seek_unreachable
+            is IOException -> if (e.message == AUTH_CHANGED) R.string.ui_chat_state_changed else R.string.ui_seek_interrupted
+            else -> R.string.ui_seek_incomplete
+        })))
+    }.flowOn(Dispatchers.IO)
 
     companion object {
         private const val MODEL = VisionTarget.FLASH
+        private const val AUTH_CHANGED = "请求授权已变更"
+        private const val LINE_LIMIT = 262144L
+
+        // Only a fixed category can leave the transport. Even error.type can echo arbitrary input.
+        private fun safeReason(response: okhttp3.Response): String {
+            val type = try {
+                val body = CoreJson.parseToJsonElement(response.peekBody(4096).string()).jsonObject
+                (body["error"] as? JsonObject)?.get("type")?.jsonPrimitive?.content
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            return when (type) {
+                "invalid_request_error", "authentication_error", "permission_error", "not_found_error",
+                "rate_limit_error", "api_error", "overloaded_error" -> type
+                else -> when (response.code) {
+                    400 -> "bad request"
+                    401, 403 -> "authorization"
+                    429 -> "rate limited"
+                    in 500..599 -> "service error"
+                    else -> "request rejected"
+                }
+            }
+        }
 
         fun supportsFlash(json: String): Boolean = runCatching {
             val root = CoreJson.parseToJsonElement(json) as? JsonObject ?: return@runCatching false
@@ -151,24 +207,25 @@ internal class DeepSeekChat(
                 val home = request.homeText && request.letterDestination.isEmpty()
                 if (request.isVision || home && effort == ReasoningEffort.OFF) {
                     put("thinking", buildJsonObject { put("type", "disabled") })
-                } else if (home && effort != ReasoningEffort.DEFAULT) {
-                    val level = when (effort) {
-                        ReasoningEffort.LOW -> "low"
-                        ReasoningEffort.MEDIUM -> "high"
-                        ReasoningEffort.HIGH -> "max"
-                        else -> error("Unexpected thinking level")
-                    }
+                } else if (home && effort in setOf(ReasoningEffort.LOW, ReasoningEffort.MEDIUM, ReasoningEffort.HIGH)) {
                     put("thinking", buildJsonObject { put("type", "enabled") })
-                    put("output_config", buildJsonObject { put("effort", level) })
                 }
                 put("stream", true)
                 put("system", request.turns.filter { it.role == ChatRole.SYSTEM }.joinToString("\n") { it.content })
                 put("messages", buildJsonArray {
-                    turns.forEach { turn -> add(buildJsonObject {
-                        put("role", turn.role.name.lowercase())
-                        if (turn.images.isEmpty()) put("content", turn.content)
-                        else put("content", anthropicImageContent(turn))
-                    }) }
+                    var start = 0
+                    while (start < turns.size) {
+                        val turn = turns[start]
+                        var end = start + 1
+                        while (end < turns.size && turns[end].role == turn.role) end++
+                        add(buildJsonObject {
+                            put("role", turn.role.name.lowercase())
+                            // Eligible vision requests contain a single image-bearing user turn.
+                            if (turn.images.isNotEmpty()) put("content", anthropicImageContent(turn))
+                            else put("content", turns.subList(start, end).joinToString("\n\n") { it.content })
+                        })
+                        start = end
+                    }
                 })
             }.toString()
         }
@@ -186,7 +243,7 @@ internal class DeepSeekChat(
                     BrainChunk.Token(text)
                 }
                 "message_stop" -> BrainChunk.Done
-                "error" -> BrainChunk.Error("DeepSeek 账号服务未完成本次请求")
+                "error" -> BrainChunk.Error(uiString(R.string.ui_seek_incomplete))
                 else -> null
             }
         }

@@ -6,6 +6,7 @@ import io.sunaro.app.core.letters.Mailbox
 import io.sunaro.app.core.letters.Letter
 import io.sunaro.app.core.store.CoreJson
 import io.sunaro.app.ui.home.titleId
+import io.sunaro.app.ui.home.homeRoute
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -56,15 +57,27 @@ class HomeModelDirectoryTest {
         fun payload(level: ReasoningEffort, input: BrainRequest = request) =
             Json.parseToJsonElement(DeepSeekChat.messages(input, level)).jsonObject
         val default = payload(ReasoningEffort.DEFAULT)
-        assertFalse("thinking" in default || "output_config" in default)
-        assertEquals("disabled", payload(ReasoningEffort.OFF)["thinking"]!!.jsonObject["type"]!!.jsonPrimitive.content)
-        for ((level, value) in listOf(ReasoningEffort.LOW to "low", ReasoningEffort.MEDIUM to "high",
-            ReasoningEffort.HIGH to "max")) {
+        assertFalse("thinking" in default)
+        for (level in ReasoningEffort.entries) {
             val data = payload(level)
-            assertEquals("enabled", data["thinking"]!!.jsonObject["type"]!!.jsonPrimitive.content)
-            assertEquals(value, data["output_config"]!!.jsonObject["effort"]!!.jsonPrimitive.content)
-            assertEquals(default, payload(level, request.copy(letterDestination = "account")))
+            assertFalse("output_config" in data)
+            if (level != ReasoningEffort.DEFAULT) assertEquals(buildJsonObject {
+                put("type", if (level == ReasoningEffort.OFF) "disabled" else "enabled")
+            }, data["thinking"])
+            assertEquals(default, payload(level, request.copy(letterDestination = io.sunaro.app.core.letters.LetterTarget.ACCOUNT)))
         }
+    }
+
+    @Test fun accountHistoryAlternatesEvenAfterAbortedQuestionsAndSplitAnswers() {
+        val turns = listOf(ChatTurn(ChatRole.ASSISTANT, "welcome"), ChatTurn(ChatRole.USER, "列出今日头条"),
+            ChatTurn(ChatRole.SYSTEM, "context"), ChatTurn(ChatRole.USER, "在吗"),
+            ChatTurn(ChatRole.ASSISTANT, "在"), ChatTurn(ChatRole.ASSISTANT, "请说"),
+            ChatTurn(ChatRole.USER, "继续"))
+        val data = Json.parseToJsonElement(DeepSeekChat.messages(BrainRequest(turns, homeText = true))).jsonObject
+        assertEquals("context", data.getValue("system").jsonPrimitive.content)
+        val rows = data.getValue("messages").jsonArray.map { it.jsonObject }
+        assertEquals(listOf("user", "assistant", "user"), rows.map { it.getValue("role").jsonPrimitive.content })
+        assertEquals(listOf("列出今日头条\n\n在吗", "在\n\n请说", "继续"), rows.map { it.getValue("content").jsonPrimitive.content })
     }
 
     @Test fun oldHistoryDefaultsAndAllThinkingLevelsRemainAvailable() {
@@ -75,6 +88,10 @@ class HomeModelDirectoryTest {
     }
 
     @Test fun homeSwitchLeavesTheAccountAvailableToNimAndVision() {
+        val config = io.sunaro.app.core.CoreSettings(brain = BrainConfig("https://example.invalid", "one"))
+        assertEquals(config.homeRoute, config.copy(brain = config.brain.copy(reasoningEffort = ReasoningEffort.HIGH)).homeRoute)
+        assertNotEquals(config.homeRoute, config.copy(brain = config.brain.copy(model = "two")).homeRoute)
+        assertNotEquals(config.homeRoute, config.copy(preferHomeApi = true).homeRoute)
         val account = object : BrainProvider {
             override val mode = BrainMode.CLOUD
             override fun isReady() = true

@@ -21,6 +21,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.sunaro.app.R
 import io.sunaro.app.appearance.AppearanceSaveState
 import io.sunaro.app.appearance.ThemePreset
+import io.sunaro.app.core.brain.ChatLine
+import io.sunaro.app.core.brain.ChatLineKind
+import io.sunaro.app.core.brain.ChatRole
+import io.sunaro.app.core.brain.ConversationEngine
+import io.sunaro.app.core.evolution.ProposalStatus
 import io.sunaro.app.ui.digest.InfoCenterScreen
 import io.sunaro.app.ui.gallery.GalleryScreen
 import io.sunaro.app.ui.home.HomeDrawerContainer
@@ -30,7 +35,42 @@ import io.sunaro.app.ui.onboarding.WelcomeAction
 import io.sunaro.app.ui.settings.SettingsScreen
 import io.sunaro.app.ui.theme.SunaroTheme
 import io.sunaro.app.ui.theme.hexColor
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+internal data class HomeActivity(val session: String, val reply: ChatLine?, val proposals: Set<String>) {
+    fun hasUpdate(previous: HomeActivity): Boolean {
+        if (proposals.any { it !in previous.proposals }) return true
+        if (session != previous.session || reply == null || reply.text.isBlank()) return false
+        val old = previous.reply ?: return true
+        if (old.id != reply.id) return reply.createdAt >= old.createdAt
+        return reply.text != old.text || (old.streaming || old.thinking) && !reply.streaming && !reply.thinking
+    }
+}
+
+@Composable
+private fun rememberHomeDot(vm: SunaroViewModel, onHome: Boolean): Boolean {
+    var unseen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(vm, onHome) {
+        if (onHome) {
+            unseen = false
+            return@LaunchedEffect
+        }
+        // Observe only while away, outside the animated pages. Tab changes alone are not activity.
+        var previous: HomeActivity? = null
+        combine(vm.activeSessionId, vm.lines, vm.ruleBook) { session, lines, rules ->
+            val reply = lines.lastOrNull { it.role == ChatRole.ASSISTANT && it.kind == ChatLineKind.TEXT &&
+                !ConversationEngine.isDefaultGreeting(it.text) }
+            HomeActivity(session, reply, rules.proposals.filter { it.status == ProposalStatus.PENDING }.map { it.id }.toSet())
+        }.collect { next ->
+            if (previous?.let(next::hasUpdate) == true) unseen = true
+            previous = next
+        }
+    }
+    return !onHome && unseen
+}
 
 @Composable
 fun SunaroRoot(
@@ -79,6 +119,10 @@ fun SunaroRoot(
     // Keep the originating tab while a tool is open, including Info Center → Mail → Back.
     var navigationCollapsed by rememberSaveable { mutableStateOf(false) }
     var toolsPage by rememberSaveable { mutableStateOf(false) }
+    val homeDot = rememberHomeDot(vm, phase == ShellPhase.HOME && !toolsPage)
+    val nimDot by remember(vm) {
+        vm.core.letters.state.map { it.unread }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
     var importText by remember { mutableStateOf<String?>(null) }
     var previous by rememberSaveable { mutableStateOf(ShellPhase.HOME) }
     fun showTool(target: ShellPhase, text: String? = null) {
@@ -203,7 +247,7 @@ fun SunaroRoot(
             }
             val navigation = MainNavigation(tab, navigationCollapsed, {
                 navigationCollapsed = !navigationCollapsed
-            }) { next ->
+            }, homeDot = homeDot, nimDot = nimDot) { next ->
                 if (phase == target && (target != ShellPhase.HOME || toolsPage == showingTools)) {
                     nimQuery = null
                     tryReminder = false

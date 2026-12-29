@@ -771,8 +771,14 @@ class Fuzz_T07_CoreBrain_2_Test {
                 violations.add("round=$round messages array missing: ${t.javaClass.simpleName}")
                 emptyList()
             }
-            val expectedTurns = turns.filter { it.role != ChatRole.SYSTEM }
-                .dropWhile { it.role != ChatRole.USER }
+            val expectedTurns = mutableListOf<ChatTurn>()
+            for (turn in turns.filter { it.role != ChatRole.SYSTEM }.dropWhile { it.role != ChatRole.USER }) {
+                val prior = expectedTurns.lastOrNull()
+                if (prior?.role == turn.role) {
+                    expectedTurns[expectedTurns.lastIndex] = prior.copy(content = prior.content + "\n\n" + turn.content)
+                } else expectedTurns += turn
+            }
+            if ("output_config" in parsed || "thinking" in parsed) violations.add("round=$round unexpected default controls")
             if (messages.size != expectedTurns.size) {
                 violations.add("round=$round message count mismatch expected=${expectedTurns.size} actual=${messages.size}")
                 return@repeat

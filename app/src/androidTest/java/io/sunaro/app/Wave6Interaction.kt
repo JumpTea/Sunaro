@@ -152,6 +152,9 @@ private fun NimInteraction.checkBar(selected: MainTab) {
     val unit = activity.window.decorView.width / 320f
     check(bounds.all { it.height() in (44 * unit).toInt()..(49 * unit).toInt() })
     check(bounds.all { !it.isEmpty } && bounds.zipWithNext().all { (a, b) -> a.right <= b.left })
+    val center = activity.window.decorView.width / 2
+    check(kotlin.math.abs(bounds[1].centerX() - center) <= 1)
+    check(kotlin.math.abs(bounds.first().centerX() + bounds.last().centerX() - center * 2) <= 2)
     check(tabs.map { node -> generateSequence(node) { it.parent }.any { it.isSelected } } ==
         MainTab.entries.map { it == selected })
     check(node("input").rect().bottom <= bounds.minOf { it.top })
@@ -485,10 +488,12 @@ internal fun NimInteraction.wave6() {
     voiceSpacingAndPhoto()
     val before = node("input").rect()
     tapIn(label(R.string.nav_collapse))
-    val handle = node(label(R.string.nav_expand)).rect()
     waitFor("navigation collapsed") { find(label(R.string.ui_compact_navigation_home)) == null }
+    automation.waitForIdle(350, 4_000)
+    val handle = node(label(R.string.nav_expand)).rect()
     val after = node("input").rect()
-    check(after.bottom > before.bottom && after.right <= handle.left)
+    check(after.bottom > before.bottom && handle.bottom <= after.top)
+    check(after.left == before.left && after.right == before.right)
     tapIn(label(R.string.nav_expand))
     checkBar(MainTab.HOME)
     planEntry(R.string.cd_attach)

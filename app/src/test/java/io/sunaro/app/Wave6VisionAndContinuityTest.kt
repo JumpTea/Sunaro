@@ -38,18 +38,112 @@ class Wave6VisionAndContinuityTest {
         val requests = mutableListOf<BrainRequest>()
         var reply = "先插入蓝色的一端。"
         var wait = 0L
+        var beforeSend: (ProfileDispatch?) -> Unit = {}
+        var failure: String? = null
         override val mode = BrainMode.CLOUD
         override fun isReady() = true
         override fun visionTarget() = target
         override fun stream(request: BrainRequest) = flow {
+            beforeSend(currentCoroutineContext()[ProfileDispatch])
             requests += request
             delay(wait)
+            failure?.let { emit(BrainChunk.Error(it)); return@flow }
             reply.chunked(2).forEach { emit(BrainChunk.Token(it)) }
             emit(BrainChunk.Done)
         }
         override fun schedule(time: Long) = Unit
         override fun notifyUser() = Unit
         override fun dismiss() = Unit
+    }
+
+    @Test fun existingAccountGrantSurvivesHomeApiAndThinkingChangesAndGuardsBothChats() = runBlocking {
+        withTimeout(10_000) {
+            val store = store()
+            val settings = CoreSettingsRepository(store)
+            val model = Model()
+            val grant = LetterAccess().allowModel(LetterTarget.ACCOUNT, 1L)
+            assertTrue(settings.update { it.copy(letters = grant, brain = model.config) })
+            assertTrue(settings.update { it.copy(brain = model.config.copy(model = "second"), preferHomeApi = true) })
+            assertTrue(settings.update { it.copy(brain = it.brain.copy(reasoningEffort = ReasoningEffort.OFF)) })
+            assertTrue(settings.update { it.copy(preferHomeApi = false) })
+            assertEquals(grant, CoreSettingsRepository(store).current().letters)
+            val router = BrainRouter(MimicBrain(), MimicBrain(), model, { settings.current().preferHomeApi })
+            val sessions = SessionRepository(store)
+            val base = UserProfileStore(store)
+            val home = MemoryStore(store)
+            val nim = LetterBox(model, { "fixture" }, { emptyArray() }, settings, store, router, sessions,
+                this, home.profile, profileBase = base)
+            val engine = ConversationEngine(router, SignalBus(), home, sessions, SessionTitleGenerator(router, sessions),
+                this, profileStore = base, profileDestination = { LetterTarget.ACCOUNT },
+                profileSettings = settings.settings, nim = nim)
+            var guarded = 0
+            model.beforeSend = { dispatch ->
+                if (dispatch != null) {
+                    assertNull(dispatch.submit("wrong") { fail("wrong destination") })
+                    assertEquals(true, dispatch.submit(LetterTarget.ACCOUNT) { guarded++; true })
+                }
+            }
+            for (populated in listOf(false, true)) {
+                if (populated) assertTrue(base.save(base.current.copy(preferredName = "小树")) is ProfileSaveResult.Saved)
+                engine.send("在吗")
+                engine.busy.first { !it }
+                assertEquals(model.reply, engine.lines.value.last().text)
+                val recipient = requireNotNull(ProjectRecipient.from(grant, nim.target()))
+                assertTrue(nim.continueChat("你好", recipient))
+                nim.busy.first { !it }
+                assertNull(nim.chatProblem.value)
+                assertEquals(LetterTarget.ACCOUNT, model.requests.last().letterDestination)
+                assertEquals(if (populated) 2 else 0, guarded)
+            }
+            assertEquals(4, model.requests.size)
+            assertEquals(model.reply, nim.personalReplies.value.single().text)
+            model.failure = uiString(R.string.ui_seek_rate_limit)
+            nim.send("再试一次")
+            nim.busy.first { !it }
+            assertEquals(model.failure, nim.chatProblem.value)
+            assertTrue(nim.state.value.messages.none { it.text == model.failure })
+            model.failure = null
+            nim.send("重新发送")
+            nim.busy.first { !it }
+            assertNull(nim.chatProblem.value)
+            val rows = kotlinx.serialization.json.Json.parseToJsonElement(DeepSeekChat.messages(model.requests.last()))
+                as kotlinx.serialization.json.JsonObject
+            assertTrue("再试一次" !in rows.getValue("messages").toString()) // personal turns stay out of history
+        }
+    }
+
+    @Test fun foregroundAccountStreamSurvivesThirtySecondsWithoutExtendingBackgroundTasks() = runTest {
+        val model = Model().apply { wait = 35_000 }
+        val grant = LetterAccess().allowModel(LetterTarget.ACCOUNT, 1L)
+        val box = Mailbox(messages = listOf(Letter("你好", 2L, mine = true)))
+        val requests = LetterRequests(BrainRouter(MimicBrain(), MimicBrain(), model),
+            kotlinx.coroutines.flow.MutableStateFlow(box), { emptyArray() }, { 2L }, { grant },
+            { LetterTarget(grant.destination, "account") }, { true }, { emptyList() })
+        val result = requests.generate(grant, box, false, chatError = { fail(it) })
+        assertEquals(model.reply, result?.lines?.single())
+        assertNull(requests.complete(model.requests.single(), grant))
+    }
+
+    @Test fun unrelatedHomeAppendsKeepNimContextButEditsAndDeletionRevokeIt() {
+        val sessions = SessionRepository(store())
+        val id = sessions.createSession(SessionScope.MAIN).id
+        val settings = CoreSettings(letters = LetterAccess().allowModel(LetterTarget.ACCOUNT, 1L))
+        val ask = ChatLine(role = ChatRole.USER, text = "计划去海岛旅行")
+        val reply = ChatLine(role = ChatRole.ASSISTANT, text = "海岛东部有一座灯塔", tags = mapOf("persona" to "DEFAULT"))
+        fun lookup() = requireNotNull(CrossEntityLookup.fromHome("海岛旅行", settings, PartnerMemory(), sessions) { emptyList() })
+        assertTrue(sessions.saveLines(id, SessionScope.MAIN, listOf(ask, reply)))
+        val excerpt = lookup()
+        assertTrue(sessions.saveLines(id, SessionScope.MAIN, listOf(ask, reply, ChatLine(role = ChatRole.USER, text = "在吗"))))
+        var submitted = false
+        excerpt.ifCurrent(sessions) { submitted = true }
+        assertTrue(submitted && excerpt.current(sessions))
+        assertTrue(sessions.saveLines(id, SessionScope.MAIN, listOf(ask, reply.copy(text = "海岛西部有一片树林"))))
+        assertFalse(excerpt.current(sessions))
+        excerpt.ifCurrent(sessions) { fail("sent an edited source") }
+        val replacement = lookup()
+        sessions.deleteSession(id)
+        assertFalse(replacement.current(sessions))
+        replacement.ifCurrent(sessions) { fail("sent a deleted source") }
     }
 
     private class Lens : LiveSpeech, LiveFrameSource {
@@ -268,6 +362,9 @@ class Wave6VisionAndContinuityTest {
             assertTrue("小树" in unrelated && "灯塔" !in unrelated && "海岛" !in unrelated)
             assertTrue(engine.lines.value.any { it.text == model.reply })
             val snapshot = requireNotNull(nim.forHome("海岛旅行", HomePersona.DEFAULT, false))
+            assertTrue(snapshot.current())
+            nim.send("另一条无关消息")
+            nim.busy.first { !it }
             assertTrue(snapshot.current())
             assertTrue(nim.setCrossLookup(false))
             assertFalse(snapshot.current())
