@@ -2,6 +2,8 @@
 package io.sunaro.app.ui.home
 
 import io.sunaro.app.uiString
+import androidx.compose.animation.animateContentSize
+import io.sunaro.app.ui.shell.rememberReduceMotion
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -88,7 +90,6 @@ fun ChatStream(
     onCopied: () -> Unit = {},
     onOlder: (() -> Unit)? = null,
     afterReply: (@Composable () -> Unit)? = null,
-    structuredReplies: Boolean = false
 ) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -119,6 +120,10 @@ fun ChatStream(
             last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset <= tolerance)
     } }
     val viewport by remember { derivedStateOf { listState.layoutInfo.viewportSize } }
+    val tailHeight by remember(listState) { derivedStateOf {
+        val layout = listState.layoutInfo
+        layout.visibleItemsInfo.lastOrNull()?.takeIf { it.index == layout.totalItemsCount - 1 }?.size
+    } }
     val showScrollToBottom = reading && !nearBottom
     val latestUser = lines.lastOrNull { it.role == ChatRole.USER }?.id
 
@@ -136,7 +141,8 @@ fun ChatStream(
     LaunchedEffect(reading) { onReadingChanged(reading) }
     val tail = lines.last()
     // The actual viewport follows IME animation, multiline input and the dock.
-    LaunchedEffect(tail.id, tail.text, tail.thinking, tail.streaming, afterReply != null, viewport, reading, dragged) {
+    LaunchedEffect(tail.id, tail.text, tail.tags["voiceExpanded"], tailHeight, tail.thinking, tail.streaming,
+        afterReply != null, viewport, reading, dragged) {
         if (!reading && !dragged) listState.scrollToItem(lines.lastIndex, scrollOffset = Int.MAX_VALUE / 2)
     }
 
@@ -163,7 +169,6 @@ fun ChatStream(
                 ) {
                     ChatBubble(
                         line = line,
-                        structuredReplies = structuredReplies,
                         onFeedback = { paramKey, fb ->
                             if (onNoticeFeedback != null) {
                                 onNoticeFeedback(line.id, paramKey, fb)
@@ -219,7 +224,6 @@ fun ChatStream(
 @Composable
 private fun ChatBubble(
     line: ChatLine,
-    structuredReplies: Boolean,
     onFeedback: (String?, Feedback) -> Unit,
     onHandoff: (AgentTask) -> Unit,
     onCopied: () -> Unit,
@@ -240,7 +244,8 @@ private fun ChatBubble(
             onCopied()
         }
     }
-    val copyAction = { copyText(line.text) }
+    val expanded = line.tags["voiceExpanded"].orEmpty()
+    val copyAction = { copyText(if (expanded.isBlank()) line.text else line.text + "\n\n" + expanded) }
 
     if (isUser) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -253,6 +258,10 @@ private fun ChatBubble(
                     .combinedClickable(onClick = onTap, onLongClickLabel = copyLabel, onLongClick = copyAction, hapticFeedbackEnabled = false)
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
+                val attachments = remember(line.tags["attachments"]) {
+                    io.sunaro.app.core.vault.SentAttachment.from(line.tags["attachments"])
+                }
+                io.sunaro.app.ui.components.SentAttachments(attachments)
                 val source = when (line.tags["source"]) {
                     "voice" -> R.string.history_live_source_voice
                     "vision" -> R.string.live_vision
@@ -272,7 +281,7 @@ private fun ChatBubble(
         return
     }
 
-    if ((line.thinking || line.streaming) && line.text.isBlank()) {
+    if ((line.thinking || line.streaming) && line.text.isBlank() && expanded.isBlank()) {
         HumanTypingIndicator(modifier = Modifier.padding(vertical = 10.dp, horizontal = 2.dp))
         return
     }
@@ -316,20 +325,22 @@ private fun ChatBubble(
             line.text
         }
         val bodyColor = MaterialTheme.colorScheme.onBackground.copy(alpha = if (visuals.isDark) 0.92f else 1f)
-        if (structuredReplies && line.role == ChatRole.ASSISTANT && line.kind == ChatLineKind.TEXT &&
-            line.tags["error"] != "true") {
-            VoiceStructuredCards(displayText, line.streaming, bodyColor, copyText)
-        } else if (line.kind == ChatLineKind.TEXT && !line.streaming) {
-            SimpleMarkdownView(
-                markdown = displayText,
-                textColor = bodyColor
-            )
-        } else {
-            Text(
-                text = displayText,
-                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = MaterialTheme.typography.bodyLarge.fontSize * 1.62f),
-                color = bodyColor
-            )
+        val voice = line.tags["source"] == "voice"
+        val animate = voice && !rememberReduceMotion()
+        val visible = if (animate) spokenText(line.id, displayText, line.streaming) else displayText
+        Column(if (animate) Modifier.animateContentSize(animationSpec = SunaroMotion.expressiveSpring()) else Modifier) {
+            if (visible.isNotBlank()) {
+                if (line.kind == ChatLineKind.TEXT && !line.streaming && !voice) {
+                    SimpleMarkdownView(markdown = displayText, textColor = bodyColor)
+                } else {
+                    Text(visible, style = MaterialTheme.typography.bodyLarge.copy(
+                        lineHeight = MaterialTheme.typography.bodyLarge.fontSize * 1.62f), color = bodyColor)
+                }
+                if (expanded.isNotBlank()) Spacer(Modifier.height(24.dp))
+            }
+        }
+        if (expanded.isNotBlank()) {
+            SimpleMarkdownView(markdown = expanded, textColor = bodyColor)
         }
 
         val retryPrompt = line.tags["retryPrompt"]
@@ -373,6 +384,28 @@ private fun ChatBubble(
             )
         }
     }
+}
+
+/** Smooth batched tokens without delaying audio or replaying an already saved reply. */
+@Composable
+private fun spokenText(id: String, text: String, streaming: Boolean): String {
+    var shown by remember(id) { mutableStateOf(if (streaming) "" else text) }
+    LaunchedEffect(id, text) {
+        if (!text.startsWith(shown)) shown = text
+        while (shown.length < text.length) {
+            var end = shown.length
+            val minimum = end + 1 + (text.length - end) / 12
+            while (end < minimum && end < text.length) {
+                val first = text.codePointAt(end)
+                end += Character.charCount(first)
+                if (first in 33..126) while (end < text.length && text[end].code in 33..126) end++
+                while (end < text.length && text[end].isWhitespace()) end++
+            }
+            shown = text.take(end)
+            if (end < text.length) kotlinx.coroutines.delay(24)
+        }
+    }
+    return shown
 }
 
 @Composable

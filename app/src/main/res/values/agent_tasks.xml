@@ -64,7 +64,6 @@
     <string name="task_steps">这次允许的最大步数</string>
     <string name="task_versions">查看或收起旧版 · 最多保留五版</string>
     <string name="task_review">优先看这 %1$d 项，需要你决定</string>
-    <string name="task_guide">Nim 的工作指令</string>
     <string name="task_guide_info">保存后随手动聊天与主动思考发送给 %1$s，不用于独立项目。清空后保存可删除，更换授权时清除。</string>
     <string name="task_guide_save">确认保存</string>
     <string name="task_import">追加文本文件</string>

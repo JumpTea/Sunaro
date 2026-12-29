@@ -150,7 +150,12 @@ class VoiceLiveController internal constructor(
         // A stopped recognizer may still be releasing the shared microphone and player.
         sessionLock.withLock {
             ensureActive()
-            runConversationLoop(sessionId)
+            val owner = coroutineContext.job
+            val switched = launch {
+                conversation.activeSessionId.first { it != sessionId }
+                owner.cancel()
+            }
+            try { runConversationLoop(sessionId) } finally { switched.cancel() }
         }
     }
 
@@ -267,7 +272,7 @@ class VoiceLiveController internal constructor(
         val cur = _state.value
         when {
             cur.paused -> togglePause()
-            cur.phase == VoicePhase.SPEAKING -> {
+            cur.phase == VoicePhase.SPEAKING || cur.phase == VoicePhase.THINKING -> {
                 speaking?.cancel()
                 nativeSpeech.stopPlayback()
                 _state.update { it.copy(statusHint = "已打断播报，请继续说") }
@@ -486,9 +491,17 @@ class VoiceLiveController internal constructor(
                     false
                 }
             } else null
-            val reply = conversation.sendAndAwaitReply(heard, accountVoice = cfg.accountVoice, expectedSessionId = sessionId) { partial ->
-                if (stream) updates.trySend(VoiceText(cleanForTts(partial), false))
-            }.orEmpty()
+            // Keep waiting for the written track as a child of playback. TTS can start
+            // immediately after the oral answer, including with non-streaming synthesizers.
+            val oral = kotlinx.coroutines.CompletableDeferred<String>()
+            launch {
+                val answer = conversation.sendAndAwaitReply(heard, accountVoice = cfg.accountVoice,
+                    expectedSessionId = sessionId, spokenReady = { oral.complete(it) }) { partial ->
+                    if (stream) updates.trySend(VoiceText(cleanForTts(partial), false))
+                }
+                oral.complete(answer.orEmpty())
+            }
+            val reply = oral.await()
             val spoken = cleanForTts(reply)
             if (spoken.isEmpty()) {
                 audio?.cancel()

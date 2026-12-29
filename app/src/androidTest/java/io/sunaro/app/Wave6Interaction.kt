@@ -14,7 +14,13 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import io.sunaro.app.core.letters.Letter
+import io.sunaro.app.core.letters.Mailbox
+import io.sunaro.app.ui.letters.LetterStream
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
@@ -27,6 +33,9 @@ import io.sunaro.app.core.brain.BrainMode
 import io.sunaro.app.core.brain.ChatLine
 import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.HomePersona
+import io.sunaro.app.core.brain.ReasoningEffort
+import io.sunaro.app.ui.home.titleId
+import io.sunaro.app.core.vault.SentAttachment
 import io.sunaro.app.core.brain.isTemporaryChat
 import io.sunaro.app.core.connectors.HubApp
 import io.sunaro.app.core.emanator
@@ -69,6 +78,9 @@ private class Wave6Picker(private val context: Context) : ActivityResultRegistry
     }
 }
 
+// Mount the real Nim timeline without sending anything or editing the user's mailbox.
+private var previewMailbox by mutableStateOf<Mailbox?>(null)
+
 /** LiveVisionLab, nimInteraction=wave6. Exercise the production pages at 320dp and 130% font scale. */
 @Composable
 internal fun Wave6Host(vm: SunaroViewModel, chat: ConnectorChat) {
@@ -97,7 +109,11 @@ internal fun Wave6Host(vm: SunaroViewModel, chat: ConnectorChat) {
         LocalActivityResultRegistryOwner provides remember(context) { Wave6Picker(context) },
         LocalMailConversation provides chat
     ) {
-        PageDeck(phase, tab == MainTab.TOOLS) { page, tools ->
+        val fixture = previewMailbox
+        if (fixture != null) Column(Modifier.fillMaxSize()) {
+            LetterStream(fixture, shape = 0, read = null, inspect = {}, project = {}, reply = {},
+                research = {}, dismiss = {}, follow = {})
+        } else PageDeck(phase, tab == MainTab.TOOLS) { page, tools ->
             val active = if (page == ShellPhase.LETTERS) MainTab.NIM else if (tools) MainTab.TOOLS else MainTab.HOME
             CompositionLocalProvider(LocalNavigation provides MainNavigation(active) { tab = it }) {
                 when (page) {
@@ -124,7 +140,7 @@ private fun NimInteraction.backTo(id: Int) {
 private fun NimInteraction.tabNode(tab: MainTab): Node {
     val title = label(tab.label)
     // The Nim header and All Features heading can repeat a tab's label.
-    return checkNotNull(nodes().filter { it.text?.toString() == title }.maxByOrNull { it.rect().bottom })
+    return checkNotNull(nodes().filter { it.contentDescription?.toString() == title && it.text.isNullOrBlank() }.maxByOrNull { it.rect().bottom })
 }
 
 private fun NimInteraction.checkBar(selected: MainTab) {
@@ -132,10 +148,12 @@ private fun NimInteraction.checkBar(selected: MainTab) {
     automation.waitForIdle(350, 4_000)
     val tabs = MainTab.entries.map { tabNode(it) }
     val bounds = tabs.map { it.rect() }
+    val unit = activity.window.decorView.width / 320f
+    check(bounds.all { it.height() in (44 * unit).toInt()..(49 * unit).toInt() })
     check(bounds.all { !it.isEmpty } && bounds.zipWithNext().all { (a, b) -> a.right <= b.left })
     check(tabs.map { node -> generateSequence(node) { it.parent }.any { it.isSelected } } ==
         MainTab.entries.map { it == selected })
-    if (selected != MainTab.TOOLS) check(node("input").rect().bottom <= bounds.minOf { it.top })
+    check(node("input").rect().bottom <= bounds.minOf { it.top })
 }
 
 private fun NimInteraction.switchTo(tab: MainTab) {
@@ -174,6 +192,12 @@ private fun NimInteraction.saveHomePlan() {
         home.switchSession(id)
         waitFor("plan source") { home.currentPlan(offer) }
         node(label(R.string.ui_plan_collection_create_card_2))
+        waitFor("plan prose") { nodes().any { it.text?.contains("Review the exercises") == true } }
+        check(nodes().none { node ->
+            listOf("要点概览", "计划与步骤", "日程与步骤", "Key points", "Schedule and steps").any {
+                node.text?.contains(it) == true
+            }
+        })
         check(deck.shelf.value.cards.isEmpty())
         tapIn(label(R.string.ui_plan_collection_create_card_2))
         waitFor("one saved card") { deck.shelf.value.cards.singleOrNull()?.body == offer.body }
@@ -241,9 +265,11 @@ private fun NimInteraction.openVault(plus: Int) {
 
 private fun NimInteraction.checkTray(file: LocalAttachment) {
     node(file.previewLabel())
+    check("https://" !in visibleText())
     check(find(label(R.string.ui_vault_retry)) == null)
     tapIn(file.previewLabel())
     val sheet = waitForSheet(file.title)
+    check("https://" !in visibleText(sheet))
     checkNotNull(scrollToIn(file.excerpt, sheet))
     backTo(R.string.ui_home_attachments_remove_attachment)
     tapIn(label(R.string.ui_home_attachments_remove_attachment))
@@ -360,11 +386,102 @@ private fun NimInteraction.settings() {
     checkNotNull(scrollToIn(label(R.string.ui_cap_home_info)))
 }
 
+private fun NimInteraction.quickThinking() {
+    val settings = activity.emanator().settings
+    val before = settings.current().brain.reasoningEffort
+    val alternate = if (before == ReasoningEffort.MEDIUM) ReasoningEffort.LOW else ReasoningEffort.MEDIUM
+    fun pill(): String {
+        val suffix = activity.getString(R.string.ui_model_switch, "")
+        return nodes().mapNotNull { it.contentDescription?.toString() }.first { it.endsWith(suffix) }
+    }
+    try {
+        for (level in listOf(alternate, before)) {
+            tapIn(pill())
+            node(label(R.string.ui_model_level))
+            check(find(label(R.string.spirit_title)) == null)
+            tapIn(label(R.string.ui_model_level))
+            tapIn(label(level.titleId))
+            waitFor("selected thinking level") {
+                settings.current().brain.reasoningEffort == level && find(label(R.string.ui_model_level)) == null
+            }
+            if (level != ReasoningEffort.DEFAULT) check(label(level.titleId) in pill())
+        }
+    } finally {
+        if (settings.current().brain.reasoningEffort != before) {
+            check(settings.update { it.copy(brain = it.brain.copy(reasoningEffort = before)) })
+        }
+    }
+}
+
+private fun NimInteraction.voiceSpacingAndPhoto() {
+    val core = activity.emanator()
+    val home = core.conversation
+    val original = home.activeSessionId.value
+    val id = core.sessions.createSession(SessionScope.MAIN).id
+    try {
+        val bitmap = android.graphics.Bitmap.createBitmap(90, 64, android.graphics.Bitmap.Config.ARGB_8888)
+        val buffer = java.io.ByteArrayOutputStream()
+        bitmap.eraseColor(0xffc39158.toInt())
+        check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, buffer))
+        bitmap.recycle()
+        val file = LocalAttachment("sunrise.jpg", "image/jpeg", buffer.toByteArray())
+        val preview = core.store.thumbnails.prepare(listOf(file), id, temporary = false)
+        checkNotNull(core.store.thumbnails.read(preview.single()))
+        val lines = listOf(
+            ChatLine(role = ChatRole.USER, text = "Look", tags = SentAttachment.tags(preview)),
+            ChatLine(role = ChatRole.ASSISTANT, text = "Spoken reply",
+                tags = mapOf("source" to "voice", "voiceExpanded" to "**Written detail**"))
+        )
+        check(core.sessions.saveLines(id, SessionScope.MAIN, lines))
+        home.switchSession(id)
+        node("Written detail")
+        automation.waitForIdle(400, 4_000)
+        val gap = node("Written detail").rect().top - node("Spoken reply").rect().bottom
+        check(kotlin.math.abs(gap - activity.window.decorView.width * 24f / 320f) <= 2)
+        tapIn(file.title)
+        node(label(R.string.action_close))
+        backTo(R.string.cd_attach)
+        nimAttachmentPreviews(file.bytes)
+    } finally {
+        home.switchSession(original)
+        home.deleteSession(id)
+    }
+}
+
+private fun NimInteraction.nimAttachmentPreviews(jpeg: ByteArray) {
+    val owner = "temporary-" + java.util.UUID.randomUUID()
+    val cache = activity.emanator().store.thumbnails
+    val images = List(6) { LocalAttachment("photo-$it.jpg", "image/jpeg", jpeg) }
+    val doc = LocalDocumentParser.read("readme.txt", "Preview in Nim".byteInputStream())
+    try {
+        val previews = cache.prepare(images + doc, owner, temporary = true)
+        val line = Letter("Review these", 1L, mine = true, chatOnly = true, attachments = previews)
+        lab.runOnMainSync { previewMailbox = Mailbox(messages = listOf(line)) }
+        val cells = images.map { node(it.title).rect() }
+        check(cells.all { !it.isEmpty })
+        for (row in cells.chunked(3)) {
+            check(row.zipWithNext().all { (a, b) -> a.top == b.top && a.right <= b.left })
+        }
+        check(cells[0].bottom <= cells[3].top)
+        tapIn(images.last().title)
+        tapIn(label(R.string.action_close))
+        tapIn(doc.title)
+        node(doc.excerpt)
+        tapIn(label(R.string.action_close))
+    } finally {
+        lab.runOnMainSync { previewMailbox = null }
+        cache.clear(owner)
+    }
+    checkBar(MainTab.HOME)
+}
+
 internal fun NimInteraction.wave6() {
     val core = activity.emanator()
     check(core.brain.mode.value == BrainMode.MIMIC && core.letters.target() == null && !core.deepSeekChat.isReady())
     check(core.settings.current().persona == HomePersona.DEFAULT && !core.conversation.activeSessionId.value.isTemporaryChat)
     checkBar(MainTab.HOME)
+    quickThinking()
+    voiceSpacingAndPhoto()
     planEntry(R.string.cd_attach)
     saveHomePlan()
     searchAndPin()

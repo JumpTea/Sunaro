@@ -99,7 +99,7 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
     val tunerState: StateFlow<TunerState> = core.tuner.state
     val settings: StateFlow<CoreSettings> = core.settings.settings
     internal val whaleReady: StateFlow<Boolean> = combine(
-        core.deepSeekChat.signedIn, brainMode, settings.map { it.brain }
+        core.deepSeekChat.signedIn, brainMode, settings.map { it.brain to it.preferHomeApi }
     ) { _, _, _ -> core.brain.whaleReady() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, core.brain.whaleReady())
     val worldConfig: StateFlow<WorldConfig> = core.worldConfig.config
@@ -140,7 +140,7 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun needsModelHint(text: String): Boolean {
         if (core.conversation.whale) return !core.brain.whaleReady() && !core.controlDispatcher.hasLocalPlan(text)
-        if (core.deepSeekChat.isReady() || brainMode.value == BrainMode.CLOUD ||
+        if (core.brain.usesAccountForHome() || brainMode.value == BrainMode.CLOUD ||
             settings.value.modelHintSeen || modelHint.dismissed.value ||
             io.sunaro.app.core.brain.OfflineGreeting.message(text) != null ||
             (settings.value.letters.watchesHome && io.sunaro.app.core.letters.LetterPolicy.topic(text) > 0) ||
@@ -285,6 +285,39 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
 
     private val apiChanges = Mutex()
 
+    internal fun switchHomeModel(expected: BrainConfig, model: String?, profileId: String? = null) {
+        viewModelScope.launch {
+            val changed = withContext(Dispatchers.IO) {
+                apiChanges.withLock {
+                    val book = core.nativeProfiles.book.value
+                    when {
+                        profileId != null -> book != null && core.nativeProfiles.update(book) { it.select(profileId) }
+                        core.settings.current().brain != expected -> false
+                        model == null && !core.deepSeekChat.isReady() -> false
+                        model != null && model.isNotEmpty() && !hasSavedApiKey() -> false
+                        else -> {
+                            val next = if (model.isNullOrEmpty()) expected else expected.copy(model = model)
+                            if (model != null && model.isNotEmpty() &&
+                                ApiChange.inspect(settings.value, next, true, hasSavedVisionApiKey()) != ApiChange.OK)
+                                return@withLock false
+                            core.settings.update {
+                                it.copy(brain = next, preferHomeApi = !model.isNullOrEmpty())
+                            }.also { if (it) core.brain.refreshMode() }
+                        }
+                    }
+                }
+            }
+            if (!changed) showBanner(uiString(R.string.seek_storage_error))
+            else if (profileId != null) selectPersona(io.sunaro.app.core.brain.HomePersona.NATIVE)
+            else when (settings.value.persona) {
+                io.sunaro.app.core.brain.HomePersona.CARD -> Unit
+                io.sunaro.app.core.brain.HomePersona.WHALE -> if (!core.brain.whaleReady())
+                    selectPersona(io.sunaro.app.core.brain.HomePersona.DEFAULT)
+                else -> selectPersona(io.sunaro.app.core.brain.HomePersona.DEFAULT)
+            }
+        }
+    }
+
     internal suspend fun saveBrain(endpoint: String, model: String, apiKeyInput: String): ApiChange =
         withContext(Dispatchers.IO) {
             apiChanges.withLock {
@@ -316,6 +349,7 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
                         current.copy(letters = current.letters.offline()) else current
                 }) return@withLock false
             val removed = core.secrets.removeAccount(SecretStore.KEY_BRAIN_API)
+            if (removed) core.settings.update { it.copy(preferHomeApi = false) }
             core.brain.refreshMode()
             removed
         }

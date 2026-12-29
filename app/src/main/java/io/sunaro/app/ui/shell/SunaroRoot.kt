@@ -49,9 +49,9 @@ fun SunaroRoot(
     val mainName by vm.core.aiName.name.collectAsStateWithLifecycle()
     val account by vm.core.deepSeekChat.signedIn.collectAsStateWithLifecycle()
     val book by vm.core.nativeProfiles.book.collectAsStateWithLifecycle()
-    val mainAi = remember(coreSettings.brain, mainName, account) {
+    val mainAi = remember(coreSettings.brain, mainName, account, coreSettings.preferHomeApi) {
         io.sunaro.app.core.brain.ModelIdentity(
-            io.sunaro.app.core.brain.ModelBrand.resolve(coreSettings.brain, account), mainName
+            io.sunaro.app.core.brain.ModelBrand.resolve(coreSettings.brain, account && !coreSettings.preferHomeApi), mainName
         )
     }
     val thumbnail by androidx.compose.runtime.key(coreSettings.cardId) {

@@ -2,6 +2,10 @@
 package io.sunaro.app
 
 import io.sunaro.app.core.CoreSettingsRepository
+import io.sunaro.app.core.AccessOptions
+import io.sunaro.app.core.bus.SignalBus
+import io.sunaro.app.core.evolution.MemoryStore
+import io.sunaro.app.core.session.SessionTitleGenerator
 import io.sunaro.app.core.brain.*
 import io.sunaro.app.core.letters.*
 import io.sunaro.app.core.privacy.OutboundPrivacyGateway
@@ -37,6 +41,62 @@ class AttachmentAndVaultTest {
     private val config = BrainConfig("https://fixture.invalid", "test")
     private val target = requireNotNull(LetterTarget.api(config))
     private val vision = requireNotNull(VisionTarget.from(config))
+
+    @Test fun attachmentBylineFollowsVisionOrDocumentRouteAndUserTextStaysClean() = runBlocking {
+        withTimeout(10_000) {
+            val store = store()
+            val sessions = SessionRepository(store)
+            val account = Model(VisionTarget.account(Any()))
+            var accountVision = true
+            val router = BrainRouter(Model(vision), MimicBrain(), account) { accountVision }
+            val chat = ConversationEngine(router, SignalBus(), MemoryStore(store) { AccessOptions() },
+                sessions, SessionTitleGenerator(router, sessions), this, identity = { signedIn, visual ->
+                    if (signedIn) ModelIdentity(ModelBrand.DEEPSEEK)
+                    else ModelIdentity(customName = if (visual) "Lens" else "Text")
+                })
+            val id = chat.activeSessionId.value
+            for ((photo, expected) in listOf(true to "DeepSeek", true to "Lens", false to "DeepSeek")) {
+                val file = if (photo) image() else text("private excerpt")
+                val batch = AttachmentBatch(listOf(ReviewedAttachment(file)), target, router.visionTarget().takeIf { photo })
+                assertTrue(chat.sendAttachment(id, HomePersona.DEFAULT, "Question", {}, batch) { "Done" })
+                chat.busy.first { !it }
+                val user = chat.lines.value.takeLast(2).first()
+                assertEquals("Question", user.text)
+                assertEquals(file.title, SentAttachment.from(user.tags["attachments"]).single().title)
+                assertFalse(user.tags.toString().contains("private excerpt"))
+                assertEquals(expected, chat.lines.value.last().authorName)
+                assertNull(chat.lines.value.last().tags["attachments"])
+                accountVision = false
+            }
+        }
+    }
+
+    @Test fun privateThumbnailsAreEncryptedBoundedAndClearedWithTheirOwners() {
+        val store = store()
+        val cache = store.thumbnails
+        val data = ByteArray(480) { it.toByte() }
+        val sessions = SessionRepository(store)
+        val id = sessions.createSession(io.sunaro.app.core.session.SessionScope.MAIN).id
+        val item = SentAttachment(id + "_" + java.util.UUID.randomUUID(), "a.jpg", true, data.size, "digest")
+        cache.save(item, data)
+        val file = temp.root.resolve("chat_thumbs").listFiles()!!.single()
+        assertFalse(file.readBytes().contentEquals(data))
+        assertArrayEquals(data, store().thumbnails.read(item))
+        assertNull(cache.read(item.copy(id = "../escape")))
+        val temporary = item.copy(id = "temporary-example_0", temporary = true)
+        repeat(40) { cache.save(temporary.copy(id = "temporary-example_$it"), data) }
+        assertNull(cache.read(temporary))
+        val newest = temporary.copy(id = "temporary-example_39")
+        assertArrayEquals(data, cache.read(newest))
+        assertNull(store().thumbnails.read(newest))
+        assertEquals(1, file.parentFile!!.listFiles()!!.size)
+        cache.clear("temporary-example")
+        assertNull(cache.read(newest))
+        sessions.deleteSession(id)
+        assertFalse(file.exists())
+        assertTrue(SentAttachment.from("bad json").isEmpty())
+        assertTrue(SentAttachment.from(null).isEmpty())
+    }
 
     @Test fun mixedLimitsRemoveAndRetryIgnoreStaleCompletions() {
         var queue = AttachmentQueue()
@@ -199,7 +259,13 @@ class AttachmentAndVaultTest {
             assertTrue(turn.images.size == 1 && "675431" !in turn.content && "local sample" in turn.content)
             assertEquals(2, vault.list().size)
             assertEquals(listOf("Check", "Reviewed"), service.state.value.messages.map { it.text })
-            assertTrue(service.state.value.messages.all { it.chatOnly })
+            val delivered = service.state.value.messages
+            assertTrue(delivered.all { it.chatOnly })
+            assertEquals(listOf(false, true), delivered.first().attachments.map { it.image })
+            assertTrue(delivered.last().attachments.isEmpty())
+            val restored = requireNotNull(store.read("letters", Mailbox.serializer()))
+            assertEquals(delivered.first().attachments, restored.messages.first().attachments)
+            assertTrue(delivered.first().attachments.none { it.id in turn.content || it.title in turn.content })
             assertTrue(service.state.value.tasks.isEmpty())
             service.pause(true).join()
             assertFalse(service.continueChat("More", dest, attachments = batch))

@@ -128,8 +128,8 @@ internal fun HomeScreen(
     // Capture this composition's ID. An old IME event must never read the next session's ID.
     val session = vm.activeSessionId.collectAsStateWithLifecycle().value
     val temporary = session.isTemporaryChat
-    var inlineMail by remember(session, settings.persona, settings.brain) { mutableStateOf<Pair<String, AgentIntent?>?>(null) }
-    var capability by remember(session, settings.persona, settings.brain) { mutableStateOf<Pair<ChatLine, Capability>?>(null) }
+    var inlineMail by remember(session, settings.persona, settings.brain, settings.preferHomeApi) { mutableStateOf<Pair<String, AgentIntent?>?>(null) }
+    var capability by remember(session, settings.persona, settings.brain, settings.preferHomeApi) { mutableStateOf<Pair<ChatLine, Capability>?>(null) }
     var mapNotice by remember { mutableStateOf<String?>(null) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         inlineMail = null
@@ -152,10 +152,10 @@ internal fun HomeScreen(
     val discovery by vm.discovery.collectAsStateWithLifecycle()
     val suggestion by vm.core.conversation.suggestion.collectAsStateWithLifecycle()
     val confirmScope = androidx.compose.runtime.rememberCoroutineScope()
-    var interpreting by remember(session, settings.persona, settings.brain) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var interpreting by remember(session, settings.persona, settings.brain, settings.preferHomeApi) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     // Classification can route to a local tool. Its preview must never enter saved/model history.
-    var preview by remember(session, settings.persona, settings.brain) { mutableStateOf(emptyList<ChatLine>()) }
-    androidx.compose.runtime.DisposableEffect(session, settings.persona, settings.brain) {
+    var preview by remember(session, settings.persona, settings.brain, settings.preferHomeApi) { mutableStateOf(emptyList<ChatLine>()) }
+    androidx.compose.runtime.DisposableEffect(session, settings.persona, settings.brain, settings.preferHomeApi) {
         onDispose { interpreting?.cancel() }
     }
     suggestion?.let { request ->
@@ -337,7 +337,7 @@ internal fun HomeScreen(
                             settings.letters.shape, mail.unread, onLetters, mail.messages.lastOrNull()?.time
                         )
                     },
-                    onOpenSpirits = openAvatarPicker,
+                    vm = vm,
                     onOpenDrawer = onOpenDrawer
                 )
 
@@ -405,7 +405,6 @@ internal fun HomeScreen(
                         }
                     } else ChatStream(
                         lines = if (local != null) chatLines + local.first else chatLines,
-                        structuredReplies = true,
                         afterReply = when {
                             local != null -> ({ OnDemandEnableCard(vm, local.second) { capability = null } })
                             offer != null -> ({ PlanPrompt(vm, offer) { openPlans?.invoke() } })
@@ -451,7 +450,7 @@ internal fun HomeScreen(
             if (inlineMail == null) key(session) {
                 var modelPrompt by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 if (modelPrompt) io.sunaro.app.ui.onboarding.ModelPrompt(vm) { modelPrompt = false }
-                var errand by remember(session, settings.persona, settings.brain) { mutableStateOf<Pair<String, NimErrand>?>(null) }
+                var errand by remember(session, settings.persona, settings.brain, settings.preferHomeApi) { mutableStateOf<Pair<String, NimErrand>?>(null) }
                 errand?.let { (original, request) ->
                     val box by vm.core.letters.state.collectAsStateWithLifecycle()
                     ErrandSheet(vm.core.letters.tasks, request, settings.letters.notify,
@@ -481,6 +480,7 @@ internal fun HomeScreen(
                         }
                         if (interpreting != null || vm.activeSessionId.value != session || vm.busy.value ||
                             settings.persona != vm.settings.value.persona || settings.brain != vm.settings.value.brain ||
+                            settings.preferHomeApi != vm.settings.value.preferHomeApi ||
                             !lifecycle.isAtLeast(Lifecycle.State.RESUMED)
                         ) return@InputBar reject(uiString(R.string.ui_home_screen_chat_changed_try_sending_again))
                         if (attachments.loading) return@InputBar reject(uiString(R.string.ui_home_screen_reading_attachment_text_saved))
@@ -494,7 +494,7 @@ internal fun HomeScreen(
                         val original = vm.homeDrafts[session]
                         val personal = canViewAgenda && !vm.core.conversation.isolated
                         val imported = settings.persona == io.sunaro.app.core.brain.HomePersona.CARD
-                        val online = vm.core.brain.usesAccountForChat() || vm.brainMode.value == BrainMode.CLOUD
+                        val online = vm.core.brain.usesAccountForHome() || vm.brainMode.value == BrainMode.CLOUD
                         // Pasted excerpts and note bodies are data. Do not interpret their contents as commands.
                         if (!imported) MessageBrief.fromHome(text)?.let { excerpt ->
                             if (excerpt.length > MessageBrief.INPUT_LIMIT) return@InputBar reject(context.getString(R.string.brief_over))
@@ -562,11 +562,11 @@ internal fun HomeScreen(
                         }
                         val safe = if (online && !temporary && !imported) AgentIntent.modelText(text, localMail) else null
                         if (safe != null) {
-                            val account = vm.core.brain.usesAccountForChat()
+                            val account = vm.core.brain.usesAccountForHome()
                             val grant = vm.settings.value
                             fun current() = vm.activeSessionId.value == session && !vm.busy.value &&
                                 grant.persona == vm.settings.value.persona && grant.brain == vm.settings.value.brain &&
-                                account == vm.core.brain.usesAccountForChat() && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+                                account == vm.core.brain.usesAccountForHome() && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
                             val job = confirmScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                                 var accepted = false
                                 try {

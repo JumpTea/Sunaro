@@ -10,19 +10,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
@@ -32,6 +30,11 @@ import io.sunaro.app.uiString
 internal enum class MainTab(@param:androidx.annotation.StringRes val label: Int) {
     HOME(R.string.ui_compact_navigation_home), NIM(R.string.shortcut_nim_title), TOOLS(R.string.ui_compact_navigation_all_tools);
     val title get() = uiString(label)
+    fun icon(active: Boolean) = when (this) {
+        HOME -> if (active) SunaroIcons.NavHomeFilled else SunaroIcons.NavHome
+        NIM -> if (active) SunaroIcons.NavNimFilled else SunaroIcons.NavNim
+        TOOLS -> if (active) SunaroIcons.NavToolsFilled else SunaroIcons.NavTools
+    }
 }
 
 internal class MainNavigation(val tab: MainTab, val select: (MainTab) -> Unit)
@@ -94,32 +97,23 @@ internal fun MainPage(
 private fun CompactNavigation(nav: MainNavigation, enabled: Boolean = true) {
     val materials = LocalSunaroVisuals.current.materials
     val tap = rememberActionHaptic()
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-        .navigationBarsPadding().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        HorizontalDivider(thickness = .5.dp, color = materials.hairline)
-        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().selectableGroup()
-            .padding(vertical = SunaroSpace.xs), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.fillMaxWidth().navigationBarsPadding()
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.Center) {
+        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().selectableGroup()) {
             for (tab in MainTab.entries) {
                 val active = nav.tab == tab
-                val icon = when (tab) {
-                    MainTab.HOME -> SunaroIcons.Home
-                    MainTab.NIM -> SunaroIcons.Chat
-                    MainTab.TOOLS -> SunaroIcons.Tiles
-                }
-                Column(Modifier.weight(1f).heightIn(min = 52.dp)
+                val label = stringResource(tab.label)
+                Box(Modifier.weight(1f).height(48.dp)
+                    .semantics { contentDescription = label }
                     .selectable(active, enabled = enabled, role = Role.Tab) { if (!active) { tap(); nav.select(tab) } },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(SunaroSpace.xxs, Alignment.CenterVertically)) {
-                    Box(Modifier.size(52.dp, 28.dp)
-                        .background(if (active) materials.ink else Color.Transparent, SunaroRadius.Pill),
+                    contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(56.dp, 36.dp)
+                        .then(if (active) Modifier.background(materials.chrome, SunaroRadius.Pill) else Modifier),
                         contentAlignment = Alignment.Center) {
-                        SunaroIcon(icon, null, size = 20.dp,
-                            tint = if (active) materials.onInk else MaterialTheme.colorScheme.onSurfaceVariant)
+                        SunaroIcon(tab.icon(active), null, size = 24.dp,
+                            tint = if (active) materials.ink else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(stringResource(tab.label), style = MaterialTheme.typography.labelMedium,
-                        color = if (active) materials.ink else MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center)
                 }
             }
         }

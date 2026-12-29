@@ -23,6 +23,7 @@ class SessionRepository(
     private val clearMedia: (String) -> Boolean = { true }
 ) {
     private val history = TranscriptPages(store)
+    internal val thumbnails get() = store.thumbnails
 
     private val lock = Any()
     private val _index = MutableStateFlow(loadOrInitIndex())

@@ -12,7 +12,6 @@
     <string name="widget_brand">Sunaro</string>
     <string name="widget_updated_fmt">Updated %1$s</string>
     <string name="widget_unavailable">Digest unavailable — open Info Center</string>
-    <string name="widget_open_inbox">Open Info Center</string>
     <string name="widget_refresh">Refresh</string>
 
     <!-- Splash -->
@@ -37,7 +36,6 @@
 
     <!-- Voice Live -->
     <string name="cd_open_voice_live">Start voice conversation</string>
-    <string name="voice_live_title">Sunaro Live</string>
     <string name="voice_live_state_muted">Microphone muted</string>
     <string name="voice_live_state_paused">Voice companion paused</string>
     <string name="voice_mute">Mute</string>
@@ -394,8 +392,6 @@
     <string name="voice_live_phase_thinking">Thinking…</string>
     <string name="voice_live_phase_speaking">%1$s is replying…</string>
     <string name="voice_live_need_mic_perm">Microphone access required</string>
-    <string name="voice_live_grant_mic">Tap the waveform to allow microphone access</string>
-    <string name="voice_live_tap_orb_hint">Speak naturally. Tap the waveform to interrupt or send.</string>
     <string name="gallery_date_today">Today</string>
     <string name="gallery_date_yesterday">Yesterday</string>
     <string name="gallery_chip_retouch">Editing tips</string>

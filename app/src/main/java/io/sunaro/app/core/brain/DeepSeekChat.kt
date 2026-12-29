@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 internal class DeepSeekChat(
     secrets: SecretStore,
+    private val homeEffort: () -> ReasoningEffort = { ReasoningEffort.DEFAULT },
     resetUses: () -> Unit = {}
 ) : BrainProvider {
     private val active = ConcurrentHashMap.newKeySet<okhttp3.Call>()
@@ -72,7 +73,7 @@ internal class DeepSeekChat(
         check(isReady())
         if (request.isVision) check(request.approvedVision?.matches(visionTarget()) == true)
         val safeRequest = OutboundPrivacyGateway.redactRequest(request)
-        val json = messages(safeRequest)
+        val json = messages(safeRequest, homeEffort())
         val grant = checkNotNull(session.current(epoch))
         val req = DeepSeekBrowser.request("https://api.deepseek.com/anthropic/v1/messages".toHttpUrl(), grant)
             .header("anthropic-version", "2023-06-01")
@@ -140,14 +141,26 @@ internal class DeepSeekChat(
             }
         }.getOrDefault(false)
 
-        fun messages(request: BrainRequest): String {
+        fun messages(request: BrainRequest, effort: ReasoningEffort = ReasoningEffort.DEFAULT): String {
             require(request.eligibleForAccount())
             val turns = request.turns.filter { it.role != ChatRole.SYSTEM }.dropWhile { it.role != ChatRole.USER }
             require(turns.lastOrNull()?.role == ChatRole.USER)
             return buildJsonObject {
                 put("model", MODEL)
                 put("max_tokens", if (request.purpose == BrainPurpose.LIVE_VISION) 256 else 2048)
-                if (request.isVision) put("thinking", buildJsonObject { put("type", "disabled") })
+                val home = request.homeText && request.letterDestination.isEmpty()
+                if (request.isVision || home && effort == ReasoningEffort.OFF) {
+                    put("thinking", buildJsonObject { put("type", "disabled") })
+                } else if (home && effort != ReasoningEffort.DEFAULT) {
+                    val level = when (effort) {
+                        ReasoningEffort.LOW -> "low"
+                        ReasoningEffort.MEDIUM -> "high"
+                        ReasoningEffort.HIGH -> "max"
+                        else -> error("Unexpected thinking level")
+                    }
+                    put("thinking", buildJsonObject { put("type", "enabled") })
+                    put("output_config", buildJsonObject { put("effort", level) })
+                }
                 put("stream", true)
                 put("system", request.turns.filter { it.role == ChatRole.SYSTEM }.joinToString("\n") { it.content })
                 put("messages", buildJsonArray {

@@ -17,6 +17,7 @@ class BrainRouter(
     private val cloud: BrainProvider,
     private val mimic: BrainProvider,
     private val account: BrainProvider? = null,
+    private val preferHomeApi: () -> Boolean = { false },
     private val useAccountVision: () -> Boolean = { false }
 ) {
     private val _mode = MutableStateFlow(resolveMode())
@@ -26,7 +27,11 @@ class BrainRouter(
 
     internal fun usesAccountForChat() = account?.isReady() == true
 
-    internal fun whaleReady() = if (usesAccountForChat()) account?.servesDeepSeek() == true
+    internal fun usesAccountForHome() = !preferHomeApi() && usesAccountForChat()
+
+    internal suspend fun availableModels() = (cloud as? OpenAiSseProvider)?.availableModels().orEmpty()
+
+    internal fun whaleReady() = if (usesAccountForHome()) account?.servesDeepSeek() == true
         else cloud.servesDeepSeek() && cloud.isReady()
 
     fun refreshMode() {

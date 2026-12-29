@@ -25,7 +25,6 @@
     <string name="ui_home_attachments_camera">相机</string>
     <string name="ui_home_attachments_files">文件</string>
     <string name="ui_home_attachments_preview_attachment">预览附件</string>
-    <string name="ui_home_attachments_send">"发送至 "</string>
     <string name="ui_home_attachments_set_up_an_analysis_model">请先配置可用的分析模型</string>
     <string name="ui_home_attachments_remove_attachment">移除附件</string>
     <string name="ui_home_screen_sent_maps_lookup">已交给地图查找。</string>
@@ -144,7 +143,7 @@
     <string name="ui_tool_guide_give_try">试着点一下</string>
     <string name="ui_features_search">搜索功能</string>
     <string name="ui_features_clear">清除搜索</string>
-    <string name="ui_features_pin_hint">长按卡片可置顶或取消置顶</string>
+    <string name="ui_features_pin_hint">长按置顶</string>
     <string name="ui_features_pin">置顶</string>
     <string name="ui_features_unpin">取消置顶</string>
     <string name="ui_features_pinned">已置顶</string>
@@ -163,11 +162,19 @@
     <string name="ui_home_voice_hint">轻触麦克风继续</string>
     <string name="ui_home_voice_video">开启视频对话</string>
     <string name="ui_home_voice_back">收起输入框</string>
-    <string name="ui_home_card_brief">要点概览</string>
-    <string name="ui_home_card_plan">日程与步骤</string>
-    <string name="ui_home_card_table">对比表格</string>
-    <string name="ui_home_card_code">代码片段</string>
-    <string name="ui_home_card_copy">复制这部分内容</string>
-    <string name="ui_home_card_fold">收起卡片</string>
-    <string name="ui_home_card_unfold">展开卡片</string>
+    <string name="ui_model_switch">%1$s，切换模型与思考等级</string>
+    <string name="ui_model_level">思考等级</string>
+    <string name="ui_model_account">已登录账号</string>
+    <string name="ui_model_local">本机回复</string>
+    <string name="ui_model_api">自定义模型</string>
+    <string name="ui_effort_default">默认</string>
+    <string name="ui_effort_off">关闭</string>
+    <string name="ui_effort_low">轻度</string>
+    <string name="ui_effort_medium">均衡</string>
+    <string name="ui_effort_high">深度</string>
+    <string name="ui_effort_default_hint">自动适配</string>
+    <string name="ui_effort_off_hint">关闭思考，最快回复</string>
+    <string name="ui_effort_low_hint">快速、高效</string>
+    <string name="ui_effort_medium_hint">深度适中</string>
+    <string name="ui_effort_high_hint">深入思考，详尽回答</string>
 </resources>

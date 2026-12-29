@@ -309,7 +309,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     Box(Modifier.fillMaxSize()) {
         Surface(Modifier.fillMaxSize(), color = if (embedded) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background) {
             val visual = LocalSunaroVisuals.current
-            if (!embedded && visual.warmInk && vm.appearance.value.background.kind == io.sunaro.app.appearance.BackgroundKind.AMBIENT) {
+            val appearance by vm.appearance.collectAsStateWithLifecycle()
+            if (!embedded && visual.warmInk && appearance.background.kind == io.sunaro.app.appearance.BackgroundKind.AMBIENT) {
                 io.sunaro.app.ui.home.SoftOrbGlow(io.sunaro.app.core.brain.Mood.CALM)
             }
             val page = if (embedded || visual.warmInk) Modifier

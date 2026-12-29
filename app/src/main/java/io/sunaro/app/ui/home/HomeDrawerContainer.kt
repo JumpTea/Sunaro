@@ -61,6 +61,10 @@ internal fun HomeDrawerContainer(
     val allSessions by vm.sessions.collectAsStateWithLifecycle()
     val activeSessionId by vm.activeSessionId.collectAsStateWithLifecycle()
     val dshGoInstalled = remember(settings.dshGoPackage) { vm.isDshGoInstalled() }
+    var models by remember { mutableStateOf(false) }
+    if (models) io.sunaro.app.ui.panels.SunaroSheet(
+        androidx.compose.ui.res.stringResource(io.sunaro.app.R.string.spirit_title), { models = false }
+    ) { io.sunaro.app.ui.settings.AvatarPicker(vm) }
     var showDshGoDetail by remember { mutableStateOf(false) }
     var voice by remember(activeSessionId, settings.persona, settings.cardId) { mutableStateOf(false) }
 
@@ -173,7 +177,7 @@ internal fun HomeDrawerContainer(
             ) {
                 HomeScreen(
                     vm = vm,
-                    covered = showDrawer || showDshGoDetail || renamingMeta != null ||
+                    covered = showDrawer || models || showDshGoDetail || renamingMeta != null ||
                         sharingMeta != null || deletingMeta != null,
                     showToolGuide = showToolGuide,
                     dismissGuide = { onToolGuide(false) },
@@ -216,6 +220,7 @@ internal fun HomeDrawerContainer(
                         showDshGoDetail = true
                     },
                     onOpenGuide = { voice = false; closeDrawer(); onToolGuide(true) },
+                    onOpenModels = { closeDrawer(); models = true },
                     onOpenHome = { closeDrawer(); panel = HomePanel.HOME },
                     onOpenMarket = { closeDrawer(); panel = HomePanel.MARKET },
                     onOpenNotebook = {

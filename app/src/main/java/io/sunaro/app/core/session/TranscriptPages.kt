@@ -95,7 +95,7 @@ internal class TranscriptPages(private val store: JsonStore) {
         starts.remove(id)
         mismatched.remove(id)
         written.keys.removeAll { it.startsWith(prefix) }
-        return store.delete(name(id))
+        return store.delete(name(id)).also { if (it) store.thumbnails.clear(id) }
     }
 
     companion object {

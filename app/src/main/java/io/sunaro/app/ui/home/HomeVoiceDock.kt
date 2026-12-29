@@ -34,6 +34,7 @@ import io.sunaro.app.R
 import io.sunaro.app.core.voice.HomeVoiceMode.Page
 import io.sunaro.app.core.voice.VoiceLiveState
 import io.sunaro.app.core.voice.VoicePhase
+import io.sunaro.app.core.voice.liveCaption
 import io.sunaro.app.ui.shell.HomeDrafts
 import io.sunaro.app.ui.shell.voiceLiveState
 import io.sunaro.app.ui.theme.*
@@ -95,7 +96,7 @@ internal fun HomeVoiceDock(
         }
         // Measure the editor and controls first. Captions follow the last two lines in the remaining space.
         Box(Modifier.weight(1f, fill = false)) {
-            HomeLiveCaption(state, home && voice.mode.captions, reduced)
+            HomeLiveCaption(state.liveCaption, home && voice.mode.captions, reduced)
         }
         if (typing) {
             VoiceEditor(editor, busy, attachment, send, stop) {

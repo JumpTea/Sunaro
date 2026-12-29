@@ -3,6 +3,7 @@ package io.sunaro.app
 
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.ui.shell.ChatHeader
+import io.sunaro.app.ui.shell.MainTab
 import io.sunaro.app.ui.theme.SunaroSpace
 import io.sunaro.app.core.CoreSettingsRepository
 import io.sunaro.app.core.brain.*
@@ -34,6 +35,13 @@ class Wave6NavAndPlanCardsTest {
         Letter(ask, at, mine = true),
         Letter(reply, at + 1, dispatch = "text-$at", textReplyTo = at)
     )
+
+    @Test fun navigationHasThreeAccessibleTabsAndDistinctActiveGlyphs() {
+        assertEquals(3, MainTab.entries.map { it.label }.distinct().size)
+        val icons = MainTab.entries.flatMap { listOf(it.icon(false), it.icon(true)) }
+        assertEquals(6, icons.map { it.name }.distinct().size)
+        assertTrue(icons.all { it.defaultWidth == 24.dp && it.defaultHeight == 24.dp })
+    }
 
     @Test fun narrowHeadersKeepFullTouchTargetsAndRoomForTheirLabel() {
         assertEquals(48.dp, ChatHeader.action)

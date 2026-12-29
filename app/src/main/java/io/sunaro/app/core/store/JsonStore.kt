@@ -37,14 +37,16 @@ val CorePrettyJson: Json = Json {
  */
 class JsonStore internal constructor(
     private val rootDir: File,
-    internal val historyCipher: HistoryCipher? = null
+    internal val historyCipher: HistoryCipher? = null,
+    thumbDir: File = File(rootDir, "chat_thumbs")
 ) {
+    internal val thumbnails = io.sunaro.app.core.vault.ChatThumbnails(thumbDir, historyCipher)
 
     constructor(context: Context) : this(
         File(context.applicationContext.filesDir, "emanator").apply {
             if (!exists()) mkdirs()
         },
-        HistoryCipher.android()
+        HistoryCipher.android(), File(context.applicationContext.filesDir, "chat_thumbs")
     )
 
     private val lock = Any()

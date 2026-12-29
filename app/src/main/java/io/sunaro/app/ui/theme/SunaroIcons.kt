@@ -24,7 +24,23 @@ object SunaroIcons {
     val Plans = stroke("plans", "M3.5 7.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2z",
         "M6.5 4h12a2 2 0 0 1 2 2", "M8 14l2.3 2.3L15 11.6")
     val Pin = stroke("pin", "M9 4h10M11 4l-2 7-3 3h14l-3-3-1-7M13 14v6")
-    val Tiles = stroke("tiles", "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z")
+    private const val ARCH = "M3 11C3 8.8 4.8 7.4 7.3 5.4C11.1 2.2 12.9 2.2 16.7 5.4" +
+        "C19.2 7.4 21 8.8 21 11Q21.5 20.8 17.2 20.8H16Q14.7 20.8 14.7 19.5V16" +
+        "C14.7 12.4 9.3 12.4 9.3 16V19.5Q9.3 20.8 8 20.8H6.8Q2.5 20.8 3 11Z"
+    private const val PEBBLE = "M12.8 3C18 3 21.2 7.6 21.2 12.8C21.2 18.6 17.3 21 11.2 21" +
+        "C5.7 21 2.6 18.6 2.9 13.3C3.2 7.8 7.6 3 12.8 3Z"
+    private const val EYES = "M8 11.6C8 14.8 10.4 14.8 10.4 11.6C10.4 8.4 8 8.4 8 11.6Z" +
+        "M13.6 11C13.6 14.2 16 14.2 16 11C16 7.8 13.6 7.8 13.6 11Z"
+    private val dots = listOf(7, 17).joinToString("") { x ->
+        listOf(7, 17).joinToString("") { y -> "M$x ${y - 3.5f}a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7Z" }
+    }
+    val NavHome = stroke("nav_home", ARCH)
+    val NavHomeFilled = fill("nav_home_filled", ARCH)
+    val NavNim = stroke("nav_nim", PEBBLE, "M9.2 10.6v2M14.8 10v2", width = 1.9f)
+    val NavNimFilled = fill("nav_nim_filled", PEBBLE + EYES)
+    val NavTools = stroke("nav_tools", dots)
+    val NavToolsFilled = fill("nav_tools_filled", dots)
+    val Tiles = NavTools
     val Pause = stroke("pause", "M9 6v12M15 6v12", width = 3f)
     val Play = fill("play", "M7 5L19 12L7 19Z")
     val History = stroke("history", "M3 5v5h5", "M3.5 10A8.6 8.6 0 1 1 5 17", "M12 7.5V12l3 2")

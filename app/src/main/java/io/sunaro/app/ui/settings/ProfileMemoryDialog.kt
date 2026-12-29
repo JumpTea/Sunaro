@@ -32,7 +32,7 @@ internal fun ProfileMemoryDialog(vm: SunaroViewModel, book: NativeBook, profile:
     val settings by vm.settings.collectAsStateWithLifecycle()
     val account by vm.core.deepSeekChat.signedIn.collectAsStateWithLifecycle()
     val primary = LocalSunaroVisuals.current.defaultAi
-    val mainTarget = if (account) uiString(R.string.ui_profile_memory_dialog_deepseek_account) else LetterTarget.api(settings.brain)?.label ?: uiString(R.string.ui_profile_memory_dialog_no_model_configured)
+    val mainTarget = if (account && !settings.preferHomeApi) uiString(R.string.ui_profile_memory_dialog_deepseek_account) else LetterTarget.api(settings.brain)?.label ?: uiString(R.string.ui_profile_memory_dialog_no_model_configured)
     val mainLabel = if (primary.label == "AI") uiString(R.string.ui_native_profile_options_default_ai) else uiString(R.string.ui_native_profile_options_default_ai_2, primary.label)
     fun caption(key: String): String = if (key == NativeBook.MAIN_ID) mainLabel
         else book.items.single { it.id == key }.name

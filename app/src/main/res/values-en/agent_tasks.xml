@@ -43,7 +43,6 @@
     <string name="task_steps">Step limit for this run</string>
     <string name="task_versions">Toggle earlier versions · Up to five kept</string>
     <string name="task_review">%1$d decisions to review first</string>
-    <string name="task_guide">Instructions for Nim</string>
     <string name="task_guide_info">Sent to %1$s in manual chats and proactive thinking, excluding separate projects. Clear and save to remove. Reset on authorization change.</string>
     <string name="task_guide_save">Confirm save</string>
     <string name="task_import">Append text file</string>

@@ -94,7 +94,8 @@ data class CoreSettings(
     val dreamIntervalHours: Int = 12,
     val hapticsEnabled: Boolean = true,
     val notifFilter: NotificationFilterConfig = NotificationFilterConfig(),
-    val voice: VoiceConfig = VoiceConfig(smartDuplex = true)
+    val voice: VoiceConfig = VoiceConfig(smartDuplex = true),
+    val preferHomeApi: Boolean = false
 )
 
 internal fun CoreSettings.sanitized(): CoreSettings = copy(
@@ -151,12 +152,14 @@ class CoreSettingsRepository(private val store: JsonStore) {
     fun update(transform: (CoreSettings) -> CoreSettings) = synchronized(lock) {
         val before = _settings.value
         val candidate = transform(before)
-        val next = (if (before.brain != candidate.brain)
+        // A verbosity change leaves the model destination and existing Nim grants intact.
+        val changedModel = before.brain.endpoint != candidate.brain.endpoint || before.brain.model != candidate.brain.model
+        val next = (if (changedModel)
             candidate.copy(letters = candidate.letters.offline().copy(useConnectedModel = false))
         else candidate).sanitized()
         val old = before.letters
         val access = next.letters
-        val reset = before.brain != next.brain || old.initiativeLevel != access.initiativeLevel ||
+        val reset = changedModel || old.initiativeLevel != access.initiativeLevel ||
             old.destination != access.destination || old.cloudSince != access.cloudSince ||
             old.enabled != access.enabled || old.independentChat != access.independentChat ||
             old.useConnectedModel != access.useConnectedModel

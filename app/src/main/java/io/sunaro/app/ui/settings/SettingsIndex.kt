@@ -151,7 +151,9 @@ internal fun SettingsIndex(
                     LicenseNotices(narrow = narrow)
                 }
                 Text(
-                    stringResource(R.string.settings_pair, stringResource(R.string.app_name), BuildConfig.VERSION_NAME),
+                    stringResource(R.string.settings_pair,
+                        stringResource(if (BuildConfig.PREVIEW) R.string.app_label_dev_preview else R.string.app_label_dev),
+                        BuildConfig.VERSION_NAME),
                     Modifier.align(Alignment.CenterHorizontally).padding(SunaroSpace.xl),
                     style = MaterialTheme.typography.bodySmall, color = lensSecondary()
                 )

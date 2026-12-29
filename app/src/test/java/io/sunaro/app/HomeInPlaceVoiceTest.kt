@@ -23,6 +23,121 @@ import kotlin.random.Random
 class HomeInPlaceVoiceTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun expansionNeedsARequestForDetail() {
+        for (text in listOf("你好", "给我一个拥抱", "给我一个笑话", "How are you?", "巴黎在哪个国家", "2 + 2?", "What is a planet?",
+            "一句话总结新闻", "Compare them briefly", "验证码", "listen", "What is the country code for France?", "什么是代码")) {
+            assertFalse(text, VoiceDetailHeuristics.needsExpandedText(text))
+        }
+        for (text in listOf("今天有什么新闻", "帮我制定三日行程", "给我两个例子", "列10个地名", "Top 10 books", "整理一份购物清单", "比较一下两套方案",
+            "给我 Kotlin 代码", "分步骤讲解", "News digest", "Compare these options", "List the steps", "怎么安装 Android Studio", "Give me 5 examples",
+            "用 Kotlin 写一个函数", "Write a Python function",
+            "什么是代码，详细说说", "What is the difference between a list and a table?",
+            "Plan my trip", "Explain how this works in detail", "show me a step-by-step guide")) {
+            assertTrue(text, VoiceDetailHeuristics.needsExpandedText(text))
+        }
+    }
+
+    @Test fun parallelTracksAreRedactedAndSpeechNeverWaitsForTheWrittenAnswer() = runBlocking {
+        withTimeout(10_000) {
+            val oralStarted = CompletableDeferred<Unit>()
+            val detailStarted = CompletableDeferred<Unit>()
+            val detailFinish = CompletableDeferred<Unit>()
+            val speech = CompletableDeferred<String>()
+            val calls = java.util.concurrent.CopyOnWriteArrayList<BrainRequest>()
+            val model = object : BrainProvider {
+                override val mode = BrainMode.CLOUD
+                override fun isReady() = true
+                override fun stream(request: BrainRequest) = flow {
+                    calls.add(request)
+                    val written = "独立可读" in request.turns.first().content
+                    if (written) {
+                        emit(BrainChunk.Token("## Notes"))
+                        detailStarted.complete(Unit)
+                        oralStarted.await()
+                        detailFinish.await()
+                        emit(BrainChunk.Token("\n- detail"))
+                    } else {
+                        emit(BrainChunk.Token("Hello"))
+                        oralStarted.complete(Unit)
+                        if ("news" in request.turns.last().content) detailStarted.await()
+                        emit(BrainChunk.Token(" there"))
+                    }
+                    emit(BrainChunk.Done)
+                }
+            }
+            val router = BrainRouter(model, MimicBrain())
+            val store = JsonStore(temp.root)
+            val repo = SessionRepository(store)
+            val chat = ConversationEngine(router, SignalBus(), MemoryStore(store) { AccessOptions() },
+                repo, SessionTitleGenerator(router, repo), this)
+            val id = chat.activeSessionId.value
+            val audio = mutableListOf<String>()
+            val result = async {
+                chat.sendAndAwaitReply("news digest 验证码 718293", expectedSessionId = id,
+                    spokenReady = { speech.complete(it) }) { audio += it }
+            }
+            assertEquals("Hello there", speech.await())
+            assertFalse(result.isCompleted)
+            assertTrue(chat.busy.value)
+            val current = chat.lines.value.last()
+            assertEquals("Hello there", current.text)
+            assertEquals("## Notes", current.tags["voiceExpanded"])
+            assertEquals(listOf("Hello", "Hello there"), audio)
+            assertEquals(2, calls.size)
+            assertTrue(calls.all { req -> req.turns.none { "718293" in it.content } })
+            detailFinish.complete(Unit)
+            assertEquals("Hello there", result.await())
+            val saved = repo.loadLines(id).filter { it.tags["source"] == "voice" }
+            assertEquals(2, saved.size)
+            assertEquals("## Notes\n- detail", saved.last().tags["voiceExpanded"])
+            assertEquals("Hello there", saved.last().text)
+            calls.clear()
+            chat.sendAndAwaitReply("Hi", expectedSessionId = id, spokenReady = {}) {}
+            assertEquals(1, calls.size)
+            assertNull(chat.lines.value.last().tags["voiceExpanded"])
+            calls.clear()
+            chat.sendAndAwaitReply("news", expectedSessionId = id) {}
+            assertEquals(1, calls.size)
+            assertNull(chat.lines.value.last().tags["voiceExpanded"])
+        }
+    }
+
+    @Test fun cancelAndSessionSwitchEachStopBothVoiceRequests() = runBlocking {
+        withTimeout(10_000) {
+            for (switch in listOf(false, true)) {
+                val started = kotlinx.coroutines.channels.Channel<Unit>(2)
+                val stopped = kotlinx.coroutines.channels.Channel<Unit>(2)
+                val model = object : BrainProvider {
+                    override val mode = BrainMode.CLOUD
+                    override fun isReady() = true
+                    override fun stream(request: BrainRequest) = flow {
+                        try {
+                            emit(BrainChunk.Token("partial"))
+                            started.send(Unit)
+                            awaitCancellation()
+                        } finally { stopped.trySend(Unit) }
+                    }
+                }
+                val router = BrainRouter(model, MimicBrain())
+                val store = JsonStore(temp.newFolder())
+                val repo = SessionRepository(store)
+                val chat = ConversationEngine(router, SignalBus(), MemoryStore(store) { AccessOptions() },
+                    repo, SessionTitleGenerator(router, repo), this)
+                val id = chat.activeSessionId.value
+                val result = async { chat.sendAndAwaitReply("详细计划", expectedSessionId = id, spokenReady = {}) {} }
+                repeat(2) { started.receive() }
+                if (switch) {
+                    chat.newSession()
+                    assertNull(result.await())
+                    assertTrue(chat.lines.value.none { it.tags["source"] == "voice" })
+                } else result.cancelAndJoin()
+                repeat(2) { stopped.receive() }
+                assertFalse(chat.busy.value)
+                assertTrue(repo.loadLines(id).none { it.streaming || it.thinking })
+            }
+        }
+    }
+
     @Test fun briefingsAcceptTitledPairsAndLongLists() {
         for (text in listOf(
             "- **预算** 200\n- 时间两小时\n- 地铁往返",
@@ -117,9 +232,10 @@ class HomeInPlaceVoiceTest {
         val sample = VoiceLiveState(VoicePhase.LISTENING, userTranscript = "new", assistantTranscript = "old")
         assertEquals("new", sample.liveCaption)
         assertEquals("", sample.toggleMicrophone().liveCaption)
+        assertEquals("", sample.copy(phase = VoicePhase.THINKING).liveCaption)
         val speaking = sample.copy(phase = VoicePhase.SPEAKING, assistantTranscript = "reply")
-        assertEquals("reply", speaking.liveCaption)
-        assertEquals("reply", speaking.toggleMicrophone().liveCaption)
+        assertEquals("", speaking.liveCaption)
+        assertEquals("", speaking.toggleMicrophone().liveCaption)
         assertEquals("", speaking.copy(phase = VoicePhase.IDLE).liveCaption)
         assertEquals("", speaking.copy(paused = true).liveCaption)
         assertEquals("", speaking.backToVoice(false, false).liveCaption)

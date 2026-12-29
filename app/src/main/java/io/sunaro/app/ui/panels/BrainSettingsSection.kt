@@ -38,7 +38,8 @@ import io.sunaro.app.R
 import io.sunaro.app.core.brain.BrainMode
 import io.sunaro.app.core.brain.ReasoningEffort
 import io.sunaro.app.ui.shell.SunaroViewModel
-import io.sunaro.app.ui.shell.setReasoningEffort
+import io.sunaro.app.ui.shell.setPrimaryReasoningEffort
+import io.sunaro.app.ui.home.titleId
 import io.sunaro.app.ui.onboarding.*
 import io.sunaro.app.core.brain.ApiChange
 import io.sunaro.app.core.brain.VisionTarget
@@ -177,7 +178,7 @@ fun BrainSettingsSection(vm: SunaroViewModel) {
                         .selectable(selected, role = Role.RadioButton) {
                             if (!selected) {
                                 tap()
-                                vm.setReasoningEffort(effort)
+                                vm.setPrimaryReasoningEffort(effort)
                             }
                         }
                         .heightIn(min = 48.dp)
@@ -185,7 +186,7 @@ fun BrainSettingsSection(vm: SunaroViewModel) {
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = effort.label,
+                        text = stringResource(effort.titleId),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                         ),

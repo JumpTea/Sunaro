@@ -25,7 +25,6 @@
     <string name="ui_home_attachments_camera">Camera</string>
     <string name="ui_home_attachments_files">Files</string>
     <string name="ui_home_attachments_preview_attachment">Preview attachment</string>
-    <string name="ui_home_attachments_send">"Send to "</string>
     <string name="ui_home_attachments_set_up_an_analysis_model">Set up an analysis model first</string>
     <string name="ui_home_attachments_remove_attachment">Remove attachment</string>
     <string name="ui_home_screen_sent_maps_lookup">Sent to Maps for lookup.</string>
@@ -144,7 +143,7 @@
     <string name="ui_tool_guide_give_try">Give it a try</string>
     <string name="ui_features_search">Search features</string>
     <string name="ui_features_clear">Clear search</string>
-    <string name="ui_features_pin_hint">Press and hold a feature to pin or unpin it</string>
+    <string name="ui_features_pin_hint">Press and hold to pin</string>
     <string name="ui_features_pin">Pin</string>
     <string name="ui_features_unpin">Unpin</string>
     <string name="ui_features_pinned">Pinned</string>
@@ -163,11 +162,19 @@
     <string name="ui_home_voice_hint">Tap the microphone to resume</string>
     <string name="ui_home_voice_video">Start video conversation</string>
     <string name="ui_home_voice_back">Close text input</string>
-    <string name="ui_home_card_brief">Key points</string>
-    <string name="ui_home_card_plan">Schedule and steps</string>
-    <string name="ui_home_card_table">Comparison table</string>
-    <string name="ui_home_card_code">Code snippet</string>
-    <string name="ui_home_card_copy">Copy section</string>
-    <string name="ui_home_card_fold">Collapse card</string>
-    <string name="ui_home_card_unfold">Expand card</string>
+    <string name="ui_model_switch">%1$s, switch model and thinking level</string>
+    <string name="ui_model_level">Thinking level</string>
+    <string name="ui_model_account">Signed-in account</string>
+    <string name="ui_model_local">On-device replies</string>
+    <string name="ui_model_api">Custom model</string>
+    <string name="ui_effort_default">Default</string>
+    <string name="ui_effort_off">Off</string>
+    <string name="ui_effort_low">Low</string>
+    <string name="ui_effort_medium">Balanced</string>
+    <string name="ui_effort_high">High</string>
+    <string name="ui_effort_default_hint">Choose automatically</string>
+    <string name="ui_effort_off_hint">Skip thinking for the fastest reply</string>
+    <string name="ui_effort_low_hint">Quick and efficient</string>
+    <string name="ui_effort_medium_hint">Balance speed and detail</string>
+    <string name="ui_effort_high_hint">Take time for a thorough answer</string>
 </resources>

@@ -180,7 +180,7 @@ internal class ConversationPrompts(
                 (!custom || behavior?.value?.home == expression) &&
                 (shared == null || nim?.homePreferences()?.first === shared.first) &&
                 selectedCard == currentCard() && profileDestination(viaAccount) == destination &&
-                viaAccount == router.usesAccountForChat())
+                viaAccount == router.usesAccountForHome())
         val dispatch = if (!profileInjected) kotlin.coroutines.EmptyCoroutineContext else ProfileDispatch(destination) { submit ->
             fun checked() {
                 profileStore?.ifCurrent(profileSnap.generation) {

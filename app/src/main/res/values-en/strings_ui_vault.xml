@@ -8,14 +8,13 @@
     <string name="ui_vault_temporary">Up to 6 images and 3 documents. Temporary chats do not save attachments.</string>
     <string name="ui_vault_limits">Choose up to 6 images and 3 documents.</string>
     <string name="ui_vault_question">Summarize the attached material.</string>
-    <string name="ui_vault_counts">Images · %1$d / Documents · %2$d</string>
     <string name="ui_vault_unknown">Local attachment</string>
     <string name="ui_vault_not_ready">Wait for loading to finish. Retry or remove unreadable attachments.</string>
     <string name="ui_vault_not_sent">Could not send. Check the chat and model access.</string>
     <string name="ui_vault_full">Vault full. These attachments were not saved. Delete unused copies to free up space.</string>
     <string name="ui_vault_save_failed">Could not save encrypted copies. Check your vault.</string>
     <string name="ui_vault_unavailable">Could not safely read or update the vault. Check device storage and try again.</string>
-    <string name="ui_vault_reading">Reading on device…</string>
+    <string name="ui_vault_reading">Preparing attachments…</string>
     <string name="ui_vault_scan">No text extracted. This may be a scan. Remove the PDF and attach page images or a text version.</string>
     <string name="ui_vault_partial">Some pages have no readable text. Only the preview will be sent.</string>
     <string name="ui_vault_truncated">Only the preview will be sent. Characters included · %1$d</string>
@@ -36,4 +35,5 @@
     <string name="ui_vault_empty">Images and documents sent in regular chats will appear here for reuse.</string>
     <string name="ui_vault_no_match">No matching attachments</string>
     <string name="ui_vault_private">Finish the current local action before sending attachments.</string>
+    <string name="ui_vault_preview_missing">Local preview unavailable</string>
 </resources>

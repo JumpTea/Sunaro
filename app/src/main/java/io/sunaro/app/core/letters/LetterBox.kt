@@ -252,7 +252,11 @@ internal class LetterBox(
         val reconciled = dispatch.reconcile(previous, box)
         val revision = previous.pauseRevision + if (previous.paused != reconciled.paused) 1 else 0
         val updated = if (reconciled.pauseRevision == revision) reconciled else reconciled.copy(pauseRevision = revision)
-        val saved = store.write("letters", Mailbox.serializer(), updated)
+        val persisted = if (updated.messages.none { line -> line.attachments.any { it.temporary } }) updated
+            else updated.copy(messages = updated.messages.map { line ->
+                line.copy(attachments = line.attachments.filterNot { it.temporary })
+            })
+        val saved = store.write("letters", Mailbox.serializer(), persisted)
         problem.value = !saved
         if (saved) {
             authority.locked {
@@ -260,6 +264,8 @@ internal class LetterBox(
                 if (previous.paused != updated.paused) briefings?.reconcile(boundary = true)
             }
             reconcileSchedule(previous, updated)
+            val retained = updated.messages.flatMap { it.attachments }.toSet()
+            store.thumbnails.remove(previous.messages.flatMap { it.attachments }.filterNot { it in retained })
             dispatch.saved(previous, updated)
             if (previous.monitors.map { it.generation } != updated.monitors.map { it.generation } || previous.paused != updated.paused)
                 delivery.monitor(updated.monitoring(now))
@@ -417,6 +423,7 @@ internal class LetterBox(
                 if (_unreadable.value && store.delete("letters")) _unreadable.value = false
                 val saved = save(Mailbox(day = old.day, attempts = old.attempts, paused = old.paused,
                     lastAttempt = old.lastAttempt))
+                if (saved) store.thumbnails.clear("nim")
                 if (saved) old.tasks.forEach { delivery.task(it.id, 0, it.cloud) }
                 problem.value = !saved || !grantsCleared || !scheduleCleared || !briefsCleared
             }
@@ -539,8 +546,12 @@ internal class LetterBox(
                 val pending = lock.withLock {
                     val prior = load()
                     if (!current()) return@withContext null
-                    val next = prior.withIncomingLetter(initial, input, time, chatOnly)
-                    if (!save(next)) return@withContext null
+                    val previews = attachments?.previews(store.thumbnails, "nim").orEmpty()
+                    val next = prior.withIncomingLetter(initial, input, time, chatOnly, previews)
+                    if (!current() || !save(next)) {
+                        store.thumbnails.remove(previews)
+                        return@withContext null
+                    }
                     if (!paused && !initial.reflects) delivery.schedule(0)
                     generating = turn
                     next

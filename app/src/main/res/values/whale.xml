@@ -15,7 +15,6 @@
     <string name="whale_memory_error">没有保存，请重新打开后再试。</string>
     <string name="whale_voice_title">用 DeepSeek 和大肥鱼说话</string>
     <string name="whale_voice_note">大肥鱼的语音只通过 DeepSeek 账号处理。语音和画面原件不保存，普通对话保留问答文字。</string>
-    <string name="whale_voice_return">回到聊天</string>
     <string name="whale_vision_note">请先在模型设置开启「用 DeepSeek 账号看图」。</string>
     <string name="whale_login_hint">大肥鱼只用 DeepSeek，连接后可继续发送。草稿已保留。</string>
 </resources>

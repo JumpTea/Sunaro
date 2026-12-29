@@ -344,7 +344,14 @@ internal class NimArrivals {
 @Composable
 private fun LetterBubble(line: Letter, shape: Int, first: Boolean, last: Boolean, modifier: Modifier) {
     val speaker = stringResource(if (line.mine) R.string.nim_sender_self else R.string.nim_name)
-    NimBubble(line.text, line.mine, shape, modifier, speaker, first, last)
+    if (line.mine && line.attachments.isNotEmpty()) {
+        NimBubble(line.text, true, shape, modifier, speaker, first, last) {
+            Column {
+                io.sunaro.app.ui.components.SentAttachments(line.attachments)
+                Text(line.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimary)
+            }
+        }
+    } else NimBubble(line.text, line.mine, shape, modifier, speaker, first, last)
 }
 
 @Composable
@@ -392,7 +399,9 @@ internal fun LetterComposer(
             return
         }
     }
-    Column(Modifier.padding(vertical = if (typing) SunaroSpace.xs else SunaroSpace.sm)) {
+    val gutter = if (typing) SunaroSpace.md else SunaroSpace.gutter
+    val extra = if (tools == null) 0.dp else gutter - io.sunaro.app.ui.shell.ChatHeader.current().nimGutter
+    Column(Modifier.padding(horizontal = extra, vertical = if (typing) SunaroSpace.xs else SunaroSpace.sm)) {
         if (draft.length >= 540) {
             Text(stringResource(R.string.nim_draft_size, draft.length),
                 Modifier.align(Alignment.End).padding(end = 12.dp, bottom = 4.dp),

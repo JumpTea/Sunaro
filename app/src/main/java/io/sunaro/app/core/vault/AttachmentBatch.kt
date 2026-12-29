@@ -69,9 +69,14 @@ internal class AttachmentBatch(
     private val text: LetterTarget?,
     private val vision: VisionTarget?,
     private val whale: Boolean = false,
+    private val temporaryOwner: String? = null,
     private val remember: (List<LocalAttachment>) -> Unit = {}
 ) {
     private val files = selected.map { it.file }
+    val hasImages get() = vision != null
+    fun previews(cache: ChatThumbnails, owner: String) =
+        cache.prepare(files, temporaryOwner ?: owner, temporaryOwner != null || owner.startsWith("temporary-"))
+
     val destination = vision?.dispatchId ?: requireNotNull(text).id
 
     init {

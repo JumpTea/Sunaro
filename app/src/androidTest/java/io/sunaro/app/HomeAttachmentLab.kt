@@ -72,6 +72,24 @@ internal class HomeAttachmentLab(private val context: Context) : ActivityResultR
         val image = read(photo)
         check(image.file.size <= LocalDocumentParser.JPEG_BYTES)
         val images = AttachmentBatch(listOf(image), null, target)
+        val store = io.sunaro.app.core.store.JsonStore(context)
+        val owner = java.util.UUID.randomUUID().toString()
+        val cache = store.thumbnails
+        try {
+            val grid = cache.prepare(List(6) { image.file }, owner, temporary = false)
+            check(grid.distinctBy { it.id }.size == 6)
+            for (item in grid) {
+                val bytes = requireNotNull(cache.read(item))
+                val decoded = requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                check(maxOf(decoded.width, decoded.height) <= 720)
+                decoded.recycle()
+            }
+            val temporary = cache.prepare(listOf(image.file), "temporary-$owner", temporary = true).single()
+            check(cache.read(temporary) != null)
+            check(io.sunaro.app.core.store.JsonStore(context).thumbnails.read(temporary) == null)
+            cache.clear("temporary-$owner")
+            check(cache.read(temporary) == null)
+        } finally { cache.clear(owner) }
         check(images.analyze(router, "画面有什么？") { true } == "模拟分析")
         check(calls.single().validVisionTurn())
         check(calls.single().turns.last().images.single().base64Data.length > 100)

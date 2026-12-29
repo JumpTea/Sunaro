@@ -153,7 +153,7 @@ private fun CardPreferences(vm: SunaroViewModel, card: CharacterCard) {
     if (!open) return
     Text(card.character, style = MaterialTheme.typography.bodyMedium)
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val destination = if (vm.core.brain.usesAccountForChat()) io.sunaro.app.core.letters.LetterTarget.ACCOUNT
+    val destination = if (vm.core.brain.usesAccountForHome()) io.sunaro.app.core.letters.LetterTarget.ACCOUNT
         else io.sunaro.app.core.letters.LetterTarget.api(settings.brain)?.id.orEmpty()
     ProfileEntitySwitch(vm.core.profileBase, io.sunaro.app.core.profile.ProfileSurface.CHARACTER_CARD,
         card.name, card.id, card.profileFingerprint(destination))

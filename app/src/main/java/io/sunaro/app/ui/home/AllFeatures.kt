@@ -141,27 +141,10 @@ internal fun AllFeatures(
     val state = rememberLazyGridState()
     val materials = LocalSunaroVisuals.current.materials
     MainPage(showBar, Modifier.background(MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 720.dp).fillMaxSize()
-            .padding(horizontal = SunaroSpace.lg)) {
-            val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        Column(Modifier.fillMaxSize().padding(horizontal = if (typing) SunaroSpace.md else SunaroSpace.gutter)) {
             if (!typing) Text(stringResource(R.string.ui_home_screen_all_tools), style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.padding(vertical = SunaroSpace.md).semantics { heading() })
-            OutlinedTextField(query, {
-                query = it
-                state.requestScrollToItem(0)
-            }, Modifier.fillMaxWidth().padding(vertical = if (typing) SunaroSpace.xs else 0.dp),
-                singleLine = true, shape = SunaroRadius.Md,
-                leadingIcon = { SunaroIcon(SunaroIcons.Search, null, size = 20.dp) },
-                placeholder = { Text(stringResource(R.string.ui_features_search)) },
-                trailingIcon = if (query.isEmpty()) null else ({
-                    IconButton({ query = ""; focus.clearFocus(); state.requestScrollToItem(0) }) {
-                        SunaroIcon(SunaroIcons.Close, stringResource(R.string.ui_features_clear), size = 18.dp)
-                    }
-                }),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = materials.hairline,
-                    focusedBorderColor = materials.ink, unfocusedContainerColor = materials.card))
             if (!typing || failed || matches.isEmpty()) Text(stringResource(when {
                 failed -> R.string.ui_features_pin_error
                 matches.isEmpty() -> R.string.ui_features_no_results
@@ -169,7 +152,7 @@ internal fun AllFeatures(
             }), Modifier.padding(vertical = SunaroSpace.sm).semantics { liveRegion = LiveRegionMode.Polite },
                 color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
-            LazyVerticalGrid(FeatureGrid, Modifier.weight(1f), state = state,
+            LazyVerticalGrid(FeatureGrid, Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = 720.dp), state = state,
                 contentPadding = PaddingValues(top = SunaroSpace.xs, bottom = SunaroSpace.xl),
                 verticalArrangement = Arrangement.spacedBy(SunaroSpace.md),
                 horizontalArrangement = Arrangement.spacedBy(SunaroSpace.md)) {
@@ -198,6 +181,23 @@ internal fun AllFeatures(
                     })
                 }
             }
+            OutlinedTextField(query, {
+                query = it
+                state.requestScrollToItem(0)
+            }, Modifier.fillMaxWidth().padding(vertical = SunaroSpace.sm).heightIn(min = 60.dp),
+                singleLine = true, shape = SunaroRadius.Pill,
+                leadingIcon = { SunaroIcon(SunaroIcons.Search, null, size = 20.dp) },
+                placeholder = { Text(stringResource(R.string.ui_features_search)) },
+                trailingIcon = if (query.isEmpty()) null else ({
+                    IconButton({ query = ""; focus.clearFocus(); state.requestScrollToItem(0) }) {
+                        SunaroIcon(SunaroIcons.Close, stringResource(R.string.ui_features_clear), size = 18.dp)
+                    }
+                }),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = materials.hairline,
+                    focusedBorderColor = materials.ink, focusedContainerColor = materials.card,
+                    unfocusedContainerColor = materials.card))
         }
     }
 }

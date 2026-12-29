@@ -49,6 +49,10 @@ class OpenAiSseProvider(
     private val client: OkHttpClient = CoreHttp.client(connectSec = 15, readSec = 60)
         .newBuilder().retryOnConnectionFailure(false).followRedirects(false).build()
 
+    private val directory = ModelDirectory(credentials = { resolveCredentials(preferVision = false) })
+
+    internal suspend fun availableModels() = directory.list()
+
     fun isPrimaryReady(): Boolean {
         val (cfg, key) = resolveCredentials(preferVision = false)
         return isConfigReady(cfg, key)

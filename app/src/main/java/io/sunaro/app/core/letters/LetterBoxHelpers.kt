@@ -184,13 +184,14 @@ internal class LetterRequests(
     }
 }
 
-internal fun Mailbox.withIncomingLetter(initial: LetterAccess, input: String, time: Long, chatOnly: Boolean): Mailbox {
+internal fun Mailbox.withIncomingLetter(initial: LetterAccess, input: String, time: Long, chatOnly: Boolean,
+    attachments: List<io.sunaro.app.core.vault.SentAttachment> = emptyList()): Mailbox {
     val book = if (!chatOnly && memory.active(initial) && !paused)
         memory.learn(input, time) else memory
     return cleared().copy(memory = book, pending = null, thoughts = thoughts.map {
         if (it.stage == ThoughtStage.CONSIDERING) it.copy(stage = ThoughtStage.INTERRUPTED,
             due = 0L, userAsked = false, updated = time) else it
-    }).append(listOf(Letter(input, time, mine = true, chatOnly = chatOnly)))
+    }).append(listOf(Letter(input, time, mine = true, chatOnly = chatOnly, attachments = attachments)))
 }
 
 internal fun Mailbox.reserveDelivery(time: Long, initial: LetterAccess): Mailbox {

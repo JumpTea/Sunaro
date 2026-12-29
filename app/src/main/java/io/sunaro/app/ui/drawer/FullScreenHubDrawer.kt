@@ -52,6 +52,7 @@ fun FullScreenHubDrawer(
     onDeleteSession: (SessionMeta) -> Unit,
     onOpenSettings: () -> Unit,
     onNewSession: () -> Unit,
+    onOpenModels: () -> Unit,
     modifier: Modifier = Modifier,
     profileOnly: Boolean = false
 ) {
@@ -123,6 +124,9 @@ fun FullScreenHubDrawer(
         ) {
             if (!searching) {
                 item("shortcuts") {
+                    androidx.compose.material3.TextButton(onClick = onOpenModels, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.spirit_title))
+                    }
                     DrawerShortcuts(open)
                     Spacer(Modifier.height(SunaroSpace.md))
                     DrawerPartner(

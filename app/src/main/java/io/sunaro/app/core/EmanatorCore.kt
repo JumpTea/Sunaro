@@ -151,7 +151,7 @@ class EmanatorCore(
     val infoBuffer: InfoBuffer = InfoBuffer(store) { InboxAccess.read(appContext, settings.current()) }
     val notifFilter: NotificationFilter = NotificationFilter { settings.current().notifFilter }
     val infoSources: InfoSourceRegistry = InfoSourceRegistry()
-    internal val deepSeekChat = io.sunaro.app.core.brain.DeepSeekChat(secrets) {
+    internal val deepSeekChat = io.sunaro.app.core.brain.DeepSeekChat(secrets, homeEffort = { settings.current().brain.reasoningEffort }) {
         check(settings.update { it.resetAccountUses() })
     }
     val brain: BrainRouter = BrainRouter(
@@ -162,6 +162,7 @@ class EmanatorCore(
         ),
         mimic = MimicBrain(appContext::getString),
         account = deepSeekChat,
+        preferHomeApi = { settings.current().preferHomeApi },
         useAccountVision = { settings.current().access.accountVision }
     )
     val notes: NoteRepository = NoteRepository(store, persistScope = scope)
@@ -214,7 +215,11 @@ class EmanatorCore(
         initialPersona = settings.current().persona,
         whaleMemory = whaleMemory,
         identity = { account, vision ->
-            val config = if (vision) settings.current().visionBrain else settings.current().brain
+            val current = settings.current()
+            val config = if (vision) current.brain.copy(
+                endpoint = current.visionBrain.endpoint.ifBlank { current.brain.endpoint },
+                model = current.visionBrain.model.ifBlank { current.brain.model }
+            ) else current.brain
             io.sunaro.app.core.brain.ModelIdentity(
                 io.sunaro.app.core.brain.ModelBrand.resolve(config, account), aiName.name.value
             )

@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.brain
 
+import io.sunaro.app.core.vault.AttachmentBatch
+import io.sunaro.app.core.vault.SentAttachment
 import io.sunaro.app.core.agent.AgentTask
 import io.sunaro.app.core.bus.Signal
 import io.sunaro.app.core.bus.SignalBus
@@ -84,6 +86,11 @@ class ConversationEngine internal constructor(
     private val initialMeta = sessions.ensureActiveSession(historyScope, greeting, activeCard.value)
 
     private val _activeSessionId = MutableStateFlow(initialMeta.id)
+    private fun activate(id: String) {
+        val previous = _activeSessionId.value
+        if (previous != id && previous.isTemporaryChat) sessions.thumbnails.clear(previous)
+        _activeSessionId.value = id
+    }
     val activeSessionId: StateFlow<String> = _activeSessionId.asStateFlow()
 
     private val prompts = ConversationPrompts(
@@ -194,7 +201,7 @@ class ConversationEngine internal constructor(
             if (!save()) return false
             if (target != null || next == HomePersona.NATIVE) stop()
             if (target != null) {
-                _activeSessionId.value = target.id
+                activate(target.id)
                 _lines.value = lines.orEmpty()
                 _earlier.value = hasEarlier()
                 setMood(Mood.CALM)
@@ -250,7 +257,7 @@ class ConversationEngine internal constructor(
         if (selectedPersona.value == HomePersona.NATIVE) return
         stop()
         val created = sessions.createSession(historyScope, greeting = greeting, cardId = activeCard.value)
-        _activeSessionId.value = created.id
+        activate(created.id)
         _lines.value = sessions.loadLines(created.id)
         _earlier.value = false
         setMood(Mood.CALM)
@@ -261,7 +268,7 @@ class ConversationEngine internal constructor(
         if (sessionId == _activeSessionId.value || !owns(sessionId)) return
         stop()
         val target = sessions.selectSession(historyScope, sessionId, activeCard.value) ?: return
-        _activeSessionId.value = target.id
+        activate(target.id)
         _lines.value = sanitizeLoadedLines(sessions.loadLines(target.id, recentOnly = true))
         _earlier.value = hasEarlier()
         setMood(Mood.CALM)
@@ -273,7 +280,7 @@ class ConversationEngine internal constructor(
         if (sessionId == _activeSessionId.value) stop()
         val nextActive = sessions.deleteSession(sessionId, fallbackGreeting = greeting)
         if (nextActive != null && nextActive.id != _activeSessionId.value && !_activeSessionId.value.isTemporaryChat) {
-            _activeSessionId.value = nextActive.id
+            activate(nextActive.id)
             _lines.value = sessions.loadLines(nextActive.id, recentOnly = true)
             _earlier.value = hasEarlier()
             setMood(Mood.CALM)
@@ -352,7 +359,7 @@ class ConversationEngine internal constructor(
         if (sessionId != _activeSessionId.value || _busy.value || sessionId.isTemporaryChat) return null
         if (persona == HomePersona.CARD || persona == HomePersona.NATIVE) return null
         val turns = prompts.buildPromptTurns(text, prompts.signature(), "", persona, existing)
-        val answer = router.inferIntent(text, "当前是主页。", deepSeekOnly = persona == HomePersona.WHALE,
+        val answer = router.inferIntent(text, "当前是主页。", account = router.usesAccountForHome(), deepSeekOnly = persona == HomePersona.WHALE,
             recent = turns.drop(1).dropLast(1).filter { AgentIntent.shareable(it.content) })
         return answer.takeIf { _activeSessionId.value == sessionId && persona == selectedPersona.value &&
             existing === _lines.value && !_busy.value }
@@ -362,6 +369,7 @@ class ConversationEngine internal constructor(
         rawInput: String,
         accountVoice: Boolean = false,
         expectedSessionId: String? = null,
+        spokenReady: ((String) -> Unit)? = null,
         onPartial: ((String) -> Unit)? = null
     ): String? {
         val deferred = CompletableDeferred<String?>()
@@ -373,7 +381,8 @@ class ConversationEngine internal constructor(
             val accepted = synchronized(this) {
                 if (expectedSessionId != null && expectedSessionId != _activeSessionId.value) return null
                 if (_busy.value && expectedSessionId != null && onPartial != null) return@synchronized false
-                if (!launchTurn(rawInput, completion = deferred, accountVoice = accountVoice, onPartial = onPartial)) return null
+                if (!launchTurn(rawInput, completion = deferred, accountVoice = accountVoice,
+                        spokenReady = spokenReady, onPartial = onPartial)) return null
                 turn = activeJob
                 true
             }
@@ -392,6 +401,7 @@ class ConversationEngine internal constructor(
         completion: CompletableDeferred<String?>?,
         accountVoice: Boolean = false,
         onPartial: ((String) -> Unit)? = null,
+        spokenReady: ((String) -> Unit)? = null,
         retryHistory: List<ChatLine>? = null,
         accountRetry: Boolean = false,
         voiceRetry: Boolean = false,
@@ -416,8 +426,9 @@ class ConversationEngine internal constructor(
         if (!current()) return false
         discardStaleProfileReplies()
         val history = retryHistory?.filterNot { "profileGen" in it.tags } ?: _lines.value
-        val streamMode = isStreamingEnabled()
-        val viaAccount = accountVoice || accountRetry || (onPartial == null && router.usesAccountForChat())
+        val inHomeVoice = spokenReady != null && onPartial != null && completion != null
+        val streamMode = inHomeVoice || isStreamingEnabled()
+        val viaAccount = accountVoice || accountRetry || (onPartial == null && router.usesAccountForHome())
         val persona = selectedPersona.value
         val dedicated = persona.isolated
         val imported = persona == HomePersona.CARD
@@ -472,7 +483,7 @@ class ConversationEngine internal constructor(
                 }
                 if (!current() || !profileStillValid()) return@launch
                 val online = viaAccount || router.hasCloudModel()
-                val route = if (imported || quote) null else intent ?: if (retryHistory == null && controlDispatcher != null && online)
+                val route = if (imported || quote || inHomeVoice) null else intent ?: if (retryHistory == null && controlDispatcher != null && online)
                     router.inferIntent(text, "当前是主页。", account = viaAccount, deepSeekOnly = persona == HomePersona.WHALE,
                         recent = if (profileInjected) emptyList() else turns.drop(1).dropLast(1).filter { AgentIntent.shareable(it.content) }) else null
                 if (!current() || !profileStillValid()) return@launch
@@ -481,7 +492,7 @@ class ConversationEngine internal constructor(
                         response.handoff(AgentTask(kind = it, prompt = text))
                     }
                 }
-                if (!imported && !quote && retryHistory == null && (!online || route?.tool == AgentTool.CONTROL)) {
+                if (!imported && !quote && retryHistory == null && (!online || inHomeVoice || route?.tool == AgentTool.CONTROL)) {
                     localLight = controlDispatcher?.tryLocal(text) { current() && profileStillValid() && homeGeneration.get() == home }
                 }
                 if (!current() || !profileStillValid()) return@launch
@@ -490,13 +501,26 @@ class ConversationEngine internal constructor(
                     response.completed = true
                 } else withContext(profile.dispatch) {
                     if (!current() || !profileStillValid()) return@withContext
-                    router.stream(BrainRequest(turns = turns, purpose = BrainPurpose.CHAT,
-                        homeText = viaAccount, deepSeekOnly = persona == HomePersona.WHALE), onOfflineReply = { response.offlineReply = true }).collect { chunk ->
-                        if (!current() || !profileStillValid()) return@collect
-                        response.accept(chunk, onPartial, streamMode, imported || profileInjected || quote,
-                            update = { transform -> updateLine(token, replyId, transform) },
-                            onMood = { mood -> synchronized(this@ConversationEngine) { if (current()) setMood(mood) } })
+                    val request = BrainRequest(turns = turns, purpose = BrainPurpose.CHAT,
+                        homeText = viaAccount, deepSeekOnly = persona == HomePersona.WHALE)
+                    suspend fun answer(input: BrainRequest) {
+                        router.stream(input, onOfflineReply = { response.offlineReply = true }).collect { chunk ->
+                            if (!current() || !profileStillValid()) return@collect
+                            response.accept(chunk, onPartial, streamMode, imported || profileInjected || quote,
+                                update = { transform -> updateLine(token, replyId, transform) },
+                                onMood = { mood -> synchronized(this@ConversationEngine) { if (current()) setMood(mood) } })
+                        }
+                        if (inHomeVoice && current() && profileStillValid() && response.completed && !response.errorOccurred) {
+                            val spoken = ActionTagMask.maskForDisplay(response.acc.toString())
+                            if (spoken.isNotBlank()) spokenReady?.invoke(spoken)
+                        }
                     }
+                    if (!inHomeVoice) answer(request)
+                    else router.homeVoiceReply(request, online, publish = { body ->
+                        if (current() && profileStillValid()) updateLine(token, replyId) {
+                            it.copy(tags = it.tags + ("voiceExpanded" to body))
+                        }
+                    }, oral = ::answer)
                 }
             } catch (e: CancellationException) {
                 cancelled = true
@@ -563,7 +587,7 @@ class ConversationEngine internal constructor(
                     launch {
                         if (!temporary && !quote && current() && profileStillValid() && localLight == null && liveCtx.isBlank() && !response.errorOccurred) runCatching {
                             titleGenerator.generateIfEligible(sessionId, text, if (profileInjected) "" else contextReply,
-                                localOnly = viaAccount || dedicated || response.offlineReply || profileInjected)
+                                localOnly = voice || viaAccount || dedicated || response.offlineReply || profileInjected)
                         }.onFailure { e -> if (e is CancellationException) throw e }
                     }
                 }
@@ -589,7 +613,7 @@ class ConversationEngine internal constructor(
             list.mapNotNull { line ->
                 when {
                     "profileGen" in line.tags -> null
-                    (line.thinking || line.streaming) && line.text.isBlank() -> null
+                    (line.thinking || line.streaming) && line.text.isBlank() && line.tags["voiceExpanded"].isNullOrBlank() -> null
                     line.streaming || line.thinking -> line.copy(streaming = false, thinking = false)
                     else -> line
                 }
@@ -610,6 +634,7 @@ class ConversationEngine internal constructor(
     @Synchronized
     internal fun sendAttachment(
         id: String, persona: HomePersona, question: String, release: () -> Unit,
+        attachments: AttachmentBatch? = null,
         analyze: suspend () -> String
     ): Boolean {
         if (switching || id != _activeSessionId.value || _busy.value ||
@@ -618,19 +643,31 @@ class ConversationEngine internal constructor(
         fun current() = token == generation.get() && id == _activeSessionId.value && selectedPersona.value == persona
         val tags = prompts.cardTag() + mapOf("source" to "attachment", "localOnly" to "true", "persona" to persona.name)
         val user = ChatLine(role = ChatRole.USER, text = question, tags = tags)
+        val hasImages = attachments?.hasImages == true
+        val account = if (hasImages) router.visionTarget()?.isAccount == true else router.usesAccountForHome()
         val pending = ChatLine(role = ChatRole.ASSISTANT, text = "", thinking = true,
-            tags = tags + prompts.authorTags(account = false))
+            tags = tags + prompts.authorTags(account = account, vision = hasImages))
         _busy.value = true
         if (!current()) return false
         _suggestion.value = null
         _lightConfirmation.value = null
         _lines.value = (_lines.value + user + pending).window()
         if (!current()) return false
-        val snapshot = _lines.value
         val owner = historyScope
         val job = scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                if (!id.isTemporaryChat) sessions.saveIfCurrent(id, owner, snapshot.dropLast(1)) {
+                val items = attachments?.previews(sessions.thumbnails, id).orEmpty()
+                val snapshot = synchronized(this@ConversationEngine) {
+                    if (!current()) {
+                        sessions.thumbnails.remove(items)
+                        return@launch
+                    }
+                    if (items.isNotEmpty()) updateLine(token, user.id) {
+                        it.copy(tags = it.tags + SentAttachment.tags(items))
+                    }
+                    _lines.value
+                }
+                if (!id.isTemporaryChat) sessions.saveIfCurrent(id, owner, snapshot.filterNot { it.id == pending.id }) {
                     current() && _lines.value === snapshot
                 }
                 if (!current()) return@launch

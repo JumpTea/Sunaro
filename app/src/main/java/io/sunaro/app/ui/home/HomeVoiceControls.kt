@@ -132,7 +132,7 @@ private fun VoiceOptions(voice: HomeVoiceSession) {
             }
             when (menu) {
                 VoiceMenu.MAIN -> {
-                    if (!state.paused && state.phase == VoicePhase.SPEAKING) {
+                    if (!state.paused && (state.phase == VoicePhase.SPEAKING || state.phase == VoicePhase.THINKING)) {
                         item(stringResource(R.string.live_interrupt)) { vm.tapVoiceOrb() }
                     } else if (!state.paused && !state.muted && state.phase == VoicePhase.LISTENING) {
                         item(stringResource(R.string.home_voice_finish)) { vm.tapVoiceOrb() }
@@ -141,7 +141,7 @@ private fun VoiceOptions(voice: HomeVoiceSession) {
                         voice.pauseOrResume()
                     }
                     item(stringResource(R.string.ui_home_voice_duplex, stringResource(duplex))) { menu = VoiceMenu.DUPLEX }
-                    item(stringResource(R.string.voice_live_effort_fmt, settings.brain.reasoningEffort.label)) {
+                    item(stringResource(R.string.voice_live_effort_fmt, stringResource(settings.brain.reasoningEffort.titleId))) {
                         menu = VoiceMenu.EFFORT
                     }
                     item(stringResource(R.string.ui_home_voice_end)) { voice.end() }
@@ -152,7 +152,7 @@ private fun VoiceOptions(voice: HomeVoiceSession) {
                     item(stringResource(R.string.voice_live_duplex_on), !smart && state.fullDuplex) { vm.setVoiceFullDuplex(true) }
                 }
                 VoiceMenu.EFFORT -> ReasoningEffort.entries.forEach { effort ->
-                    item(effort.label, settings.brain.reasoningEffort == effort) { vm.setReasoningEffort(effort) }
+                    item(stringResource(effort.titleId), settings.brain.reasoningEffort == effort) { vm.setReasoningEffort(effort) }
                 }
                 null -> Unit
             }

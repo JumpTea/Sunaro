@@ -5,6 +5,4 @@
     <string name="home_native_hint">输入消息</string>
     <string name="home_temporary_hint">临时对话</string>
     <string name="home_voice_finish">结束这句话并发送</string>
-    <string name="home_caption_expand">查看完整字幕</string>
-    <string name="home_caption_collapse">回到实时字幕</string>
 </resources>

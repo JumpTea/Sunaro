@@ -43,7 +43,10 @@ internal class HomeAttachments(
     val temporary get() = session.isTemporaryChat
     val loading get() = describing || queue.loading
     val attached get() = describing || queue.slots.isNotEmpty()
-    val destination get() = if (queue.images > 0) vision?.let { it.origin + " · " + it.model } else text?.label
+    val configured get() = if (queue.images > 0) vision != null else text != null
+
+    private fun textTarget() = if (persona == null || vm.core.brain.usesAccountForHome()) vm.core.letters.target()
+        else if (vm.core.brain.hasCloudModel()) LetterTarget.api(vm.settings.value.brain) else null
 
     fun current() = !closed && vm.activeSessionId.value == session &&
         (persona == null || vm.settings.value.persona == persona)
@@ -55,7 +58,7 @@ internal class HomeAttachments(
             error = uiString(R.string.ui_vault_limits)
             return false
         }
-        if (queue.slots.isEmpty()) text = vm.core.letters.target()
+        if (queue.slots.isEmpty()) text = textTarget()
         if (slot.image && queue.images == 0) vision = vm.core.brain.visionTarget()
         queue = next
         read(slot)
@@ -179,13 +182,14 @@ internal class HomeAttachments(
         }
         val visual = vision.takeIf { photos > 0 }
         val core = vm.core
-        if (destination == null || whale && visual != null && !visual.isDeepSeek ||
+        if (!configured || whale && visual != null && !visual.isDeepSeek ||
             persona == null && recipient == null) {
             error = uiString(R.string.ui_home_attachments_model_changed_missing_check_settings)
             return false
         }
-        val batch = AttachmentBatch(queue.slots.map { checkNotNull(it.ready) }, text, visual, whale, ::save)
-        fun valid() = batch.valid(core.brain, core.letters.target()) && vm.activeSessionId.value == session &&
+        val batch = AttachmentBatch(queue.slots.map { checkNotNull(it.ready) }, text, visual, whale,
+            session.takeIf { temporary }, ::save)
+        fun valid() = batch.valid(core.brain, textTarget()) && vm.activeSessionId.value == session &&
             (persona == null || vm.settings.value.persona == persona)
         if (!valid()) {
             error = uiString(R.string.ui_home_attachments_model_changed_missing_check_settings)
@@ -194,8 +198,7 @@ internal class HomeAttachments(
         val accepted = if (persona == null) {
             core.letters.continueChat(question, requireNotNull(recipient), profileGeneration = profileGeneration, attachments = batch)
         } else {
-            val counts = uiString(R.string.ui_vault_counts, photos, queue.slots.size - photos)
-            core.conversation.sendAttachment(session, persona, counts + "\n" + question, {}) {
+            core.conversation.sendAttachment(session, persona, question, {}, batch) {
                 batch.analyze(core.brain, question, ::valid)
             }
         }

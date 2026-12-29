@@ -71,10 +71,10 @@ internal fun AttachmentTray(state: HomeAttachments, modifier: Modifier = Modifie
             val hint = when {
                 state.loading -> stringResource(R.string.ui_vault_reading)
                 slots.any { it.ready?.file?.scanned == true } -> stringResource(R.string.ui_vault_scan)
-                else -> state.destination?.let { stringResource(R.string.ui_home_attachments_send) + it }
-                    ?: stringResource(R.string.ui_home_attachments_set_up_an_analysis_model)
+                !state.configured -> stringResource(R.string.ui_home_attachments_set_up_an_analysis_model)
+                else -> null
             }
-            Text(hint, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (error != null) Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -90,7 +90,6 @@ internal fun AttachmentTray(state: HomeAttachments, modifier: Modifier = Modifie
                 if (file.partial && !file.scanned) Text(stringResource(R.string.ui_vault_partial))
                 if (file.excerpt.isNotBlank()) Text(file.excerpt, style = MaterialTheme.typography.bodyMedium)
             }
-            state.destination?.let { Text(stringResource(R.string.ui_home_attachments_send) + it) }
         }
     }
 }

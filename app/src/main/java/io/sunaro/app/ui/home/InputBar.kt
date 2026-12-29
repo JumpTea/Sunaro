@@ -190,7 +190,7 @@ private fun TextComposer(
         label = "composer_focus"
     )
     val bottom by animateDpAsState(
-        targetValue = if (editing) 8.dp else 16.dp,
+        targetValue = if (editing) SunaroSpace.xs else SunaroSpace.sm,
         animationSpec = SunaroMotion.medium(),
         label = "composer_ime_space"
     )
