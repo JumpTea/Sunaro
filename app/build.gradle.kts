@@ -6,9 +6,35 @@ import java.security.MessageDigest
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-val localProps = Properties().apply {
+val publicOAuthKeys = setOf(
+    "OAUTH_BROKER_URL", "OAUTH_FEISHU_CLIENT_ID", "OAUTH_DINGTALK_CLIENT_ID", "OAUTH_GOOGLE_CLIENT_ID"
+)
+val signingKeys = setOf("SUNARO_KEYSTORE_FILE", "SUNARO_KEYSTORE_PASSWORD", "SUNARO_KEY_ALIAS", "SUNARO_KEY_PASSWORD")
+val localProps: Properties = object : Properties() {
+    override fun put(key: Any, value: Any): Any? =
+        if (key is String && (key in publicOAuthKeys || key in signingKeys)) super.put(key, value) else null
+}.apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
+}
+
+// Only these public values are packaged. Keep credentials on the broker.
+val publicOAuthDefaults = publicOAuthKeys.associateWith { name ->
+    val value = localProps.getProperty(name, "").trim()
+    require(value.isEmpty() || if (name == "OAUTH_BROKER_URL") {
+        runCatching {
+            val url = URI(value)
+            value.length <= 2048 && url.normalize() == url &&
+                url.scheme == "https" && !url.host.isNullOrBlank() && url.rawUserInfo == null &&
+                url.rawQuery == null && url.rawFragment == null && (url.port == -1 || url.port in 1..65535) &&
+                url.rawPath.split('/').none { it == "." || it == ".." } &&
+                url.rawPath.matches(Regex("(?:/[A-Za-z0-9._/-]*)?"))
+        }.getOrDefault(false)
+    } else {
+        value.matches(Regex("[A-Za-z0-9._-]{6,512}")) &&
+            !Regex("(?i)^(GOCSPX-|ya29[.]|xox|sk-|ghp_|github_pat_)").containsMatchIn(value)
+    }) { "Invalid public OAuth setting: $name" }
+    value
 }
 
 fun resolveSigningProp(key: String): String? =
@@ -94,6 +120,7 @@ android {
         targetSdk = 36
         manifestPlaceholders["appLabel"] = "@string/app_label_dev"
         buildConfigField("boolean", "PREVIEW", "false")
+        publicOAuthDefaults.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
         versionCode = 260138
         versionName = "26.1-dev.28"
     }

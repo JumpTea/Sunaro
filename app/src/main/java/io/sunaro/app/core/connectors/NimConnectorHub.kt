@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors
 
+import io.sunaro.app.BuildConfig
 import io.sunaro.app.R
 import io.sunaro.app.uiString
 import io.sunaro.app.core.connectors.oauth.*
@@ -15,6 +16,11 @@ import io.sunaro.app.core.store.JsonStore
 import io.sunaro.app.core.store.SecretStore
 import io.sunaro.app.core.sync.AgentProxyAddress
 import io.sunaro.app.core.sync.DeviceSyncEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,7 +81,8 @@ private data class HubSettings(
     val syncEnabled: Boolean = false,
     val proxyAddress: String? = null,
     val clientIds: Map<String, String> = emptyMap(),
-    val redirects: Map<String, String> = emptyMap()
+    val redirects: Map<String, String> = emptyMap(),
+    val brokerUrls: Map<String, String> = emptyMap()
 )
 
 private const val SETTINGS_FILE = "nim_connector_hub"
@@ -84,21 +91,44 @@ private const val SETTINGS_FILE = "nim_connector_hub"
 class NimConnectorHub(
     private val store: JsonStore? = null,
     secrets: SecretStore? = null,
-    clock: () -> Long = System::currentTimeMillis
+    clock: () -> Long = System::currentTimeMillis,
+    transport: OAuthTokenTransport = OAuthHttpTokenTransport(),
+    publicBroker: String = BuildConfig.OAUTH_BROKER_URL,
+    publicClients: Map<String, String> = mapOf(
+        ConnectorCatalog.FEISHU to BuildConfig.OAUTH_FEISHU_CLIENT_ID,
+        ConnectorCatalog.DINGTALK to BuildConfig.OAUTH_DINGTALK_CLIENT_ID,
+        ConnectorCatalog.GOOGLE_GMAIL to BuildConfig.OAUTH_GOOGLE_CLIENT_ID,
+        ConnectorCatalog.GOOGLE_CALENDAR to BuildConfig.OAUTH_GOOGLE_CLIENT_ID,
+        ConnectorCatalog.GOOGLE_DRIVE to BuildConfig.OAUTH_GOOGLE_CLIENT_ID
+    )
 ) : AutoCloseable {
     private var settings = store?.read(SETTINGS_FILE, HubSettings.serializer())
         ?: HubSettings().also { store?.write(SETTINGS_FILE, HubSettings.serializer(), it) }
     private val clients = ConcurrentHashMap<String, OAuthClientConfig>().apply {
-        settings.clientIds.forEach { (id, clientId) ->
-            if (ConnectorCatalog.find(id) != null) put(id, OAuthClientConfig(id, clientId))
+        for (app in ConnectorCatalog.all) {
+            val id = app.id
+            val clientId = settings.clientIds[id] ?: publicClients[id]?.takeIf(ConnectorCatalog::isUsableClientId)
+            val base = if (id in ConnectorCatalog.brokerIds) settings.brokerUrls[id] ?: publicBroker else ""
+            val broker = base.trim().takeIf(::validBrokerUrl)?.trimEnd('/')
+            put(id, OAuthClientConfig(id, clientId, brokerUrl = broker))
         }
     }
+    private val callbacks = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val listeners = mutableMapOf<String, Pair<ConnectorLoopbackCallback, Job>>()
+    private val exchanging = mutableSetOf<String>()
+    private val failedLogins = mutableSetOf<String>()
+    private var closed = false
+
+    internal fun oauthConfig(id: String) = requireNotNull(clients[id]) { "Unknown connector" }
+
+    @Synchronized
+    internal fun oauthRedirect(id: String) = settings.redirects[id] ?: ConnectorCatalog.defaultRedirect(id)
     private var syncEngine: DeviceSyncEngine? = null
     @Volatile private var lastPersonalCount = 0
 
     val mcp = McpRegistry(approvals = McpApprovalAuthority(clock = clock), clock = clock)
     val oauth = OAuthSessionManager(
-        transport = OAuthHttpTokenTransport(),
+        transport = transport,
         configs = clients,
         store = secrets?.let(::SecretStoreOAuthTokenStore) ?: InMemoryOAuthTokenStore(),
         clock = clock
@@ -120,6 +150,11 @@ class NimConnectorHub(
     }
 
     override fun close() {
+        synchronized(this) {
+            closed = true
+            clients.keys.forEach(::cancelOAuthAuthorization)
+        }
+        callbacks.cancel()
         observation.cancel()
         workflows.close()
     }
@@ -133,7 +168,8 @@ class NimConnectorHub(
     fun configureOAuthClient(
         connectorId: String,
         clientId: String,
-        redirectUri: String = ConnectorCatalog.CALLBACK_URI_EXAMPLE
+        redirectUri: String = oauthRedirect(connectorId),
+        brokerUrl: String? = oauthConfig(connectorId).brokerUrl
     ): ConnectorSetup {
         ConnectorCatalog.require(connectorId)
         val uri = try {
@@ -151,28 +187,113 @@ class NimConnectorHub(
             }
         ) { "无效的 OAuth 回调地址" }
         val id = clientId.trim()
-        val config = OAuthClientConfig(connectorId, id)
-        if (clients[connectorId] != config) {
+        require(id.isBlank() || (id.matches(Regex("[A-Za-z0-9._-]{1,512}")) &&
+            !Regex("(?i)^(GOCSPX-|ya29[.]|xox|sk-|ghp_|github_pat_)").containsMatchIn(id)))
+        val rawBroker = brokerUrl?.trim().orEmpty()
+        require(rawBroker.isEmpty() || validBrokerUrl(rawBroker))
+        val broker = rawBroker.trimEnd('/').ifEmpty { null }
+        require(broker == null || (connectorId in ConnectorCatalog.brokerIds &&
+            ConnectorLoopbackCallback.allowedRedirect(redirectUri)))
+        val config = OAuthClientConfig(connectorId, id, brokerUrl = broker)
+        check(connectorId !in exchanging)
+        if (clients[connectorId] != config || redirectUri != oauthRedirect(connectorId)) {
             check(oauth.snapshot(connectorId).status == OAuthSessionStatus.DISCONNECTED) {
                 "更换 Client ID 前请先断开授权"
             }
         }
         save(settings.copy(
             clientIds = settings.clientIds + (connectorId to id),
-            redirects = settings.redirects + (connectorId to redirectUri)
+            redirects = settings.redirects + (connectorId to redirectUri),
+            brokerUrls = settings.brokerUrls + (connectorId to broker.orEmpty())
         ))
         clients[connectorId] = config
+        failedLogins.remove(connectorId)
         refresh()
         return oauth.setup(connectorId)
     }
 
     @Synchronized
-    fun beginOAuthAuthorization(connectorId: String): OAuthStart =
-        oauth.beginAuthorization(
-            connectorId, settings.redirects[connectorId] ?: ConnectorCatalog.CALLBACK_URI_EXAMPLE
-        ).also { refresh() }
+    fun beginOAuthAuthorization(connectorId: String, approvedActionIds: Set<String> = emptySet()): OAuthStart {
+        val setup = oauth.setup(connectorId)
+        if (!setup.canBeginAuthorization) return OAuthStart.NeedsSetup(setup)
+        check(!closed && connectorId !in exchanging)
+        val redirect = oauthRedirect(connectorId)
+        failedLogins.remove(connectorId)
+        cancelOAuthAuthorization(connectorId)
+        val server = ConnectorLoopbackCallback.port(redirect)?.let { ConnectorLoopbackCallback(it) }
+        try {
+            val start = oauth.beginAuthorization(connectorId, server?.redirect ?: redirect, approvedActionIds)
+            if (start is OAuthStart.Ready && server != null) {
+                val job = callbacks.launch {
+                    try {
+                        val uri = server.use {
+                            withTimeout(OAuthSessionManager.DEFAULT_STATE_TTL_MILLIS) { it.await(start.request) }
+                        }
+                        completeOAuthCallback(uri)
+                    } catch (error: Exception) {
+                        synchronized(this@NimConnectorHub) {
+                            if (listeners[connectorId]?.first === server) failedLogins.add(connectorId)
+                        }
+                        if (error is CancellationException) throw error
+                    } finally {
+                        synchronized(this@NimConnectorHub) {
+                            if (listeners[connectorId]?.first === server) {
+                                listeners.remove(connectorId)
+                                oauth.cancelPending(connectorId)
+                                refresh()
+                            }
+                        }
+                    }
+                }
+                listeners[connectorId] = server to job
+            } else server?.close()
+            refresh()
+            return start
+        } catch (error: Exception) {
+            server?.close()
+            oauth.cancelPending(connectorId)
+            throw error
+        }
+    }
+
+    @Synchronized
+    internal fun cancelOAuthAuthorization(id: String) {
+        listeners.remove(id)?.let { (server, job) ->
+            job.cancel()
+            server.close()
+        }
+        oauth.cancelPending(id)
+        if (!closed) refresh()
+    }
+
+    suspend fun completeOAuthCallback(uri: String): OAuthCompletion {
+        val callback = synchronized(this) {
+            check(!closed)
+            oauth.handleCallback(uri).also {
+                if (it is OAuthCallbackResult.Code) check(exchanging.add(it.connectorId))
+            }
+        }
+        try {
+            return when (callback) {
+                is OAuthCallbackResult.Denied -> {
+                    synchronized(this) { failedLogins.add(callback.connectorId) }
+                    OAuthCompletion.Denied(callback.connectorId, callback.error, callback.description)
+                }
+                is OAuthCallbackResult.Code -> OAuthCompletion.Connected(oauth.exchangeCode(callback))
+            }
+        } finally {
+            synchronized(this) {
+                if (callback is OAuthCallbackResult.Code) exchanging.remove(callback.connectorId)
+                refresh()
+            }
+        }
+    }
 
     suspend fun disconnectOAuth(connectorId: String) {
+        synchronized(this) {
+            failedLogins.remove(connectorId)
+            cancelOAuthAuthorization(connectorId)
+        }
         try {
             check(oauth.disconnect(connectorId).localSessionCleared) { "无法清除本地授权" }
         } finally {
@@ -286,7 +407,9 @@ class NimConnectorHub(
 
     private fun oauthTile(app: OAuthConnector): OAuthAppTile {
         val setup = oauth.setup(app.id)
-        val session = oauth.snapshot(app.id)
+        val snapshot = oauth.snapshot(app.id)
+        val session = if (app.id in exchanging) snapshot.copy(status = OAuthSessionStatus.AUTHORIZATION_PENDING) else snapshot
+        val failure = app.id in failedLogins && !session.connected
         // Preserve the state tokens used by ConnectorScopes independently of display text.
         val label = when (session.status) {
             OAuthSessionStatus.CONNECTED -> "已连接"
@@ -301,7 +424,8 @@ class NimConnectorHub(
         }
         return OAuthAppTile(
             app.id, app.displayName, app.provider, app.summary, setup.state, session.connected, label,
-            if (session.status == OAuthSessionStatus.DISCONNECTED) setup.message else uiString(
+            if (failure) uiString(R.string.ui_cap_oauth_fail)
+            else if (session.status == OAuthSessionStatus.DISCONNECTED) setup.message else uiString(
                 R.string.ui_oauth_provider_status, app.displayName, when (session.status) {
                     OAuthSessionStatus.AUTHORIZATION_PENDING -> uiString(R.string.ui_oauth_pending)
                     OAuthSessionStatus.REFRESHING -> uiString(R.string.ui_oauth_refreshing)

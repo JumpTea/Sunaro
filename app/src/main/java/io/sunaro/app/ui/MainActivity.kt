@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
             intent.data?.host == "oauth") {
             val callback = intent.dataString
             setIntent(Intent())
-            if (callback != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            if (callback != null && intent.data?.query != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
                 completeConnectorLogin(callback)
             }
             return
@@ -148,7 +148,7 @@ class MainActivity : ComponentActivity() {
         core.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val hub = core.connectorHub
             val success = try {
-                hub.oauth.completeAuthorization(callback) is OAuthCompletion.Connected
+                hub.completeOAuthCallback(callback) is OAuthCompletion.Connected
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (_: Exception) {

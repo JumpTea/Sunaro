@@ -65,7 +65,9 @@ internal class CameraSpeech(
     @Volatile private var capturing = false
     override val inputActive get() = capturing
     private val recorder = VoiceAudioRecorder(context) { capturing = true }
-    private val native = SunaroNativeSpeech(context, communication = homeAudio)
+    private val handoffScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pendingPreRoll = PendingPreRoll<VoiceAudioRecorder.Input>(handoffScope)
+    private val native = SunaroNativeSpeech(context, communication = homeAudio || plan.config.fullDuplex)
     private val cfg = plan.config
     @Volatile private var closed = false
 
@@ -85,7 +87,12 @@ internal class CameraSpeech(
     }
 
     private suspend fun transcribe(level: (Float) -> Unit): String? {
-        val wav = recorder.captureUtterance(cfg.endPauseMs, level) { closed } ?: return null
+        val initial = pendingPreRoll.take(cfg)
+        val wav = try {
+            recorder.captureUtterance(cfg.endPauseMs, level, { closed }, initial?.pcm, initial?.input)
+        } finally {
+            initial?.close()
+        } ?: return null
         try {
             currentCoroutineContext().ensureActive()
             check(!closed && recorder.hasRecordPermission() && allowed())
@@ -104,9 +111,14 @@ internal class CameraSpeech(
         val began = CompletableDeferred<Unit>()
         val monitor = if (cfg.fullDuplex) launch {
             began.await()
-            delay(220)
             if (!closed && recorder.hasRecordPermission()) {
-                recorder.monitorBargeIn({}, interrupt)
+                recorder.monitorBargeIn({}, carry = pendingPreRoll) { pcm ->
+                    if (isActive && !closed && allowed()) {
+                        pendingPreRoll.store(pcm, cfg)
+                        if (closed) pendingPreRoll.clear()
+                        interrupt()
+                    } else pcm.fill(0)
+                }
             }
         } else null
         fun play(shown: String) {
@@ -117,7 +129,7 @@ internal class CameraSpeech(
         }
         try {
             when {
-                cfg.accountVoice -> checkNotNull(account).speakAccount(spoken, cfg.ttsVoice, ::play, recording, homeAudio)
+                cfg.accountVoice -> checkNotNull(account).speakAccount(spoken, cfg.ttsVoice, ::play, recording, homeAudio || cfg.fullDuplex)
                 cfg.ttsVendor == VoiceVendor.SYSTEM_NATIVE ->
                     check(native.speakWithSystemTts(spoken, cfg.fullDuplex, ::play, recording))
                 cfg.ttsVendor == VoiceVendor.DEEPSEEK &&
@@ -125,7 +137,7 @@ internal class CameraSpeech(
                     val input = Channel<VoiceText>(1)
                     input.trySend(VoiceText(spoken, true))
                     input.close()
-                    streamDeepSeek(cfg, cloud.resolveTtsKey(cfg), input, {}, ::play, recording, homeAudio)
+                    streamDeepSeek(cfg, cloud.resolveTtsKey(cfg), input, {}, ::play, recording, homeAudio || cfg.fullDuplex)
                 }
                 else -> {
                     val (bytes, ext) = cloud.synthesize(spoken, cfg).getOrThrow()
@@ -143,6 +155,8 @@ internal class CameraSpeech(
 
     override fun close() {
         closed = true
+        pendingPreRoll.clear()
+        handoffScope.cancel()
         native.releaseAll()
     }
 }

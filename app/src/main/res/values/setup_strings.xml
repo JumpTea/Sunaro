@@ -29,7 +29,7 @@
     <string name="setup_suggest">云端规则提案</string>
     <string name="setup_suggest_desc">将近期行为摘要交给模型提出建议。规则经你确认才生效。</string>
     <string name="setup_smart">智能双工</string>
-    <string name="setup_smart_desc">耳机或支持回声消除时允许打断，连续打断后暂用半双工。</string>
+    <string name="setup_smart_desc">使用耳机或设备支持回声消除时，可随时打断回答。</string>
     <string name="setup_add">添加一条记忆</string>
     <string name="setup_edit">修正记忆</string>
     <string name="setup_edit_failed">未能保存，请重试</string>

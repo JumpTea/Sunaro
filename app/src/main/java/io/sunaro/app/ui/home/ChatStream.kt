@@ -244,8 +244,9 @@ private fun ChatBubble(
             onCopied()
         }
     }
-    val expanded = line.tags["voiceExpanded"].orEmpty()
-    val copyAction = { copyText(if (expanded.isBlank()) line.text else line.text + "\n\n" + expanded) }
+    val expanded = MoodTagParser.stripAll(line.tags["voiceExpanded"].orEmpty()).second
+    val displayText = if (!isUser && line.kind == ChatLineKind.TEXT) MoodTagParser.stripAll(line.text).second else line.text
+    val copyAction = { copyText(if (expanded.isBlank()) displayText else displayText + "\n\n" + expanded) }
 
     if (isUser) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -319,11 +320,6 @@ private fun ChatBubble(
             ChatByline(line)
         }
 
-        val displayText = if (line.kind == ChatLineKind.TEXT) {
-            MoodTagParser.stripAll(line.text).second
-        } else {
-            line.text
-        }
         val bodyColor = MaterialTheme.colorScheme.onBackground.copy(alpha = if (visuals.isDark) 0.92f else 1f)
         val voice = line.tags["source"] == "voice"
         val animate = voice && !rememberReduceMotion()

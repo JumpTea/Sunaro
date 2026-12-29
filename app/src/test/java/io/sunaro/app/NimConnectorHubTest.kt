@@ -18,7 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NimConnectorHubTest {
-    private val hub = NimConnectorHub(clock = { 1_800_000_000_000L })
+    private val hub = NimConnectorHub(clock = { 1_800_000_000_000L }, publicClients = emptyMap(), publicBroker = "")
     private val overview = hub.overview
     private val fingerprint = "ab".repeat(32)
 
@@ -28,7 +28,7 @@ class NimConnectorHubTest {
     @Test
     fun initialCatalogIsCompleteAndDisconnected() {
         val apps = overview.value.oauthApps
-        assertEquals(10, apps.size)
+        assertEquals(11, apps.size)
         assertEquals(ConnectorCatalog.all.map { it.id }, apps.map { it.id })
         assertTrue(apps.none { it.connected })
         assertTrue(apps.all { it.setupState == ConnectorSetupState.NEEDS_CONFIGURATION })

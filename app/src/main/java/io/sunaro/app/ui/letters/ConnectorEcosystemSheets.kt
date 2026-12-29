@@ -59,25 +59,23 @@ internal fun RemotePcState.bridgeLabel() = when (this) {
     RemotePcState.REVOKED -> uiString(R.string.ui_connector_ecosystem_sheets_revoked)
 }
 
-internal fun launchConnectorAuthorization(hub: NimConnectorHub, id: String, open: (String) -> Unit): String? {
-    return when (val outcome = runCatching { hub.beginOAuthAuthorization(id) }.getOrNull()) {
-        is OAuthStart.Ready -> if (attempt { open(outcome.request.authorizationUrl) }) null
-            else uiString(R.string.ui_connector_ecosystem_sheets_cannot_open_authorization_page_check)
-        is OAuthStart.NeedsSetup -> outcome.setup.message
-        null -> uiString(R.string.ui_connector_ecosystem_sheets_cannot_start_authorization_check_client)
+internal suspend fun launchConnectorAuthorization(
+    hub: NimConnectorHub, id: String, approved: Set<String> = emptySet(), open: (String) -> Unit
+): String? {
+    val outcome = try {
+        withContext(Dispatchers.IO) { hub.beginOAuthAuthorization(id, approved) }
+    } catch (cancel: CancellationException) {
+        hub.cancelOAuthAuthorization(id)
+        throw cancel
+    } catch (_: Exception) {
+        return uiString(R.string.ui_connector_ecosystem_sheets_cannot_start_authorization_check_client)
     }
-}
-
-@Composable
-internal fun DingTalkSetup(close: () -> Unit) {
-    val browser = LocalUriHandler.current
-    var failed by remember { mutableStateOf(false) }
-    SunaroSheet(uiString(R.string.ui_cap_dingtalk), close) {
-        ConnectorText(uiString(R.string.ui_cap_ding_help))
-        ConnectorButton(uiString(R.string.ui_connector_ecosystem_sheets_developer_console)) {
-            failed = !attempt { browser.openUri("https://open.dingtalk.com/") }
+    return when (outcome) {
+        is OAuthStart.Ready -> if (attempt { open(outcome.request.authorizationUrl) }) null else {
+            hub.cancelOAuthAuthorization(id)
+            uiString(R.string.ui_connector_ecosystem_sheets_cannot_open_authorization_page_check)
         }
-        if (failed) ConnectorError(uiString(R.string.ui_connector_ecosystem_sheets_cannot_open_link_check_browser))
+        is OAuthStart.NeedsSetup -> outcome.setup.message
     }
 }
 
@@ -85,7 +83,13 @@ internal fun DingTalkSetup(close: () -> Unit) {
 internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, dismiss: () -> Unit) {
     val connector = ConnectorCatalog.find(app.id)
     val browser = LocalUriHandler.current
-    var clientId by remember(app.id) { mutableStateOf("") }
+    val config = hub.oauthConfig(app.id)
+    var clientId by remember(app.id) { mutableStateOf(config.clientId.orEmpty()) }
+    var brokerUrl by remember(app.id) { mutableStateOf(config.brokerUrl.orEmpty()) }
+    var redirect by remember(app.id) { mutableStateOf(hub.oauthRedirect(app.id)) }
+    val edited = clientId.trim() != config.clientId.orEmpty() ||
+        brokerUrl.trim().trimEnd('/') != config.brokerUrl.orEmpty() || redirect != hub.oauthRedirect(app.id)
+    var launching by remember(app.id) { mutableStateOf(false) }
     var error by remember(app.id) { mutableStateOf<String?>(null) }
     var saved by remember(app.id) { mutableStateOf(false) }
     var disconnecting by remember(app.id) { mutableStateOf(false) }
@@ -127,10 +131,9 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
             connector.setupNotes.forEach { ConnectorText(it) }
             if (connector.requiresBroker) {
                 ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_register_proxy_callback_provider_store))
-            } else {
-                SelectionContainer { ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_default_callback_example_n, ConnectorCatalog.CALLBACK_URI_EXAMPLE)) }
-                ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_check_that_provider_allows_address))
             }
+            SelectionContainer { ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_default_callback_example_n, redirect)) }
+            ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_check_that_provider_allows_address))
             var linkError by remember { mutableStateOf(false) }
             listOf(uiString(R.string.ui_connector_ecosystem_sheets_developer_console) to connector.consoleUrl, uiString(R.string.ui_connector_ecosystem_sheets_official_docs) to connector.documentationUrl)
                 .forEach { (label, url) ->
@@ -149,17 +152,33 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
                     saved = false
                     error = null
                 }
-                if (saved) ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_saved, idLabel))
+                if (app.id in ConnectorCatalog.brokerIds) {
+                    ConnectorField(uiString(R.string.ui_oauth_broker_url), brokerUrl, KeyboardType.Uri) {
+                        brokerUrl = it
+                        saved = false
+                        error = null
+                    }
+                    ConnectorText(uiString(R.string.ui_oauth_trusted_broker))
+                    val alternate = if (redirect == ConnectorCatalog.CALLBACK_URI_EXAMPLE)
+                        io.sunaro.app.core.connectors.oauth.ConnectorLoopbackCallback.DEFAULT_REDIRECT
+                    else ConnectorCatalog.CALLBACK_URI_EXAMPLE
+                    ConnectorButton(uiString(R.string.ui_oauth_switch_redirect, alternate)) {
+                        redirect = alternate
+                        saved = false
+                        error = null
+                    }
+                }
+                if (saved && !edited) ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_saved, idLabel))
                 ConnectorButton(uiString(R.string.ui_connector_ecosystem_sheets_save, idLabel), enabled = clientId.isNotBlank()) {
                     val id = clientId.trim()
                     when {
                         !ConnectorCatalog.isUsableClientId(id) || !OutboundPrivacyGateway.isSafe(id) ->
                             error = uiString(R.string.ui_connector_ecosystem_sheets_copy_valid_public_from_console, idLabel)
                         attempt {
-                            val setup = hub.configureOAuthClient(app.id, id)
+                            val setup = hub.configureOAuthClient(app.id, id, redirect, brokerUrl)
                             check(setup.state != ConnectorSetupState.NEEDS_CONFIGURATION)
                         } -> {
-                            clientId = ""
+                            clientId = id
                             error = null
                             saved = true
                         }
@@ -168,14 +187,29 @@ internal fun OAuthConnectorDetailSheet(hub: NimConnectorHub, app: OAuthAppTile, 
                 }
             }
             ConnectorError(error)
-            if (connector.supportsPkce && app.setupState == ConnectorSetupState.READY && !refreshing) {
+            if (app.setupState == ConnectorSetupState.READY && !refreshing) {
                 val authLabel = when {
                     pending -> uiString(R.string.ui_connector_ecosystem_sheets_restart_pkce_authorization)
                     app.connected || app.needsReauth -> uiString(R.string.ui_connector_ecosystem_sheets_reauthorize_pkce)
                     else -> uiString(R.string.ui_connector_ecosystem_sheets_authorize_pkce)
                 }
-                ConnectorButton(authLabel, enabled = !disconnecting && clientId.isBlank()) {
-                    error = launchConnectorAuthorization(hub, app.id, browser::openUri)
+                fun authorize(approved: Set<String>) {
+                    if (launching) return
+                    launching = true
+                    disconnectScope.launch {
+                        try {
+                            error = launchConnectorAuthorization(hub, app.id, approved, browser::openUri)
+                        } finally {
+                            launching = false
+                        }
+                    }
+                }
+                ConnectorButton(authLabel, enabled = !disconnecting && !edited && !launching) { authorize(emptySet()) }
+                if (app.connected && connector.id in ConnectorCatalog.brokerIds && connector.supportsPkce) {
+                    connector.approvalActions.filterNot { session.scopes.containsAll(it.scopes) }.forEach { action ->
+                        ConnectorButton(uiString(R.string.ui_oauth_request_write, action.title),
+                            enabled = !disconnecting && !launching) { authorize(setOf(action.id)) }
+                    }
                 }
             }
             if (disconnecting) ConnectorText(uiString(R.string.ui_connector_ecosystem_sheets_disconnecting))

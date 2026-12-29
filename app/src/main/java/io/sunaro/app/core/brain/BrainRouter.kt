@@ -238,7 +238,7 @@ internal class MoodTagParser {
 
     private sealed interface TagProbe {
         data object Partial : TagProbe
-        data class MoodTag(val mood: Mood, val end: Int) : TagProbe
+        data class MoodTag(val mood: Mood?, val end: Int) : TagProbe
         data object Text : TagProbe
     }
 
@@ -287,7 +287,7 @@ internal class MoodTagParser {
             when (val probe = probeTag(0)) {
                 TagProbe.Partial -> break
                 is TagProbe.MoodTag -> {
-                    latestMood = probe.mood
+                    latestMood = probe.mood ?: latestMood
                     buf.delete(0, probe.end)
                     if (!hasEmittedText) {
                         leadingMoodSeen = true
@@ -317,14 +317,15 @@ internal class MoodTagParser {
         if (closeIdx >= 0) {
             val end = closeIdx + 1
             val tag = buf.substring(start, end)
-            val mood = MOOD_TAG_REGEX.matchEntire(tag)?.groupValues?.getOrNull(1)?.let { Mood.fromKey(it) }
-            return if (mood != null) TagProbe.MoodTag(mood, end) else TagProbe.Text
+            val match = MOOD_TAG_REGEX.matchEntire(tag) ?: return TagProbe.Text
+            return TagProbe.MoodTag(Mood.fromKey(match.groupValues[1]), end)
         }
         val partial = buf.substring(start)
-        if (MOOD_OPEN.startsWith(partial, ignoreCase = true)) return TagProbe.Partial
-        if (!partial.startsWith(MOOD_OPEN, ignoreCase = true)) return TagProbe.Text
+        val opener = if (partial.startsWith("</")) "</mood:" else "<mood:"
+        if (opener.startsWith(partial, ignoreCase = true)) return TagProbe.Partial
+        if (!partial.startsWith(opener, ignoreCase = true)) return TagProbe.Text
         var phase = 0
-        for (index in MOOD_OPEN.length until partial.length) {
+        for (index in opener.length until partial.length) {
             val c = partial[index]
             when (phase) {
                 0 -> when {
@@ -353,20 +354,15 @@ internal class MoodTagParser {
     }
 
     companion object {
-        private const val MOOD_OPEN = "<mood:"
-        private val MOOD_TAG_REGEX = Regex("^<mood:\\s*([a-zA-Z_]+)\\s*>$", RegexOption.IGNORE_CASE)
-        private val MOOD_TAG_GLOBAL = Regex("<mood:\\s*([a-zA-Z_]+)\\s*>", RegexOption.IGNORE_CASE)
+        private val MOOD_TAG_REGEX = Regex("^</?mood:\\s*([a-zA-Z_]+)\\s*>$", RegexOption.IGNORE_CASE)
+        private val MOOD_TAG_GLOBAL = Regex("</?mood:\\s*([a-zA-Z_]+)\\s*>", RegexOption.IGNORE_CASE)
 
         fun stripAll(text: String): Pair<Mood?, String> {
             var lastMood: Mood? = null
             val cleaned = MOOD_TAG_GLOBAL.replace(text) { match ->
                 val candidate = Mood.fromKey(match.groupValues[1])
-                if (candidate != null) {
-                    lastMood = candidate
-                    ""
-                } else {
-                    match.value
-                }
+                if (candidate != null) lastMood = candidate
+                ""
             }.trim()
             return lastMood to cleaned
         }

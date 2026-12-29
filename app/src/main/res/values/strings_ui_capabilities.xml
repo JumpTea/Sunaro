@@ -56,7 +56,7 @@
     <string name="ui_cap_privacy">授权由服务提供方处理。请勿在此输入密钥或访问令牌。</string>
     <string name="ui_cap_read_why">连接后才能读取授权范围内的信息，不会写入数据。</string>
     <string name="ui_cap_write_why">连接后可读取授权内容。发送或修改前，每次都要你在前台确认。</string>
-    <string name="ui_cap_ding_help">请联系组织管理员配置钉钉授权代理，并确认组织允许的只读范围。密钥只保留在服务端。此版本未接入钉钉代理，无法直接登录。</string>
+    <string name="ui_cap_ding_help">钉钉使用代理换取令牌。登录仅确认身份与组织，业务权限需管理员在钉钉后台开通，写入需逐项批准。</string>
     <string name="ui_cap_broker_help">请让管理员配置服务端代理并核对回调地址。仅填写公开 ID 无法完成授权。</string>
     <string name="ui_cap_feishu_pkce">飞书 / Lark 优先使用 PKCE S256，令牌交换需由服务端代理完成。</string>
     <string name="ui_cap_oauth_ok">已完成授权。</string>
@@ -133,9 +133,9 @@
     <string name="ui_cap_feishu_1">看看最近有哪些群聊更新</string>
     <string name="ui_cap_feishu_2">列出待跟进的讨论</string>
     <string name="ui_cap_dingtalk">钉钉</string>
-    <string name="ui_cap_dingtalk_desc">由组织托管的授权代理接入</string>
-    <string name="ui_cap_dingtalk_0">查看接入条件</string>
-    <string name="ui_cap_dingtalk_1">我需要向管理员申请什么权限？</string>
+    <string name="ui_cap_dingtalk_desc">消息、日历、待办、文档和联系人</string>
+    <string name="ui_cap_dingtalk_0">汇总未读工作消息</string>
+    <string name="ui_cap_dingtalk_1">列出今天的会议和待办</string>
     <string name="ui_cap_dingtalk_2">检查授权状态</string>
     <string name="ui_cap_wecom">企业微信</string>
     <string name="ui_cap_wecom_desc">通过组织代理核对成员身份</string>

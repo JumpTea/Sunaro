@@ -509,7 +509,7 @@ class ConversationEngine internal constructor(
                     if (!current() || !profileStillValid()) return@withContext
                     val request = BrainRequest(turns = turns, purpose = BrainPurpose.CHAT,
                         homeText = viaAccount, deepSeekOnly = persona == HomePersona.WHALE)
-                    suspend fun answer(input: BrainRequest) {
+                    suspend fun answer(input: BrainRequest): Boolean {
                         router.stream(input, onOfflineReply = { response.offlineReply = true }).collect { chunk ->
                             if (!current() || !profileStillValid()) return@collect
                             response.accept(chunk, onPartial, streamMode, imported || profileInjected || quote,
@@ -518,8 +518,12 @@ class ConversationEngine internal constructor(
                         }
                         if (inHomeVoice && current() && profileStillValid() && response.completed && !response.errorOccurred) {
                             val spoken = ActionTagMask.maskForDisplay(response.acc.toString())
-                            if (spoken.isNotBlank()) spokenReady?.invoke(spoken)
+                            if (spoken.isNotBlank()) {
+                                spokenReady?.invoke(spoken)
+                                return !response.offlineReply
+                            }
                         }
+                        return false
                     }
                     if (!inHomeVoice) answer(request)
                     else router.homeVoiceReply(request, online, publish = { body ->

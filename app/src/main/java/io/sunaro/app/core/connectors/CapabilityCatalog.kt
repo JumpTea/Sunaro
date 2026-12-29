@@ -37,7 +37,7 @@ internal enum class HubApp(
     FEISHU(ConnectorCatalog.FEISHU, HubCategory.DOMESTIC, R.string.ui_cap_feishu, R.string.ui_cap_feishu_desc,
         listOf(R.string.ui_cap_feishu_0, R.string.ui_cap_feishu_1, R.string.ui_cap_feishu_2),
         "飞书", "Feishu", "Lark"),
-    DINGTALK(null, HubCategory.DOMESTIC, R.string.ui_cap_dingtalk, R.string.ui_cap_dingtalk_desc,
+    DINGTALK(ConnectorCatalog.DINGTALK, HubCategory.DOMESTIC, R.string.ui_cap_dingtalk, R.string.ui_cap_dingtalk_desc,
         listOf(R.string.ui_cap_dingtalk_0, R.string.ui_cap_dingtalk_1, R.string.ui_cap_dingtalk_2),
         "钉钉", "DingTalk"),
     WECOM(ConnectorCatalog.WECOM, HubCategory.DOMESTIC, R.string.ui_cap_wecom, R.string.ui_cap_wecom_desc,
@@ -81,7 +81,7 @@ internal enum class HubApp(
         "远程电脑", "Remote PC");
 
     val hasWrites get() = when (this) {
-        DINGTALK, WECOM, WECHAT -> false
+        WECOM, WECHAT -> false
         else -> true
     }
     override val reason get() = when {

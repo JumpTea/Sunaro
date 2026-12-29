@@ -19,13 +19,23 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.MediaType.Companion.toMediaType
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.net.URI
 
-/**
- * Default transport for public-client (PKCE, no client secret) connectors whose
- * token endpoints use form-encoded requests: Slack, the Google Workspace
- * connectors and Linear. Connectors marked `requiresBroker` are rejected before
- * any network request so a client secret can never be silently embedded here.
- */
+internal fun validBrokerUrl(value: String): Boolean = runCatching {
+    val url = URI(value)
+    value.length <= 2048 && url.scheme == "https" && !url.host.isNullOrBlank() &&
+        url.rawUserInfo == null && url.rawQuery == null && url.rawFragment == null &&
+        (url.port == -1 || url.port in 1..65535) && url.normalize() == url &&
+        url.rawPath.split('/').none { it == "." || it == ".." } &&
+        url.rawPath.matches(Regex("(?:/[A-Za-z0-9._/-]*)?")) && value.toHttpUrlOrNull()?.isHttps == true
+}.getOrDefault(false)
+
+/** The direct transport is public PKCE only. A configured broker gets a fixed, minimal JSON envelope. */
 class OAuthHttpTokenTransport(http: OkHttpClient = CoreHttp.shared) : OAuthTokenTransport {
     private val http: OkHttpClient = http.newBuilder()
         .followRedirects(false)
@@ -37,6 +47,7 @@ class OAuthHttpTokenTransport(http: OkHttpClient = CoreHttp.shared) : OAuthToken
         if (request.grantType != "authorization_code") {
             throw OAuthTransportException("invalid_request", "exchange requires grant_type=authorization_code")
         }
+        if (request.brokerUrl != null) return postBroker(request, refresh = false)
         val connector = directConnector(request.connectorId)
         if (request.tokenEndpoint != connector.tokenEndpoint) {
             throw OAuthTransportException("invalid_endpoint", "token endpoint does not match catalog")
@@ -54,13 +65,14 @@ class OAuthHttpTokenTransport(http: OkHttpClient = CoreHttp.shared) : OAuthToken
             .add("redirect_uri", redirect)
             .add("code_verifier", verifier)
             .build()
-        return parseTokenResponse(connector.id, postForm(connector.tokenEndpoint, form))
+        return parseTokenResponse(connector.id, post(connector.tokenEndpoint, form))
     }
 
     override suspend fun refresh(request: OAuthTokenRequest): OAuthTokenResponse {
         if (request.grantType != "refresh_token") {
             throw OAuthTransportException("invalid_request", "refresh requires grant_type=refresh_token")
         }
+        if (request.brokerUrl != null) return postBroker(request, refresh = true)
         val connector = directConnector(request.connectorId)
         val endpoint = connector.effectiveRefreshEndpoint
         if (request.tokenEndpoint != endpoint) {
@@ -73,7 +85,7 @@ class OAuthHttpTokenTransport(http: OkHttpClient = CoreHttp.shared) : OAuthToken
             .add("refresh_token", refreshToken)
             .add("client_id", request.clientId)
             .build()
-        return parseTokenResponse(connector.id, postForm(endpoint, form))
+        return parseTokenResponse(connector.id, post(endpoint, form))
     }
 
     override suspend fun revoke(request: OAuthRevokeRequest) {
@@ -84,7 +96,7 @@ class OAuthHttpTokenTransport(http: OkHttpClient = CoreHttp.shared) : OAuthToken
         }
         val builder = FormBody.Builder().add("token", request.token)
         request.tokenTypeHint?.let { builder.add("token_type_hint", it) }
-        val body = postForm(endpoint, builder.build())
+        val body = post(endpoint, builder.build())
         val parsed = runCatching { CoreJson.parseToJsonElement(body).jsonObject }.getOrNull()
         if (parsed != null) {
             val ok = (parsed["ok"] as? JsonPrimitive)?.booleanOrNull
@@ -115,7 +127,40 @@ class OAuthHttpTokenTransport(http: OkHttpClient = CoreHttp.shared) : OAuthToken
         return connector
     }
 
-    private suspend fun postForm(endpoint: String, form: FormBody): String {
+    private suspend fun postBroker(request: OAuthTokenRequest, refresh: Boolean): OAuthTokenResponse {
+        val base = request.brokerUrl?.takeIf(::validBrokerUrl)
+            ?: throw OAuthTransportException("invalid_endpoint", "invalid broker URL")
+        val connector = ConnectorCatalog.find(request.connectorId)
+            ?: throw OAuthTransportException("unknown_connector")
+        val expected = if (refresh) connector.effectiveRefreshEndpoint else connector.tokenEndpoint
+        if (expected != request.tokenEndpoint || connector.id !in ConnectorCatalog.brokerIds) {
+            throw OAuthTransportException("invalid_endpoint")
+        }
+        val json = buildJsonObject {
+            put("connector_id", connector.id)
+            put("grant_type", request.grantType)
+            if (refresh) {
+                if (request.refreshToken.isNullOrBlank()) throw OAuthTransportException("invalid_request")
+                put("refresh_token", request.refreshToken)
+            } else {
+                if (request.code.isNullOrBlank() || !ConnectorLoopbackCallback.allowedRedirect(request.redirectUri)) {
+                    throw OAuthTransportException("invalid_request")
+                }
+                put("code", request.code)
+                put("redirect_uri", request.redirectUri)
+                if (connector.supportsPkce) {
+                    val verifier = request.codeVerifier?.takeIf(OAuthPkce::isValidVerifier)
+                        ?: throw OAuthTransportException("invalid_request")
+                    put("code_verifier", verifier)
+                }
+            }
+        }
+        val endpoint = base.trimEnd('/') + if (refresh) "/oauth/refresh" else "/oauth/token"
+        val raw = post(endpoint, json.toString().toRequestBody("application/json".toMediaType()))
+        return parseTokenResponse(connector.id, raw, normalized = true)
+    }
+
+    private suspend fun post(endpoint: String, form: RequestBody): String {
         val url = endpoint.toHttpUrlOrNull()
             ?: throw OAuthTransportException("invalid_endpoint", "endpoint is not a valid URL")
         if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() ||
@@ -152,13 +197,13 @@ class OAuthHttpTokenTransport(http: OkHttpClient = CoreHttp.shared) : OAuthToken
         }
     }
 
-    private fun parseTokenResponse(connectorId: String, raw: String): OAuthTokenResponse {
+    private fun parseTokenResponse(connectorId: String, raw: String, normalized: Boolean = false): OAuthTokenResponse {
         val root = try {
             CoreJson.parseToJsonElement(raw).jsonObject
         } catch (e: Exception) {
             throw OAuthTransportException("invalid_response", "token endpoint did not return JSON", null, e)
         }
-        if (connectorId == ConnectorCatalog.SLACK) return parseSlackResponse(root)
+        if (!normalized && connectorId == ConnectorCatalog.SLACK) return parseSlackResponse(root)
         root.stringValue("error")?.let { error ->
             throw OAuthTransportException(error, root.stringValue("error_description"))
         }

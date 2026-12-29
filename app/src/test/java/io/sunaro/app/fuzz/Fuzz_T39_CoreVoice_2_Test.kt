@@ -810,27 +810,38 @@ class Fuzz_T39_CoreVoice_2_Test {
     @Test
     fun fuzzBargeInDetectorMath() {
         val rnd = Random(0x39A8)
-        val threshold = 16_000 * 240 / 1000
-
+        val threshold = 16_000 * 180 / 1000
         repeat(300) {
             val detector = BargeInDetector()
             var accumulated = 0L
+            var dip = 0L
             repeat(rnd.nextInt(1, 25)) {
-                val samples = rnd.nextInt(0, 4096)
+                val samples = rnd.nextInt(-10, 4096)
+                // Probe guaranteed speech/quiet bands independently of EMA implementation.
                 val rms = when (rnd.nextInt(6)) {
-                    0 -> rnd.nextFloat() * 1000f
-                    1 -> 1650f
+                    0 -> rnd.nextFloat() * 750f
+                    1 -> 1900f
                     2 -> Float.NaN
                     3 -> Float.POSITIVE_INFINITY
-                    4 -> 1650.001f
-                    else -> rnd.nextFloat() * 5000f
+                    4 -> 0f
+                    else -> 2000f + rnd.nextFloat() * 3000f
                 }
                 val detected = detector.accept(rms, samples)
-                accumulated = if (rms >= 1650f) accumulated + samples else 0L
-                assertEquals("rms=$rms samples=$samples", accumulated >= threshold, detected)
+                if (!rms.isFinite() || samples <= 0) {
+                    assertFalse(detected)
+                } else {
+                    if (rms >= 1900f) {
+                        accumulated += samples
+                        dip = 0
+                    } else {
+                        dip += samples
+                        if (dip > 1280) accumulated = 0
+                    }
+                    assertEquals("rms=$rms samples=$samples", accumulated >= threshold, detected)
+                }
             }
-            detector.accept(0f, 100_000)
-            assertFalse("quiet input must reset loud sample count", detector.accept(1649.99f, 100_000))
+            assertFalse(detector.accept(0f, 100_000))
+            assertFalse("quiet input must reset loud sample count", detector.accept(2000f, threshold - 1))
         }
 
         val failures = mutableListOf<String>()

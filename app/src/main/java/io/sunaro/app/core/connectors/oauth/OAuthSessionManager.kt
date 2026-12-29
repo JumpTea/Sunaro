@@ -5,13 +5,14 @@ import java.net.URI
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
  * Standard OAuth 2.0 authorization-code + PKCE (S256) session manager.
  *
- * - Builds authorization URLs only for READY, S256-capable connectors.
+ * - Builds authorization URLs only for READY connectors, with S256 where supported.
  * - Validates callback URI, redirect URI, state (single-use, expiry-checked) and
  *   provider error responses before any token exchange.
  * - Tracks token expiry, refreshes with rotation, and discards in-flight results
@@ -72,7 +73,7 @@ class OAuthSessionManager(
     fun setup(connectorId: String): ConnectorSetup {
         val connector = ConnectorCatalog.require(connectorId)
         val config = configFor(connectorId)
-        return ConnectorCatalog.setup(connector, config.clientId, config.brokerConfigured)
+        return ConnectorCatalog.setup(connector, config.clientId, config.hasBroker)
     }
 
     /**
@@ -86,12 +87,14 @@ class OAuthSessionManager(
     ): OAuthStart {
         val connector = ConnectorCatalog.require(connectorId)
         val config = configFor(connectorId)
-        val setup = ConnectorCatalog.setup(connector, config.clientId, config.brokerConfigured)
+        val setup = ConnectorCatalog.setup(connector, config.clientId, config.hasBroker)
         if (setup.state != ConnectorSetupState.READY) return OAuthStart.NeedsSetup(setup)
         val clientId = config.clientId?.trim()
         if (!ConnectorCatalog.isUsableClientId(clientId)) return OAuthStart.NeedsSetup(setup)
         val validatedRedirect = callbackParser.validateRedirectUri(redirectUri)
-        val scopes = connector.authorizationScopes(approvedActionIds)
+        if (config.brokerUrl != null) require(ConnectorLoopbackCallback.allowedRedirect(validatedRedirect))
+        val requested = connector.authorizationScopes(approvedActionIds)
+        val scopes = if (connectorId == ConnectorCatalog.DINGTALK) connector.readOnlyActions.first().scopes else requested
         val now = clock()
         val pending = stateStore.issue(connectorId, validatedRedirect, scopes, now, stateTtlMillis, random)
         synchronized(lock) {
@@ -126,6 +129,10 @@ class OAuthSessionManager(
      */
     fun handleCallback(callbackUri: String): OAuthCallbackResult = callbackParser.handleCallback(callbackUri)
 
+    internal fun cancelPending(connectorId: String) {
+        stateStore.discardConnector(connectorId)
+    }
+
     /** Handles the callback and, when authorized, exchanges the code for tokens. */
     suspend fun completeAuthorization(callbackUri: String): OAuthCompletion =
         when (val callback = handleCallback(callbackUri)) {
@@ -157,7 +164,7 @@ class OAuthSessionManager(
             throw OAuthException.CallbackRejected(CallbackRejectionReason.MALFORMED_CALLBACK, "scopes")
         }
         val config = configFor(connectorId)
-        val setup = ConnectorCatalog.setup(connector, config.clientId, config.brokerConfigured)
+        val setup = ConnectorCatalog.setup(connector, config.clientId, config.hasBroker)
         if (setup.state != ConnectorSetupState.READY) throw OAuthException.ConfigurationRequired(setup)
         val clientId = config.clientId?.trim()
         if (!ConnectorCatalog.isUsableClientId(clientId)) throw OAuthException.ConfigurationRequired(setup)
@@ -168,7 +175,8 @@ class OAuthSessionManager(
             grantType = "authorization_code",
             tokenEndpoint = connector.tokenEndpoint,
             code = callback.code,
-            codeVerifier = callback.verifier,
+            codeVerifier = callback.verifier.takeIf { connector.supportsPkce },
+            brokerUrl = config.brokerUrl,
             redirectUri = validatedRedirect,
         )
         val response = try {
@@ -180,8 +188,9 @@ class OAuthSessionManager(
         } catch (e: Exception) {
             throw OAuthException.TokenExchangeFailed(connectorId, null, "transport_error", e)
         }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
         val newGrant = try {
-            grantFromResponse(response, callback.scopes.toSet(), clock(), null)
+            grantFromResponse(response, callback.scopes.toSet(), clock(), null).copy(brokerUrl = config.brokerUrl)
         } catch (e: OAuthTransportException) {
             throw OAuthException.TokenExchangeFailed(connectorId, e.error, e.description, e)
         }
@@ -333,10 +342,14 @@ class OAuthSessionManager(
             }
             val connector = ConnectorCatalog.require(connectorId)
             val config = configFor(connectorId)
-            val setup = ConnectorCatalog.setup(connector, config.clientId, config.brokerConfigured)
+            val setup = ConnectorCatalog.setup(connector, config.clientId, config.hasBroker)
             if (setup.state != ConnectorSetupState.READY) throw OAuthException.ConfigurationRequired(setup)
             val clientId = config.clientId?.trim()
             if (!ConnectorCatalog.isUsableClientId(clientId)) throw OAuthException.ConfigurationRequired(setup)
+            // A changed default must never forward an existing refresh token to a different broker.
+            if (grant.brokerUrl != config.brokerUrl) {
+                throw OAuthException.ReauthenticationRequired(connectorId, "broker_changed")
+            }
             record.refreshing = true
             RefreshPreparation.Ready(
                 grant = grant,
@@ -354,6 +367,7 @@ class OAuthSessionManager(
             grantType = "refresh_token",
             tokenEndpoint = ready.tokenEndpoint,
             refreshToken = ready.refreshToken,
+            brokerUrl = ready.grant.brokerUrl,
         )
         val response = try {
             transport.refresh(request)
@@ -590,6 +604,7 @@ class OAuthSessionManager(
             expiresAtMillis = accessExpiry,
             refreshTokenExpiresAtMillis = refreshExpiry,
             scopes = scopes,
+            brokerUrl = previous?.brokerUrl,
         )
     }
 

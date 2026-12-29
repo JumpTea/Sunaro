@@ -19,6 +19,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import android.media.MediaDataSource
@@ -296,7 +297,7 @@ internal class SunaroNativeSpeech(private val appContext: Context, private val c
                         val bits = readIntLE(bytes, offset + i * 4)
                         floatBuf[i] = Float.fromBits(bits)
                     }
-                    val written = track.write(floatBuf, 0, floatCount, AudioTrack.WRITE_BLOCKING)
+                    val written = track.write(floatBuf, 0, floatCount, AudioTrack.WRITE_NON_BLOCKING)
                     if (written < 0) {
                         val activeAfter = synchronized(playerLock) { activeTrack === track }
                         return if (!activeAfter) Result.success(Unit)
@@ -314,7 +315,7 @@ internal class SunaroNativeSpeech(private val appContext: Context, private val c
                     val stillActive = synchronized(playerLock) { activeTrack === track }
                     if (!stillActive) return Result.success(Unit)
                     val toWrite = minOf(chunkBytes, end - offset)
-                    val written = track.write(bytes, offset, toWrite)
+                    val written = track.write(bytes, offset, toWrite, AudioTrack.WRITE_NON_BLOCKING)
                     if (written < 0) {
                         val activeAfter = synchronized(playerLock) { activeTrack === track }
                         return if (!activeAfter) Result.success(Unit)
@@ -346,7 +347,7 @@ internal class SunaroNativeSpeech(private val appContext: Context, private val c
             synchronized(playerLock) {
                 if (activeTrack === track) activeTrack = null
             }
-            runCatching { track.stop() }
+            track.discardPlayback()
             runCatching { track.release() }
         }
     }
@@ -378,7 +379,10 @@ internal class SunaroNativeSpeech(private val appContext: Context, private val c
                 true
             }
             mp.prepare()
-            mp.start()
+            kotlin.coroutines.coroutineContext.ensureActive()
+            synchronized(playerLock) {
+                if (activePlayer === mp) mp.start()
+            }
             val duration = mp.duration.toLong()
             while (!done.isCompleted) {
                 val position = synchronized(playerLock) {
@@ -409,11 +413,7 @@ internal class SunaroNativeSpeech(private val appContext: Context, private val c
             activeTrack = null
             Triple(mp, done, tr)
         }
-        trackToStop?.let { tr ->
-            runCatching { tr.pause() }
-            runCatching { tr.flush() }
-            runCatching { tr.stop() }
-        }
+        trackToStop?.discardPlayback()
         mpToStop?.let { mp ->
             runCatching { if (mp.isPlaying) mp.stop() }
         }

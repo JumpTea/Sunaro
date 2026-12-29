@@ -32,7 +32,7 @@ internal class OAuthCallbackParser(
             throw OAuthException.CallbackRejected(CallbackRejectionReason.UNSAFE_CALLBACK)
         }
         val rawQuery = uri.rawQuery ?: throw OAuthException.CallbackRejected(CallbackRejectionReason.MISSING_STATE)
-        val params = parseQuery(rawQuery)
+        val params = parseOAuthQuery(rawQuery)
             ?: throw OAuthException.CallbackRejected(CallbackRejectionReason.MALFORMED_CALLBACK)
         val states = params.filter { it.first == "state" }.map { it.second }
         if (states.isEmpty()) throw OAuthException.CallbackRejected(CallbackRejectionReason.MISSING_STATE)
@@ -55,7 +55,9 @@ internal class OAuthCallbackParser(
             throw OAuthException.CallbackRejected(CallbackRejectionReason.REDIRECT_URI_MISMATCH)
         }
 
-        val codes = params.filter { it.first == "code" }.map { it.second }
+        val codes = params.filter {
+            it.first == "code" || (pending.connectorId == ConnectorCatalog.DINGTALK && it.first == "authCode")
+        }.map { it.second }
         val errors = params.filter { it.first == "error" }.map { it.second }
         val descriptions = params.filter { it.first == "error_description" }.map { it.second }
         if (codes.size > 1 || errors.size > 1 || descriptions.size > 1) {
@@ -103,8 +105,10 @@ internal class OAuthCallbackParser(
             parameters += scopeParameter to scopes.joinToString(connector.scopeSeparator)
         }
         parameters += "state" to state
-        parameters += "code_challenge" to challenge
-        parameters += "code_challenge_method" to OAuthPkce.CHALLENGE_METHOD
+        if (connector.supportsPkce) {
+            parameters += "code_challenge" to challenge
+            parameters += "code_challenge_method" to OAuthPkce.CHALLENGE_METHOD
+        }
         for ((key, value) in connector.extraAuthorizationParameters) {
             parameters += key to value
         }
@@ -248,7 +252,7 @@ private fun percentDecode(value: String): String? {
     }
 }
 
-private fun parseQuery(rawQuery: String): List<Pair<String, String>>? {
+internal fun parseOAuthQuery(rawQuery: String): List<Pair<String, String>>? {
     if (rawQuery.isEmpty()) return emptyList()
     val pairs = ArrayList<Pair<String, String>>()
     for (part in rawQuery.split('&')) {

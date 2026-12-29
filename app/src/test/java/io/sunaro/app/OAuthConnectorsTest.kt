@@ -261,7 +261,7 @@ class OAuthConnectorsTest {
     @Test
     fun catalogDeclaresRequiredProvidersWithOfficialHttpsEndpoints() {
         val required = setOf(
-            "feishu", "slack", "notion", "google-gmail", "google-calendar", "google-drive",
+            "feishu", "dingtalk", "slack", "notion", "google-gmail", "google-calendar", "google-drive",
             "wechat-open", "wecom", "github", "linear",
         )
         val ids = ConnectorCatalog.all.map { it.id }
@@ -415,7 +415,7 @@ class OAuthConnectorsTest {
         assertTrue(feishuSend.contains("im:message.send_as_user"))
         assertFalse(feishuSend.contains("calendar:calendar"))
         assertEquals(
-            setOf("im:message.send_as_user", "calendar:calendar", "docx:document:write_only"),
+            setOf("im:message.send_as_user", "calendar:calendar", "docx:document", "im:message", "task:task:write"),
             feishu.approvalScopes.toSet(),
         )
 
@@ -434,15 +434,15 @@ class OAuthConnectorsTest {
 
         val gmail = ConnectorCatalog.require("google-gmail")
         assertEquals(listOf("https://www.googleapis.com/auth/gmail.readonly"), gmail.authorizationScopes())
-        assertEquals(listOf("https://www.googleapis.com/auth/gmail.send"), gmail.approvalScopes)
+        assertEquals(listOf("https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/gmail.modify"), gmail.approvalScopes)
 
         val calendar = ConnectorCatalog.require("google-calendar")
         assertEquals(listOf("https://www.googleapis.com/auth/calendar.readonly"), calendar.authorizationScopes())
-        assertEquals(listOf("https://www.googleapis.com/auth/calendar.events"), calendar.approvalScopes)
+        assertEquals(listOf("https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar"), calendar.approvalScopes)
 
         val drive = ConnectorCatalog.require("google-drive")
         assertEquals(listOf("https://www.googleapis.com/auth/drive.readonly"), drive.authorizationScopes())
-        assertEquals(listOf("https://www.googleapis.com/auth/drive.file"), drive.approvalScopes)
+        assertEquals(listOf("https://www.googleapis.com/auth/drive.file", "https://www.googleapis.com/auth/drive"), drive.approvalScopes)
         assertFalse(drive.authorizationScopes().contains("https://www.googleapis.com/auth/drive"))
         assertFalse(drive.authorizationScopes(setOf("edit-app-files")).contains("https://www.googleapis.com/auth/drive"))
 
@@ -484,7 +484,7 @@ class OAuthConnectorsTest {
                 assertFalse(setup.message.contains("已连接"))
                 assertTrue(setup.onboarding.consoleUrl.startsWith("https://"))
                 assertTrue(setup.onboarding.documentationUrl.startsWith("https://"))
-                assertEquals(ConnectorCatalog.CALLBACK_URI_EXAMPLE, setup.onboarding.callbackUriExample)
+                assertEquals(ConnectorCatalog.defaultRedirect(connector.id), setup.onboarding.callbackUriExample)
                 assertTrue(setup.onboarding.steps.any { it.contains("Client ID") })
                 assertTrue(setup.onboarding.steps.any { it.contains("Client Secret") })
                 assertFalse(setup.onboarding.steps.any { it.contains("已连接") })
@@ -504,7 +504,7 @@ class OAuthConnectorsTest {
             assertFalse(setup.message.contains("已连接"))
             assertFalse(ConnectorCatalog.require(id).requiresBroker)
         }
-        for (id in listOf("feishu", "github")) {
+        for (id in listOf("feishu", "github", "notion", "dingtalk")) {
             val pending = ConnectorCatalog.setup(id, "valid-client-id-$id")
             assertEquals(ConnectorSetupState.NEEDS_BROKER, pending.state)
             assertFalse(pending.canBeginAuthorization)
@@ -515,7 +515,7 @@ class OAuthConnectorsTest {
             assertTrue(ready.canBeginAuthorization)
             assertTrue(ready.message.contains("尚未连接"))
         }
-        for (id in listOf("notion", "wechat-open", "wecom")) {
+        for (id in listOf("wechat-open", "wecom")) {
             for (broker in listOf(false, true)) {
                 val setup = ConnectorCatalog.setup(id, "valid-client-id-$id", brokerConfigured = broker)
                 assertEquals(ConnectorSetupState.NEEDS_BROKER, setup.state)

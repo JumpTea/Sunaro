@@ -27,15 +27,24 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
     fun hasRecordPermission(): Boolean =
         ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    internal class Input(
+        val recorder: AudioRecord,
+        private val aec: AcousticEchoCanceler?,
+        private val ns: NoiseSuppressor?
+    ) : AutoCloseable {
+        override fun close() {
+            runCatching { recorder.stop() }
+            runCatching { recorder.release() }
+            runCatching { aec?.release() }
+            runCatching { ns?.release() }
+        }
+    }
+
     @SuppressLint("MissingPermission")
-    suspend fun captureUtterance(
-        vadSilenceMs: Int,
-        onEnergy: (Float) -> Unit,
-        forceSendCheck: () -> Boolean
-    ): ByteArray? = withContext(Dispatchers.IO) {
-        if (!hasRecordPermission()) return@withContext null
+    private fun openInput(bufferBytes: Int): Input? {
+        if (!hasRecordPermission()) return null
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
-            .coerceAtLeast(FRAME_SAMPLES * 2 * 4)
+            .coerceAtLeast(bufferBytes)
         val recorder = runCatching {
             AudioRecord(
                 MediaRecorder.AudioSource.VOICE_COMMUNICATION,
@@ -44,28 +53,43 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
                 AUDIO_FORMAT,
                 minBuf
             )
-        }.getOrNull() ?: return@withContext null
+        }.getOrNull() ?: return null
 
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             runCatching { recorder.release() }
-            return@withContext null
+            return null
         }
+        return Input(recorder, attachAec(recorder.audioSessionId), attachNs(recorder.audioSessionId))
+    }
 
-        val aec = attachAec(recorder.audioSessionId)
-        val ns = attachNs(recorder.audioSessionId)
+    internal suspend fun captureUtterance(
+        vadSilenceMs: Int,
+        onEnergy: (Float) -> Unit,
+        forceSendCheck: () -> Boolean,
+        initialPcm: ByteArray? = null,
+        runningInput: Input? = null
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        if (!hasRecordPermission()) return@withContext null
+        val input = runningInput ?: openInput(FRAME_SAMPLES * 2 * 4) ?: return@withContext null
+        val recorder = input.recorder
 
         val pcmOut = ByteArrayOutputStream()
         val preRoll = ArrayDeque<ByteArray>(PRE_ROLL_FRAMES)
         val buf = ShortArray(FRAME_SAMPLES)
-        var speechStarted = false
-        var speechStartMs = 0L
-        var lastVoiceMs = 0L
-        var quietBytes = 0
         val sessionStartMs = SystemClock.elapsedRealtime()
+        val interrupted = initialPcm != null && initialPcm.isNotEmpty()
+        var speechStarted = interrupted
+        var speechStartMs = sessionStartMs
+        var lastVoiceMs = sessionStartMs
+        var quietBytes = 0
         val safeSilenceMs = vadSilenceMs.coerceIn(500, 3000).toLong()
 
         try {
-            recorder.startRecording()
+            if (runningInput == null) recorder.startRecording()
+            if (interrupted) {
+                pcmOut.write(checkNotNull(initialPcm))
+                onSpeechStarted()
+            }
             while (isActive) {
                 val read = recorder.read(buf, 0, buf.size)
                 if (read < 0) break
@@ -109,46 +133,30 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
         } catch (_: Throwable) {
             return@withContext null
         } finally {
-            runCatching { recorder.stop() }
-            runCatching { recorder.release() }
-            runCatching { aec?.release() }
-            runCatching { ns?.release() }
+            // A transferred input belongs to the segment, even if dispatch was cancelled.
+            if (runningInput == null) input.close()
             onEnergy(0f)
         }
 
         val pcm = pcmOut.toByteArray()
-        if (!speechStarted || pcm.size < MIN_VALID_PCM_BYTES) return@withContext null
+        if (!speechStarted || (!interrupted && pcm.size < MIN_VALID_PCM_BYTES)) return@withContext null
         val length = payloadBytes(pcm.size, quietBytes)
         wrapWavHeader(if (length == pcm.size) pcm else pcm.copyOf(length))
     }
 
-    @SuppressLint("MissingPermission")
-    suspend fun monitorBargeIn(
+    internal suspend fun monitorBargeIn(
         onEnergy: (Float) -> Unit,
-        onBargeIn: () -> Unit
+        carry: PendingPreRoll<Input>? = null,
+        onBargeIn: (preRollPcm: ByteArray) -> Unit
     ) = withContext(Dispatchers.IO) {
-        if (!hasRecordPermission()) return@withContext
-        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
-            .coerceAtLeast(FRAME_SAMPLES * 2 * 4)
-        val recorder = runCatching {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                SAMPLE_RATE,
-                CHANNEL_CONFIG,
-                AUDIO_FORMAT,
-                minBuf
-            )
-        }.getOrNull() ?: return@withContext
-
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-            runCatching { recorder.release() }
-            return@withContext
-        }
-
-        val aec = attachAec(recorder.audioSessionId)
-        val ns = attachNs(recorder.audioSessionId)
+        // Keep recording through playback cancellation. The next read begins immediately
+        // after the trigger frame, even if the playback job takes time to unwind.
+        val input = openInput(if (carry == null) FRAME_SAMPLES * 8 else SAMPLE_RATE * 2 * 2) ?: return@withContext
+        val recorder = input.recorder
+        var transferred = false
         val buf = ShortArray(FRAME_SAMPLES)
         val detector = BargeInDetector()
+        val preRoll = PcmPreRoll()
 
         try {
             recorder.startRecording()
@@ -158,8 +166,11 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
                 if (read == 0) continue
                 val rms = computeRms(buf, read)
                 onEnergy((rms / 7500f).coerceIn(0f, 1f))
+                preRoll.append(shortsToLittleEndianBytes(buf, read))
                 if (isActive && detector.accept(rms, read)) {
-                    onBargeIn()
+                    val pcm = preRoll.snapshot()
+                    onBargeIn(pcm)
+                    transferred = carry?.retain(pcm, input) == true
                     break
                 }
             }
@@ -168,10 +179,8 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
         } catch (_: Throwable) {
             // Ignore hardware contention during barge-in monitoring
         } finally {
-            runCatching { recorder.stop() }
-            runCatching { recorder.release() }
-            runCatching { aec?.release() }
-            runCatching { ns?.release() }
+            preRoll.clear()
+            if (!transferred) input.close()
         }
     }
 

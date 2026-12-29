@@ -90,7 +90,7 @@ class VoiceLiveController internal constructor(
 ) {
     private val audioManager = appContext.getSystemService(android.media.AudioManager::class.java)
     @Volatile private var speaking: Job? = null
-    private var interruptions = 0
+    private val pendingPreRoll = PendingPreRoll<VoiceAudioRecorder.Input>(scope)
     private fun voiceConfig(): VoiceConfig {
         val settings = settingsRepo.current()
         val base = settings.voice
@@ -105,12 +105,10 @@ class VoiceLiveController internal constructor(
         val headphones = audioManager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any {
             it.type in setOf(3, 4, 7, 8, 22, 26)
         }
-        return cfg.copy(fullDuplex = interruptions < 2 && (headphones ||
-            android.media.audiofx.AcousticEchoCanceler.isAvailable()))
+        return effectiveDuplex(cfg, headphones, android.media.audiofx.AcousticEchoCanceler.isAvailable())
     }
     fun useSmartDuplex() {
         settingsRepo.update { it.copy(voice = it.voice.copy(smartDuplex = true)) }
-        interruptions = 0
         _state.update { it.copy(fullDuplex = effective(voiceConfig()).fullDuplex) }
     }
 
@@ -130,6 +128,7 @@ class VoiceLiveController internal constructor(
 
     internal fun onRecordPermissionRevoked() {
         capture.cancel()
+        pendingPreRoll.clear()
         speaking?.cancel()
         nativeSpeech.stopPlayback()
         _state.update {
@@ -155,7 +154,7 @@ class VoiceLiveController internal constructor(
                 conversation.activeSessionId.first { it != sessionId }
                 owner.cancel()
             }
-            try { runConversationLoop(sessionId) } finally { switched.cancel() }
+            try { runConversationLoop(sessionId) } finally { pendingPreRoll.clear(); switched.cancel() }
         }
     }
 
@@ -209,7 +208,6 @@ class VoiceLiveController internal constructor(
 
     fun startSession() {
         if (sessionJob?.isActive == true) return
-        interruptions = 0
         val duplex = effective(voiceConfig()).fullDuplex
         _state.value = VoiceLiveState(
             phase = VoicePhase.LISTENING,
@@ -224,6 +222,7 @@ class VoiceLiveController internal constructor(
         previous?.cancel()
         _state.update { it.copy(phase = VoicePhase.PAUSED, paused = true, micEnergy = 0f) }
         capture.cancel()
+        pendingPreRoll.clear()
         forceFinalizeFlag = false
         nativeSpeech.releaseAll()
         // sendAndAwaitReply cancels only its own turn. A typed turn may still own the chat.
@@ -246,7 +245,10 @@ class VoiceLiveController internal constructor(
 
     fun toggleMute() {
         _state.update { it.toggleMicrophone() }
-        if (_state.value.muted) capture.cancel()
+        if (_state.value.muted) {
+            capture.cancel()
+            pendingPreRoll.clear()
+        }
     }
 
     internal fun pauseSession() {
@@ -290,6 +292,7 @@ class VoiceLiveController internal constructor(
             try {
                 val snapshot = _state.value
                 if (snapshot.paused) {
+                    pendingPreRoll.clear()
                     _state.update {
                         if (feedbackJob.isActive && it.paused) it.copy(phase = VoicePhase.PAUSED, micEnergy = 0f) else it
                     }
@@ -304,6 +307,7 @@ class VoiceLiveController internal constructor(
                 // Capture the revision before checking so a refresh racing this check is never lost.
                 val seen = permissionWatch.revision.value
                 if (!recorder.hasRecordPermission()) {
+                    pendingPreRoll.clear()
                     speaking?.cancel()
                     nativeSpeech.stopPlayback()
                     feedback.update {
@@ -347,24 +351,21 @@ class VoiceLiveController internal constructor(
                     continue
                 }
 
-                feedback.update {
-                    it.copy(
-                        phase = VoicePhase.THINKING,
-                        userTranscript = heardText,
-                        assistantTranscript = "",
-                        statusHint = "",
-                        micEnergy = 0.26f
-                    )
-                }
-
                 coroutineScope {
-                    val job = launch { deliverTurn(sessionId, heardText, cfg, recording) }
+                    val job = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                        deliverTurn(sessionId, heardText, cfg, recording)
+                    }
                     speaking = job
+                    feedback.update {
+                        it.copy(phase = VoicePhase.THINKING, userTranscript = heardText,
+                            assistantTranscript = "", statusHint = "", micEnergy = 0.26f)
+                    }
                     try { job.join() } finally { job.cancel(); speaking = null }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
+                pendingPreRoll.clear()
                 feedback.update {
                     it.copy(
                         phase = VoicePhase.ERROR,
@@ -385,6 +386,7 @@ class VoiceLiveController internal constructor(
         }
 
         if (!cfg.accountVoice && cloud.resolveAsrKey(cfg).isBlank()) {
+            pendingPreRoll.clear()
             return if (cfg.autoFallbackSystem) {
                 feedback.update { it.copy(statusHint = "未配置云端语音密钥，已自动切换系统听写") }
                 listenViaSystem().getOrNull()
@@ -395,11 +397,18 @@ class VoiceLiveController internal constructor(
             }
         }
 
-        val wav = recorder.captureUtterance(
-            vadSilenceMs = cfg.endPauseMs,
-            onEnergy = { e -> feedback.update { it.copy(micEnergy = e) } },
-            forceSendCheck = { forceFinalizeFlag || _state.value.muted || _state.value.paused }
-        ) ?: run {
+        val initial = pendingPreRoll.take(cfg)
+        val wav = try {
+            recorder.captureUtterance(
+                vadSilenceMs = cfg.endPauseMs,
+                onEnergy = { e -> feedback.update { it.copy(micEnergy = e) } },
+                forceSendCheck = { forceFinalizeFlag || _state.value.muted || _state.value.paused },
+                initialPcm = initial?.pcm,
+                runningInput = initial?.input
+            )
+        } finally {
+            initial?.close()
+        } ?: run {
             if (!recorder.hasRecordPermission()) onRecordPermissionRevoked()
             return null
         }
@@ -433,6 +442,7 @@ class VoiceLiveController internal constructor(
     }
 
     private suspend fun listenViaSystem(): Result<String> {
+        pendingPreRoll.clear()
         val feedback = VoiceFeedback(_state, currentCoroutineContext().job, microphone = true)
         val result = nativeSpeech.listenOnce(
             stop = { forceFinalizeFlag || _state.value.muted || _state.value.paused },
@@ -458,7 +468,7 @@ class VoiceLiveController internal constructor(
             cfg.ttsEndpoint.trimEnd('/') == VoiceConfig.DEFAULT_DEEPSEEK_TTS)
         val key = cloud.resolveTtsKey(cfg)
         check(key.isNotBlank())
-        streamDeepSeek(cfg, key, updates, firstFrame, show, recording)
+        streamDeepSeek(cfg, key, updates, firstFrame, show, recording, communication = cfg.fullDuplex)
     }
 
     private suspend fun deliverTurn(
@@ -512,7 +522,7 @@ class VoiceLiveController internal constructor(
             if (cfg.accountVoice) {
                 if (!voiceConfig().accountVoice) return@launch
                 try {
-                    checkNotNull(account).speakAccount(spoken, cfg.ttsVoice, ::show, recording)
+                    checkNotNull(account).speakAccount(spoken, cfg.ttsVoice, ::show, recording, communication = cfg.fullDuplex)
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
                     feedback.update { it.copy(paused = true, assistantTranscript = reply, statusHint = "账号播报中断，已保留文字并暂停") }
@@ -544,23 +554,23 @@ class VoiceLiveController internal constructor(
             val feedback = VoiceFeedback(_state, coroutineContext.job, microphone = true)
             if (!cfg.fullDuplex) return@launch
             state.first { it.phase == VoicePhase.SPEAKING && !it.muted }
-            delay(220)
             if (_state.value.muted) return@launch
             recorder.monitorBargeIn(
                 onEnergy = { e -> feedback.update { it.copy(micEnergy = e.coerceAtLeast(0.35f)) } },
-                onBargeIn = {
+                carry = pendingPreRoll,
+                onBargeIn = { pcm ->
                     if (isActive && playback.isActive && !_state.value.muted && !_state.value.paused) {
-                        interruptions++
-                        feedback.update { it.copy(statusHint = "已暂停，请继续说") }
+                        pendingPreRoll.store(pcm, cfg)
+                        if (!isActive || _state.value.muted || _state.value.paused) pendingPreRoll.clear()
                         playback.cancel()
                         nativeSpeech.stopPlayback()
-                    }
+                        feedback.update { it.copy(statusHint = "") }
+                    } else pcm.fill(0)
                 }
             )
         }
         val silence = launch { state.first { it.muted }; monitor.cancel() }
         playback.join()
-        if (!playback.isCancelled && cfg.smartDuplex) interruptions = 0
         silence.cancel()
         monitor.cancelAndJoin()
         VoiceFeedback(_state, coroutineContext.job).update { it.copy(micEnergy = 0f) }
@@ -596,6 +606,9 @@ class VoiceLiveController internal constructor(
     }
 
     companion object {
+        internal fun effectiveDuplex(cfg: VoiceConfig, headphones: Boolean, aec: Boolean): VoiceConfig =
+            if (cfg.smartDuplex) cfg.copy(fullDuplex = headphones || aec || cfg.fullDuplex) else cfg
+
         private const val TTS_MAX_CHARS = 1500
         private val ACTION_OPENERS = arrayOf(
             "<world_action>",
@@ -609,7 +622,7 @@ class VoiceLiveController internal constructor(
             "</gallery_filter>",
             "</memory_story>"
         )
-        private val MOOD_TAG_REGEX = Regex("<mood:\\s*[a-zA-Z_]+\\s*>", RegexOption.IGNORE_CASE)
+        private val MOOD_TAG_REGEX = Regex("</?mood:\\s*[a-zA-Z_]+\\s*>", RegexOption.IGNORE_CASE)
         private val URL_REGEX = Regex("https?://\\S+")
         private val MARKDOWN_CODE_BLOCK = Regex("```[\\s\\S]*?```")
         private val MARKDOWN_SYMBOLS = Regex("[*_`#~>\\[\\]]")

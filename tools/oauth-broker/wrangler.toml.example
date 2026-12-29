@@ -1,0 +1,10 @@
+# Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
+name = "sunaro-oauth-broker"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+preview_urls = false
+logpush = false
+
+[observability]
+enabled = false

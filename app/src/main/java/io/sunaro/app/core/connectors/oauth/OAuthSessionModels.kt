@@ -10,7 +10,13 @@ data class OAuthClientConfig(
     val connectorId: String,
     val clientId: String? = null,
     val brokerConfigured: Boolean = false,
-)
+    val brokerUrl: String? = null,
+) {
+    init {
+        require(brokerUrl == null || validBrokerUrl(brokerUrl)) { "Invalid OAuth broker URL" }
+    }
+    internal val hasBroker get() = brokerConfigured || brokerUrl != null
+}
 
 enum class CallbackRejectionReason {
     MALFORMED_CALLBACK,
@@ -99,6 +105,7 @@ data class OAuthTokenRequest(
     val codeVerifier: String? = null,
     val redirectUri: String? = null,
     val refreshToken: String? = null,
+    val brokerUrl: String? = null,
 ) {
     override fun toString(): String =
         "OAuthTokenRequest(connectorId=$connectorId, grantType=$grantType, tokenEndpoint=$tokenEndpoint)"
@@ -148,6 +155,7 @@ data class OAuthTokenGrant(
     val expiresAtMillis: Long? = null,
     val refreshTokenExpiresAtMillis: Long? = null,
     val scopes: Set<String> = emptySet(),
+    val brokerUrl: String? = null,
 ) {
     override fun toString(): String =
         "OAuthTokenGrant(accessToken=<redacted>, refreshToken=${if (refreshToken == null) "null" else "<redacted>"}, " +

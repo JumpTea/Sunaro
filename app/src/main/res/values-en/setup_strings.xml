@@ -30,7 +30,7 @@
     <string name="setup_suggest">Cloud rule suggestions</string>
     <string name="setup_suggest_desc">Send recent behavior summaries for suggestions. Confirm before activating rules.</string>
     <string name="setup_smart">Smart duplex</string>
-    <string name="setup_smart_desc">Interrupt using headphones or echo cancellation. Repeated interruptions temporarily switch to half duplex.</string>
+    <string name="setup_smart_desc">Interrupt at any time with headphones or echo cancellation.</string>
     <string name="setup_add">Add memory</string>
     <string name="setup_edit">Edit memory</string>
     <string name="setup_edit_failed">Save failed. Retry</string>

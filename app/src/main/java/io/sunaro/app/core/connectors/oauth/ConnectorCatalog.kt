@@ -241,6 +241,7 @@ object ConnectorCatalog {
     const val CALLBACK_URI_EXAMPLE = "sunaro://oauth/callback"
 
     const val FEISHU = "feishu"
+    const val DINGTALK = "dingtalk"
     const val SLACK = "slack"
     const val NOTION = "notion"
     const val GOOGLE_GMAIL = "google-gmail"
@@ -250,6 +251,12 @@ object ConnectorCatalog {
     const val WECOM = "wecom"
     const val GITHUB = "github"
     const val LINEAR = "linear"
+
+    private val loopbackIds = setOf(FEISHU, DINGTALK, GOOGLE_GMAIL, GOOGLE_CALENDAR, GOOGLE_DRIVE, SLACK)
+    internal val brokerIds = loopbackIds + NOTION
+
+    fun defaultRedirect(id: String): String =
+        if (id in loopbackIds) ConnectorLoopbackCallback.DEFAULT_REDIRECT else CALLBACK_URI_EXAMPLE
 
     private const val GOOGLE_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth"
     private const val GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
@@ -288,11 +295,16 @@ object ConnectorCatalog {
             readOnly("read-messages", uiString(R.string.ui_oauth_read_individual_group_messages), "im:message:readonly"),
             readOnly("read-calendar", uiString(R.string.ui_oauth_read_calendars_events_availability), "calendar:calendar:readonly"),
             readOnly("read-documents", uiString(R.string.ui_oauth_read_cloud_documents), "docx:document:readonly"),
+            readOnly("read-tasks", uiString(R.string.ui_oauth_read_tasks), "task:task:read"),
+            readOnly("read-files", uiString(R.string.ui_oauth_read_drive_files), "drive:drive:readonly"),
+            readOnly("read-contacts", uiString(R.string.ui_oauth_read_member_profiles), "contact:user.base:readonly"),
         ),
         approvalActions = listOf(
             approval("send-message", uiString(R.string.ui_oauth_send_messages_as_user), "im:message.send_as_user"),
             approval("update-calendar", uiString(R.string.ui_oauth_create_update_events), "calendar:calendar"),
-            approval("edit-document", uiString(R.string.ui_oauth_edit_cloud_documents), "docx:document:write_only"),
+            approval("edit-document", uiString(R.string.ui_oauth_edit_cloud_documents), "docx:document"),
+            approval("update-message", uiString(R.string.ui_oauth_manage_messages), "im:message"),
+            approval("update-task", uiString(R.string.ui_oauth_write_tasks), "task:task:write"),
         ),
         consoleUrl = "https://open.feishu.cn/app",
         documentationUrl = "https://open.feishu.cn/document/common-capabilities/sso/api/obtain-oauth-code",
@@ -300,6 +312,39 @@ object ConnectorCatalog {
             uiString(R.string.ui_oauth_create_international_apps_accounts_larksuite),
             uiString(R.string.ui_oauth_enable_offline_access_refresh_token),
         ),
+    )
+
+    // Business capabilities are granted in the tenant console. Only identity scopes go to login.
+    val dingtalk = OAuthConnector(
+        id = DINGTALK,
+        displayName = uiString(R.string.ui_cap_dingtalk),
+        provider = "DingTalk",
+        summary = uiString(R.string.ui_cap_dingtalk_desc),
+        authorizationEndpoint = "https://login.dingtalk.com/oauth2/auth",
+        tokenEndpoint = "https://api.dingtalk.com/v1.0/oauth2/userAccessToken",
+        scopeSeparator = " ",
+        extraAuthorizationParameters = mapOf("prompt" to "consent"),
+        pkceSupport = PkceSupport.UNSUPPORTED,
+        requiresBroker = true,
+        tokenRequestStyle = TokenRequestStyle.JSON,
+        readOnlyActions = listOf(
+            readOnly("read-identity", uiString(R.string.ui_oauth_read_public_profile), "openid", "corpid"),
+            readOnly("read-messages", uiString(R.string.ui_oauth_read_individual_group_messages), "messages:read"),
+            readOnly("read-calendar", uiString(R.string.ui_oauth_read_calendars_events), "calendar:read"),
+            readOnly("read-todo", uiString(R.string.ui_oauth_read_tasks), "todo:read"),
+            readOnly("read-documents", uiString(R.string.ui_oauth_read_cloud_documents), "docs:read"),
+            readOnly("read-contacts", uiString(R.string.ui_oauth_read_member_profiles), "contacts:read"),
+        ),
+        approvalActions = listOf(
+            approval("send-message", uiString(R.string.ui_oauth_send_messages_as_user), "messages:write"),
+            approval("update-calendar", uiString(R.string.ui_oauth_create_update_events), "calendar:write"),
+            approval("update-todo", uiString(R.string.ui_oauth_write_tasks), "todo:write"),
+            approval("edit-document", uiString(R.string.ui_oauth_edit_cloud_documents), "docs:write"),
+            approval("update-contacts", uiString(R.string.ui_oauth_write_contacts), "contacts:write"),
+        ),
+        consoleUrl = "https://open.dingtalk.com/",
+        documentationUrl = "https://open.dingtalk.com/document/app/obtain-user-token",
+        setupNotes = listOf(uiString(R.string.ui_cap_ding_help)),
     )
 
     val slack = OAuthConnector(
@@ -383,6 +428,7 @@ object ConnectorCatalog {
         approvalActions = listOf(
             approval("send-mail", uiString(R.string.ui_oauth_send_email), "https://www.googleapis.com/auth/gmail.send",
                 note = uiString(R.string.ui_oauth_gmail_send_only_sends_mail)),
+            approval("modify-mail", uiString(R.string.ui_oauth_modify_mail), "https://www.googleapis.com/auth/gmail.modify"),
         ),
         consoleUrl = "https://console.cloud.google.com/apis/credentials",
         documentationUrl = "https://developers.google.com/identity/protocols/oauth2/native-app",
@@ -412,6 +458,7 @@ object ConnectorCatalog {
         ),
         approvalActions = listOf(
             approval("write-events", uiString(R.string.ui_oauth_create_edit_events), "https://www.googleapis.com/auth/calendar.events", note = uiString(R.string.ui_oauth_uses_calendar_events_instead_full)),
+            approval("manage-calendar", uiString(R.string.ui_oauth_manage_calendar), "https://www.googleapis.com/auth/calendar"),
         ),
         consoleUrl = "https://console.cloud.google.com/apis/credentials",
         documentationUrl = "https://developers.google.com/identity/protocols/oauth2/native-app",
@@ -441,6 +488,7 @@ object ConnectorCatalog {
         ),
         approvalActions = listOf(
             approval("edit-app-files", uiString(R.string.ui_oauth_create_edit_files_opened_created), "https://www.googleapis.com/auth/drive.file", note = uiString(R.string.ui_oauth_drive_file_covers_only_app)),
+            approval("manage-drive", uiString(R.string.ui_oauth_manage_drive), "https://www.googleapis.com/auth/drive"),
         ),
         consoleUrl = "https://console.cloud.google.com/apis/credentials",
         documentationUrl = "https://developers.google.com/identity/protocols/oauth2/native-app",
@@ -566,7 +614,7 @@ object ConnectorCatalog {
     )
 
     val all: List<OAuthConnector> = listOf(
-        feishu, slack, notion, gmail, googleCalendar, googleDrive, wechatOpen, wecom, github, linear,
+        feishu, dingtalk, slack, notion, gmail, googleCalendar, googleDrive, wechatOpen, wecom, github, linear,
     )
 
     private val byId: Map<String, OAuthConnector> = linkedMapOf<String, OAuthConnector>().apply {
@@ -583,8 +631,7 @@ object ConnectorCatalog {
     /**
      * Evaluates setup state. A client ID that is missing, blank or a placeholder
      * yields NEEDS_CONFIGURATION with guided onboarding; this never represents a
-     * connection. [brokerConfigured] only unlocks providers that support S256 PKCE
-     * but require a confidential token exchange.
+     * connection. Non-PKCE providers require an explicitly supported broker adapter.
      */
     fun setup(
         connectorId: String,
@@ -604,7 +651,7 @@ object ConnectorCatalog {
                 state = ConnectorSetupState.NEEDS_CONFIGURATION
                 message = uiString(R.string.ui_oauth_enter_valid_client_id_disconnected, connector.displayName)
             }
-            !connector.supportsPkce -> {
+            !connector.supportsPkce && connector.id !in setOf(DINGTALK, NOTION) -> {
                 state = ConnectorSetupState.NEEDS_BROKER
                 message = uiString(R.string.ui_oauth_needs_proxy_nonstandard_authorization_missing, connector.displayName)
             }
@@ -644,7 +691,7 @@ object ConnectorCatalog {
         val steps = buildList {
             add(uiString(R.string.ui_oauth_open_select_create_an_oauth, connector.consoleUrl))
             add(if (connector.requiresBroker) uiString(R.string.ui_oauth_register_managed_proxy_callback_developer)
-                else uiString(R.string.ui_oauth_register_provider_approved_callback_that, CALLBACK_URI_EXAMPLE))
+                else uiString(R.string.ui_oauth_register_provider_approved_callback_that, defaultRedirect(connector.id)))
             add(scopeStep)
             add(uiString(R.string.ui_oauth_enter_only_client_id_locally))
             add(statusStep)
@@ -653,7 +700,7 @@ object ConnectorCatalog {
         return ConnectorOnboarding(
             consoleUrl = connector.consoleUrl,
             documentationUrl = connector.documentationUrl,
-            callbackUriExample = CALLBACK_URI_EXAMPLE,
+            callbackUriExample = defaultRedirect(connector.id),
             steps = steps,
         )
     }

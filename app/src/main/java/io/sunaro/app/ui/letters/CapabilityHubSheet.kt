@@ -24,6 +24,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.R
+import kotlinx.coroutines.launch
 import io.sunaro.app.core.connectors.*
 import io.sunaro.app.core.connectors.oauth.ConnectorCatalog
 import io.sunaro.app.core.connectors.oauth.ConnectorSetupState
@@ -155,10 +156,10 @@ private fun HubApp.badge(state: ConnectorHubOverview): String {
     val connector = oauthId?.let(ConnectorCatalog::find)
     val status = when {
         connected(state) -> null
-        this == HubApp.FEISHU -> stringResource(R.string.ui_cap_feishu_setup)
-        this == HubApp.DINGTALK || connector?.requiresBroker == true -> stringResource(R.string.ui_cap_broker)
         connector != null && state.oauthApps.any { it.id == oauthId && it.setupState == ConnectorSetupState.READY } ->
-            stringResource(R.string.ui_cap_pkce)
+            stringResource(if (connector.supportsPkce) R.string.ui_cap_pkce else R.string.ui_scope_ready)
+        this == HubApp.FEISHU -> stringResource(R.string.ui_cap_feishu_setup)
+        connector?.requiresBroker == true -> stringResource(R.string.ui_cap_broker)
         else -> null
     }
     return listOfNotNull(status, scope).joinToString(" · ")
@@ -198,6 +199,10 @@ private fun ConnectorDetailSheet(
             connector != null -> state.oauthApps.find { it.id == app.oauthId }?.let { HubHint(it.statusDetail) }
         }
         FilledTonalButton({ connect(app) }) { Text(stringResource(app.actionLabel(state))) }
+        if (connector != null && !app.connected(state) && hub.oauth.setup(connector.id).canBeginAuthorization) {
+            val configure = rememberConnectorAction(hub, configure = true)
+            TextButton({ configure(app) }) { Text(stringResource(R.string.ui_connector_ecosystem_sheets_app_configuration)) }
+        }
         Text(stringResource(R.string.ui_cap_example), style = MaterialTheme.typography.titleSmall)
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             prompts.forEachIndexed { i, prompt ->
@@ -219,20 +224,21 @@ private fun ConnectorDetailSheet(
 /** All entry points share the same live OAuth checks. Opening a detail view never starts a grant. */
 @Composable
 internal fun rememberConnectorAction(
-    hub: NimConnectorHub, reconcile: (suspend () -> String)? = null
+    hub: NimConnectorHub, reconcile: (suspend () -> String)? = null, configure: Boolean = false
 ): (HubApp) -> Unit {
     val browser = LocalUriHandler.current
     val state by hub.overview.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf<HubApp?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val close = { page = null }
+    val scope = rememberCoroutineScope()
+    var launching by remember { mutableStateOf(false) }
     page?.let { app ->
         when (app) {
             HubApp.MCP -> McpManagerSheet(hub, state.mcpServers, close)
             HubApp.PROXY -> ProxyMailboxSheet(hub, state, close)
             HubApp.PC -> RemotePcSheet(hub, state, close)
             HubApp.SYNC -> DeviceSyncSheet(hub, state, close, reconcile)
-            HubApp.DINGTALK -> DingTalkSetup(close)
             else -> state.oauthApps.find { it.id == app.oauthId }?.let { OAuthConnectorDetailSheet(hub, it, close) }
         }
     }
@@ -242,10 +248,19 @@ internal fun rememberConnectorAction(
     }
     return { app ->
         val id = app.oauthId
-        if (id != null && hub.oauth.setup(id).canBeginAuthorization &&
+        if (!configure && id != null && hub.oauth.setup(id).canBeginAuthorization &&
             hub.oauth.snapshot(id).status in setOf(OAuthSessionStatus.DISCONNECTED, OAuthSessionStatus.EXPIRED)) {
-            error = launchConnectorAuthorization(hub, id, browser::openUri)
-            if (error != null) page = app
+            if (!launching) {
+                launching = true
+                scope.launch {
+                    try {
+                        error = launchConnectorAuthorization(hub, id, open = browser::openUri)
+                        if (error != null) page = app
+                    } finally {
+                        launching = false
+                    }
+                }
+            }
         } else page = app
     }
 }

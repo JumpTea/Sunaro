@@ -161,7 +161,6 @@
     <string name="ui_home_voice_grant">Allow microphone access</string>
     <string name="ui_home_voice_hint">Tap the microphone to resume</string>
     <string name="ui_home_voice_video">Start video conversation</string>
-    <string name="ui_home_voice_back">Close text input</string>
     <string name="ui_model_switch">%1$s, switch model and thinking level</string>
     <string name="ui_model_level">Thinking level</string>
     <string name="ui_model_account">Signed-in account</string>

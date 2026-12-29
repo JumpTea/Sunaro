@@ -52,11 +52,11 @@ class VoiceCaptureTest {
         }
     }
 
-    @Test fun interruptionRequiresContinuousSamplesEvenWhenFramesAreShort() {
+    @Test fun interruptionCountsSpeechSamplesAcrossShortFramesAndResetsAfterLongSilence() {
         val detector = BargeInDetector()
-        repeat(5) { assertFalse(detector.accept(2000f, 640)) }
-        assertFalse(detector.accept(80f, 640))
-        repeat(11) { assertFalse(detector.accept(2000f, 320)) }
+        repeat(4) { assertFalse(detector.accept(2000f, 640)) }
+        assertFalse(detector.accept(80f, 1281))
+        repeat(8) { assertFalse(detector.accept(2000f, 320)) }
         assertFalse(detector.accept(2000f, 319))
         assertTrue(detector.accept(2000f, 1))
     }

@@ -233,8 +233,8 @@ class Wave6ConnectorsAndBehaviorTest {
         assertTrue("先预览邮件" !in style && "Quick answer" !in snippet)
     }
 
-    @Test fun oneTapOnlyLaunchesAReadyPublicReadGrant() {
-        NimConnectorHub().use { hub ->
+    @Test fun oneTapOnlyLaunchesAReadyPublicReadGrant() = kotlinx.coroutines.runBlocking {
+        NimConnectorHub(publicClients = emptyMap(), publicBroker = "").use { hub ->
             val urls = mutableListOf<String>()
             val gmail = ConnectorCatalog.GOOGLE_GMAIL
             assertNotNull(launchConnectorAuthorization(hub, gmail) { urls.add(it) })
@@ -250,9 +250,11 @@ class Wave6ConnectorsAndBehaviorTest {
             assertFalse(HubApp.GMAIL.connected(hub.overview.value))
             assertEquals(OAuthSessionStatus.AUTHORIZATION_PENDING, hub.oauth.snapshot(gmail).status)
             val state = url.substringAfter("state=").substringBefore('&')
-            val denial = hub.oauth.handleCallback(ConnectorCatalog.CALLBACK_URI_EXAMPLE + "?error=access_denied&state=" + state)
+            val redirect = java.net.URLDecoder.decode(url.substringAfter("redirect_uri=").substringBefore('&'), "UTF-8")
+            assertNotNull(ConnectorLoopbackCallback.port(redirect))
+            val denial = hub.oauth.handleCallback(redirect + "?error=access_denied&state=" + state)
             assertTrue(denial is OAuthCallbackResult.Denied)
-            assertTrue(runCatching { hub.oauth.handleCallback(ConnectorCatalog.CALLBACK_URI_EXAMPLE +
+            assertTrue(runCatching { hub.oauth.handleCallback(redirect +
                 "?code=example&state=" + state) }.isFailure)
         }
     }

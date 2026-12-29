@@ -161,7 +161,6 @@
     <string name="ui_home_voice_grant">允许使用麦克风</string>
     <string name="ui_home_voice_hint">轻触麦克风继续</string>
     <string name="ui_home_voice_video">开启视频对话</string>
-    <string name="ui_home_voice_back">收起输入框</string>
     <string name="ui_model_switch">%1$s，切换模型与思考等级</string>
     <string name="ui_model_level">思考等级</string>
     <string name="ui_model_account">已登录账号</string>

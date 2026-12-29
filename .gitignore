@@ -47,6 +47,9 @@ release-signing*.properties
 config.local.*
 .env
 .env.*
+tools/oauth-broker/.dev.vars*
+tools/oauth-broker/.wrangler/
+tools/oauth-broker/wrangler.toml
 # Build artifacts
 *.apk
 *.aab

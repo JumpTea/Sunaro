@@ -222,9 +222,18 @@ internal suspend fun playPcm(
             if (shown.isEmpty()) throw IOException("合成音频无有效声音")
         }
     } finally {
-        player?.let { track -> runCatching { track.pause(); track.flush() }; track.release() }
+        player?.let { track ->
+            track.discardPlayback()
+            track.release()
+        }
         save?.finish()
     }
+}
+
+internal fun AudioTrack.discardPlayback() {
+    runCatching { pause() }
+    runCatching { flush() }
+    runCatching { stop() }
 }
 
 internal fun newTrack(communication: Boolean = false): AudioTrack {

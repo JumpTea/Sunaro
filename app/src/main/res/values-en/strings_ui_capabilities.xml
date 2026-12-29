@@ -55,7 +55,7 @@
     <string name="ui_cap_privacy">The provider handles authorization. Never enter secrets or access tokens here.</string>
     <string name="ui_cap_read_why">Connect for read-only access to the information you authorize.</string>
     <string name="ui_cap_write_why">Connect to read authorized content. Confirm every send or change in the foreground.</string>
-    <string name="ui_cap_ding_help">Ask your admin to configure a DingTalk broker and review read access. Keep secrets on the server. This build has no DingTalk broker for direct sign-in.</string>
+    <string name="ui_cap_ding_help">DingTalk uses a broker. Login verifies identity and organization. An admin enables business access in DingTalk. Each write requires approval.</string>
     <string name="ui_cap_broker_help">Ask your admin to set up a broker and verify the callback. A public ID alone cannot complete authorization.</string>
     <string name="ui_cap_feishu_pkce">Feishu / Lark uses PKCE S256 with a broker for token exchange.</string>
     <string name="ui_cap_oauth_ok">Authorization complete.</string>
@@ -131,9 +131,9 @@
     <string name="ui_cap_feishu_1">Show recent group updates</string>
     <string name="ui_cap_feishu_2">List discussions to follow up on</string>
     <string name="ui_cap_dingtalk">DingTalk</string>
-    <string name="ui_cap_dingtalk_desc">Requires an organization broker</string>
-    <string name="ui_cap_dingtalk_0">Show connection requirements</string>
-    <string name="ui_cap_dingtalk_1">What access should I request from my admin?</string>
+    <string name="ui_cap_dingtalk_desc">Messages, calendars, tasks, documents and contacts</string>
+    <string name="ui_cap_dingtalk_0">Summarize unread work messages</string>
+    <string name="ui_cap_dingtalk_1">List today’s meetings and tasks</string>
     <string name="ui_cap_dingtalk_2">Check connection status</string>
     <string name="ui_cap_wecom">WeCom</string>
     <string name="ui_cap_wecom_desc">Member identity through a broker</string>

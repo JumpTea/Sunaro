@@ -551,7 +551,7 @@ class Fuzz_T22_ConnectorsOAuthExtract_Test {
                 if (setup.state != ConnectorSetupState.NEEDS_CONFIGURATION || setup.canBeginAuthorization) {
                     v.add("${connector.id}: bad clientId ${show(badClient)} yielded ${setup.state}")
                 }
-                if (setup.onboarding.steps.isEmpty() || setup.onboarding.callbackUriExample != ConnectorCatalog.CALLBACK_URI_EXAMPLE) {
+                if (setup.onboarding.steps.isEmpty() || setup.onboarding.callbackUriExample != ConnectorCatalog.defaultRedirect(connector.id)) {
                     v.add("${connector.id}: onboarding malformed")
                 }
             }
@@ -567,7 +567,8 @@ class Fuzz_T22_ConnectorsOAuthExtract_Test {
                 v.add("${connector.id}: setup(broker=false) expected $expectedNoBroker got ${readyNoBroker.state}")
             }
             val readyBroker = ConnectorCatalog.setup(connector, SECRET_CLIENT_ID, brokerConfigured = true)
-            val expectedBroker = if (!connector.supportsPkce) ConnectorSetupState.NEEDS_BROKER else ConnectorSetupState.READY
+            val expectedBroker = if (connector.id in setOf("wechat-open", "wecom"))
+                ConnectorSetupState.NEEDS_BROKER else ConnectorSetupState.READY
             if (readyBroker.state != expectedBroker) {
                 v.add("${connector.id}: setup(broker=true) expected $expectedBroker got ${readyBroker.state}")
             }
@@ -844,7 +845,8 @@ class Fuzz_T22_ConnectorsOAuthExtract_Test {
         expectedTtl: Long,
         v: Violations,
     ) {
-        val expectedScopes = runCatching { connector.authorizationScopes(approved) }.getOrNull() ?: return
+        val expectedScopes = if (connector.id == "dingtalk") listOf("openid", "corpid")
+            else runCatching { connector.authorizationScopes(approved) }.getOrNull() ?: return
         val url = req.authorizationUrl
         val endpointPrefix = connector.authorizationEndpoint + "?"
         if (!url.startsWith(endpointPrefix)) {
@@ -892,10 +894,14 @@ class Fuzz_T22_ConnectorsOAuthExtract_Test {
         expect(connector.clientIdParameterName, clientId)
         expect("redirect_uri", req.redirectUri)
         expect("state", req.state)
-        expect("code_challenge_method", "S256")
-        val challenge = map["code_challenge"]
-        if (challenge == null || !Regex("^[A-Za-z0-9_-]{43}$").matches(challenge)) {
-            v.add("${connector.id}: invalid code_challenge ${show(challenge)}")
+        if (connector.supportsPkce) {
+            expect("code_challenge_method", "S256")
+            val challenge = map["code_challenge"]
+            if (challenge == null || !Regex("^[A-Za-z0-9_-]{43}$").matches(challenge)) {
+                v.add("${connector.id}: invalid code_challenge ${show(challenge)}")
+            }
+        } else if ("code_challenge" in map || "code_challenge_method" in map) {
+            v.add("unsupported PKCE parameters")
         }
         val scopeParam = connector.scopeParameterName
         if (scopeParam != null && expectedScopes.isNotEmpty()) {
@@ -1020,7 +1026,7 @@ class Fuzz_T22_ConnectorsOAuthExtract_Test {
                                 }
                             }
                             is OAuthStart.Ready -> {
-                                if (!connector.supportsPkce) v.add("${connector.id}: non-PKCE connector returned Ready")
+                                if (!connector.supportsPkce && connector.id !in setOf("dingtalk", "notion")) v.add("${connector.id}: non-PKCE connector returned Ready")
                                 val req = start.request
                                 val clientId = configs.getValue(connector.id).clientId!!.trim()
                                 validateAuthorizationRequest(connector, req, clientId, approved, FIXED_NOW, DEFAULT_TTL, v)

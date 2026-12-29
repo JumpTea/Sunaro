@@ -33,5 +33,6 @@ internal fun VoiceLiveState.backToVoice(muted: Boolean, paused: Boolean) = copy(
 )
 
 internal val VoiceLiveState.liveCaption: String
-    get() = if (!paused && !muted && (phase == VoicePhase.LISTENING || phase == VoicePhase.TRANSCRIBING))
-        userTranscript else ""
+    get() = if (!paused && !muted && phase in setOf(
+        VoicePhase.LISTENING, VoicePhase.TRANSCRIBING, VoicePhase.THINKING, VoicePhase.SPEAKING
+    )) userTranscript else ""
