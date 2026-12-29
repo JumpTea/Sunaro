@@ -934,6 +934,7 @@ internal class NimInteraction(val lab: Instrumentation, val activity: MainActivi
         trace.writeText(mode + "\n")
         try {
             when (mode) {
+                "wave6" -> wave6()
                 "initiative" -> initiative()
                 "meetingChange" -> meetingChange()
                 "planCards" -> planCards()

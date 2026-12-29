@@ -190,7 +190,7 @@
     <string name="ui_vision_conversions_tasks">" tasks"</string>
     <string name="ui_vision_conversions_could_not_save_checklist">Could not save checklist</string>
     <string name="ui_vision_conversions_open_calendar">Open Calendar</string>
-    <string name="ui_vision_conversions_enter_date_24_hour_time">Enter a date and 24-hour time, e.g. 2027-03-05 14:30.</string>
+    <string name="ui_vision_conversions_enter_date_24_hour_time">Enter a date and 24-hour time, e.g. 2027/03/05 14:30.</string>
     <string name="ui_vision_conversions_minutes_nreview_save_these_details">" minutes\nReview and save these details in Calendar.\n\n"</string>
     <string name="ui_vision_conversions_cannot_open_calendar_check_calendar">Cannot open Calendar. Check for a calendar app.</string>
     <string name="ui_vision_conversions_save_plan_cards">Save to plan cards</string>

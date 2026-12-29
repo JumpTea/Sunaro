@@ -237,7 +237,7 @@ internal fun HomeScreen(
         if (navigation?.tab == MainTab.TOOLS) inlineMail = null
     }
     if (navigation?.tab == MainTab.TOOLS || panel == HomePanel.TOOLS) {
-        val toolsActive = (panel == null || panel == HomePanel.TOOLS) && !showHistory && !showPlans
+        val toolsActive = (panel == null || panel == HomePanel.TOOLS) && !showHistory && !showPlans && !browseVault
         androidx.activity.compose.BackHandler(enabled = io.sunaro.app.ui.shell.LocalPageActive.current && toolsActive) {
             onPanel(null)
             navigation?.select(MainTab.HOME)
@@ -318,9 +318,8 @@ internal fun HomeScreen(
         ChromaticEdge(modifier = Modifier.fillMaxSize())
 
         MainPage(
-            showBar = inlineMail == null && !voiceRequested && !listening && !showToolGuide &&
-                !showHistory && !showPlans && panel == null,
-            animateBar = true,
+            showBar = inlineMail == null && !voiceRequested && !listening && !obscured &&
+                !attachments.menu && !attachments.vaultOpen,
             modifier = if (video) Modifier.clearAndSetSemantics { } else Modifier
         ) {
             if (showToolGuide) {

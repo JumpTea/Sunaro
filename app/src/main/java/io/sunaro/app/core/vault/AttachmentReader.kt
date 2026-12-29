@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
 import io.sunaro.app.core.letters.ProjectDocument
 import io.sunaro.app.core.letters.VisualMaterial
@@ -132,7 +133,7 @@ private fun prepareImage(name: String, source: ByteArray): LocalAttachment {
                 return LocalAttachment(name, "image/jpeg", buffer.toByteArray(),
                     dimensions = "${bitmap.width} × ${bitmap.height}")
             }
-            if (quality <= 76) replace(Bitmap.createScaledBitmap(bitmap, maxOf(1, bitmap.width * 3 / 4),
+            if (quality <= 76) replace(bitmap.scale(maxOf(1, bitmap.width * 3 / 4),
                 maxOf(1, bitmap.height * 3 / 4), true))
         }
         throw VisualMaterial.PreviewTooLarge()

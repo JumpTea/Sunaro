@@ -8,7 +8,7 @@
     <string name="ui_vault_temporary">Up to 6 images and 3 documents. Temporary chats do not save attachments.</string>
     <string name="ui_vault_limits">Choose up to 6 images and 3 documents.</string>
     <string name="ui_vault_question">Summarize the attached material.</string>
-    <string name="ui_vault_counts">Images · %1$d   Documents · %2$d</string>
+    <string name="ui_vault_counts">Images · %1$d / Documents · %2$d</string>
     <string name="ui_vault_unknown">Local attachment</string>
     <string name="ui_vault_not_ready">Wait for loading to finish. Retry or remove unreadable attachments.</string>
     <string name="ui_vault_not_sent">Could not send. Check the chat and model access.</string>
@@ -18,8 +18,8 @@
     <string name="ui_vault_reading">Reading on device…</string>
     <string name="ui_vault_scan">No text extracted. This may be a scan. Remove the PDF and attach page images or a text version.</string>
     <string name="ui_vault_partial">Some pages have no readable text. Only the preview will be sent.</string>
-    <string name="ui_vault_truncated">Only the first %1$d characters shown will be sent</string>
-    <string name="ui_vault_pages">%1$d pages</string>
+    <string name="ui_vault_truncated">Only the preview will be sent. Characters included · %1$d</string>
+    <string name="ui_vault_pages">Pages · %1$d</string>
     <string name="ui_vault_too_large">File or expanded content too large. Resize or split it.</string>
     <string name="ui_vault_unsupported">Unsupported format or encoding. Try UTF-8 text, Office, PDF or an image.</string>
     <string name="ui_vault_retry">Retry</string>

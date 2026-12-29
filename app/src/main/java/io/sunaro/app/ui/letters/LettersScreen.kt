@@ -275,7 +275,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     val canRead = !attachments.attached && panels.draft.isBlank() && !connector.busy && !connector.editing && !busy &&
         interpreting == null && !listening && panels.homeWorking == null && homeRequest == null
     val canStart = canRead && !box.paused
-    val sheets = panels.LettersSheetsHost(vm, connector, commands, boxState, config, target, connected,
+    val sheets = panels.lettersSheetsHost(vm, connector, commands, boxState, config, target, connected,
         errandState, feedbackState, manageHomeState, devicesState, discoveryState, canRead, canStart,
         tap, voices, actions, attachments.temporary, attach) {
         photoPicker.launch(androidx.activity.result.PickVisualMediaRequest(
@@ -319,7 +319,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .18f)
             )))
             MainPage(showBar = !panels.coversTimeline && !panels.discover && !manageHome &&
-                !panels.voiceMenu && !panels.dictate && !listening && !showPlans,
+                !panels.voiceMenu && !panels.dictate && !listening && !showPlans && !attachments.vaultOpen,
                 modifier = page, gutter = gutter, embedded = embedded) {
                 if (embedded) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.ui_letters_screen_nim_mail), Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
@@ -423,7 +423,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     EmptyLetters(config.shape, connected, typing, edit = { if (panels.draft.isBlank()) panels.draft = it },
                         brief = if (canStart && !panels.conversation) ({ sheets.startApp(uiString(R.string.ui_composer_projects_what_needs_my_attention_today)) }) else null)
                 } else {
-                    val covered = panels.coversTimeline || showPlans || errand != null
+                    val covered = panels.coversTimeline || panels.discover || attachments.vaultOpen || showPlans || errand != null
                     CompositionLocalProvider(LocalMessageActions provides actions) {
                         LetterStream(timeline, config.shape, if (embedded || covered) null else service::read, { panels.activity = it }, { panels.project = it },
                             { ProjectReply(vm, service, it, config, target, box.paused) },

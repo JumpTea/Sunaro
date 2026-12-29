@@ -22,7 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
@@ -65,7 +65,6 @@ internal fun MainPage(
     modifier: Modifier = Modifier,
     gutter: Dp = 0.dp,
     embedded: Boolean = false,
-    animateBar: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val navigation = LocalNavigation.current
@@ -76,7 +75,7 @@ internal fun MainPage(
         hasBar -> Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
         else -> Modifier.safeDrawingPadding()
     }
-    val animated = animateBar && navigation != null && !embedded && !rememberReduceMotion()
+    val animated = navigation != null && !embedded && !rememberReduceMotion()
     // Keep bottom insets outside the moving bar. Both children inherit the consumed inset.
     val bottom = if (animated) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
         else Modifier
@@ -120,7 +119,7 @@ private fun CompactNavigation(nav: MainNavigation, enabled: Boolean = true) {
                     }
                     Text(stringResource(tab.label), style = MaterialTheme.typography.labelMedium,
                         color = if (active) materials.ink else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        textAlign = TextAlign.Center)
                 }
             }
         }

@@ -32,6 +32,7 @@ import io.sunaro.app.ui.components.ChromeIconButton
 import io.sunaro.app.ui.shell.ChatHeader
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.theme.LocalSunaroVisuals
+import io.sunaro.app.ui.theme.SunaroIcon
 import io.sunaro.app.ui.theme.SunaroIcons
 import io.sunaro.app.ui.theme.SunaroRadius
 import io.sunaro.app.ui.theme.rememberActionHaptic
@@ -149,7 +150,12 @@ internal fun PlanCollection(vm: SunaroViewModel, session: String, dismiss: () ->
                     TextButton(onClick = ::back) { Text(if (card == null && !settings) uiString(R.string.ui_plan_collection_close) else uiString(R.string.ui_plan_collection_back)) }
                     Text(if (settings) uiString(R.string.ui_plan_collection_card_artwork) else uiString(R.string.ui_home_tools_plan_cards), style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f))
-                    if (!settings && card == null) TextButton({ settings = true }) { Text(stringResource(R.string.ui_plan_collection_artwork_settings)) }
+                    if (!settings && card == null) {
+                        val artwork = stringResource(R.string.ui_plan_collection_artwork_settings)
+                        if (ChatHeader.current() == ChatHeader.COMPACT)
+                            IconButton({ settings = true }) { SunaroIcon(SunaroIcons.Settings, artwork) }
+                        else TextButton({ settings = true }) { Text(artwork) }
+                    }
                     if (card != null) TextButton({ removing = true }) { Text(stringResource(R.string.ui_plan_collection_delete)) }
                 }
                 if (settings) PainterEditor(deck) { settings = false }

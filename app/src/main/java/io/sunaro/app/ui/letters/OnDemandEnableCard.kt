@@ -76,7 +76,7 @@ internal fun EnableCard(
         Text(stringResource(if (granted) R.string.ui_cap_retry else item.reason),
             style = MaterialTheme.typography.bodyMedium)
         if (detail != null) HubHint(detail)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!granted) FilledTonalButton(allow, enabled = !busy) { Text(stringResource(label)) }
             TextButton(dismiss, enabled = !busy) {
                 Text(stringResource(if (granted) R.string.action_close else R.string.ui_cap_later))
@@ -132,7 +132,7 @@ private fun ConnectedResult(
             }, enabled = job == null) { Text(stringResource(R.string.ui_cap_read_count)) }
         }
         result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        Row {
+        FlowRow {
             TextButton(manage) { Text(stringResource(R.string.ui_cap_manage)) }
             TextButton(close) { Text(stringResource(R.string.action_close)) }
         }

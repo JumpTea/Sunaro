@@ -122,9 +122,9 @@
     <string name="ui_cap_read_failed">Could not read items. Check the connection and read access.</string>
     <string name="ui_cap_read_empty">No items to show.</string>
     <string name="ui_cap_read_count">Read recent items</string>
-    <string name="ui_cap_mcp_count">%1$d services enabled · %2$d tools</string>
-    <string name="ui_cap_pc_count">%1$s · %2$d activity records</string>
-    <string name="ui_cap_sync_count">%1$s · %2$d items pending</string>
+    <string name="ui_cap_mcp_count">Enabled services · %1$d / Tools · %2$d</string>
+    <string name="ui_cap_pc_count">%1$s · Activity records · %2$d</string>
+    <string name="ui_cap_sync_count">%1$s · Pending items · %2$d</string>
     <string name="ui_cap_feishu">Feishu / Lark</string>
     <string name="ui_cap_feishu_desc">Messages, calendars and docs</string>
     <string name="ui_cap_feishu_0">Summarize unread work messages today</string>

@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.R
 import io.sunaro.app.ui.digest.isNotificationTapEnabled
+import io.sunaro.app.ui.hub.MobileHubEntry
 import io.sunaro.app.ui.panels.HairlineDivider
 import io.sunaro.app.ui.panels.PillButton
 import io.sunaro.app.ui.panels.SectionTitle
@@ -96,6 +97,7 @@ internal fun DigestAndSourcesSection(vm: SunaroViewModel) {
     }
 
     SectionTitle(stringResource(R.string.section_info_sources))
+    MobileHubEntry()
     SettingsGroupCard {
         ToggleRow(
             label = stringResource(R.string.toggle_bg_digest),

@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
+import android.annotation.SuppressLint
 import android.content.res.Configuration
 import androidx.annotation.StringRes
 import androidx.compose.foundation.*
@@ -23,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
 import io.sunaro.app.core.store.JsonStore
@@ -67,6 +69,17 @@ internal enum class Feature(@param:StringRes val title: Int, @param:StringRes va
 
 internal data class FeatureText(val feature: Feature, val title: String, val detail: String, val alternate: String)
 
+// Preserve the two-column layout on wider devices. Give large text a full row when necessary.
+internal object FeatureGrid : GridCells {
+    private val pair = GridCells.Fixed(2)
+
+    override fun Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+        val minimum = (132.dp * fontScale.coerceAtLeast(1f)).roundToPx()
+        if (availableSize - spacing < minimum * 2) return listOf(availableSize)
+        return with(pair) { calculateCrossAxisCellSizes(availableSize, spacing) }
+    }
+}
+
 internal fun List<FeatureText>.matching(query: String, pins: Set<String>): List<FeatureText> {
     val term = query.trim()
     return filter { it.title.contains(term, true) || it.detail.contains(term, true) || it.alternate.contains(term, true) }
@@ -87,6 +100,8 @@ internal class FeaturePins(private val store: JsonStore) {
     }
 }
 
+// This isolated configuration indexes both languages for search. The app locale never changes.
+@SuppressLint("AppBundleLocaleChanges")
 @Composable
 private fun featureCatalog(temporary: Boolean, deviceCount: Int): List<FeatureText> {
     val context = LocalContext.current
@@ -154,7 +169,7 @@ internal fun AllFeatures(
             }), Modifier.padding(vertical = SunaroSpace.sm).semantics { liveRegion = LiveRegionMode.Polite },
                 color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
-            LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f), state = state,
+            LazyVerticalGrid(FeatureGrid, Modifier.weight(1f), state = state,
                 contentPadding = PaddingValues(top = SunaroSpace.xs, bottom = SunaroSpace.xl),
                 verticalArrangement = Arrangement.spacedBy(SunaroSpace.md),
                 horizontalArrangement = Arrangement.spacedBy(SunaroSpace.md)) {
@@ -205,8 +220,7 @@ private fun FeatureCard(item: FeatureText, pinned: Boolean, unavailable: String?
             if (pinned) SunaroIcon(SunaroIcons.Pin, stringResource(R.string.ui_features_pinned),
                 tint = ink, size = 16.dp)
         }
-        Text(item.title, Modifier.clearAndSetSemantics { }, color = ink, style = MaterialTheme.typography.titleSmall,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(item.title, Modifier.clearAndSetSemantics { }, color = ink, style = MaterialTheme.typography.titleSmall)
         Text(unavailable ?: item.detail, style = MaterialTheme.typography.bodySmall, color = muted,
             minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }

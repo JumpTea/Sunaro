@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -134,8 +135,10 @@ internal fun attachmentPicker(state: HomeAttachments, voice: HomeVoiceSession? =
 internal fun AttachmentTiles(temporary: Boolean, select: (AttachmentAction) -> Unit) {
     val materials = LocalSunaroVisuals.current.materials
     val tap = rememberActionHaptic()
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        @Composable fun RowScope.tile(action: AttachmentAction, icon: ImageVector, title: Int) {
+    val scale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth < 304.dp * scale.coerceAtLeast(1f)) 2 else 4
+        @Composable fun RowScope.Tile(action: AttachmentAction, icon: ImageVector, title: Int) {
             Surface({ tap(); select(action) }, Modifier.weight(1f), shape = SunaroRadius.Md,
                 color = materials.card, contentColor = materials.ink, border = BorderStroke(.5.dp, materials.hairline)) {
                 Column(Modifier.padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -145,10 +148,13 @@ internal fun AttachmentTiles(temporary: Boolean, select: (AttachmentAction) -> U
                 }
             }
         }
-        tile(AttachmentAction.PHOTOS, SunaroIcons.Photo, R.string.ui_home_attachments_photos)
-        tile(AttachmentAction.CAMERA, SunaroIcons.Camera, R.string.ui_home_attachments_camera)
-        tile(AttachmentAction.FILES, SunaroIcons.Note, R.string.ui_home_attachments_files)
-        tile(AttachmentAction.VAULT, SunaroIcons.Memory, R.string.ui_vault_title)
+        FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = columns,
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Tile(AttachmentAction.PHOTOS, SunaroIcons.Photo, R.string.ui_home_attachments_photos)
+            Tile(AttachmentAction.CAMERA, SunaroIcons.Camera, R.string.ui_home_attachments_camera)
+            Tile(AttachmentAction.FILES, SunaroIcons.Note, R.string.ui_home_attachments_files)
+            Tile(AttachmentAction.VAULT, SunaroIcons.Memory, R.string.ui_vault_title)
+        }
     }
     Text(stringResource(R.string.ui_vault_caption) + "\n" +
         stringResource(if (temporary) R.string.ui_vault_temporary else R.string.ui_vault_save_hint),

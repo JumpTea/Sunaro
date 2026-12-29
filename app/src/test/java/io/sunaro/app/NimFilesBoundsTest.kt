@@ -35,7 +35,7 @@ class NimFilesBoundsTest {
         assertThrows(ProjectDocument.ArchiveTooLarge::class.java) {
             OfficeText.extract(archive("ignored" to oversized), OfficeText.WORD)
         }
-        assertTrue(ProjectDocument.ArchiveTooLarge() is ProjectDocument.Oversize)
+        assertTrue(ProjectDocument.Oversize::class.java.isAssignableFrom(ProjectDocument.ArchiveTooLarge::class.java))
     }
 
     @Test fun officeLimitsTotalDecompressionEntryCountAndRetainedParts() {
@@ -192,8 +192,8 @@ class NimFilesBoundsTest {
         assertThrows(VisualMaterial.NeedsPagePreview::class.java) {
             VisualMaterial.extractedText(" \n\t")
         }
-        assertTrue(ProjectDocument.TooManyPages(100) is ProjectDocument.Oversize)
-        assertTrue(ProjectDocument.OutputTooLarge() is ProjectDocument.Oversize)
+        assertTrue(ProjectDocument.Oversize::class.java.isAssignableFrom(ProjectDocument.TooManyPages::class.java))
+        assertTrue(ProjectDocument.Oversize::class.java.isAssignableFrom(ProjectDocument.OutputTooLarge::class.java))
     }
 
     @Test fun sourceStampDetectsChangesAndNeverReadsBeyondItsLimit() {

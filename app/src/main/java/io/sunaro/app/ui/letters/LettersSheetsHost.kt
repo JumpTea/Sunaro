@@ -51,6 +51,11 @@ internal class LettersPanels {
         input = value
         skillDraft = skill && value.isNotBlank()
     }
+    fun tryInChat(prompt: String, skill: Boolean = false) {
+        if (!discover || draft.isNotBlank()) return
+        composeDraft(prompt, skill)
+        discover = false
+    }
     var voiceMenu by mutableStateOf(false)
     var dictate by mutableStateOf(false)
     var protectedInput by mutableStateOf(false)
@@ -157,7 +162,7 @@ internal class LettersSheetActions(
 }
 
 @Composable
-internal fun LettersPanels.LettersSheetsHost(
+internal fun LettersPanels.lettersSheetsHost(
     vm: SunaroViewModel, connector: ConnectorChat, commands: LettersCommands,
     boxState: State<Mailbox>, config: LetterAccess, target: LetterTarget?, connected: Boolean,
     errandState: MutableState<NimErrand?>, feedbackState: MutableState<ConnectorChat.Turn?>,
@@ -219,8 +224,8 @@ internal fun LettersPanels.LettersSheetsHost(
     if (discover) {
         val noteIndex by vm.core.notes.index.collectAsStateWithLifecycle()
         ConnectedApps(vm, connector, canStart, { discover = false }, ::startApp,
-            { draft = it; discover = false }, { discover = false; center = true },
-            skill = { composeDraft(it, true); discover = false },
+            { tryInChat(it) }, { discover = false; center = true },
+            skill = { tryInChat(it, skill = true) },
             settings = { discover = false; options = true },
             homeEnabled = worldCfg.homeAssistant.enabled, homeNodes = devices, homeDiscovery = discovery,
             noteCount = noteIndex.notes.size, pendingTaskCount = NimAgenda.pending(box.tasks).size,

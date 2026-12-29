@@ -89,11 +89,14 @@ internal fun HomeVoiceDock(
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 6.dp, bottom = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        if (hint.isNotBlank()) {
+        if (hint.isNotBlank() && !typing) {
             Text(hint, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall,
                 color = m.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        HomeLiveCaption(state, home && voice.mode.captions, reduced)
+        // Measure the editor and controls first. Captions follow the last two lines in the remaining space.
+        Box(Modifier.weight(1f, fill = false)) {
+            HomeLiveCaption(state, home && voice.mode.captions, reduced)
+        }
         if (typing) {
             VoiceEditor(editor, busy, attachment, send, stop) {
                 focus.clearFocus()

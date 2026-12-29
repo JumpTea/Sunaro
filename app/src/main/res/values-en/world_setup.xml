@@ -30,7 +30,7 @@
     <string name="ha_token_steps">In Home Assistant, open Profile → Security → Long-lived access tokens → Create token. Name it Sunaro and paste it here.</string>
     <string name="ha_token_end">Disconnecting removes local credentials and attempts to revoke browser access. Delete manual tokens on your hub’s security page.</string>
     <string name="ha_connect_now">Connect and find devices</string>
-    <string name="ha_connected">%1$d devices found</string>
+    <string name="ha_connected">Devices found · %1$d</string>
     <string name="ha_devices_none">No devices found. Check visibility in Home Assistant.</string>
     <string name="ha_manage">Manage connections</string>
     <string name="ha_change">Sign in again or change hubs</string>

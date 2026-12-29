@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,14 +29,14 @@ internal fun DataVaultScreen(repository: LocalVaultRepository, dismiss: () -> Un
     reuse: ((VaultEntry) -> Boolean)?) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(VaultFilter.RECOMMENDED) }
-    var entries by remember(repository) { mutableStateOf(emptyList<VaultEntry>()) }
+    var entries by remember(repository) { mutableStateOf<List<VaultEntry>?>(null) }
     var deleting by remember { mutableStateOf<VaultEntry?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by remember(repository) { mutableStateOf(false) }
     var error by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val materials = LocalSunaroVisuals.current.materials
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val results = remember(entries, query, filter) { entries.matching(filter, query) }
+    val results = remember(entries, query, filter) { entries.orEmpty().matching(filter, query) }
     fun refresh(action: () -> Unit = {}) {
         if (busy) return
         busy = true
@@ -63,14 +64,15 @@ internal fun DataVaultScreen(repository: LocalVaultRepository, dismiss: () -> Un
                         style = MaterialTheme.typography.headlineSmall)
                     IconButton(dismiss) { SunaroIcon(SunaroIcons.Close, stringResource(R.string.action_close)) }
                 }
-                Text(stringResource(R.string.ui_vault_detail), style = MaterialTheme.typography.bodySmall, color = muted)
+                if (WindowInsets.ime.getBottom(LocalDensity.current) == 0)
+                    Text(stringResource(R.string.ui_vault_detail), style = MaterialTheme.typography.bodySmall, color = muted)
                 OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth().padding(top = 12.dp),
                     singleLine = true, shape = SunaroRadius.Md,
                     leadingIcon = { SunaroIcon(SunaroIcons.Search, null, size = 19.dp) },
                     placeholder = { Text(stringResource(R.string.ui_vault_search)) },
                     colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = materials.hairline,
                         focusedBorderColor = materials.ink, unfocusedContainerColor = materials.card))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (section in VaultFilter.entries) {
                         val label = when (section) {
                             VaultFilter.RECOMMENDED -> R.string.ui_vault_recommended
@@ -87,19 +89,20 @@ internal fun DataVaultScreen(repository: LocalVaultRepository, dismiss: () -> Un
                     Text(stringResource(error), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                         color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     if (error == R.string.ui_vault_unavailable)
-                        TextButton({ refresh() }) { Text(stringResource(R.string.ui_vault_retry)) }
+                        TextButton({ refresh() }, enabled = !busy) { Text(stringResource(R.string.ui_vault_retry)) }
                 }
                 if (reuse == null) Text(stringResource(R.string.ui_features_regular), style = MaterialTheme.typography.bodySmall)
-                if (!busy && results.isEmpty() && error == 0) {
-                    Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
-                        SunaroIcon(SunaroIcons.Memory, null, tint = muted, size = 36.dp)
-                        Text(stringResource(if (entries.isEmpty()) R.string.ui_vault_empty else R.string.ui_vault_no_match),
-                            style = MaterialTheme.typography.bodyMedium, color = muted)
-                    }
-                }
-                LazyColumn(Modifier.weight(1f, fill = false), contentPadding = PaddingValues(vertical = 10.dp),
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (entries != null && !busy && results.isEmpty() && error == 0) item {
+                        Column(Modifier.fillParentMaxHeight().fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+                            SunaroIcon(SunaroIcons.Memory, null, tint = muted, size = 36.dp)
+                            Text(stringResource(if (entries.isNullOrEmpty()) R.string.ui_vault_empty else R.string.ui_vault_no_match),
+                                style = MaterialTheme.typography.bodyMedium, color = muted)
+                        }
+                    }
                     items(results, key = { it.id }) { entry ->
                         VaultCard(entry, busy, reuse = if (reuse == null) null else ({
                             if (!reuse(entry)) error = R.string.ui_vault_limits
@@ -147,13 +150,13 @@ private fun VaultCard(entry: VaultEntry, busy: Boolean, reuse: (() -> Unit)?, fa
             }
             Text(entry.summary, Modifier.padding(top = 6.dp, end = 8.dp), maxLines = 3,
                 overflow = TextOverflow.Ellipsis, color = muted, style = MaterialTheme.typography.bodyMedium)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (reuse != null) TextButton(reuse, enabled = !busy) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                if (reuse != null) TextButton(reuse, Modifier.weight(1f, fill = false), enabled = !busy) {
                     SunaroIcon(SunaroIcons.Link, null, size = 17.dp)
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.ui_vault_reuse))
-                }
-                Spacer(Modifier.weight(1f))
+                } else Spacer(Modifier.weight(1f))
                 IconButton(delete, enabled = !busy) {
                     SunaroIcon(SunaroIcons.Trash, stringResource(R.string.ui_vault_delete), tint = muted, size = 18.dp)
                 }

@@ -332,7 +332,9 @@ internal fun Instrumentation.connectorScreens(activity: MainActivity, interactio
                 val preset = if (interaction == "compact") OfficialPresets.midnightAmber
                     else OfficialPresets.all.single { it.id == appearance.activePresetId }
                 SunaroTheme(preset, appearance, {}) {
-                    if (interaction == "initiative") {
+                    if (interaction == "wave6") {
+                        Wave6Host(vm, chat)
+                    } else if (interaction == "initiative") {
                         // Exercise the actual welcome page without applying a model or notification policy.
                         var level by remember { mutableIntStateOf(0) }
                         io.sunaro.app.ui.onboarding.FirstRun(vm, level, {
