@@ -98,6 +98,28 @@ internal class LiveCallCapabilityRouter(
         return callPreview(raw).takeIf(String::isNotBlank)
     }
 
+    /** An unavailable tool is a recoverable turn. Do not retry a private command with a chat model. */
+    suspend fun routeInCall(
+        words: String, cache: LiveCallSessionCache, modality: LiveCallModality,
+        observation: String? = null
+    ): LiveCallActionCard? = try {
+        route(words, observation, modality, cache) ?: if (core?.controlDispatcher?.hasLocalPlan(words) == true ||
+            HomeMailRequest.nim(words) != null || WorkspaceActionParser.parse(words, clock(), zone) != null ||
+            visualFeishu.matches(words.trim()) || composeTo.matches(words.trim()) ||
+            replyEn.matches(words.trim()) || replyZh.matches(words.trim())
+        ) reviewInText(words) else null
+    } catch (cancel: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        failure()
+    } catch (_: Exception) {
+        failure()
+    }
+
+    private fun failure() = card(CONNECTOR_OVERVIEW, uiString(R.string.ui_call_tools), uiString(R.string.ui_omni_retry))
+
+    fun reviewInText(words: String) = card(TASKS_AGENDA, uiString(R.string.ui_call_verify),
+        uiString(R.string.ui_omni_check_text), command = words, confirm = true)
+
     suspend fun route(
         utterance: String,
         visualContext: String? = null,
@@ -143,7 +165,7 @@ internal class LiveCallCapabilityRouter(
         if (visualRead.matches(text) && (modality == LiveCallModality.VIDEO || image != null)) {
             return card(VISION_EXTRACT, uiString(R.string.ui_call_vision), image ?: uiString(R.string.ui_call_no_frame))
         }
-        return local(text, connector, box, blocked, now)
+        return local(text, connector, box, blocked, now, image)
     }
 
     private fun workspaceSpeech(text: String): String {
@@ -413,7 +435,7 @@ internal class LiveCallCapabilityRouter(
     private val homeRead = Regex("""(?:查看|看看|查一下|查询)?(?:智能家居|家居|设备)(?:状态|设备|有哪些)?|有哪些设备|smart home(?: status)?""", RegexOption.IGNORE_CASE)
 
     private suspend fun local(text: String, cmd: ConnectorCommand?, box: Mailbox,
-        paused: Boolean, now: Long): LiveCallActionCard? {
+        paused: Boolean, now: Long, cacheImage: String?): LiveCallActionCard? {
         val nodes = worldNodes()
         val skill = NimLocalSkill.parse(text, nodes, core?.world?.discovery?.value ?: DiscoveryState())
         val key = text.lowercase()
@@ -489,7 +511,27 @@ internal class LiveCallCapabilityRouter(
             val body = report?.formatText() ?: uiString(R.string.ui_letters_commands_no_unique_match_say_manage)
             return card(ROUTINE_DRY_RUN, uiString(R.string.ui_call_routine), body, report?.summaryLine ?: body)
         }
-        val search = (skill as? NimLocalSkill.Note)?.command as? NoteCommand.Search
+        val note = (skill as? NimLocalSkill.Note)?.command
+        if (note is NoteCommand.Append || note is NoteCommand.ExtractTodos) {
+            if (paused || notes == null) return pausedCard(NOTES_SEARCH)
+            val query = if (note is NoteCommand.Append) note.targetTitle else (note as NoteCommand.ExtractTodos).query
+            val doc = withContext(Dispatchers.IO) {
+                if (query.isBlank()) notes.activeDoc.value else {
+                    val row = NoteContinuity.search(notes, query).singleOrNull { it.title == query }
+                    row?.let { notes.previewNote(it.id) }?.takeIf { it.title == query && it.updatedAt == row.updatedAt }
+                }
+            } ?: return reviewInText(text)
+            if (note is NoteCommand.Append) {
+                val addition = mailContent(note.content, false, cacheImage) ?: return reviewInText(text)
+                if (addition.isBlank() || callPreview(doc.title) != doc.title) return reviewInText(text)
+                return card(NOTE_APPEND, uiString(R.string.ui_nim_note_bridge_append, doc.title), addition,
+                    uiString(R.string.ui_call_review, uiString(R.string.ui_omni_note)), command = text, confirm = true)
+                    .copy(noteAppend = LiveNoteAppend(doc.id, doc.updatedAt, addition))
+            }
+            val lines = NoteContinuity.extractUncheckedTodos(doc.content)
+            return card(NOTES_SEARCH, doc.title, lines.joinToString("\n").ifBlank { uiString(R.string.ui_call_no_tasks) })
+        }
+        val search = note as? NoteCommand.Search
             ?: Regex("""(?:查|搜|找)(?:一下)?笔记 *[:：]? *(.{1,60})""").matchEntire(text)
                 ?.let { NoteCommand.Search(it.groupValues[1]) }
         if (search != null || key in setOf("查笔记", "最近笔记", "查看笔记", "查看最近笔记", "recent notes", "show recent notes", "search notes")) {
@@ -528,6 +570,17 @@ internal class LiveCallCapabilityRouter(
             if (OutboundPrivacyGateway.redact(phone.detail).modified) return null
             return card(PHONE_ACTION, phone.label, phone.detail, uiString(R.string.ui_call_review, phone.label),
                 command = text, confirm = true).copy(phoneAction = phone)
+        }
+        val item = Regex("""(?:请)?(?:帮我)?(?:记待办|加到清单|新增待办) *[:：]? *(.+)""").matchEntire(text)
+        val task = item?.let { NimErrand(TaskKind.CHECKLIST, it.groupValues[1]) } ?: NimErrand.from(text, now, zone)
+        if (task != null) {
+            if (paused) return pausedCard(TASKS_AGENDA)
+            val proposal = task.proposal(now)
+            if (proposal == null || task.repeat != 0 || callPreview(proposal.goal) != proposal.goal)
+                return reviewInText(text)
+            val label = uiString(R.string.ui_call_tasks)
+            return card(TASK_CREATE, label, proposal.goal, uiString(R.string.ui_call_review, label),
+                command = text, confirm = true).copy(errand = task)
         }
         // Limit the legacy cue matcher to whole requests. Never dispatch its foreground handoff.
         if (notes != null && Regex("""(?:请)?(?:帮我)?(?:记待办|加到清单|新增待办|提醒我) *.+""").matches(text)) {

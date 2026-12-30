@@ -51,6 +51,17 @@ class VoiceLiveController internal constructor(
     @Volatile private var audioSession: VoiceAudioSession? = null
     internal fun audioRouteChanged() { audioSession?.routeChanged() }
     @Volatile private var speaking: Job? = null
+    @Volatile internal var callTool: (suspend (String) -> String?)? = null
+    private val toolFeedback = AtomicReference<String?>()
+
+    /** Replay a card through the same focus and barge-in loop. Never feed a receipt to ASR routing. */
+    internal fun readCallCard(summary: String) {
+        if (!sessionRunning || state.value.paused || state.value.muted || summary.isBlank()) return
+        toolFeedback.set(summary)
+        capture.cancel()
+        speaking?.cancel()
+        nativeSpeech.stopPlayback()
+    }
     private val pendingPreRoll = PendingPreRoll<VoiceAudioRecorder.Input>(scope)
     private fun voiceConfig(): VoiceConfig {
         val settings = settingsRepo.current()
@@ -143,9 +154,15 @@ class VoiceLiveController internal constructor(
     }
 
     internal fun nimSpeaker(plan: LiveSpeechPlan, allowed: () -> Boolean, callAudio: Boolean = false): LiveSpeech {
-        val delegate = CameraSpeech(appContext, plan, cloud, account, null) { allowed() && plan.matches(nimSpeechPlan()) }
+        val delegate = CameraSpeech(appContext, plan, cloud, account, null, homeAudio = callAudio, onDeviceOnly = true) {
+            allowed() && plan.matches(nimSpeechPlan())
+        }
         if (!callAudio) return delegate
         return object : LiveSpeech {
+            override val inputActive get() = delegate.inputActive
+            override suspend fun listen(level: (Float) -> Unit, partial: (String) -> Unit): String? =
+                withContext(CallAudioScope) { delegate.listen(level, partial) }
+
             override suspend fun listen(level: (Float) -> Unit): String? =
                 withContext(CallAudioScope) { delegate.listen(level) }
 
@@ -193,6 +210,7 @@ class VoiceLiveController internal constructor(
 
     /** Keep this chat and its visible text in place when the microphone moves to live vision. */
     internal fun holdForCamera(): Job? {
+        toolFeedback.set(null)
         val previous = sessionJob
         previous?.cancel()
         _state.update { it.copy(paused = true).interrupted() }
@@ -221,6 +239,7 @@ class VoiceLiveController internal constructor(
     fun toggleMute() {
         _state.update { it.toggleMicrophone() }
         if (_state.value.muted) {
+            toolFeedback.set(null)
             capture.cancel()
             pendingPreRoll.clear()
         }
@@ -311,8 +330,9 @@ class VoiceLiveController internal constructor(
                 feedback.update { it.listening(cfg.fullDuplex) }
 
                 val recording = archive?.recording(sessionId)
-                val heardText = capture.listen(
-                    allowed = { !_state.value.muted && !_state.value.paused }
+                val receipt = toolFeedback.getAndSet(null)
+                val heardText = receipt ?: capture.listen(
+                    allowed = { !_state.value.muted && !_state.value.paused && toolFeedback.get() == null }
                 ) { captureAndRecognize(cfg, recording) }
                 if (conversation.activeSessionId.value != sessionId) continue
                 if (heardText.isNullOrBlank() || _state.value.paused || _state.value.muted) {
@@ -322,11 +342,14 @@ class VoiceLiveController internal constructor(
 
                 coroutineScope {
                     val job = launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-                        deliverTurn(sessionId, heardText, cfg, recording)
+                        val summary = receipt ?: callTool?.invoke(heardText)
+                        ensureActive()
+                        if (!_state.value.paused && !_state.value.muted && conversation.activeSessionId.value == sessionId)
+                            deliverTurn(sessionId, heardText, cfg, recording.takeIf { summary == null }, summary)
                     }
                     speaking = job
                     feedback.update {
-                        it.copy(phase = VoicePhase.THINKING, userTranscript = heardText,
+                        it.copy(phase = VoicePhase.THINKING, userTranscript = if (receipt == null) heardText else "",
                             assistantTranscript = "", statusHint = "", micEnergy = 0.26f)
                     }
                     try { job.join() } finally { job.cancel(); speaking = null }
@@ -441,7 +464,7 @@ class VoiceLiveController internal constructor(
     }
 
     private suspend fun deliverTurn(
-        sessionId: String, heard: String, cfg: VoiceConfig, recording: LiveRecording?
+        sessionId: String, heard: String, cfg: VoiceConfig, recording: LiveRecording?, summary: String?
     ): Unit = coroutineScope {
         val playback = launch {
             val feedback = VoiceFeedback(_state, coroutineContext.job)
@@ -473,7 +496,7 @@ class VoiceLiveController internal constructor(
             // Keep waiting for the written track as a child of playback. TTS can start
             // immediately after the oral answer, including with non-streaming synthesizers.
             val oral = kotlinx.coroutines.CompletableDeferred<String>()
-            launch {
+            if (summary != null) oral.complete(summary) else launch {
                 val answer = conversation.sendAndAwaitReply(heard, accountVoice = cfg.accountVoice,
                     expectedSessionId = sessionId, spokenReady = { oral.complete(it) }) { partial ->
                     if (stream) updates.trySend(VoiceText(cleanForTts(partial), false))

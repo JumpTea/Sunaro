@@ -4,13 +4,19 @@ package io.sunaro.app.ui.vision
 import io.sunaro.app.uiString
 import io.sunaro.app.R
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -56,7 +62,7 @@ internal fun VisionConversionBar(text: String, state: VisionConversionState, mod
 }
 
 @Composable
-internal fun VisionConversionDialog(vm: SunaroViewModel, state: VisionConversionState) {
+internal fun VisionConversionDialog(vm: SunaroViewModel, state: VisionConversionState, inCall: Boolean = false) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -151,18 +157,51 @@ internal fun VisionConversionDialog(vm: SunaroViewModel, state: VisionConversion
             }
         }
     }
-    AlertDialog(
-        onDismissRequest = { state.pending = null },
-        title = { Text(title) },
-        text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
-        dismissButton = { TextButton({ state.pending = null }) { Text(if (confirm == null) uiString(R.string.ui_vision_conversions_got) else uiString(R.string.ui_local_card_pack_panel_cancel)) } },
-        confirmButton = {
-            if (confirm != null) FilledTonalButton(onClick = {
-                if (state.pending === request && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                    state.pending = null
-                    if (vm.activeSessionId.value == session) confirm() else feedback(uiString(R.string.ui_vision_conversions_chat_changed_confirm_again))
-                }
-            }) { Text(action) }
+    val window = LocalWindowInfo.current
+    val dismiss = { state.pending = null }
+    val dismissButton: @Composable () -> Unit = {
+        TextButton(dismiss) {
+            Text(uiString(if (confirm == null) R.string.ui_vision_conversions_got else R.string.ui_local_card_pack_panel_cancel))
         }
+    }
+    val confirmButton: @Composable () -> Unit = {
+        if (confirm != null) FilledTonalButton(onClick = {
+            if (state.pending === request && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                (!inCall || window.isWindowFocused)) {
+                dismiss()
+                if (vm.activeSessionId.value == session) confirm() else feedback(uiString(R.string.ui_vision_conversions_chat_changed_confirm_again))
+            }
+        }) { Text(action) }
+    }
+    if (inCall) {
+        CallReviewPanel(title, dismiss) {
+            Text(message)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                dismissButton()
+                confirmButton()
+            }
+        }
+    } else AlertDialog(
+        onDismissRequest = dismiss, title = { Text(title) },
+        text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
+        dismissButton = dismissButton, confirmButton = confirmButton
     )
+}
+
+/** Keep foreground focus on the call while reviewing a frozen selection or configuring vision. */
+@Composable
+internal fun CallReviewPanel(title: String, dismiss: () -> Unit, body: @Composable ColumnScope.() -> Unit) {
+    BackHandler(onBack = dismiss)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .55f))
+            .clickable(onClickLabel = uiString(R.string.action_close), onClick = dismiss))
+        Surface(Modifier.safeDrawingPadding().imePadding().widthIn(max = 520.dp).fillMaxWidth().padding(16.dp),
+            shape = MaterialTheme.shapes.extraLarge) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                body()
+            }
+        }
+    }
 }

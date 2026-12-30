@@ -60,6 +60,7 @@ internal class CameraSpeech(
     private val account: DeepSeekChat?,
     private val recording: LiveRecording?,
     private val homeAudio: Boolean = false,
+    onDeviceOnly: Boolean = false,
     private val allowed: () -> Boolean
 ) : LiveSpeech {
     @Volatile private var capturing = false
@@ -67,7 +68,8 @@ internal class CameraSpeech(
     private val recorder = VoiceAudioRecorder(context) { capturing = true }
     private val handoffScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pendingPreRoll = PendingPreRoll<VoiceAudioRecorder.Input>(handoffScope)
-    private val native = SunaroNativeSpeech(context, communication = homeAudio || plan.config.fullDuplex)
+    private val native = SunaroNativeSpeech(context, communication = homeAudio || plan.config.fullDuplex,
+        onDeviceOnly = onDeviceOnly)
     private val cfg = plan.config
     @Volatile private var closed = false
 

@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -136,9 +137,7 @@ internal fun rememberCallPalette(): CallPalette {
 internal fun CollapsedCallPill(palette: CallPalette, muted: Boolean, connected: Boolean, elapsed: String,
     onExpand: () -> Unit) {
     Box(
-        Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(palette.middle, palette.bottom)))
-            .safeDrawingPadding().padding(top = 6.dp),
+        Modifier.fillMaxWidth().safeDrawingPadding().padding(top = 6.dp),
         contentAlignment = Alignment.TopCenter
     ) {
         val state = when {
@@ -147,7 +146,7 @@ internal fun CollapsedCallPill(palette: CallPalette, muted: Boolean, connected: 
             else -> uiString(R.string.ui_dot_call_chrome_connecting)
         }
         Row(
-            Modifier.heightIn(min = 48.dp).clip(CircleShape)
+            Modifier.heightIn(min = 48.dp).shadow(6.dp, CircleShape).clip(CircleShape)
                 .background(Brush.horizontalGradient(listOf(palette.start, palette.end)))
                 .border(1.dp, palette.ink.copy(alpha = 0.16f), CircleShape)
                 .clickable(role = Role.Button, onClickLabel = uiString(R.string.ui_dot_call_chrome_expand_call), onClick = onExpand)
@@ -170,7 +169,8 @@ internal fun DotCallScreen(
     routeNote: String?, canSwitchRoute: Boolean, onSwitchRoute: () -> Unit, onCollapse: () -> Unit,
     onHangUp: () -> Unit, onToggleMute: () -> Unit, canToggle: Boolean, reduceMotion: Boolean,
     fontScale: Float, captionsNotice: String?, transcript: String, reply: String, setup: CallSetup?,
-    onRestoreModel: () -> Unit, onRequestMic: () -> Unit, onEditText: () -> Unit, onClose: () -> Unit
+    onRestoreModel: () -> Unit, onRequestMic: () -> Unit, onEditText: () -> Unit, onClose: () -> Unit,
+    onOpenVideo: (() -> Unit)? = null, onTools: (() -> Unit)? = null, overlay: (@Composable () -> Unit)? = null
 ) {
     val dark = LocalSunaroVisuals.current.isDark
     val ambient = LocalSunaroVisuals.current.microFx.breathingGlow && !reduceMotion
@@ -217,7 +217,13 @@ internal fun DotCallScreen(
         }
         Column(Modifier.fillMaxSize()) {
             if (!scrollHeader) header()
-            if (landscape) {
+            if (overlay != null && started) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center) { overlay() }
+                DotCallControls(palette, routeLabel, canSwitchRoute, onSwitchRoute, onHangUp, muted, canToggle,
+                    onToggleMute, compact = true, iconsOnly = short, onOpenVideo = onOpenVideo, onTools = onTools,
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp))
+            } else if (landscape) {
                 Row(
                     Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -247,7 +253,7 @@ internal fun DotCallScreen(
                         }
                         if (started) DotCallControls(
                             palette, routeLabel, canSwitchRoute, onSwitchRoute, onHangUp, muted, canToggle,
-                            onToggleMute, compact = short, iconsOnly = scrollHeader,
+                            onToggleMute, compact = short, iconsOnly = scrollHeader, onOpenVideo = onOpenVideo, onTools = onTools,
                             modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 2.dp)
                         )
                     }
@@ -270,7 +276,7 @@ internal fun DotCallScreen(
                 }
                 if (started) DotCallControls(
                     palette, routeLabel, canSwitchRoute, onSwitchRoute, onHangUp, muted, canToggle,
-                    onToggleMute, compact = short, iconsOnly = scrollHeader,
+                    onToggleMute, compact = short, iconsOnly = scrollHeader, onOpenVideo = onOpenVideo, onTools = onTools,
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                         .padding(horizontal = 8.dp, vertical = if (short) 2.dp else 14.dp)
                 )
@@ -489,13 +495,25 @@ private fun DotPillButton(text: String, palette: CallPalette, onClick: () -> Uni
 @Composable
 private fun DotCallControls(palette: CallPalette, routeLabel: String, canSwitch: Boolean,
     onSwitch: () -> Unit, onHangUp: () -> Unit, muted: Boolean, canToggle: Boolean,
-    onToggle: () -> Unit, compact: Boolean, iconsOnly: Boolean, modifier: Modifier = Modifier) {
+    onToggle: () -> Unit, compact: Boolean, iconsOnly: Boolean, modifier: Modifier = Modifier,
+    onOpenVideo: (() -> Unit)? = null, onTools: (() -> Unit)? = null) {
     val slot = if (iconsOnly) 48.dp else if (compact) 60.dp else 72.dp
     Row(
-        modifier.widthIn(max = if (canSwitch) 376.dp else 264.dp).fillMaxWidth(),
+        modifier.widthIn(max = 376.dp).fillMaxWidth(),
         verticalAlignment = Alignment.Top
     ) {
-        if (canSwitch) DotAction(
+        if (onTools != null) DotAction(
+            label = stringResource(R.string.ui_omni_tools_short), description = stringResource(R.string.ui_call_tools),
+            icon = SunaroIcons.Tiles, enabled = true, container = palette.control, content = palette.controlInk,
+            edge = palette.controlEdge, slot = slot, palette = palette, onClick = onTools
+        )
+        if (onOpenVideo != null) DotAction(
+            label = stringResource(R.string.ui_omni_video), description = stringResource(R.string.ui_home_voice_video),
+            icon = SunaroIcons.Camera, enabled = true, container = palette.control, content = palette.controlInk,
+            edge = palette.controlEdge, slot = slot, palette = palette, onClick = onOpenVideo
+        )
+        // The route badge stays interactive in the header when both call actions are present.
+        if (canSwitch && onTools == null) DotAction(
             label = routeLabel, description = uiString(R.string.ui_dot_call_chrome_switch_audio_output_currently, routeLabel),
             icon = if (routeLabel == uiString(R.string.ui_call_audio_and_session_earpiece)) SunaroIcons.Handset else SunaroIcons.Waveform,
             enabled = true, container = palette.control, content = palette.controlInk,
@@ -523,7 +541,7 @@ private fun RowScope.DotAction(label: String, description: String, icon: ImageVe
     container: Color, content: Color, edge: Color, slot: Dp, palette: CallPalette,
     hangUp: Boolean = false, onClick: () -> Unit) {
     val diameter = if (hangUp) slot else (slot - 8.dp).coerceAtLeast(48.dp)
-    Column(Modifier.weight(1f).padding(horizontal = 4.dp).clip(RoundedCornerShape(24.dp))
+    Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = description, onClick = onClick)
         .semantics {
             contentDescription = label

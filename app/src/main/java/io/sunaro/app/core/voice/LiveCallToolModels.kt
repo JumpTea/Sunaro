@@ -3,6 +3,7 @@ package io.sunaro.app.core.voice
 
 import io.sunaro.app.core.connectors.NimHome
 import io.sunaro.app.core.connectors.WorkspaceActionProposal
+import io.sunaro.app.core.letters.NimErrand
 import io.sunaro.app.core.mail.AccountHeader
 import io.sunaro.app.core.mail.MailBody
 import io.sunaro.app.core.mail.PhoneAction
@@ -14,7 +15,7 @@ internal enum class LiveCallToolKind {
     MAIL_LIST, MAIL_READ, MAIL_DRAFT, WORKSPACE_READ, WORKSPACE_WRITE, CALENDAR_SLOTS,
     TASKS_AGENDA, MORNING_BRIEF, NOTES_SEARCH, SMART_HOME_READ, SMART_HOME_CONTROL,
     MEMORY_AUDIT, ROUTINE_DRY_RUN, PROJECT_UPDATES, CONNECTOR_OVERVIEW, CONNECTOR_CONNECT,
-    PHONE_ACTION, VISION_EXTRACT
+    PHONE_ACTION, VISION_EXTRACT, NOTE_APPEND, TASK_CREATE
 }
 
 /** The ordinal is one-based in speech, rendered rows and draft references. IDs are never spoken. */
@@ -33,6 +34,8 @@ internal data class LiveCallMailDraft(
     override fun toString() = "LiveCallMailDraft(redacted)"
 }
 
+internal class LiveNoteAppend(val id: String, val updatedAt: Long, val addition: String)
+
 /** A transient HUD turn. No executable callbacks, OAuth credentials or reusable approvals. */
 internal data class LiveCallActionCard(
     val id: String,
@@ -47,6 +50,8 @@ internal data class LiveCallActionCard(
     val mailDraft: LiveCallMailDraft? = null,
     val homeCommand: NimHome? = null,
     val phoneAction: PhoneAction? = null,
+    val noteAppend: LiveNoteAppend? = null,
+    val errand: NimErrand? = null,
     val requiresConfirmation: Boolean = false,
     val needsConnection: Boolean = false,
     val pendingCommand: String? = null,
@@ -55,7 +60,8 @@ internal data class LiveCallActionCard(
     init {
         if (kind == LiveCallToolKind.WORKSPACE_WRITE || kind == LiveCallToolKind.MAIL_DRAFT ||
             kind == LiveCallToolKind.SMART_HOME_CONTROL || kind == LiveCallToolKind.PHONE_ACTION ||
-            workspaceProposal != null || mailDraft != null || phoneAction != null ||
+            kind == LiveCallToolKind.NOTE_APPEND || kind == LiveCallToolKind.TASK_CREATE ||
+            noteAppend != null || errand != null || workspaceProposal != null || mailDraft != null || phoneAction != null ||
             homeCommand is NimHome.Lights || homeCommand is NimHome.Device) require(requiresConfirmation)
     }
 
@@ -112,6 +118,16 @@ internal class LiveCallSessionCache {
 
     @Synchronized fun replyRow(cardId: String): AccountHeader? =
         replyReview?.takeIf { it.first == cardId }?.second
+
+    /** Move only the inbox selection between two modalities of this call. Never transfer a review. */
+    fun moveMailTo(destination: LiveCallSessionCache) {
+        require(destination !== this)
+        val (list, selection) = synchronized(this) {
+            (headers to lastMailBody).also { clear() }
+        }
+        destination.rows = list
+        selection?.let { (row, body) -> destination.select(row, body) }
+    }
 
     @Synchronized fun clear() {
         rows = emptyList()

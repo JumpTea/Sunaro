@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.letters
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -66,9 +68,9 @@ private fun Modifier.obsidian() = clip(glass)
 private fun LiveCallToolKind.icon() = when (this) {
     MAIL_LIST, MAIL_READ, MAIL_DRAFT -> SunaroIcons.Envelope
     WORKSPACE_READ, WORKSPACE_WRITE -> SunaroIcons.Chat
-    CALENDAR_SLOTS, TASKS_AGENDA, ROUTINE_DRY_RUN -> SunaroIcons.Plans
+    CALENDAR_SLOTS, TASKS_AGENDA, TASK_CREATE, ROUTINE_DRY_RUN -> SunaroIcons.Plans
     SMART_HOME_READ, SMART_HOME_CONTROL -> SunaroIcons.Home
-    NOTES_SEARCH -> SunaroIcons.Note
+    NOTES_SEARCH, NOTE_APPEND -> SunaroIcons.Note
     MORNING_BRIEF -> SunaroIcons.Sun
     MEMORY_AUDIT -> SunaroIcons.Memory
     PROJECT_UPDATES -> SunaroIcons.Folder
@@ -109,7 +111,9 @@ internal fun LiveCallCardOverlay(
     var draft by remember { mutableStateOf(card.mailDraft) }
     val workspace = remember { card.workspaceProposal?.let { WorkspaceWriteState(it, scope) } }
     val context = LocalContext.current
-    fun active() = !closed && lifecycle.currentStateFlow.value == Lifecycle.State.RESUMED && letters.canAct(revision)
+    val window = LocalWindowInfo.current
+    fun active() = !closed && window.isWindowFocused &&
+        lifecycle.currentStateFlow.value == Lifecycle.State.RESUMED && letters.canAct(revision)
     fun clear() {
         closed = true
         draft = null
@@ -244,6 +248,26 @@ internal fun LiveCallCardOverlay(
                     }
                     else -> Unit
                 }
+                NOTE_APPEND -> card.noteAppend?.let { note ->
+                    DeckChip(R.string.ui_nim_note_bridge_confirm_append, !busy) {
+                        perform(R.string.ui_omni_retry) {
+                            val updated = withContext(Dispatchers.IO) {
+                                if (active()) vm.core.notes.appendReviewed(note.id, note.updatedAt, note.addition) else null
+                            }
+                            if (updated == null) uiString(R.string.ui_nim_note_bridge_note_changed_write_failed_original)
+                            else uiString(R.string.ui_nim_note_bridge_added_undo_notebook, updated.title)
+                        }
+                    }
+                }
+                TASK_CREATE -> card.errand?.let { task ->
+                    task.whenAt?.let { Text(errandTime(it), color = Amber) }
+                    DeckChip(R.string.ui_vision_conversions_confirm_save, !busy) {
+                        perform(R.string.ui_omni_retry) {
+                            if (letters.tasks.createErrand(task)) uiString(R.string.ui_call_receipt)
+                            else uiString(R.string.ui_omni_retry)
+                        }
+                    }
+                }
                 PHONE_ACTION -> card.phoneAction?.let { action ->
                     DeckChip(R.string.ui_call_phone, !busy) {
                         if (active() && receipt == null) feedback(action.open(context::startActivity).message)
@@ -280,12 +304,13 @@ internal fun LiveCallCardOverlay(
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun MailSetupInCall(vm: SunaroViewModel, accounts: MailAccounts, active: () -> Boolean) {
     var setup by remember { mutableStateOf(false) }
-    DeckChip(R.string.ui_call_mail_settings) { if (active()) setup = true }
-    if (setup) ModalBottomSheet(onDismissRequest = { setup = false },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    BackHandler(setup) { setup = false }
+    DeckChip(if (setup) R.string.action_close else R.string.ui_call_mail_settings) {
+        if (active()) setup = !setup
+    }
+    if (setup) Box(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
         MailAccountScreen(accounts, vm.core.letters)
     }
 }
@@ -429,17 +454,18 @@ internal suspend fun sendCallMail(
     return accounts.sendConfirmed(account, saved, allowed)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LiveCallToolDrawer(onDismiss: () -> Unit, onSelectCommand: (String) -> Unit) {
     val commands = remember { LiveCallCapabilityRouter().quickCapabilities() }
     val icons = listOf(SunaroIcons.Envelope, SunaroIcons.Chat, SunaroIcons.Check, SunaroIcons.Plans,
         SunaroIcons.Sun, SunaroIcons.Note, SunaroIcons.Home, SunaroIcons.Link)
+    // Stay in the call window: a modal dialog would take focus away from the foreground mic.
+    BackHandler(onBack = onDismiss)
     CallTheme {
-        ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.Transparent,
-            scrimColor = Color.Black.copy(alpha = .4f), dragHandle = null,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp).navigationBarsPadding()
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .45f))
+                .clickable(onClickLabel = stringResource(R.string.action_close), onClick = onDismiss))
+            Column(Modifier.safeDrawingPadding().widthIn(max = 560.dp).fillMaxWidth().padding(10.dp)
                 .obsidian().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.align(Alignment.CenterHorizontally).size(36.dp, 4.dp)

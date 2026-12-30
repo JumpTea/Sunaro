@@ -17,9 +17,9 @@ internal class LiveComparison(private var chosen: ImageAttachment? = null) {
         return pinned != null
     }
 
-    fun select(question: String?, signature: VisualSignature): ImageAttachment? {
+    fun select(question: String?, signature: VisualSignature, compareMode: Boolean = false): ImageAttachment? {
         if (question == null) return null
-        if (!requestsComparison(question)) return null
+        if (!requestsComparison(question) && (!compareMode || DECLINE.containsMatchIn(compactForDecline(question)))) return null
         chosen?.let { return it }
         if (PIN.containsMatchIn(question)) return pinned?.image
         if (ASKED.containsMatchIn(question)) lastAsked?.let { return it.image }

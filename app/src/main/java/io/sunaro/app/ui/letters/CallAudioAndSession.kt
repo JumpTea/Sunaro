@@ -6,6 +6,7 @@ import io.sunaro.app.R
 import android.app.NotificationManager
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
@@ -77,6 +78,8 @@ internal class CallSessionCoordinator(private val scope: CoroutineScope) {
         return true
     }
 
+    suspend fun awaitRelease() { retiringJob?.join() }
+
     fun resume(eligible: () -> Boolean, body: suspend CoroutineScope.(Long) -> Unit): Boolean {
         if (ended || !muted) return false
         muted = false
@@ -115,6 +118,35 @@ internal class CallSessionCoordinator(private val scope: CoroutineScope) {
         job?.cancel()
         retiringJob = null
         return true
+    }
+}
+
+/** One foreground focus owner survives Nim lens changes. Loss always stops audio immediately. */
+internal class CallAudioFocus(private val manager: AudioManager?) {
+    private var request: AudioFocusRequest? = null
+
+    fun acquire(lost: () -> Unit): Boolean {
+        if (request != null) return true
+        val audio = manager ?: return false
+        lateinit var next: AudioFocusRequest
+        next = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(voiceAudioAttributes(true))
+            .setWillPauseWhenDucked(true)
+            .setOnAudioFocusChangeListener({ change ->
+                if (change < 0 && request === next) {
+                    release()
+                    lost()
+                }
+            }, android.os.Handler(android.os.Looper.getMainLooper())).build()
+        val granted = runCatching { audio.requestAudioFocus(next) }.getOrNull() == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (granted) request = next
+        return granted
+    }
+
+    fun release() {
+        val previous = request ?: return
+        request = null
+        runCatching { manager?.abandonAudioFocusRequest(previous) }
     }
 }
 

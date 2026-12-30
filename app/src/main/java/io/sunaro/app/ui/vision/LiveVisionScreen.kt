@@ -7,18 +7,18 @@ import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.provider.Settings
 import android.view.TextureView
+import android.os.SystemClock
+import androidx.compose.foundation.Canvas
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -32,8 +32,11 @@ import io.sunaro.app.core.brain.isTemporaryChat
 import io.sunaro.app.core.session.LiveMediaRef
 import io.sunaro.app.core.session.LiveRecording
 import io.sunaro.app.core.vision.*
-import io.sunaro.app.core.voice.LiveSpeechPlan
-import io.sunaro.app.ui.panels.SunaroSheet
+import io.sunaro.app.core.hub.AndroidContextPort
+import io.sunaro.app.core.voice.*
+import io.sunaro.app.ui.letters.CallAudioFocus
+import io.sunaro.app.ui.letters.LiveCallCardOverlay
+import io.sunaro.app.ui.letters.LiveCallToolDrawer
 import io.sunaro.app.ui.panels.VisionBrainSettingsSection
 import io.sunaro.app.ui.shell.SunaroViewModel
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +46,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+/** Nim owns its own speech grant, mute state and call clock. It never writes into Home history. */
+internal class NimVideoCall(
+    val startedAt: Long,
+    val mailCache: LiveCallSessionCache,
+    val allowed: () -> Boolean,
+    val returnMuted: (Boolean) -> Unit
+)
+
 /** One camera generation owns the microphone and a frozen model route until pause or close. */
 private class LensState(
     private val vm: SunaroViewModel,
@@ -50,7 +61,9 @@ private class LensState(
     private val context: Context,
     private val scope: CoroutineScope,
     private val makeSpeech: (LiveSpeechPlan, LiveRecording?) -> LiveSpeech,
-    preferVoice: Boolean
+    preferVoice: Boolean,
+    private val nim: NimVideoCall?,
+    private val voiceCache: LiveCallSessionCache?
 ) {
     var foreground by mutableStateOf(false)
     var opened by mutableStateOf(true)
@@ -71,12 +84,18 @@ private class LensState(
     var picking by mutableStateOf(false)
     var reference by mutableStateOf<LiveMediaRef?>(null)
     private val session = vm.activeSessionId.value
-    val temporary = session.isTemporaryChat || vm.core.conversation.isolated
+    val temporary = nim != null || session.isTemporaryChat || vm.core.conversation.isolated
+    val toolsEnabled = nim != null || !temporary
+    val cache = LiveCallSessionCache()
+    private val tools = LiveCallCapabilityRouter(vm.core, AndroidContextPort(context.applicationContext))
+    val startedAt = nim?.startedAt ?: SystemClock.elapsedRealtime()
     private var originalJob: Job? = null
     private var originallyPaused = false
-    private var returnMuted = false
-    private var camera: LiveCamera? = null
+    private var returnMuted = !preferVoice
+    var camera by mutableStateOf<LiveCamera?>(null)
+        private set
     private val audio get() = vm.core.voiceLive
+    private val focus = CallAudioFocus(context.getSystemService(android.media.AudioManager::class.java))
 
     fun cameraAllowed() = context.checkSelfPermission(Manifest.permission.CAMERA) == PERMISSION_GRANTED
     fun micAllowed() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PERMISSION_GRANTED
@@ -96,11 +115,12 @@ private class LensState(
         canFlip = false
         camera?.close()
         camera = null
+        run?.setFrozen(false)
         run?.focus?.select(null, automatic = true)
     }
 
     private fun holdVoice() {
-        if (held) return
+        if (held || nim != null) return
         originallyPaused = audio.state.value.paused
         returnMuted = audio.state.value.muted
         held = true
@@ -121,6 +141,8 @@ private class LensState(
             it.close()
         }
         run = null
+        focus.release()
+        cache.clear()
         camera?.close()
         camera = null
         ready = false
@@ -134,11 +156,24 @@ private class LensState(
         fault = error
     }
 
-    fun backToVoice() {
-        val paused = originallyPaused || !foreground
+    private var returning = false
+
+    fun backToVoice(then: () -> Unit) {
+        if (returning) return
+        returning = true
+        val previous = run
+        if (toolsEnabled && previous != null && voiceCache != null) cache.moveMailTo(voiceCache)
+        opened = false
         release()
-        if (held && micAllowed()) audio.returnToVoice(muted = returnMuted, paused = paused)
-        held = false
+        scope.launch {
+            previous?.awaitRelease()
+            returning = false
+            if (!foreground) return@launch
+            nim?.returnMuted?.invoke(returnMuted)
+            if (held && micAllowed()) audio.returnToVoice(muted = returnMuted, paused = originallyPaused)
+            held = false
+            then()
+        }
     }
 
     fun attach(view: TextureView, id: Int) {
@@ -159,8 +194,9 @@ private class LensState(
         if (!ready || !foreground || run != null || id != generation) return
         holdVoice()
         originalJob?.join()
+        fun speechPlan() = if (nim != null) audio.nimSpeechPlan() else audio.visionSpeechPlan()
         val (destination, available) = withContext(Dispatchers.IO) {
-            router.visionTarget() to audio.visionSpeechPlan()
+            router.visionTarget() to speechPlan()
         }
         if (!ready || !foreground || run != null || id != generation) return
         when (liveEntry(cameraAllowed(), destination, vm.core.conversation.whale)) {
@@ -173,24 +209,30 @@ private class LensState(
         }
         val target = requireNotNull(destination)
         val startMuted = !voice
-        val plan = available.takeIf { micAllowed() }
+        val plan = available?.takeIf { micAllowed() && (nim != null || focus.acquire { pause() }) }
         val saveMedia = vm.settings.value.saveLiveMedia
         val memory = vm.settings.value.access.shares("MAIN")
-        fun allowed() = cameraAllowed() && session == vm.activeSessionId.value &&
+        fun allowed() = foreground && cameraAllowed() && session == vm.activeSessionId.value &&
+            (nim?.allowed?.invoke() != false) &&
             (!vm.core.conversation.whale || (target.isAccount && plan?.config?.accountVoice != false)) &&
             vm.settings.value.saveLiveMedia == saveMedia && memory == vm.settings.value.access.shares("MAIN") &&
-            (plan == null || (micAllowed() && plan.matches(audio.visionSpeechPlan())))
+            (plan == null || (micAllowed() && plan.matches(speechPlan())))
         if (!allowed() || !target.matches(router.visionTarget())) {
             pause(LiveFault.DESTINATION)
             return
         }
-        voiceUnavailable = available == null && micAllowed()
+        voiceUnavailable = plan == null && micAllowed()
         voice = plan != null
         previousRequests = 0
-        val record = vm.core.liveArchive.recording(session)
+        val record = if (nim == null) vm.core.liveArchive.recording(session) else null
+        val intercept: suspend (String, String?) -> LiveCallActionCard? = { words, observation ->
+            tools.routeInCall(words, cache, LiveCallModality.VIDEO, observation)
+        }
+        if (toolsEnabled && voiceCache != null) voiceCache.moveMailTo(cache)
         val active = LiveVisionSession(
             scope, router, target, plan?.let { makeSpeech(it, record) },
-            conversation = vm.core.conversation, recording = record, compare = compare, stillAllowed = ::allowed
+            conversation = vm.core.conversation.takeIf { nim == null }, recording = record, compare = compare,
+            onToolIntercept = intercept.takeIf { toolsEnabled }, stillAllowed = ::allowed
         )
         if (startMuted && plan != null) active.toggleMute()
         compare = null
@@ -230,11 +272,13 @@ internal fun CameraConversation(
     vm: SunaroViewModel, preferVoice: Boolean, onVoiceMic: () -> Unit, onCloseCamera: () -> Unit,
     onEnd: () -> Unit, router: BrainRouter = vm.core.brain,
     makeSpeech: (LiveSpeechPlan, LiveRecording?) -> LiveSpeech = vm.core.voiceLive::visionSpeech,
-    captions: Boolean = true, onCaptions: ((Boolean) -> Unit)? = null
+    captions: Boolean = true, onCaptions: ((Boolean) -> Unit)? = null,
+    onMinimize: (() -> Unit)? = null, onEditInText: ((String) -> Unit)? = null,
+    nim: NimVideoCall? = null, voiceCache: LiveCallSessionCache? = nim?.mailCache
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val state = remember { LensState(vm, router, context, scope, makeSpeech, preferVoice) }
+    val state = remember { LensState(vm, router, context, scope, makeSpeech, preferVoice, nim, voiceCache) }
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(state.generation, state.foreground, state.ready) {
         state.start(state.generation)
@@ -271,8 +315,7 @@ internal fun CameraConversation(
         state.settings = true
     }
     fun cameraOff() {
-        state.backToVoice()
-        onCloseCamera()
+        state.backToVoice(onCloseCamera)
     }
     BackHandler(onBack = ::cameraOff)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -288,11 +331,32 @@ internal fun CameraConversation(
             }
             val session = state.run
             val status = session?.status?.collectAsStateWithLifecycle()?.value
+            val activeCard = session?.activeCard?.collectAsStateWithLifecycle()?.value
+            var drawer by remember(session) { mutableStateOf(false) }
+            var editRequest by remember(session) { mutableStateOf<String?>(null) }
             val conversion = remember(session) { VisionConversionState() }
-            val latest = status?.transcript.orEmpty()
+            val latest = status?.observation.orEmpty()
+            val camera = state.camera
+            if (camera != null && camera.frozen) Canvas(Modifier.fillMaxSize()) { camera.drawFrozen(this) }
             if (session != null) FocusOverlay(session.focus)
+            val card: (@Composable () -> Unit)? = if (activeCard == null) null else {
+                {
+                    LiveCallCardOverlay(vm, activeCard, vm.core.mailAccounts, state.cache,
+                        onDismiss = session::dismissCard, onTrigger = { session.ask(it) },
+                        onEditInText = { text ->
+                            session.dismissCard()
+                            if (onEditInText != null) {
+                                state.backToVoice { onEditInText(text) }
+                            } else editRequest = text
+                        }, onSpokenFeedback = session::speakFeedback)
+                }
+            }
+            BackHandler(activeCard != null && !drawer) { session?.dismissCard() }
             LensControls(
-                state.ready, state.front, state.canFlip, status, session, paused = !state.opened,
+                state.ready, state.front, state.canFlip, status, session, camera, paused = !state.opened,
+                card = card, editRequest = editRequest, consumeEdit = { editRequest = null }, startedAt = state.startedAt,
+                tools = if (state.toolsEnabled) ({ drawer = true }) else null,
+                onMinimize = onMinimize?.let { minimize -> { state.backToVoice(minimize) } },
                 needsModel = state.needsModel, configure = configure,
                 captions = if (onCaptions == null) localCaptions else captions,
                 onCaptions = onCaptions ?: { localCaptions = it },
@@ -312,7 +376,7 @@ internal fun CameraConversation(
                 },
                 history = if (!state.temporary) state::chooseHistory else null,
                 warning = {
-                    LiveStorageNotice(vm)
+                    if (nim == null) LiveStorageNotice(vm)
                     if (state.voiceUnavailable) {
                         androidx.compose.material3.Text(stringResource(R.string.live_voice_unavailable))
                     }
@@ -323,22 +387,18 @@ internal fun CameraConversation(
                     }
                 },
                 conversions = {
-                    if (latest.isNotBlank()) Surface(
-                        modifier = Modifier.padding(bottom = 6.dp), shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = .68f)
-                    ) {
-                        VisionConversionBar(latest, conversion, Modifier.padding(horizontal = 6.dp))
-                    }
+                    if (latest.isNotBlank()) CallConversionStrip(latest, conversion)
                 },
-                ask = { session?.ask(it) == true },
-                interrupt = { if (session == null) vm.core.voiceLive.interruptOrFinishListening() else session.interrupt() },
                 cameraOff = ::cameraOff,
                 pause = { if (state.opened) state.pause() else state.preview() },
                 end = { state.dispose(); onEnd() }
             ) {
                 LensPaused(state.fault, state.previousRequests, openSettings, configure)
             }
-            VisionConversionDialog(vm, conversion)
+            if (drawer && session != null) LiveCallToolDrawer({ drawer = false }) { command ->
+                session.ask(command)
+            }
+            VisionConversionDialog(vm, conversion, inCall = true)
             state.reference?.let { item ->
                 HistoryComparison(vm, item, state::resumeWith) { state.resumeWith(null) }
             }
@@ -348,11 +408,15 @@ internal fun CameraConversation(
         LiveHistory(vm, close = { state.leaveHistory(null) }, pick = { state.leaveHistory(it) })
     }
     if (state.settings) {
-        SunaroSheet(stringResource(R.string.section_vision_brain), {
+        val dismiss = {
             state.settings = false
             if (state.foreground) state.preview()
-        }) {
+        }
+        CallReviewPanel(stringResource(R.string.section_vision_brain), dismiss) {
             VisionBrainSettingsSection(vm, standalone = true)
+            androidx.compose.material3.TextButton(dismiss) {
+                androidx.compose.material3.Text(stringResource(R.string.action_close))
+            }
         }
     }
 }

@@ -3,12 +3,6 @@ package io.sunaro.app.ui.letters
 
 import io.sunaro.app.uiString
 import androidx.compose.ui.res.stringResource
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.ui.graphics.Brush
 import io.sunaro.app.ui.shell.ChatHeader
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,7 +40,6 @@ import io.sunaro.app.ui.home.PlanPrompt
 import io.sunaro.app.ui.shell.MainPage
 import io.sunaro.app.ui.panels.*
 import io.sunaro.app.ui.shell.SunaroViewModel
-import io.sunaro.app.ui.shell.rememberReduceMotion
 import io.sunaro.app.ui.theme.*
 
 @Composable
@@ -187,7 +180,6 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             interpreting?.cancel()
         }
     }
-    val reduceMotion = rememberReduceMotion()
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
         if (interpreting != null) vm.showBanner(uiString(R.string.ui_letters_screen_app_moved_background_message_unsent))
         if (connector.active || panels.protectedInput || interpreting != null) panels.draft = ""
@@ -726,72 +718,15 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 }, listening = { listening = it })
             }
         }
-        // Keep the whole call surface edge-to-edge while the stream positions the receipt underneath.
-        AnimatedVisibility(
-            visible = panels.conversation,
-            modifier = Modifier.fillMaxSize(),
-            enter = if (reduceMotion) EnterTransition.None else
-                fadeIn(tween(220, easing = SunaroMotion.Standard)),
-            exit = if (reduceMotion) ExitTransition.None else
-                fadeOut(tween(240, delayMillis = 40, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-        ) {
-            NimConversation(vm, connector, panels.collapsed, { panels.collapsed = it }, { summary ->
-                if (summary.isNotBlank()) {
-                    val last = maxOf(service.state.value.calls.lastOrNull()?.time ?: 0L, pendingCall?.at ?: 0L)
-                    pendingCall = PendingCall(
-                        maxOf(System.currentTimeMillis(), last + 1L, connector.at + 1L, (feedback?.at ?: 0L) + 1L),
-                        summary.take(600).dropLastWhile(Char::isHighSurrogate)
-                    )
-                }
-                service.recordCall(summary)
-            }, { words, intent ->
-                val request = HomeMailRequest.nim(words)
-                val skill = if (!connector.editing && request == null && CaptureCommand.parse(words) == null)
-                    NimLocalSkill.parse(words, vm.worldNodes.value, vm.discovery.value) else null
-                val task = intent?.errand(words) ?: if (intent == null && request == null && !connector.editing)
-                    NimLocalSkill.errand(words, true) { resources.getString(it) } else null
-                if (connector.pendingSlot != null && !connector.editing && connector.capture == null &&
-                    SlotParser.parseSwitchCommand(words) != null
-                ) connector.accept(words, null)
-                else if (request == null && commands.handleCapability(words)) Unit
-                else if (skill != null) commands.handleSkill(words, skill)
-                else if (intent == null && (request != null || connector.localPlan(words, request) != null)) {
-                    if (!commands.acceptConnector(words, request)) {
-                        panels.draft = words
-                        panels.protectedInput = true
-                        vm.showBanner(uiString(R.string.ui_letters_screen_moved_text_field_review_before))
-                    }
-                }
-                else if (task != null) sheets.quick(task)
-                else {
-                    val liveBridge = io.sunaro.app.core.voice.LiveFiveLoopBridge.route(
-                        rawUtterance = words,
-                        paused = box.paused,
-                        notes = vm.core.notes,
-                        tasks = box.tasks,
-                        worldNodes = vm.worldNodes.value
-                    )
-                    when (liveBridge) {
-                        is io.sunaro.app.core.voice.LiveFiveLoopAction.ReadOnlySummary -> {
-                            feedback = ConnectorChat.Turn(words, liveBridge.spokenReply, System.currentTimeMillis())
-                        }
-                        is io.sunaro.app.core.voice.LiveFiveLoopAction.ForegroundConfirm -> {
-                            panels.draft = liveBridge.promptCommand
-                            panels.protectedInput = true
-                            feedback = ConnectorChat.Turn(words, liveBridge.spokenNotice, System.currentTimeMillis())
-                        }
-                        null -> if (!commands.acceptConnector(words, request, intent)) {
-                            panels.draft = words
-                            panels.protectedInput = true
-                            vm.showBanner(uiString(R.string.ui_letters_screen_moved_text_field_review_before))
-                        }
-                    }
-                }
-            }, onEditInText = { text ->
-                panels.draft = text
-                panels.protectedInput = true
-            // Preserve the pill during exit. Both launch paths expand the next call.
-            }) { panels.conversation = false }
+        NimCallHost(vm, connector, panels) { summary ->
+            if (summary.isNotBlank()) {
+                val last = maxOf(service.state.value.calls.lastOrNull()?.time ?: 0L, pendingCall?.at ?: 0L)
+                pendingCall = PendingCall(
+                    maxOf(System.currentTimeMillis(), last + 1L, connector.at + 1L, (feedback?.at ?: 0L) + 1L),
+                    summary.take(600).dropLastWhile(Char::isHighSurrogate)
+                )
+            }
+            service.recordCall(summary)
         }
     }
 }

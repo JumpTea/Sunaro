@@ -887,9 +887,6 @@
     <string name="ui_nim_conversation_leave_call">Leave call</string>
     <string name="ui_nim_conversation_access_changed_call_ended">Access changed. Call ended.</string>
     <string name="ui_nim_conversation_call_interrupted_check_permissions_app">Call interrupted. Check permissions and app status.</string>
-    <string name="ui_nim_conversation_unclear_transcript_review_text_field">Unclear transcript. Review it in the text field.</string>
-    <string name="ui_nim_conversation_corrected_command_moved_text_review">Corrected command moved to text for review</string>
-    <string name="ui_nim_conversation_moved_chat">Moved to chat</string>
     <string name="ui_nim_conversation_call_interrupted">Call interrupted</string>
     <string name="ui_nim_conversation_audio_switch_failed_still_using">Audio switch failed. Still using %1$s</string>
     <string name="ui_nim_conversation_switched">Switched to %1$s</string>

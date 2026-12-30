@@ -2,6 +2,7 @@
 package io.sunaro.app.ui.vision
 
 import io.sunaro.app.ui.theme.rememberActionHaptic
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -10,10 +11,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.R
 import io.sunaro.app.core.vision.*
@@ -50,6 +53,7 @@ internal fun FocusToolbar(session: LiveVisionSession, status: LiveStatus) {
     val focus = session.focus
     val state by focus.state.collectAsStateWithLifecycle()
     var menu by remember(session) { mutableStateOf(false) }
+    BackHandler(menu) { menu = false }
     val label = when (state.event.takeIf { state.reminders }) {
         FocusEvent.LOST -> R.string.focus_lost
         FocusEvent.WEAK -> R.string.focus_weak
@@ -65,12 +69,15 @@ internal fun FocusToolbar(session: LiveVisionSession, status: LiveStatus) {
         }
     }
     Box(Modifier.padding(top = 6.dp)) {
-        Surface(onClick = { menu = true }, shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = .92f)) {
+        Surface(onClick = { menu = true }, shape = CircleShape, modifier = Modifier.heightIn(min = 48.dp),
+            color = Color(0xDD171410), contentColor = Color(0xFFFFE4BF)) {
             val suffix = status.pinnedAt?.let { stringResource(R.string.focus_pinned, it) }.orEmpty()
             Text(stringResource(R.string.focus_menu, stringResource(label), suffix),
-                Modifier.padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.labelMedium)
+                Modifier.wrapContentHeight().padding(horizontal = 16.dp, vertical = 10.dp), style = MaterialTheme.typography.labelMedium)
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        // Keep the live call window focused. Back is handled by the host instead of the popup.
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false },
+            properties = PopupProperties(focusable = false)) {
             DropdownMenuItem({ Text(stringResource(R.string.focus_restart)) },
                 { menu = false; focus.select(null, automatic = true) })
             DropdownMenuItem({ Text(stringResource(R.string.focus_stop)) },

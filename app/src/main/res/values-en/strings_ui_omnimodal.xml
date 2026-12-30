@@ -77,4 +77,22 @@
     <string name="ui_call_notes_query">Search notes for %1$s</string>
     <string name="ui_call_search_notes">Search notes</string>
     <string name="ui_call_work_again">Repeat your request after authorization.</string>
+    <string name="ui_omni_companion">Companion</string>
+    <string name="ui_omni_document">Document</string>
+    <string name="ui_omni_compare">Compare</string>
+    <string name="ui_omni_precision">Focus</string>
+    <string name="ui_omni_torch_on">Turn on torch</string>
+    <string name="ui_omni_torch_off">Turn off torch</string>
+    <string name="ui_omni_zoom">%1$s×</string>
+    <string name="ui_omni_freeze">Freeze</string>
+    <string name="ui_omni_thaw">Unfreeze</string>
+    <string name="ui_omni_dock">Call tools</string>
+    <string name="ui_omni_tools_short">Tools</string>
+    <string name="ui_omni_video">Video</string>
+    <string name="ui_omni_running">Working</string>
+    <string name="ui_omni_check_text">Open the text editor to review this request.</string>
+    <string name="ui_omni_retry">Could not complete the request. Try again.</string>
+    <string name="ui_omni_mic_hint">Tap to interrupt</string>
+    <string name="ui_omni_ask">Ask by text</string>
+    <string name="ui_omni_note">note</string>
 </resources>

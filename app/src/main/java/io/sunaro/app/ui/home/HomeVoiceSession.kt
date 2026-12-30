@@ -8,7 +8,18 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.animation.*
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import io.sunaro.app.core.brain.isTemporaryChat
+import io.sunaro.app.core.hub.AndroidContextPort
+import io.sunaro.app.core.voice.LiveCallActionCard
+import io.sunaro.app.core.voice.LiveCallCapabilityRouter
+import io.sunaro.app.core.voice.LiveCallModality
+import io.sunaro.app.core.voice.LiveCallSessionCache
+import io.sunaro.app.ui.letters.LiveCallCardOverlay
+import io.sunaro.app.ui.letters.LiveCallToolDrawer
+import kotlinx.coroutines.*
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -40,6 +51,55 @@ internal class HomeVoiceSession(
     private val context: Context,
     private val dismiss: () -> Unit
 ) {
+    private val sessionId = vm.activeSessionId.value
+    private val tools = LiveCallCapabilityRouter(vm.core, AndroidContextPort(context.applicationContext))
+    val cache = LiveCallSessionCache()
+    var card by mutableStateOf<LiveCallActionCard?>(null)
+    var drawer by mutableStateOf(false)
+    private var action: Job? = null
+    private var generation = 0L
+    val personal get() = !sessionId.isTemporaryChat && !vm.core.conversation.isolated &&
+        !vm.settings.value.persona.isolated && vm.activeSessionId.value == sessionId
+
+    private fun clearTools(switchingLens: Boolean = false) {
+        generation++
+        action?.cancel()
+        card = null
+        drawer = false
+        if (!switchingLens) cache.clear()
+    }
+
+    val intercept: suspend (String) -> String? = { words ->
+        withContext(Dispatchers.Main.immediate) {
+            if (!microphone.foreground || mode.page != Page.IN_HOME_VOICE) return@withContext ""
+            if (!personal) return@withContext null
+            val turn = ++generation
+            val result = tools.routeInCall(words, cache, LiveCallModality.VOICE)
+            ensureActive()
+            if (turn != generation || !personal || !microphone.foreground || mode.page != Page.IN_HOME_VOICE)
+                return@withContext ""
+            if (result != null) card = result
+            result?.spokenSummary
+        }
+    }
+
+    fun trigger(scope: CoroutineScope, words: String) {
+        if (!personal || !microphone.foreground || mode.page != Page.IN_HOME_VOICE) return
+        action?.cancel()
+        action = scope.launch {
+            intercept(words)?.let(vm.core.voiceLive::readCallCard)
+        }
+    }
+
+    fun edit(text: String) {
+        if (!personal) return
+        home()
+        clearTools()
+        val drafts = vm.homeDrafts
+        drafts.edit(sessionId, listOf(drafts[sessionId], text).filter(String::isNotBlank).distinct().joinToString("\n"))
+        type(true)
+    }
+
     val microphone = VoicePermission(openOnEntry = true)
     val camera = VoicePermission()
     var mode by mutableStateOf(HomeVoiceMode().start())
@@ -84,7 +144,7 @@ internal class HomeVoiceSession(
             settings.persona == HomePersona.WHALE && !settings.access.accountVision ->
                 vm.showBanner(context.getString(R.string.whale_vision_note))
             !cameraAllowed() -> explainCamera = true
-            else -> mode = mode.video()
+            else -> { clearTools(switchingLens = true); mode = mode.video() }
         }
     }
 
@@ -126,6 +186,7 @@ internal class HomeVoiceSession(
             Lifecycle.Event.ON_PAUSE -> {
                 // A camera permission dialog may pause the host before its result arrives.
                 resumeAfterDialog = camera.awaitingResult && started && !vm.voiceLiveState.value.paused
+                clearTools()
                 camera.pause()
                 microphone.pause()
                 if (mode.page == Page.IN_HOME_VOICE && started) vm.core.voiceLive.pauseSession()
@@ -141,6 +202,7 @@ internal class HomeVoiceSession(
 
     fun dispose() {
         if (mode.page == Page.IDLE) return
+        clearTools()
         mode = mode.end()
         microphone.stop()
         camera.stop()
@@ -182,10 +244,12 @@ internal fun rememberHomeVoice(
         if (voice.camera.result(allowed) == Action.OPEN) voice.openVideo()
     }
     DisposableEffect(voice) {
+        vm.core.voiceLive.callTool = voice.intercept
         voice.requestMic = { mic.launch(Manifest.permission.RECORD_AUDIO) }
         val observer = LifecycleEventObserver { _, event -> voice.lifecycle(event) }
         owner.lifecycle.addObserver(observer)
         onDispose {
+            if (vm.core.voiceLive.callTool === voice.intercept) vm.core.voiceLive.callTool = null
             owner.lifecycle.removeObserver(observer)
             voice.dispose()
         }
@@ -211,6 +275,19 @@ internal fun rememberHomeVoice(
 internal fun HomeVideoLayer(voice: HomeVoiceSession) {
     val video = voice.mode.page == Page.FULL_SCREEN_VIDEO
     val reduced = rememberReduceMotion()
+    val scope = rememberCoroutineScope()
+    if (!video && voice.personal) {
+        voice.card?.let { card ->
+            BackHandler { voice.card = null }
+            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 10.dp, vertical = 68.dp),
+                contentAlignment = Alignment.Center) {
+                LiveCallCardOverlay(voice.vm, card, voice.vm.core.mailAccounts, voice.cache,
+                    onDismiss = { voice.card = null }, onTrigger = { voice.trigger(scope, it) },
+                    onEditInText = voice::edit, onSpokenFeedback = voice.vm.core.voiceLive::readCallCard)
+            }
+        }
+        if (voice.drawer) LiveCallToolDrawer({ voice.drawer = false }) { voice.trigger(scope, it) }
+    }
     AnimatedVisibility(
         visible = video,
         enter = if (reduced) EnterTransition.None else fadeIn(SunaroMotion.enter()),
@@ -223,7 +300,8 @@ internal fun HomeVideoLayer(voice: HomeVoiceSession) {
                 CameraConversation(
                     voice.vm, preferVoice = voice.hasMic && !state.muted && !state.paused,
                     onVoiceMic = voice::mic, onCloseCamera = voice::home, onEnd = voice::end,
-                    captions = voice.mode.captions, onCaptions = voice::captions
+                    captions = voice.mode.captions, onCaptions = voice::captions, onEditInText = voice::edit,
+                    voiceCache = voice.cache
                 )
             }
         }

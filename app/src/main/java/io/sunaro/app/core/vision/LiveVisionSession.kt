@@ -5,6 +5,9 @@ import io.sunaro.app.core.brain.BrainRouter
 import io.sunaro.app.core.brain.ConversationEngine
 import io.sunaro.app.core.brain.ImageAttachment
 import io.sunaro.app.core.session.LiveRecording
+import io.sunaro.app.core.voice.LiveCallActionCard
+import io.sunaro.app.core.voice.LiveCallToolKind
+import io.sunaro.app.core.voice.callPreview
 import io.sunaro.app.core.brain.VisionTarget
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,46 +15,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-
-internal enum class LivePhase { STARTING, WATCHING, SUPERVISING, ANSWERING, SPEAKING, ENDED }
-internal enum class LiveSpeaker { USER, ASSISTANT }
-internal enum class LiveEntry { PERMISSION, MODEL, START }
-
-internal fun liveEntry(cameraAllowed: Boolean, target: VisionTarget?, whale: Boolean) = when {
-    !cameraAllowed -> LiveEntry.PERMISSION
-    target == null || whale && !target.isAccount -> LiveEntry.MODEL
-    else -> LiveEntry.START
-}
-
-internal enum class LiveFault { CAMERA, DESTINATION, RESPONSE, TIMEOUT, MICROPHONE, SPEECH }
-
-internal data class LiveStatus(
-    val phase: LivePhase = LivePhase.STARTING,
-    val question: String = "",
-    val speaker: LiveSpeaker = LiveSpeaker.USER,
-    val caption: String = "",
-    val requests: Int = 0,
-    val images: Int = 0,
-    val pinnedAt: Int? = null,
-    val muted: Boolean = true,
-    val voiceFault: LiveFault? = null,
-    val fault: LiveFault? = null,
-    val level: Float = 0f
-) {
-    val transcript get() = if (speaker == LiveSpeaker.USER) question else caption
-
-    fun hearing(text: String) = if (text.isBlank()) this else copy(speaker = LiveSpeaker.USER, question = text)
-    fun answering(text: String) = if (text.isBlank()) this else copy(speaker = LiveSpeaker.ASSISTANT, caption = text)
-}
-
-internal interface LiveSpeech {
-    // A cloud recognizer can be recording or transcribing before it has any text to show.
-    val inputActive: Boolean get() = false
-    suspend fun listen(level: (Float) -> Unit): String?
-    suspend fun listen(level: (Float) -> Unit, partial: (String) -> Unit): String? = listen(level)
-    suspend fun speak(text: String, caption: (String) -> Unit, interrupt: () -> Unit)
-    fun close()
-}
 
 /** One foreground camera session with fixed destinations. A historical pair is consumed once, on the first actual request. */
 internal class LiveVisionSession(
@@ -63,6 +26,7 @@ internal class LiveVisionSession(
     private val conversation: ConversationEngine? = null,
     private val recording: LiveRecording? = null,
     compare: Pair<ImageAttachment, String>? = null,
+    private val onToolIntercept: (suspend (question: String, visualObservation: String?) -> LiveCallActionCard?)? = null,
     private val stillAllowed: () -> Boolean = { true }
 ) {
     private val life = SupervisorJob(parent.coroutineContext[Job])
@@ -75,6 +39,8 @@ internal class LiveVisionSession(
     private val audio = Mutex()
     private val _status = MutableStateFlow(LiveStatus(muted = speech == null))
     val status = _status.asStateFlow()
+    private val _activeCard = MutableStateFlow<LiveCallActionCard?>(null)
+    val activeCard = _activeCard.asStateFlow()
     @Volatile private var current: Job? = null
     @Volatile private var listening: Job? = null
     private val sessionId = conversation?.activeSessionId?.value.orEmpty()
@@ -82,6 +48,7 @@ internal class LiveVisionSession(
     @Volatile private var awaitingReference = compare != null
     @Volatile private var pending = compare?.second
     @Volatile private var context: VisionContext? = null
+    private var rawQuestion: String? = null
     @Volatile private var coachingGoal: String? = null
     @Volatile private var transcribing = false
     private var requests = 0
@@ -101,7 +68,7 @@ internal class LiveVisionSession(
         // A pending request or playback can last many seconds. Recheck on preview samples, not every frame.
         val question = pending
         val checking = _status.value.phase == LivePhase.SUPERVISING && !_status.value.muted &&
-            !transcribing && speech?.inputActive != true && reached(now, supervisionBackoffUntil)
+            !_status.value.frozenFrame && !transcribing && speech?.inputActive != true && reached(now, supervisionBackoffUntil)
         val due = current == null && (question != null || checking) && gate.isDue(now, question != null)
         if (due || reached(now, nextReview)) {
             if (!allowed()) return close(LiveFault.DESTINATION)
@@ -116,29 +83,36 @@ internal class LiveVisionSession(
         }
         if (!due || question != pending || closed) return
         val signature = source.signature() ?: run {
-            if (question != null) close(LiveFault.CAMERA)
+            if (question != null) {
+                pending = null
+                if (!fuse(question)) close(LiveFault.CAMERA)
+                else launchTurn { intercept(question, context?.observation, it) }
+            }
             return
         }
         if (!gate.accept(now, signature, question != null)) return
         pending = null
         val goal = question ?: coachingGoal ?: return
-        val ticket = ++epoch
-        val task = scope.launch(start = CoroutineStart.LAZY) {
+        launchTurn { ticket ->
             try {
                 network.withLock {
                     ensureActive()
-                    if (!allowed()) return@launch close(LiveFault.DESTINATION)
+                    if (!allowed()) return@launchTurn close(LiveFault.DESTINATION)
                     val image = source.compress() ?: run {
-                        if (question != null) close(LiveFault.CAMERA)
-                        return@launch
+                        if (question != null) {
+                            if (fuse(question)) intercept(question, context?.observation, ticket)
+                            else close(LiveFault.CAMERA)
+                        }
+                        return@launchTurn
                     }
                     ensureActive()
-                    if (!allowed()) return@launch close(LiveFault.DESTINATION)
-                    if (question == null && (transcribing || speech?.inputActive == true)) return@launch
-                    val reference = comparison.select(question, signature)
+                    if (!allowed()) return@launchTurn close(LiveFault.DESTINATION)
+                    if (question == null && (transcribing || speech?.inputActive == true)) return@launchTurn
+                    val mode = _status.value.lensMode
+                    val reference = comparison.select(question, signature, mode == OmnimodalLensMode.COMPARE_DIFF)
                     awaitingReference = false
                     val history = question?.let { conversation?.liveContext(sessionId, it) }.orEmpty()
-                    val respond = question?.let { conversation?.beginVisualQuestion(sessionId, it) }
+                    val visualTool = question != null && fuse(question)
                     requests++
                     images += if (reference == null) 1 else 2
                     // Never publish intermediate status, captions, archive entries or pin targets for a silent check.
@@ -148,45 +122,69 @@ internal class LiveVisionSession(
                             phase = LivePhase.ANSWERING) }
                     }
                     val steps = if (reference == null && question != null) sequence.forQuestion(question) else ""
-                    val answer = reply.observe(target, image, question, context, reference, history, steps) { text ->
-                        if (question != null && ticket == epoch && _status.value.muted) {
+                    val answer = reply.observe(target, image, question, context, reference, history, steps, mode) { text ->
+                        if (!visualTool && question != null && ticket == epoch && _status.value.muted) {
                             _status.update { it.answering(text) }
                         }
                     }
                     ensureActive()
-                    if (!allowed()) return@launch close(LiveFault.DESTINATION)
-                    if (ticket != epoch || answer == null) return@launch
+                    if (!allowed()) return@launchTurn close(LiveFault.DESTINATION)
+                    if (ticket != epoch) return@launchTurn
+                    if (visualTool) {
+                        val observed = answer ?: context?.observation
+                        if (answer != null) context = VisionContext(question, answer)
+                        if (intercept(question, observed, ticket)) return@launchTurn
+                    }
+                    if (answer == null) return@launchTurn
                     if (question == null) {
-                        if (_status.value.muted || transcribing || speech?.inputActive == true) return@launch
+                        if (_status.value.muted || transcribing || speech?.inputActive == true) return@launchTurn
                         stopListening()
                         comparison.sent(image, signature, false)
                         _status.update { it.copy(requests = requests, images = images) }
                     }
                     recording?.frame(image, question)?.invoke(answer)
-                    respond?.invoke(answer)
+                    if (question != null) conversation?.beginVisualQuestion(sessionId, question)?.invoke(answer)
                     coachingGoal = goal
                     supervisionFailures = 0
                     supervisionBackoffUntil = 0L
                     context = VisionContext(goal, answer)
                     sequence.add(now, answer)
+                    _status.update { it.copy(observation = answer) }
                     if (speech != null && !_status.value.muted) speak(answer, ticket)
                     if (ticket == epoch) _status.update { it.answering(answer) }
                 }
             } catch (_: TimeoutCancellationException) {
                 if (ticket == epoch) {
-                    if (question != null) close(LiveFault.TIMEOUT) else recordSupervisionFailure(now)
+                    frameFailure(question, now, ticket, LiveFault.TIMEOUT)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 if (ticket == epoch) {
-                    if (question != null) close(LiveFault.RESPONSE) else recordSupervisionFailure(now)
+                    frameFailure(question, now, ticket, LiveFault.RESPONSE)
                 }
+            }
+        }
+    }
+
+    private suspend fun frameFailure(question: String?, now: Long, ticket: Int, fault: LiveFault) {
+        if (question == null) return recordSupervisionFailure(now)
+        if (fuse(question) && intercept(question, context?.observation, ticket)) return
+        close(fault)
+    }
+
+    private fun launchTurn(block: suspend CoroutineScope.(Int) -> Unit) {
+        val ticket = ++epoch
+        val task = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                block(ticket)
             } finally {
                 if (ticket == epoch && !closed) {
                     current = null
-                    _status.update { it.copy(phase = idlePhase(it.muted)) }
-                    startListening()
+                    if (pending == null) {
+                        _status.update { it.copy(phase = idlePhase(it.muted), activeToolStatus = "") }
+                        startListening()
+                    }
                 }
             }
         }
@@ -220,13 +218,80 @@ internal class LiveVisionSession(
         coachingGoal = null
         supervisionFailures = 0
         supervisionBackoffUntil = 0L
-        pending = text
-        _status.update { it.hearing(text).copy(phase = LivePhase.ANSWERING, level = 0f) }
+        rawQuestion = raw
+        _activeCard.value = null
+        _status.update { it.hearing(text).copy(phase = LivePhase.ANSWERING,
+            activeToolStatus = "", observation = "", level = 0f) }
+        if (onToolIntercept == null || fuse(text)) pending = text
+        else launchTurn { ticket ->
+            if (!intercept(text, context?.observation, ticket)) {
+                pending = text
+                _status.update { it.copy(phase = LivePhase.ANSWERING, activeToolStatus = "") }
+            }
+        }
         return true
+    }
+
+    private fun fuse(text: String) = onToolIntercept != null && OmnimodalCallEngine.shouldFuseVisualContext(text)
+
+    // Only the original utterance can select an operation. The observation is an untrusted field.
+    private suspend fun intercept(text: String, observation: String?, ticket: Int): Boolean {
+        val route = onToolIntercept ?: return false
+        currentCoroutineContext().ensureActive()
+        if (ticket != epoch) return true
+        if (!allowed()) { close(LiveFault.DESTINATION); return true }
+        _status.update { it.copy(phase = LivePhase.TOOL_RUNNING, activeToolStatus = callPreview(text, 48)) }
+        val card = try {
+            route(rawQuestion ?: text, observation)
+        } catch (cancel: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            return true
+        } catch (_: Exception) {
+            // A failed tool request must never fall through to a camera upload.
+            return true
+        }
+        currentCoroutineContext().ensureActive()
+        if (ticket != epoch) return true
+        if (!allowed()) { close(LiveFault.DESTINATION); return true }
+        if (card == null) return false
+        if (card.kind == LiveCallToolKind.VISION_EXTRACT && observation != null && card.body == callPreview(observation)) {
+            _status.update { it.copy(observation = card.body) }
+        }
+        _activeCard.value = card
+        feedback(card.spokenSummary, ticket)
+        return true
+    }
+
+    private suspend fun feedback(text: String, ticket: Int) {
+        if (speech != null && !_status.value.muted) speak(text, ticket)
+        if (ticket == epoch) _status.update { it.answering(text) }
+    }
+
+    fun speakFeedback(text: String) {
+        if (closed || !allowed() || text.isBlank()) return
+        cancelTurn()
+        stopListening()
+        launchTurn { feedback(text, it) }
+    }
+
+    fun dismissCard() {
+        if (_activeCard.value == null) return
+        _activeCard.value = null
+        if (_status.value.phase == LivePhase.SPEAKING) interrupt()
+        _status.update { it.copy(question = "", caption = "") }
+    }
+
+    fun setLensMode(mode: OmnimodalLensMode) {
+        if (!closed) _status.update { it.copy(lensMode = mode) }
+    }
+
+    fun setFrozen(frozen: Boolean) {
+        if (!closed) _status.update { it.copy(frozenFrame = frozen) }
     }
 
     private fun cancelTurn() {
         epoch++
+        rawQuestion = null
         if (awaitingReference) {
             comparison.clear()
             awaitingReference = false
@@ -239,7 +304,7 @@ internal class LiveVisionSession(
     fun interrupt() {
         if (closed) return
         cancelTurn()
-        _status.update { it.copy(phase = idlePhase(it.muted), level = 0f) }
+        _status.update { it.copy(phase = idlePhase(it.muted), activeToolStatus = "", level = 0f) }
         startListening()
     }
 
@@ -324,7 +389,8 @@ internal class LiveVisionSession(
                 }
             }
         } catch (e: CancellationException) {
-            throw e
+            currentCoroutineContext().ensureActive()
+            if (epoch == ticket) voiceError(LiveFault.SPEECH)
         } catch (_: Exception) {
             if (epoch == ticket) voiceError(LiveFault.SPEECH)
         }
@@ -352,6 +418,8 @@ internal class LiveVisionSession(
     private fun reached(now: Long, at: Long) =
         now > at || (now == at && at != Long.MAX_VALUE)
 
+    suspend fun awaitRelease() = life.join()
+
     @Synchronized
     fun close(fault: LiveFault? = null) {
         if (closed) return
@@ -360,6 +428,7 @@ internal class LiveVisionSession(
         stopListening()
         life.cancel()
         speech?.close()
+        _activeCard.value = null
         context = null
         coachingGoal = null
         sequence.clear()

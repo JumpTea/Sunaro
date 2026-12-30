@@ -18,6 +18,7 @@ internal class VisionReply(private val router: BrainRouter, private val worker: 
         reference: ImageAttachment? = null,
         chat: String = "",
         steps: String = "",
+        lensMode: OmnimodalLensMode = OmnimodalLensMode.COMPANION,
         onText: (String) -> Unit
     ): String? = withTimeout(24_000L) {
         val input = buildString {
@@ -49,7 +50,7 @@ internal class VisionReply(private val router: BrainRouter, private val worker: 
         }
         val request = BrainRequest(
             turns = listOf(
-                ChatTurn(ChatRole.SYSTEM, INSTRUCTIONS),
+                ChatTurn(ChatRole.SYSTEM, INSTRUCTIONS + "\n" + lensMode.promptDirective()),
                 ChatTurn(ChatRole.USER, input, images = listOfNotNull(reference, photo))
             ),
             purpose = BrainPurpose.LIVE_VISION,
@@ -98,6 +99,7 @@ internal class VisionReply(private val router: BrainRouter, private val worker: 
         private const val MAX_REPLY = 4096
         private val COMPLETED_ACTION = Regex(
             "(?i)<world_action>[\\s\\S]*?</world_action>" +
+                "|<mood>[\\s\\S]*?</mood>" +
                 "|<note_draft>[\\s\\S]*?</note_draft>" +
                 "|<gallery_filter>[\\s\\S]*?</gallery_filter>" +
                 "|<memory_story(?:\\s+[^>]*)?>[\\s\\S]*?</memory_story>"
@@ -106,7 +108,10 @@ internal class VisionReply(private val router: BrainRouter, private val worker: 
             "<world_action",
             "<note_draft",
             "<gallery_filter",
-            "<memory_story"
+            "<memory_story",
+            "</world_action", "</note_draft", "</gallery_filter", "</memory_story",
+            "<mood>",
+            "</mood>"
         )
 
         private fun takeSafely(value: String, limit: Int): String {

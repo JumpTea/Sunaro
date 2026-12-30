@@ -133,6 +133,7 @@ private fun VoiceOptions(voice: HomeVoiceSession) {
             }
             when (menu) {
                 VoiceMenu.MAIN -> {
+                    if (voice.personal) item(stringResource(R.string.ui_omni_dock)) { voice.drawer = true }
                     if (!state.paused && (state.phase == VoicePhase.SPEAKING || state.phase == VoicePhase.THINKING)) {
                         item(stringResource(R.string.live_interrupt)) { vm.tapVoiceOrb() }
                     } else if (!state.paused && !state.muted && state.phase == VoicePhase.LISTENING) {

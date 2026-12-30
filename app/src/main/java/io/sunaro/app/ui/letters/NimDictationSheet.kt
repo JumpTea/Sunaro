@@ -192,6 +192,13 @@ internal class DictationListener(
         try { engine?.stopListening() } catch (_: RuntimeException) { finish(null, R.string.nim_dictation_failed) }
     }
 
+    /** A new call modality cannot take the microphone until the recorder's finally block returns. */
+    suspend fun closeAndJoin() {
+        val previous = capture
+        close()
+        if (previous != null) withContext(NonCancellable) { previous.join() }
+    }
+
     override fun close() {
         capture?.cancel()
         capture = null

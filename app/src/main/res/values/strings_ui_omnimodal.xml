@@ -77,4 +77,22 @@
     <string name="ui_call_notes_query">查笔记：%1$s</string>
     <string name="ui_call_search_notes">搜索笔记</string>
     <string name="ui_call_work_again">授权后请重新发起请求。</string>
+    <string name="ui_omni_companion">全能陪伴</string>
+    <string name="ui_omni_document">文档转化</string>
+    <string name="ui_omni_compare">画面对比</string>
+    <string name="ui_omni_precision">空间聚焦</string>
+    <string name="ui_omni_torch_on">开启补光</string>
+    <string name="ui_omni_torch_off">关闭补光</string>
+    <string name="ui_omni_zoom">%1$s×</string>
+    <string name="ui_omni_freeze">定格</string>
+    <string name="ui_omni_thaw">继续</string>
+    <string name="ui_omni_dock">能力坞</string>
+    <string name="ui_omni_tools_short">能力</string>
+    <string name="ui_omni_video">视频</string>
+    <string name="ui_omni_running">正在处理</string>
+    <string name="ui_omni_check_text">请转到文字输入框，核对后再继续。</string>
+    <string name="ui_omni_retry">暂时无法完成，请重试。</string>
+    <string name="ui_omni_mic_hint">轻触打断</string>
+    <string name="ui_omni_ask">文字追问</string>
+    <string name="ui_omni_note">笔记</string>
 </resources>

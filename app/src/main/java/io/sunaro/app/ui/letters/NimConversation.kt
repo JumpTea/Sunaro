@@ -4,8 +4,6 @@ package io.sunaro.app.ui.letters
 import io.sunaro.app.uiString
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -14,19 +12,19 @@ import io.sunaro.app.R
 import io.sunaro.app.core.letters.*
 import android.os.SystemClock
 import android.media.AudioManager
-import android.media.AudioAttributes
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
-import io.sunaro.app.ui.theme.*
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.shell.rememberReduceMotion
 import kotlinx.coroutines.*
-import io.sunaro.app.core.voice.VoiceAudioRecorder
-import io.sunaro.app.core.voice.VoiceLiveController
+import io.sunaro.app.core.voice.*
+import io.sunaro.app.core.hub.AndroidContextPort
+import io.sunaro.app.ui.vision.NimVideoCall
+import io.sunaro.app.ui.vision.CameraNotice
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.Manifest
-import android.speech.tts.TextToSpeech
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -34,8 +32,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 @Composable
 internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
     collapsed: Boolean, collapse: (Boolean) -> Unit, record: (String) -> Unit,
-    onTool: (String, io.sunaro.app.core.brain.AgentIntent?) -> Unit,
-    onEditInText: (String) -> Unit = {}, close: () -> Unit) {
+    onEditInText: (String) -> Unit, videoRequested: Boolean, close: () -> Unit,
+    videoLayer: @Composable (NimVideoCall?, Boolean, () -> Unit, () -> Unit) -> Unit) {
     val context = LocalContext.current.applicationContext
     val voice = vm.core.voiceLive
     val plan = remember { voice.nimSpeechPlan() }
@@ -47,6 +45,19 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
     val box by service.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val sessions = remember { CallSessionCoordinator(scope) }
+    val tools = remember(vm) { LiveCallCapabilityRouter(vm.core, AndroidContextPort(context)) }
+    val cache = remember { LiveCallSessionCache() }
+    var card by remember { mutableStateOf<LiveCallActionCard?>(null) }
+    var drawer by remember { mutableStateOf(false) }
+    var toolJob by remember { mutableStateOf<Job?>(null) }
+    var startedAt by remember { mutableLongStateOf(0L) }
+    var video by remember { mutableStateOf<NimVideoCall?>(null) }
+    var switching by remember { mutableStateOf(false) }
+    var explain by remember { mutableStateOf(false) }
+    var requestPermission by remember { mutableStateOf(false) }
+    var askingCamera by remember { mutableStateOf(false) }
+    var cameraDenied by remember { mutableStateOf(false) }
+    var openCamera by remember { mutableStateOf(false) }
     var started by remember { mutableStateOf(false) }
     // Permission granted from this screen refreshes the setup. Freeze it for the whole call.
     var grant by remember { mutableStateOf(settings.letters) }
@@ -56,13 +67,14 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
     var askedMic by remember { mutableStateOf(false) }
     var connecting by remember { mutableStateOf(false) }
     var active by remember { mutableStateOf<Job?>(null) }
-    val duplex = plan?.config?.fullDuplex == true
     var captionsOnly by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(false) }
-    CallRingback(started && !connected, muted)
+    CallRingback(started && !connected && !switching && video == null, muted)
     val log = remember { NimCallLog() }
-    val route = remember { CallRoute(context.getSystemService(AudioManager::class.java)) }
+    val audio = remember { context.getSystemService(AudioManager::class.java) }
+    val focus = remember { CallAudioFocus(audio) }
+    val route = remember { CallRoute(audio) }
     var routeLabel by remember { mutableStateOf(route.currentLabel()) }
     var routeNote by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(started) {
@@ -88,9 +100,27 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         if (!sessions.ended) status = if (granted) 0 else R.string.nim_dictation_denied
         voice.refreshPermission()
     }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!sessions.ended && askingCamera) {
+            askingCamera = false
+            openCamera = ok
+            cameraDenied = !ok
+            explain = !ok
+        }
+    }
+    fun clearTools(switchingLens: Boolean = false) {
+        toolJob?.cancel()
+        if (!switchingLens) cache.clear()
+        toolJob = null
+        card = null
+        drawer = false
+    }
     fun finishCall(reason: String? = null) {
         if (!sessions.end()) return
+        clearTools()
+        video = null
         active = null
+        focus.release()
         route.release()
         if (started) log.finish(now(), reason)?.let(record)
         close()
@@ -98,7 +128,11 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
     val end by rememberUpdatedState<(String?) -> Unit> { finishCall(it) }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && started) end(uiString(R.string.ui_nim_conversation_app_background_call_ended))
+            // A system camera request is launched only after the microphone has been released.
+            if (started && (event == Lifecycle.Event.ON_STOP ||
+                    event == Lifecycle.Event.ON_PAUSE && !askingCamera)) {
+                end(uiString(R.string.ui_nim_conversation_app_background_call_ended))
+            }
             if (event == Lifecycle.Event.ON_RESUME) {
                 granted = context.micGranted()
                 voice.refreshPermission()
@@ -107,13 +141,16 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         lifecycle.addObserver(observer)
         onDispose {
             if (sessions.end()) {
+                clearTools()
+                focus.release()
                 route.release()
                 if (started) log.finish(now(), uiString(R.string.ui_nim_conversation_leave_call))?.let(record)
             }
             lifecycle.removeObserver(observer)
         }
     }
-    fun allowed() = lifecycle.currentState == Lifecycle.State.RESUMED && window.isWindowFocused &&
+    fun allowed() = !sessions.ended && lifecycle.currentState == Lifecycle.State.RESUMED &&
+        window.isWindowFocused &&
         context.micGranted() && !service.state.value.paused && vm.settings.value.letters == grant &&
         recipient != null && recipient.target == callTarget && callTarget == service.target() &&
         plan != null && plan.matches(voice.nimSpeechPlan())
@@ -124,7 +161,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         }
         if (!started) return@LaunchedEffect
         while (isActive) {
-            if (!allowed()) {
+            if (!switching && !allowed()) {
                 finishCall(uiString(R.string.ui_nim_conversation_call_interrupted_check_permissions_app))
                 break
             }
@@ -132,154 +169,65 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
             delay(250)
         }
     }
-    fun canStartCall() = allowed() && speech.issue == null && speech.component == null
-    suspend fun CoroutineScope.callWork(token: Long) {
+    fun canStartCall() = allowed() && speech.issue == null && speech.component == null &&
+        focus.acquire { end(uiString(R.string.voice_focus_lost)) }
+    // Neither a speech transcript nor a model's intent can approve a draft or change a rule.
+    suspend fun answerForVoice(words: String): String? {
+        transcript = words
+        reply = ""
+        status = R.string.nim_dictation_processing
+        fun show(review: LiveCallActionCard): String {
+            card = review
+            collapse(false)
+            return review.spokenSummary
+        }
+        val assessed = VoiceContinuity.assess(words)
+        if (assessed.quality == TranscriptQuality.UNCLEAR) return show(tools.reviewInText(words))
+        val resolved = assessed.text
+        transcript = resolved
+        val result = tools.routeInCall(words, cache, LiveCallModality.VOICE)
+        currentCoroutineContext().ensureActive()
+        if (!allowed()) return null
+        if (result != null) return show(result)
+        val local = io.sunaro.app.core.mail.HomeMailRequest.nim(resolved)
+        if (local != null || connector.localPlan(resolved, local) != null ||
+            NimLocalSkill.parse(resolved, vm.worldNodes.value, vm.discovery.value) != null ||
+            connector.pendingSlot != null && SlotParser.parseSwitchCommand(resolved) != null ||
+            NimLocalSkill.errand(resolved, true) { context.getString(it) } != null ||
+            connector.editing || connector.privateFollowUp(resolved)) return show(tools.reviewInText(resolved))
+        val safe = connector.modelInput(resolved, local)
+        if (safe != resolved.trim()) return show(tools.reviewInText(resolved))
+        val intent = service.interpret(safe, requireNotNull(recipient), connector.capabilities() + connector.turnContext())
+        if (!allowed()) return null
+        if (intent?.plan(connector.rows.size, connector.rows.indexOf(connector.selected)) != null ||
+            intent?.errand(resolved) != null || intent?.tool in setOf(io.sunaro.app.core.brain.AgentTool.AUTHOR,
+                io.sunaro.app.core.brain.AgentTool.CONTENT, io.sunaro.app.core.brain.AgentTool.SUBJECT)) {
+            return show(tools.reviewInText(resolved))
+        }
+        val answer = withTimeout(90000) {
+            service.voiceAnswer(resolved, grant) { partial ->
+                withContext(Dispatchers.Main.immediate) { if (allowed()) reply = partial }
+            }
+        } ?: return null
+        if (!allowed()) return null
+        log.note(words, answer)
+        return answer
+    }
+    val callAudio = NimCallAudio(context, voice, plan, speech, ::allowed, status = {
+        status = it
+        if (it == R.string.nim_dictation_listening) {
+            if (!log.ready) startedAt = now()
+            log.connect(startedAt)
+            connected = true
+            elapsed = log.duration(now())
+        }
+    }, partial = { transcript = it }, reply = { reply = it }, captions = { captionsOnly = it },
+        answer = ::answerForVoice)
+    suspend fun CoroutineScope.callWork(token: Long, feedback: String? = null) {
         active = coroutineContext.job
-        var tts: TextToSpeech? = null
-        var listener: DictationListener? = null
-        var preparingSpeech = true
         try {
-            status = R.string.nim_dictation_wait
-            if (plan?.speakOrigin == null) {
-                val ready = CompletableDeferred<Int>()
-                val engine = TextToSpeech(context) { ready.complete(it) }
-                tts = engine
-                val ttsReady = withTimeoutOrNull(4500) { ready.await() } == TextToSpeech.SUCCESS
-                val locale = if (speech.mandarin) java.util.Locale.SIMPLIFIED_CHINESE else java.util.Locale.getDefault()
-                val voices = if (!ttsReady) emptyList() else (listOfNotNull(engine.voice, engine.defaultVoice) + engine.voices.orEmpty())
-                    .distinctBy { it.name }
-                    .filter { !it.isNetworkConnectionRequired && it.locale.language == locale.language }
-                    .sortedByDescending { it.locale == locale }
-                captionsOnly = voices.none { engine.setVoice(it) == TextToSpeech.SUCCESS }
-                if (!captionsOnly) engine.setAudioAttributes(AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).build())
-            }
-            preparingSpeech = false
-            while (isActive && allowed()) {
-                val heard = CompletableDeferred<Pair<String?, Int?>>()
-                listener = DictationListener({
-                    if (isActive && allowed()) {
-                        status = it
-                        if (it == R.string.nim_dictation_listening) {
-                            log.connect(now())
-                            connected = true
-                            elapsed = log.duration(now())
-                        }
-                    }
-                }, { partial ->
-                    if (isActive && allowed() && !heard.isCompleted) transcript = partial
-                }) { words, issue -> heard.complete(words to issue) }
-                listener.start(context, speech)
-                val (words, issue) = withTimeout(if (speech.cloud != null) 70000L else 30000L) { heard.await() }
-                listener.close()
-                listener = null
-                if (issue != null || words.isNullOrBlank() || words.length > 600) {
-                    status = issue ?: R.string.nim_dictation_failed
-                    break
-                }
-                if (!allowed()) break
-                transcript = words
-                reply = ""
-                status = R.string.nim_dictation_processing
-                val assessed = VoiceContinuity.assess(words)
-                if (assessed.quality == TranscriptQuality.UNCLEAR) {
-                    finishCall(uiString(R.string.ui_nim_conversation_unclear_transcript_review_text_field))
-                    onEditInText(words.trim())
-                    break
-                }
-                val resolved = assessed.text
-                transcript = resolved
-                val local = io.sunaro.app.core.mail.HomeMailRequest.nim(resolved)
-                val direct = connector.localPlan(resolved, local)
-                val skill = NimLocalSkill.parse(resolved, vm.worldNodes.value, vm.discovery.value)
-                val slotSwitch = connector.pendingSlot != null && !connector.editing && connector.capture == null &&
-                    SlotParser.parseSwitchCommand(resolved) != null
-                if (slotSwitch || local != null || direct != null || skill != null ||
-                    NimLocalSkill.errand(resolved, true) { context.getString(it) } != null) {
-                    finishCall(if (assessed.corrected) uiString(R.string.ui_nim_conversation_corrected_command_moved_text_review) else uiString(R.string.ui_nim_conversation_moved_chat))
-                    // A speech recognition result cannot approve an existing draft or change a saved rule.
-                    if (connector.editing || local?.invalid == true || direct == io.sunaro.app.core.mail.NimPlan.Confirm ||
-                        direct is io.sunaro.app.core.mail.NimPlan.Preference ||
-                        skill is NimLocalSkill.Routine && skill.command !is RoutineCommand.DryRun &&
-                            skill.command != RoutineCommand.OpenPanel && skill.command != RoutineCommand.History ||
-                        skill is NimLocalSkill.Memory && skill.command == NimMemoryCommand.REVOKE_SHARING ||
-                        skill is NimLocalSkill.Project && skill.command == ContinuityCommand.ReconcileSync
-                    ) onEditInText(resolved) else onTool(resolved, null)
-                    break
-                }
-                val safe = connector.modelInput(resolved, local)
-                val intent = safe?.let {
-                    service.interpret(it, requireNotNull(recipient), connector.capabilities() + connector.turnContext())
-                }
-                if (!allowed()) break
-                if (intent?.plan(connector.rows.size, connector.rows.indexOf(connector.selected)) != null ||
-                    intent?.errand(resolved) != null || intent?.tool in setOf(io.sunaro.app.core.brain.AgentTool.AUTHOR,
-                        io.sunaro.app.core.brain.AgentTool.CONTENT, io.sunaro.app.core.brain.AgentTool.SUBJECT)) {
-                    finishCall(uiString(R.string.ui_nim_conversation_moved_chat))
-                    onTool(resolved, requireNotNull(intent))
-                    break
-                }
-                if (safe != resolved.trim() || connector.privateFollowUp(resolved) || intent == null && connector.editing) {
-                    status = R.string.nt_call_failure
-                    break
-                }
-                val answer = withTimeout(90000) {
-                    service.voiceAnswer(resolved, grant) { partial ->
-                        withContext(Dispatchers.Main.immediate) {
-                            if (allowed()) reply = partial
-                        }
-                    }
-                } ?: error("reply")
-                if (!allowed()) break
-                log.note(words, answer)
-                reply = answer
-                if (captionsOnly) continue
-                status = R.string.nt_speaking
-                val finished = CompletableDeferred<Boolean>()
-                val spoken = VoiceLiveController.cleanForTts(answer)
-                if (spoken.isBlank()) {
-                    status = R.string.nt_call_failure
-                    break
-                }
-                val monitor = if (duplex && tts != null) launch {
-                    delay(220)
-                    if (allowed()) VoiceAudioRecorder(context).monitorBargeIn({}) { finished.complete(false) }
-                } else null
-                try {
-                    withTimeout(120000) {
-                        val engine = tts
-                        if (engine != null) engine.readAnswer(spoken, finished)
-                        else {
-                            val output = voice.nimSpeaker(requireNotNull(plan), ::allowed, callAudio = true)
-                            try {
-                                val playback = launch {
-                                    output.speak(spoken, {}) { finished.complete(false) }
-                                    finished.complete(true)
-                                }
-                                if (!finished.await()) playback.cancelAndJoin()
-                            } finally {
-                                output.close()
-                            }
-                        }
-                    }
-                } catch (_: Exception) {
-                    ensureActive()
-                    captionsOnly = true
-                } finally {
-                    tts?.stop()
-                    monitor?.cancelAndJoin()
-                }
-                delay(350)
-            }
-        } catch (_: Exception) {
-            ensureActive()
-            reply = ""
-            status = if (preparingSpeech) R.string.nim_tts_missing else R.string.nt_call_failure
+            callAudio.run(feedback)
         } finally {
-            listener?.close()
-            runCatching { tts?.stop() }
-            runCatching { tts?.shutdown() }
             if (sessions.sessionFinished(token, coroutineContext.job)) {
                 val reason = when (status) {
                     R.string.nim_dictation_empty, R.string.nim_dictation_failed,
@@ -291,7 +239,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
                     R.string.nim_dictation_unavailable -> context.getString(status)
                     else -> uiString(R.string.ui_nim_conversation_call_interrupted)
                 }
-                finishCall(reason)
+                end(reason)
             }
             active = sessions.active
         }
@@ -300,26 +248,81 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         if (speech.issue != null || speech.component != null) return
         if (!started) recipientAtStart = recipient
         val launched = sessions.begin(eligible = ::canStartCall) { token -> callWork(token) }
-        if (!launched) return
+        if (!launched) { status = R.string.nt_call_failure; return }
         started = true
         muted = false
         active = sessions.active
     }
     fun muteCall() {
-        if (!started) return
+        if (!started || switching) return
         sessions.mute()
         muted = true
         active = sessions.active
     }
-    fun resumeCall() {
-        if (!started) return
-        val queued = sessions.resume(eligible = ::canStartCall) { token -> callWork(token) }
+    fun resumeCall(feedback: String? = null) {
+        if (!started || switching || video != null) return
+        val queued = sessions.resume(eligible = ::canStartCall) { token -> callWork(token, feedback) }
         if (queued) {
             muted = false
             active = sessions.active
         }
     }
+    fun fromCard(command: String? = null, feedback: String? = null) {
+        if (!allowed() || switching || video != null) return
+        toolJob?.cancel()
+        sessions.mute()
+        active = null
+        toolJob = scope.launch {
+            sessions.awaitRelease()
+            if (!allowed()) return@launch
+            val summary = if (command == null) feedback else {
+                transcript = command
+                status = R.string.ui_omni_running
+                val next = tools.routeInCall(command, cache, LiveCallModality.VOICE) ?: tools.reviewInText(command)
+                ensureActive()
+                if (!allowed()) return@launch
+                card = next
+                next.spokenSummary
+            }
+            reply = summary.orEmpty()
+            if (!muted) resumeCall(summary)
+        }
+    }
+    fun requestVideo() {
+        if (switching || !allowed()) return
+        switching = true
+        sessions.mute()
+        active = null
+        clearTools(switchingLens = true)
+        if (context.checkSelfPermission(Manifest.permission.CAMERA) == PERMISSION_GRANTED) openCamera = true
+        else explain = true
+    }
     val resumed by lifecycle.currentStateFlow.collectAsState()
+    LaunchedEffect(switching, openCamera, explain, askingCamera, resumed, window.isWindowFocused, requestPermission) {
+        if (!switching || explain || askingCamera || resumed != Lifecycle.State.RESUMED || !window.isWindowFocused)
+            return@LaunchedEffect
+        sessions.awaitRelease()
+        if (!allowed()) return@LaunchedEffect finishCall()
+        if (requestPermission) {
+            requestPermission = false
+            askingCamera = true
+            try { cameraPermission.launch(Manifest.permission.CAMERA) }
+            catch (_: RuntimeException) { askingCamera = false; cameraDenied = true; explain = true }
+            return@LaunchedEffect
+        }
+        if (openCamera && context.checkSelfPermission(Manifest.permission.CAMERA) == PERMISSION_GRANTED) {
+            if (!log.ready) {
+                startedAt = now()
+                log.connect(startedAt)
+                connected = true
+            }
+            video = NimVideoCall(startedAt, cache, ::allowed) { muted = it }
+        }
+        openCamera = false
+        switching = false
+        if (video == null && !muted) resumeCall()
+    }
+    LaunchedEffect(started) { if (started && videoRequested) requestVideo() }
     LaunchedEffect(resumed, window.isWindowFocused, granted, recipient, box.paused, grant) {
         if (started || resumed != Lifecycle.State.RESUMED || !window.isWindowFocused || box.paused ||
             callTarget == null || !grant.useConnectedModel || plan == null || speech.issue != null || speech.component != null) return@LaunchedEffect
@@ -369,7 +372,12 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
     val palette = rememberCallPalette()
     val fontScale = LocalDensity.current.fontScale
     BackHandler {
-        if (started && !collapsed) collapse(true) else finishCall()
+        when {
+            drawer -> drawer = false
+            card != null -> card = null
+            started && !collapsed -> collapse(true)
+            else -> finishCall()
+        }
     }
     if (collapsed) {
         CollapsedCallPill(palette, muted, connected, elapsed) { collapse(false) }
@@ -391,7 +399,18 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         !granted && status == R.string.nim_dictation_denied -> CallSetup.RequestMic
         else -> CallSetup.Connecting
     }
-    DotCallScreen(
+    fun edit(text: String) {
+        finishCall(uiString(R.string.ui_nim_conversation_moved_text_review))
+        if (text.isNotBlank()) onEditInText(text)
+    }
+    val overlay: (@Composable () -> Unit)? = card?.let { current ->
+        {
+            LiveCallCardOverlay(vm, current, vm.core.mailAccounts, cache, onDismiss = { card = null },
+                onTrigger = { fromCard(command = it) }, onEditInText = ::edit,
+                onSpokenFeedback = { fromCard(feedback = it) })
+        }
+    }
+    if (video == null) DotCallScreen(
         palette = palette,
         started = started,
         connected = connected,
@@ -420,11 +439,17 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
             try { permission.launch(Manifest.permission.RECORD_AUDIO) }
             catch (_: RuntimeException) { status = R.string.nim_dictation_denied }
         },
-        onEditText = {
-            val text = transcript
-            finishCall(uiString(R.string.ui_nim_conversation_moved_text_review))
-            if (text.isNotBlank()) onEditInText(text)
-        },
-        onClose = { finishCall() }
+        onEditText = { edit(transcript) },
+        onClose = { finishCall() },
+        onOpenVideo = ::requestVideo, onTools = { drawer = true }, overlay = overlay
     )
+    if (drawer) LiveCallToolDrawer({ drawer = false }) { fromCard(command = it) }
+    if (explain) CameraNotice(cameraDenied, onOpen = {
+        requestPermission = true
+        explain = false
+    }, dismiss = { explain = false })
+    videoLayer(video, muted, {
+        video = null
+        if (!muted) resumeCall()
+    }, { finishCall() })
 }

@@ -498,7 +498,8 @@ class ConversationEngine internal constructor(
                         response.handoff(AgentTask(kind = it, prompt = text))
                     }
                 }
-                if (!imported && !quote && retryHistory == null && (!online || inHomeVoice || route?.tool == AgentTool.CONTROL)) {
+                // Live commands have already passed the in-call router. A chat fallback has no action authority.
+                if (!inHomeVoice && !imported && !quote && retryHistory == null && (!online || route?.tool == AgentTool.CONTROL)) {
                     localLight = controlDispatcher?.tryLocal(text) { current() && profileStillValid() && homeGeneration.get() == home }
                 }
                 if (!current() || !profileStillValid()) return@launch
@@ -555,10 +556,9 @@ class ConversationEngine internal constructor(
                     completion?.complete(null)
                 } else {
                     val rawFinal = response.acc.toString().ifBlank { "我在这里。" }
-                    val dispatched = localLight ?: response.dispatch(rawFinal,
-                        controlDispatcher, imported || quote || profileInjected, ::current
-                    )
-                    val contextReply = response.replyText(rawFinal, dispatched, imported || profileInjected || quote)
+                    val excluded = inHomeVoice || imported || quote || profileInjected
+                    val dispatched = localLight ?: response.dispatch(rawFinal, controlDispatcher, excluded, ::current)
+                    val contextReply = response.replyText(rawFinal, dispatched, excluded)
                     val additions = response.additions(dispatched)
                     // Publish the reply and related lines together. A collector can switch sessions
                     // synchronously, so never read the next session's lines to persist this turn.

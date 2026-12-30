@@ -887,9 +887,6 @@
     <string name="ui_nim_conversation_leave_call">离开通话</string>
     <string name="ui_nim_conversation_access_changed_call_ended">授权已变更，通话已结束</string>
     <string name="ui_nim_conversation_call_interrupted_check_permissions_app">通话已中断，请检查权限和应用状态</string>
-    <string name="ui_nim_conversation_unclear_transcript_review_text_field">转写不够清晰，已转入文字框供核对</string>
-    <string name="ui_nim_conversation_corrected_command_moved_text_review">已按纠正后的指令转入文字核对</string>
-    <string name="ui_nim_conversation_moved_chat">已转到聊天中处理</string>
     <string name="ui_nim_conversation_call_interrupted">通话已中断</string>
     <string name="ui_nim_conversation_audio_switch_failed_still_using">音频切换失败，仍为%1$s</string>
     <string name="ui_nim_conversation_switched">已切换到%1$s</string>

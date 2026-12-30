@@ -29,7 +29,11 @@ import java.util.UUID
 /**
  * Compact Sunaro bridge for Android platform speech input, local TTS fallback, and direct PCM/cached audio reply playback.
  */
-internal class SunaroNativeSpeech(private val appContext: Context, private val communication: Boolean = false) {
+internal class SunaroNativeSpeech(
+    private val appContext: Context,
+    private val communication: Boolean = false,
+    private val onDeviceOnly: Boolean = false
+) {
 
     private val playerLock = Any()
     private val ttsLock = Any()
@@ -74,7 +78,12 @@ internal class SunaroNativeSpeech(private val appContext: Context, private val c
         if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
             return@withContext Result.failure(IllegalStateException("当前设备不支持系统语音识别"))
         }
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(appContext)
+        val recognizer = when {
+            !onDeviceOnly -> SpeechRecognizer.createSpeechRecognizer(appContext)
+            android.os.Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext) ->
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+            else -> return@withContext Result.failure(IllegalStateException("On-device ASR unavailable"))
+        }
         val outcome = CompletableDeferred<Result<String>>()
 
         val listener = object : RecognitionListener {
@@ -120,6 +129,7 @@ internal class SunaroNativeSpeech(private val appContext: Context, private val c
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            if (onDeviceOnly) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
@@ -141,6 +151,12 @@ internal class SunaroNativeSpeech(private val appContext: Context, private val c
         onProgress: (String) -> Unit = {}, recording: LiveRecording? = null
     ): Boolean {
         val engine = ensureTts() ?: return false
+        if (onDeviceOnly) {
+            val locale = appContext.resources.configuration.locales[0]
+            val voice = engine.voices.orEmpty().filter { !it.isNetworkConnectionRequired && it.locale.language == locale.language }
+                .maxByOrNull { if (it.locale == locale) 1 else 0 } ?: return false
+            if (engine.setVoice(voice) != TextToSpeech.SUCCESS) return false
+        }
         val uttId = "sunaro-${UUID.randomUUID()}"
         val done = CompletableDeferred<Boolean>()
         activeTtsDone?.complete(false)
