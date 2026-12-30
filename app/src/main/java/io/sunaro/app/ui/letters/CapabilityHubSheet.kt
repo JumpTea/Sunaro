@@ -198,10 +198,12 @@ private fun ConnectorDetailSheet(
             connector?.requiresBroker == true -> HubHint(stringResource(R.string.ui_cap_broker_help))
             connector != null -> state.oauthApps.find { it.id == app.oauthId }?.let { HubHint(it.statusDetail) }
         }
-        FilledTonalButton({ connect(app) }) { Text(stringResource(app.actionLabel(state))) }
-        if (connector != null && !app.connected(state) && hub.oauth.setup(connector.id).canBeginAuthorization) {
-            val configure = rememberConnectorAction(hub, configure = true)
-            TextButton({ configure(app) }) { Text(stringResource(R.string.ui_connector_ecosystem_sheets_app_configuration)) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilledTonalButton({ connect(app) }) { Text(stringResource(app.actionLabel(state))) }
+            if (connector != null && !app.connected(state) && hub.oauth.setup(connector.id).canBeginAuthorization) {
+                val configure = rememberConnectorAction(hub, configure = true)
+                TextButton({ configure(app) }) { Text(stringResource(R.string.ui_connector_ecosystem_sheets_app_configuration)) }
+            }
         }
         Text(stringResource(R.string.ui_cap_example), style = MaterialTheme.typography.titleSmall)
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

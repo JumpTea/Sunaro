@@ -2,6 +2,7 @@
 <!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
 <resources>
     <string name="ui_vault_title">Data vault</string>
+    <string name="ui_vault_tile_summary">Encrypted sent attachments ready to reuse</string>
     <string name="ui_vault_detail">Sent attachments are encrypted on this device. Review a copy before sending it again.</string>
     <string name="ui_vault_caption">Mix images and documents. Preview on this device. Only Send submits them.</string>
     <string name="ui_vault_save_hint">Up to 6 images and 3 documents. Sent copies are encrypted in your vault.</string>

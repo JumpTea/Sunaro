@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.home
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,11 +32,42 @@ fun TelemetryHeader(
 ) {
     val header = ChatHeader.current()
     val compact = header == ChatHeader.COMPACT
+    val pad = modifier.fillMaxWidth().padding(horizontal = header.homeGutter, vertical = SunaroSpace.sm)
 
-    Row(
-        modifier = modifier.fillMaxWidth().padding(horizontal = header.homeGutter, vertical = SunaroSpace.sm),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    if (!compact && voiceControls == null) {
+        Box(pad) {
+            Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(SunaroSpace.xs),
+                verticalAlignment = Alignment.CenterVertically) {
+                ChromeIconButton(
+                    modifier = Modifier.lensSurface(CircleShape),
+                    size = ChatHeader.action,
+                    iconSize = 22.dp,
+                    container = Color.Transparent,
+                    icon = SunaroIcons.Menu,
+                    contentDescription = stringResource(R.string.cd_open_drawer),
+                    onClick = onOpenDrawer
+                )
+                if (onOpenPlans != null) PlanButton(onOpenPlans, Modifier.lensSurface(CircleShape))
+            }
+            Box(Modifier.align(Alignment.Center).padding(horizontal = 108.dp)) {
+                HomeModelPill(vm, compact = false)
+            }
+            ChromeIconButton(
+                modifier = Modifier.align(Alignment.CenterEnd).lensSurface(CircleShape),
+                size = ChatHeader.action,
+                iconSize = 22.dp,
+                container = Color.Transparent,
+                icon = SunaroIcons.Bell,
+                contentDescription = if (infoCount > 0) stringResource(R.string.home_pending, infoCount)
+                    else stringResource(R.string.cd_open_digest),
+                onClick = onOpenDigest,
+                badge = infoCount > 0
+            )
+        }
+        return
+    }
+
+    Row(pad, verticalAlignment = Alignment.CenterVertically) {
         ChromeIconButton(
             modifier = Modifier.lensSurface(CircleShape),
             size = ChatHeader.action,
@@ -46,7 +78,7 @@ fun TelemetryHeader(
             onClick = onOpenDrawer
         )
 
-        if (onOpenPlans != null) PlanButton(onOpenPlans)
+        if (onOpenPlans != null) PlanButton(onOpenPlans, Modifier.padding(start = SunaroSpace.xs).lensSurface(CircleShape))
         Box(Modifier.weight(1f).padding(horizontal = if (compact) SunaroSpace.xs else SunaroSpace.sm), contentAlignment = Alignment.Center) {
             HomeModelPill(vm, compact)
         }

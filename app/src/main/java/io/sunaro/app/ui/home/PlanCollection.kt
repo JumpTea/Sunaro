@@ -19,11 +19,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.core.brain.HomePersona
 import io.sunaro.app.core.brain.isTemporaryChat
@@ -44,10 +47,11 @@ import java.util.Base64
 import java.util.Date
 
 @Composable
-internal fun PlanButton(open: () -> Unit) {
+internal fun PlanButton(open: () -> Unit, modifier: Modifier = Modifier) {
     val tap = rememberActionHaptic()
     ChromeIconButton(SunaroIcons.Plans, stringResource(R.string.ui_home_tools_plan_cards),
-        { tap(); open() }, size = ChatHeader.action, iconSize = 21.dp, container = androidx.compose.ui.graphics.Color.Transparent)
+        { tap(); open() }, modifier = modifier, size = ChatHeader.action, iconSize = 21.dp,
+        container = androidx.compose.ui.graphics.Color.Transparent)
 }
 
 @Composable
@@ -143,9 +147,22 @@ internal fun PlanCollection(vm: SunaroViewModel, session: String, dismiss: () ->
             error = if (toNim) uiString(R.string.ui_plan_collection_nim_busy_has_no_model) else uiString(R.string.ui_plan_collection_home_chat_changed_still_replying)
         }
     }
-    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().imePadding().widthIn(max = 720.dp).padding(horizontal = 16.dp)) {
+    Dialog(onDismissRequest = ::back, properties = DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = false
+    )) {
+        val view = LocalView.current
+        val dark = LocalSunaroVisuals.current.isDark
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground) {
+            Column(Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+                .imePadding().widthIn(max = 720.dp).padding(horizontal = 16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = ::back) { Text(if (card == null && !settings) uiString(R.string.ui_plan_collection_close) else uiString(R.string.ui_plan_collection_back)) }
                     Text(if (settings) uiString(R.string.ui_plan_collection_card_artwork) else uiString(R.string.ui_home_tools_plan_cards), style = MaterialTheme.typography.titleMedium,

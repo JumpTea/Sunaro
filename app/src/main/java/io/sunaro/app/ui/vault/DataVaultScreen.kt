@@ -10,12 +10,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import io.sunaro.app.R
 import io.sunaro.app.core.vault.*
 import io.sunaro.app.ui.components.fileSize
@@ -56,9 +59,22 @@ internal fun DataVaultScreen(repository: LocalVaultRepository, dismiss: () -> Un
     }
     LaunchedEffect(repository) { refresh() }
 
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(horizontal = 18.dp)) {
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = false
+    )) {
+        val view = LocalView.current
+        val dark = LocalSunaroVisuals.current.isDark
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+                .imePadding().padding(horizontal = 18.dp)) {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.ui_vault_title), Modifier.weight(1f).semantics { heading() },
                         style = MaterialTheme.typography.headlineSmall)
@@ -98,7 +114,7 @@ internal fun DataVaultScreen(repository: LocalVaultRepository, dismiss: () -> Un
                         Column(Modifier.fillParentMaxHeight().fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
-                            SunaroIcon(SunaroIcons.Memory, null, tint = muted, size = 36.dp)
+                            SunaroIcon(SunaroIcons.Folder, null, tint = muted, size = 36.dp)
                             Text(stringResource(if (entries.isNullOrEmpty()) R.string.ui_vault_empty else R.string.ui_vault_no_match),
                                 style = MaterialTheme.typography.bodyMedium, color = muted)
                         }

@@ -153,7 +153,7 @@ internal fun AttachmentTiles(temporary: Boolean, select: (AttachmentAction) -> U
             Tile(AttachmentAction.PHOTOS, SunaroIcons.Photo, R.string.ui_home_attachments_photos)
             Tile(AttachmentAction.CAMERA, SunaroIcons.Camera, R.string.ui_home_attachments_camera)
             Tile(AttachmentAction.FILES, SunaroIcons.Note, R.string.ui_home_attachments_files)
-            Tile(AttachmentAction.VAULT, SunaroIcons.Memory, R.string.ui_vault_title)
+            Tile(AttachmentAction.VAULT, SunaroIcons.Folder, R.string.ui_vault_title)
         }
     }
     Text(stringResource(R.string.ui_vault_caption) + "\n" +

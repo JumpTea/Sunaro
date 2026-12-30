@@ -8,7 +8,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.rotate
@@ -136,7 +138,27 @@ internal fun MainPage(
 @Composable
 private fun NavigationHandle(nav: MainNavigation, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val tap = rememberActionHaptic()
+    val materials = LocalSunaroVisuals.current.materials
     val activity = if (nav.handleDot) stringResource(R.string.ui_nav_new_activity) else null
+    if (nav.collapsed) {
+        val tabShape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp)
+        Box(modifier.width(36.dp).height(48.dp)
+            .semantics { if (activity != null) stateDescription = activity }
+            .clickable(interactionSource = null, indication = null, enabled = enabled, role = Role.Button) {
+                tap()
+                nav.toggle()
+            }, contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.width(20.dp).height(38.dp)
+                .background(materials.card.copy(alpha = 0.92f), tabShape)
+                .border(0.5.dp, materials.hairline, tabShape),
+                contentAlignment = Alignment.Center) {
+                SunaroIcon(SunaroIcons.ChevronRight, stringResource(nav.toggleLabel),
+                    Modifier.rotate(nav.chevronRotation), size = 16.dp, tint = LocalSunaroVisuals.current.muted)
+                if (nav.handleDot) ActivityDot(5.dp)
+            }
+        }
+        return
+    }
     Box(modifier.size(ChatHeader.action)
         .semantics { if (activity != null) stateDescription = activity }
         .clickable(interactionSource = null, indication = null, enabled = enabled, role = Role.Button) {
@@ -162,7 +184,7 @@ private fun CompactNavigation(nav: MainNavigation, enabled: Boolean = true) {
     val materials = LocalSunaroVisuals.current.materials
     val tap = rememberActionHaptic()
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().selectableGroup()) {
+        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 36.dp).selectableGroup()) {
             for (tab in MainTab.entries) {
                 val active = nav.tab == tab
                 val label = stringResource(tab.label)

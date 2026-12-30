@@ -2,6 +2,7 @@
 <!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
 <resources>
     <string name="ui_vault_title">资料空间</string>
+    <string name="ui_vault_tile_summary">加密保存已发送附件，随时再次引用</string>
     <string name="ui_vault_detail">发送过的附件仅在本机加密保存。引用后可预览，点击发送才会提交。</string>
     <string name="ui_vault_caption">支持多图与文档混选，仅在本机预览，点击发送后提交</string>
     <string name="ui_vault_save_hint">最多 6 张图片和 3 份文档。发送后在资料空间加密保存。</string>

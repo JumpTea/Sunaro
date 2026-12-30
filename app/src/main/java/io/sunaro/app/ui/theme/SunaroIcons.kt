@@ -85,6 +85,7 @@ object SunaroIcons {
     val Sun = stroke("sun", "M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10Z", "M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M5 19l1.4-1.4M17.6 6.4L19 5")
     val Meet = stroke("meet", "M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14Z", "M14 7a7 7 0 1 0 0 14 7 7 0 1 0 0-14Z")
     val Memory = stroke("memory", "M4 5c3-1 5-1 8 1 3-2 5-2 8-1v14c-3-1-5-1-8 1-3-2-5-2-8-1Z", "M12 6v14")
+    val Folder = stroke("folder", "M3.5 7a2 2 0 0 1 2-2h4.2l2 2.2H18.5a2 2 0 0 1 2 2v8.3a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z")
     val Device = stroke("device", "M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M10.5 17.5h3")
     val Link = stroke("link", "M10 6l1-1a5.65 5.65 0 0 1 8 8l-1 1M14 18l-1 1a5.65 5.65 0 0 1-8-8l1-1M8.5 15.5l7-7")
     val Undo = stroke("undo", "M9 14L4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 0 11H11")

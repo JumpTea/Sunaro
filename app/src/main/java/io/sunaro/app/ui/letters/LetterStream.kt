@@ -25,6 +25,7 @@ import io.sunaro.app.core.letters.ResearchOffer
 import io.sunaro.app.core.letters.offerAvailable
 import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -433,7 +434,8 @@ internal fun LetterComposer(
                 cursorBrush = SolidColor(colors.primary), decorationBox = { field ->
                     Box(Modifier.padding(vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
                         if (draft.isEmpty()) Text(prompt, color = colors.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyLarge, modifier = Modifier.clearAndSetSemantics {})
+                            style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clearAndSetSemantics {})
                         field()
                     }
                 })

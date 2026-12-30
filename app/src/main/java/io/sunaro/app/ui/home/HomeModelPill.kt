@@ -67,20 +67,14 @@ internal fun HomeModelPill(vm: SunaroViewModel, compact: Boolean) {
         Row(Modifier.lensSurface(SunaroRadius.Pill)
             .clickable(role = Role.Button) { tap(); open = true }
             .semantics { contentDescription = label }
-            .padding(horizontal = if (compact) 6.dp else 12.dp).height(48.dp),
+            .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 4.dp).heightIn(min = 48.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!compact && visuals.persona.isolated) PersonalPortrait(visuals.persona, Modifier.size(26.dp))
-            if (compact && badge.isNotEmpty()) {
-                Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(badge, color = lensSecondary(), style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                }
-            } else {
-                Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (badge.isNotEmpty()) Text(badge, style = MaterialTheme.typography.labelSmall,
-                    color = lensSecondary(), maxLines = 1)
-            }
+            Text(name, Modifier.weight(1f, fill = false),
+                style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (badge.isNotEmpty()) Text(badge, style = MaterialTheme.typography.labelSmall,
+                color = lensSecondary(), maxLines = 1, softWrap = false)
             SunaroIcon(SunaroIcons.ChevronDown, null, Modifier.rotate(if (open) 180f else 0f),
                 tint = lensSecondary(), size = 16.dp)
         }

@@ -328,7 +328,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     Text(stringResource(R.string.ui_letters_screen_nim_mail), Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
                         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     TextButton(back, enabled = !connector.sending, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_letters_screen_collapse_mail)) }
-                } else Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                } else Row(Modifier.fillMaxWidth().padding(top = 4.dp).lensSurface(SunaroRadius.Lg)
                     .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     ChromeIconButton(SunaroIcons.Back, stringResource(R.string.mail_back), back, size = ChatHeader.action, iconSize = 20.dp,
                         container = androidx.compose.ui.graphics.Color.Transparent)
