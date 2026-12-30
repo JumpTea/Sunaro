@@ -47,7 +47,7 @@
     <string name="ui_cap_write">读取 · 写入逐次确认</string>
     <string name="ui_cap_broker">需服务端代理</string>
     <string name="ui_cap_client">需公开 Client ID</string>
-    <string name="ui_cap_pkce">PKCE · 只读授权</string>
+    <string name="ui_cap_pkce">PKCE</string>
     <string name="ui_cap_feishu_setup">PKCE · 需代理</string>
     <string name="ui_cap_example">选择一个示例</string>
     <string name="ui_cap_try">在对话中试用</string>

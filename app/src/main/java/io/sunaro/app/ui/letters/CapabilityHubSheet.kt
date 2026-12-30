@@ -157,7 +157,7 @@ private fun HubApp.badge(state: ConnectorHubOverview): String {
     val status = when {
         connected(state) -> null
         connector != null && state.oauthApps.any { it.id == oauthId && it.setupState == ConnectorSetupState.READY } ->
-            stringResource(if (connector.supportsPkce) R.string.ui_cap_pkce else R.string.ui_scope_ready)
+            stringResource(if (connector.supportsPkce) R.string.ui_cap_pkce else R.string.ui_scope_ready_authorize)
         this == HubApp.FEISHU -> stringResource(R.string.ui_cap_feishu_setup)
         connector?.requiresBroker == true -> stringResource(R.string.ui_cap_broker)
         else -> null

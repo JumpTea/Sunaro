@@ -47,7 +47,7 @@
     <string name="ui_cap_write">Read · approve writes</string>
     <string name="ui_cap_broker">Broker required</string>
     <string name="ui_cap_client">Public client ID needed</string>
-    <string name="ui_cap_pkce">PKCE · read access</string>
+    <string name="ui_cap_pkce">PKCE</string>
     <string name="ui_cap_example">Choose an example</string>
     <string name="ui_cap_try">Try in chat</string>
     <string name="ui_cap_detail_policy">Only listed read access is requested. You approve each write in the foreground. Trying an example fills a draft.</string>
