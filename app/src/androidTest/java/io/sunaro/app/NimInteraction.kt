@@ -112,7 +112,7 @@ internal class NimInteraction(val lab: Instrumentation, val activity: MainActivi
             val actions = node.actionList
             val vertical = direction in actions || (actions.any { it.id == action } &&
                 Node.AccessibilityAction.ACTION_SCROLL_LEFT !in actions && Node.AccessibilityAction.ACTION_SCROLL_RIGHT !in actions)
-            vertical && node.rect().height() > 100
+            vertical && !node.isEditable && node.rect().height() > 100
         }.toList()
         // Compose ModalBottomSheet can expose scroll actions on an outer sheet container that is
         // taller than the inner Column(verticalScroll). Prefer the inner isScrollable container.
@@ -186,6 +186,18 @@ internal class NimInteraction(val lab: Instrumentation, val activity: MainActivi
             for (step in 0 until maxScrolls) {
                 if (!scrollView(forward, windowId)) break
                 findIn(label, windowId)?.let { return it }
+            }
+        }
+        if (windowId == null) {
+            findIn(activity.getString(R.string.nim_bottom), null)?.let { latestBtn ->
+                val r = latestBtn.rect()
+                gesture(r.centerX(), r.centerY(), r.centerY())
+                automation.waitForIdle(250, 2_000)
+                findIn(label, null)?.let { return it }
+            }
+            repeat(6) {
+                findIn(label, null)?.let { return it }
+                bottom()
             }
         }
         return findIn(label, windowId)

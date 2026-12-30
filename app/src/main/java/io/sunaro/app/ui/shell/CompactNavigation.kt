@@ -184,7 +184,7 @@ private fun CompactNavigation(nav: MainNavigation, enabled: Boolean = true) {
     val materials = LocalSunaroVisuals.current.materials
     val tap = rememberActionHaptic()
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 36.dp).selectableGroup()) {
+        Row(Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = ChatHeader.action).selectableGroup()) {
             for (tab in MainTab.entries) {
                 val active = nav.tab == tab
                 val label = stringResource(tab.label)

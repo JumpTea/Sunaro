@@ -115,6 +115,7 @@ internal fun ColumnScope.LetterStream(
     val viewport by remember { derivedStateOf { state.layoutInfo.viewportSize } }
     val receipt = inline.firstOrNull { it.key == reveal }?.let { it.key to it.at }
     var revealed by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    var alignedAnchor by remember { mutableStateOf<Pair<String?, Long>?>(null) }
     LaunchedEffect(anchor, newest.first, newest.second, latest, inline.size, keyboardVisible, viewport, followNewest,
         receipt, dragging) {
         // Reveal the result of an explicit action once, even if it was requested while reading older rows.
@@ -139,12 +140,15 @@ internal fun ColumnScope.LetterStream(
         // Explicit connector anchors keep the relevant review controls in view.
         val index = timeline.indexOfFirst { it.second == anchor }
         if (index < 0) return@LaunchedEffect
+        val alignmentKey = anchor to newest.first
+        if (anchor == "draft" && alignedAnchor == alignmentKey) return@LaunchedEffect
         withFrameNanos { }
         state.scrollToItem(index)
         val info = state.layoutInfo
         val item = info.visibleItemsInfo.find { it.key == anchor } ?: return@LaunchedEffect
         if (anchor != "draft" || item.size > info.viewportSize.height)
             state.scrollToItem(index, item.size - info.viewportSize.height + info.beforeContentPadding + info.afterContentPadding)
+        alignedAnchor = alignmentKey
     }
     val visible by remember(state, latest) { derivedStateOf {
         state.layoutInfo.visibleItemsInfo.any { it.key == latest && it.size > 0 }

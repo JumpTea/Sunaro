@@ -48,6 +48,15 @@ fun SimpleMarkdownView(
     val onBg = MaterialTheme.colorScheme.onBackground
     val codeBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
     val blocks = remember(markdown) { MarkdownBlocks.parse(markdown) }
+    if (blocks.isNotEmpty() && blocks.all { it is MarkdownBlock.Paragraph }) {
+        Text(
+            text = parseInlineMarkdown(markdown, primary, codeBg),
+            modifier = modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
+            color = textColor
+        )
+        return
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),

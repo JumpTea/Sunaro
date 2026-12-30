@@ -433,7 +433,7 @@ internal fun DraftCard(chat: ConnectorChat, draft: MailDraft, avatar: Int) {
                     val invalidBody = draft.body.isNotEmpty() && !draft.validBody
                     OutlinedTextField(draft.body, { chat.revise(draft.copy(body = it)) }, Modifier.fillMaxWidth(),
                         enabled = editable, placeholder = { Text(stringResource(R.string.ui_nim_bubbles_enter_message)) },
-                        isError = invalidBody, minLines = 3, maxLines = 7,
+                        isError = invalidBody, minLines = 2, maxLines = 7,
                         supportingText = {
                             Text(if (invalidBody) uiString(R.string.ui_nim_bubbles_body_too_long_contains_unsupported, draft.body.length, MailDraft.BODY_LIMIT)
                             else "${draft.body.length}/${MailDraft.BODY_LIMIT}")

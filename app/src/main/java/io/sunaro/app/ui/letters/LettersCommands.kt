@@ -88,7 +88,9 @@ internal class LettersCommands(
 
     fun handleCapability(text: String): Boolean {
         if (connector.editing || connector.writing || connector.capture != null || box.paused) return false
-        val item = vm.chatCapability(text) ?: return false
+        val item = vm.chatCapability(text)
+            ?.takeUnless { it == io.sunaro.app.core.connectors.DeviceCapability.CALENDAR && connector.calendarPermitted }
+            ?: return false
         feedback = ConnectorChat.Turn(text, "", System.currentTimeMillis(), capability = item)
         return true
     }

@@ -145,7 +145,12 @@ private fun NimInteraction.tabNode(tab: MainTab): Node {
 }
 
 private fun NimInteraction.checkBar(selected: MainTab) {
-    node(label(R.string.ui_compact_navigation_home))
+    waitFor("navigation tabs") {
+        MainTab.entries.all { tab ->
+            val title = label(tab.label)
+            nodes().any { it.contentDescription?.toString() == title && it.text.isNullOrBlank() }
+        }
+    }
     automation.waitForIdle(350, 4_000)
     val tabs = MainTab.entries.map { tabNode(it) }
     val bounds = tabs.map { it.rect() }
@@ -253,6 +258,7 @@ private fun NimInteraction.searchAndPin() {
         selectFeature(Feature.PLANS, pin = true)
         waitFor("restore pin") { pins.load() == initial }
         tapIn(label(R.string.ui_features_clear))
+        checkBar(MainTab.TOOLS)
         backTo(R.string.cd_attach)
     } finally {
         if (pins.load() != initial) check(pins.toggle(Feature.PLANS) == initial)
@@ -372,7 +378,7 @@ private fun NimInteraction.settings() {
     val panel = waitForSheet(label(R.string.hub_title))
     for (tab in listOf(R.string.hub_settings, R.string.hub_study, R.string.hub_now)) {
         tapIn(label(tab), panel)
-        check(generateSequence(node(label(tab))) { it.parent }.any { it.isSelected })
+        waitFor("hub tab selected") { generateSequence(findIn(label(tab), panel)) { it?.parent }.any { it?.isSelected == true } }
         when (tab) {
             R.string.hub_settings -> node(label(R.string.hub_grant_explain))
             R.string.hub_study -> node(label(R.string.hub_method))

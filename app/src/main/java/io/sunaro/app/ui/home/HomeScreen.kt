@@ -511,7 +511,10 @@ internal fun HomeScreen(
                             if (WorkspaceActionParser.parse(original) == null) return@InputBar reject(uiString(R.string.ui_workspace_unsafe))
                         }
                         if (personal && capture == null && localMail == null && !vm.core.letters.state.value.paused) {
-                            vm.chatCapability(original)?.let { item ->
+                            vm.chatCapability(original)
+                                ?.takeUnless { it == io.sunaro.app.core.connectors.DeviceCapability.HOME &&
+                                    vm.core.controlDispatcher.hasLocalPlan(text) }
+                                ?.let { item ->
                                 focus.clearFocus()
                                 capability = ChatLine(role = ChatRole.USER, text = original) to item
                                 return@InputBar true

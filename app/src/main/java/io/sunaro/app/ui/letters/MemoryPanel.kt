@@ -67,7 +67,6 @@ internal fun MemoryPanel(
         }
     }
     SunaroSheet(stringResource(R.string.nim_memories), close, stableHeight = true) {
-        if (!adding && editor == null) behavior?.invoke()
         if (onEditProfileBase != null) {
             ProfileBaseProvenanceCard(profileBase, grant.enabled && grant.cloudSince > 0 &&
                 grant.destination.isNotBlank() && target?.id == grant.destination, onEditProfileBase)
@@ -79,6 +78,7 @@ internal fun MemoryPanel(
             Text(stringResource(R.string.ui_cap_cross_boundary), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(settings) { Text(stringResource(R.string.mail_settings)) }
+            if (!adding && editor == null) behavior?.invoke()
             return@SunaroSheet
         }
         Text(stringResource(R.string.nim_memory_info, target.label), style = MaterialTheme.typography.bodySmall)
@@ -183,6 +183,7 @@ internal fun MemoryPanel(
             }
         }
         TextButton({ clearing = true }) { Text(stringResource(R.string.nim_memory_reset)) }
+        if (!adding && editor == null) behavior?.invoke()
     }
     if (clearing) AlertDialog(onDismissRequest = { clearing = false },
         title = { Text(stringResource(R.string.nim_memory_reset)) },

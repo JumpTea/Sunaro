@@ -136,6 +136,7 @@ internal fun AllFeatures(
     val scope = rememberCoroutineScope()
     val tap = rememberActionHaptic()
     val focus = LocalFocusManager.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var query by rememberSaveable { mutableStateOf("") }
     val matches = remember(query, pins, catalog) { catalog.matching(query, pins) }
     val state = rememberLazyGridState()
@@ -189,7 +190,7 @@ internal fun AllFeatures(
                 leadingIcon = { SunaroIcon(SunaroIcons.Search, null, size = 20.dp) },
                 placeholder = { Text(stringResource(R.string.ui_features_search)) },
                 trailingIcon = if (query.isEmpty()) null else ({
-                    IconButton({ query = ""; focus.clearFocus(); state.requestScrollToItem(0) }) {
+                    IconButton({ query = ""; focus.clearFocus(); keyboard?.hide(); state.requestScrollToItem(0) }) {
                         SunaroIcon(SunaroIcons.Close, stringResource(R.string.ui_features_clear), size = 18.dp)
                     }
                 }),

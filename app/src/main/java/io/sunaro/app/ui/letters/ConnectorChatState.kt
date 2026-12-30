@@ -63,6 +63,7 @@ internal sealed class ConnectorChatState(
     protected val permitted: () -> Boolean,
     protected val calendar: (Long, Long) -> Boolean?
 ) {
+    internal val calendarPermitted: Boolean get() = permitted()
     var choices by mutableStateOf(emptyList<MailAccount>())
         protected set
     protected var lookup: HomeMailRequest? = null
