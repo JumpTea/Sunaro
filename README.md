@@ -5,7 +5,7 @@
 <br/>
 
 [![Stage](https://img.shields.io/badge/Stage-Dev%20%C2%B7%20Pre--Alpha-F59E56?style=for-the-badge)](ROADMAP.md)
-[![CalVer](https://img.shields.io/badge/CalVer-26.1--dev.26-8B7CF6?style=for-the-badge)](ROADMAP.md)
+[![CalVer](https://img.shields.io/badge/CalVer-26.1--dev.28-8B7CF6?style=for-the-badge)](ROADMAP.md)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#build--test)
 [![Stack](https://img.shields.io/badge/Kotlin%20%2B%20Compose-Native-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](#architecture--dependencies)
 [![License](https://img.shields.io/badge/License-GNU%20AGPL--3.0-blue?style=for-the-badge)](LICENSE)
@@ -93,7 +93,7 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 - **Home-screen widget**. Read recent digests and open the information center or Nim from the Glance widget.
 
 ### 3. Open Connector Ecosystem · Mail, MCP & Cross-Device
-- **App connectors** — Work with email, calendars, notes and more. The connector catalog includes WeCom, Feishu and Slack. You can check connection status in chat. Each connected service explicitly lists its read, confirmation-gated write, and re-authorization scope; available actions depend on the service and granted permissions.
+- **App connectors** — Work with email, calendars, tasks, notes and more. The connector catalog includes Feishu, DingTalk, Google Workspace (Gmail / Calendar / Drive), WeCom, Slack, Notion, GitHub and Linear. Each connected service explicitly lists its read scope, foreground-confirmed write actions, and re-authorization state; self-host the stateless OAuth broker template in [tools/oauth-broker](tools/oauth-broker/README.md) with zero secrets in the APK.
 - **Unified Inbox & Calendar**: Direct QQ / 163 / IMAP & SMTP mail, thread previews, trip itinerary extraction, calendar availability checks, and confirmation-gated draft replies.
 - **MCP & OAuth Connectors**: Built-in MCP client & registry, OAuth PKCE session management, and collaborative workflows.
 - **Cross-Device Bridges**: Remote PC bridge, ProxyMail identity support, end-to-end device sync with reconnect task-fingerprint reconciliation (merging progress, preventing duplicate creation, and filtering sensitive payloads via `SyncPrivacyFilter`), and opt-in drawer handoff to [DSH-GO](https://github.com/ccch1mneyyy/dsh-Go).
@@ -161,7 +161,6 @@ flowchart TD
     Surface --> Core
     Surface --> Appearance
     Plugins --> Core
-    Appearance --> Core
 ```
 
 - **Security & Privacy Redlines**: Zero `AccessibilityService`, zero `WRITE_SECURE_SETTINGS`, zero phone-call recording, `allowBackup="false"`, and Keystore-backed `SecretStore`.
@@ -209,7 +208,7 @@ sh ./gradlew :app:assembleDebug -PsunaroPreview=true
 
 ## CalVer & Roadmap
 
-Sunaro uses **Calendar Versioning (`YY.MINOR-stage.BUILD`)** progressing through **`Dev → Alpha → Beta → RC → Stable`**. See **[ROADMAP.md](ROADMAP.md)** for full milestones and verification goals. The first two numbers denote the year and the release series within that year. Dev 26 is development iteration 26.
+Sunaro uses **Calendar Versioning (`YY.MINOR-stage.BUILD`)** progressing through **`Dev → Alpha → Beta → RC → Stable`**. See **[ROADMAP.md](ROADMAP.md)** for full milestones and verification goals. The first two numbers denote the year and the release series within that year. Dev 28 is development iteration 28.
 
 ---
 

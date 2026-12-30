@@ -5,7 +5,7 @@
 <br/>
 
 [![Stage](https://img.shields.io/badge/Stage-Dev%20%C2%B7%20Pre--Alpha-F59E56?style=for-the-badge)](ROADMAP.md)
-[![CalVer](https://img.shields.io/badge/CalVer-26.1--dev.26-8B7CF6?style=for-the-badge)](ROADMAP.md)
+[![CalVer](https://img.shields.io/badge/CalVer-26.1--dev.28-8B7CF6?style=for-the-badge)](ROADMAP.md)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#开发环境与构建)
 [![Stack](https://img.shields.io/badge/Kotlin%20%2B%20Compose-Native-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](#技术架构与核心依赖)
 [![License](https://img.shields.io/badge/License-GNU%20AGPL--3.0-blue?style=for-the-badge)](LICENSE)
@@ -93,7 +93,7 @@ Nim 是 Sunaro 内置的个人智能体（Personal Agent）。通过应用连接
 - **桌面视窗小组件（Glance Widget）**。在桌面查看近期摘要，点按进入信息中心或 Nim。
 
 ### 3. 开放连接生态 · 邮箱、MCP 与跨端协同
-- **应用连接器** 支持邮件、日历、笔记等场景。连接器目录还包括企业微信、飞书和 Slack，可在对话中查看连接状态。各已连接服务会逐一标明能读、需确认写入与需重新授权的范围；具体操作取决于平台和授权范围。
+- **应用连接器** 支持邮件、日历、待办与文档等场景，目录涵盖飞书、钉钉、Google Workspace（Gmail / 日历 / 云盘）、企业微信、Slack、Notion、GitHub 与 Linear。各服务逐一标明只读范围、需前台逐次确认的写入动作与授权状态；可参考 [tools/oauth-broker](tools/oauth-broker/README.md) 自托管无状态令牌交换代理模板，确保 APK 零密钥。
 - **统一收件箱与日历联动**：直连 QQ / 163 / 标准 IMAP & SMTP 邮箱，对话内查邮件、预览正文、提取行程与核对日历忙闲，草稿回复需确认后发送。
 - **MCP 与 OAuth 连接器**：内置 MCP 客户端与工具注册表、OAuth PKCE 会话管理与协作连接器工作流。
 - **跨设备协同**：支持 Remote PC 桥接、ProxyMail、端到端设备同步（重连后按任务指纹核对进度、防止重复创建，并经 `SyncPrivacyFilter` 过滤敏感正文与凭据），以及侧栏非官方转交 [DSH-GO](https://github.com/ccch1mneyyy/dsh-Go)。
@@ -161,7 +161,6 @@ flowchart TD
     Surface --> Core
     Surface --> Appearance
     Plugins --> Core
-    Appearance --> Core
 ```
 
 - **安全与权限红线**：不申请无障碍服务（`AccessibilityService`）、不申请 `WRITE_SECURE_SETTINGS`、绝不进行通话录音；`allowBackup="false"`，所有敏感凭据仅存 `SecretStore`（Android Keystore `AES/GCM`）。
@@ -209,7 +208,7 @@ sh ./gradlew :app:assembleDebug -PsunaroPreview=true
 
 ## CalVer 版本与 Roadmap
 
-Sunaro 沿用 **CalVer 年历版本体系（`YY.MINOR-stage.BUILD`）**，按 **`Dev → Alpha → Beta → RC → Stable`** 稳步推进。完整阶段规划与验收标准详见 **[ROADMAP.md](ROADMAP.md)**。 其中 26 表示 2026 年，1 是年内第一个版本系列，dev.26 是第 26 次开发迭代。首次开源沿用已有编号。
+Sunaro 沿用 **CalVer 年历版本体系（`YY.MINOR-stage.BUILD`）**，按 **`Dev → Alpha → Beta → RC → Stable`** 稳步推进。完整阶段规划与验收标准详见 **[ROADMAP.md](ROADMAP.md)**。其中 26 表示 2026 年，1 是年内第一个版本系列，dev.28 是第 28 次开发迭代。
 
 ---
 
