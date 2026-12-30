@@ -210,6 +210,19 @@ class OAuthSessionManager(
         return snapshot(connectorId)
     }
 
+    /** Changes on disconnect, login and grant rotation, even when the new scopes are identical. */
+    internal fun sessionRevision(connectorId: String): Long = synchronized(lock) { record(connectorId).generation }
+
+    /** An explicit write may use only the live grant the foreground user reviewed. Never refresh into a new session. */
+    internal fun approvedAccessToken(connectorId: String, revision: Long): String = synchronized(lock) {
+        val current = record(connectorId)
+        val grant = current.grant
+        if (current.generation != revision || current.refreshing || grant == null || isExpired(grant, clock())) {
+            throw OAuthException.StaleSession(connectorId)
+        }
+        grant.accessToken
+    }
+
     /** Token-free session snapshot for UI and diagnostics. */
     fun snapshot(connectorId: String, now: Long = clock()): OAuthSessionSnapshot {
         ConnectorCatalog.require(connectorId)

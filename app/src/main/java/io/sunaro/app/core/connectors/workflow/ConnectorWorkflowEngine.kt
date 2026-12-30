@@ -2,6 +2,7 @@
 package io.sunaro.app.core.connectors.workflow
 
 import io.sunaro.app.core.connectors.oauth.ConnectorCatalog
+import io.sunaro.app.core.connectors.workspaceScopes
 import io.sunaro.app.core.connectors.oauth.OAuthSessionManager
 import io.sunaro.app.core.connectors.providers.ConnectorProvider
 import io.sunaro.app.core.connectors.providers.WorkspaceConnectorClient
@@ -66,6 +67,7 @@ class ConnectorWorkflowEngine internal constructor(
         for (provider in ConnectorProvider.entries) {
             val actionId = when (provider) {
                 ConnectorProvider.FEISHU -> "read-messages"
+                ConnectorProvider.DINGTALK -> "read-identity"
                 ConnectorProvider.SLACK -> "read-channels"
                 ConnectorProvider.NOTION -> "read-content"
                 ConnectorProvider.GOOGLE_GMAIL -> "read-mail"
@@ -90,8 +92,7 @@ class ConnectorWorkflowEngine internal constructor(
 
     private suspend fun readWorkspace(step: WorkflowStepContext): WorkflowStepResult {
         val connector = ConnectorCatalog.require(step.connector)
-        val action = connector.readOnlyActions.singleOrNull { it.id == step.action }
-            ?: return WorkflowStepResult.Failure("操作不属于只读范围。")
+        if (connector.readOnlyActions.none { it.id == step.action }) return WorkflowStepResult.Failure("操作不属于只读范围。")
         val limit = step.parameters.getOrDefault("limit", "20").toIntOrNull()
         if (step.parameters.keys.any { it != "limit" } || limit == null || limit !in 1..100) {
             return WorkflowStepResult.Failure("只读操作只接受 1–100 的条数。")
@@ -105,7 +106,7 @@ class ConnectorWorkflowEngine internal constructor(
         return try {
             val token = sessions.accessToken(connector.id)
             val session = sessions.snapshot(connector.id)
-            if (!session.connected || !session.scopes.containsAll(action.scopes)) {
+            if (!session.connected || !session.scopes.containsAll(connector.workspaceScopes())) {
                 return WorkflowStepResult.Failure("缺少只读权限，请重新授权。")
             }
             val client = checkNotNull(resolveClient(connector.id))

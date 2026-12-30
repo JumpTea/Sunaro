@@ -25,6 +25,8 @@ object NimConnectorCommands {
         register(ConnectorCommand.Overview, "连接器状态", "已连接应用", "查看连接器", "连接器总览")
         register(ConnectorCommand.McpList, "查看mcp", "mcp工具", "自定义mcp")
         workspace("feishu", "飞书消息", "飞书动态")
+        workspace("dingtalk", "钉钉", "钉钉消息", "钉钉动态", "钉钉日程", "钉钉待办", "钉钉文档")
+        workspace("google-gmail", "gmail", "gmail邮件", "谷歌邮箱")
         workspace("slack", "slack消息", "slack")
         workspace("notion", "notion笔记", "notion页面")
         workspace("google-calendar", "google日历", "googlecalendar")

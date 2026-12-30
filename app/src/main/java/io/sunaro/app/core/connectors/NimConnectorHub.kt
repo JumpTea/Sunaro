@@ -5,6 +5,7 @@ import io.sunaro.app.BuildConfig
 import io.sunaro.app.R
 import io.sunaro.app.uiString
 import io.sunaro.app.core.connectors.oauth.*
+import io.sunaro.app.core.connectors.providers.*
 import io.sunaro.app.core.connectors.proactive.ProactiveFollowupEngine
 import io.sunaro.app.core.connectors.remote.RemotePcBridge
 import io.sunaro.app.core.connectors.remote.RemotePcHost
@@ -21,6 +22,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,20 +92,30 @@ private data class HubSettings(
 private const val SETTINGS_FILE = "nim_connector_hub"
 
 /** Call refresh after changing a non-observable engine directly, e.g. after an OAuth callback. */
-class NimConnectorHub(
+class NimConnectorHub internal constructor(
     private val store: JsonStore? = null,
     secrets: SecretStore? = null,
-    clock: () -> Long = System::currentTimeMillis,
-    transport: OAuthTokenTransport = OAuthHttpTokenTransport(),
-    publicBroker: String = BuildConfig.OAUTH_BROKER_URL,
-    publicClients: Map<String, String> = mapOf(
-        ConnectorCatalog.FEISHU to BuildConfig.OAUTH_FEISHU_CLIENT_ID,
-        ConnectorCatalog.DINGTALK to BuildConfig.OAUTH_DINGTALK_CLIENT_ID,
-        ConnectorCatalog.GOOGLE_GMAIL to BuildConfig.OAUTH_GOOGLE_CLIENT_ID,
-        ConnectorCatalog.GOOGLE_CALENDAR to BuildConfig.OAUTH_GOOGLE_CLIENT_ID,
-        ConnectorCatalog.GOOGLE_DRIVE to BuildConfig.OAUTH_GOOGLE_CLIENT_ID
-    )
+    private val clock: () -> Long,
+    transport: OAuthTokenTransport,
+    publicBroker: String,
+    publicClients: Map<String, String>,
+    val workflows: ConnectorWorkflowEngine,
 ) : AutoCloseable {
+    constructor(
+        store: JsonStore? = null,
+        secrets: SecretStore? = null,
+        clock: () -> Long = System::currentTimeMillis,
+        transport: OAuthTokenTransport = OAuthHttpTokenTransport(),
+        publicBroker: String = BuildConfig.OAUTH_BROKER_URL,
+        publicClients: Map<String, String> = mapOf(
+            ConnectorCatalog.FEISHU to BuildConfig.OAUTH_FEISHU_CLIENT_ID,
+            ConnectorCatalog.DINGTALK to BuildConfig.OAUTH_DINGTALK_CLIENT_ID,
+            ConnectorCatalog.GOOGLE_GMAIL to BuildConfig.OAUTH_GOOGLE_CLIENT_ID,
+            ConnectorCatalog.GOOGLE_CALENDAR to BuildConfig.OAUTH_GOOGLE_CLIENT_ID,
+            ConnectorCatalog.GOOGLE_DRIVE to BuildConfig.OAUTH_GOOGLE_CLIENT_ID
+        )
+    ) : this(store, secrets, clock, transport, publicBroker, publicClients, ConnectorWorkflowEngine(clock = clock))
+
     private var settings = store?.read(SETTINGS_FILE, HubSettings.serializer())
         ?: HubSettings().also { store?.write(SETTINGS_FILE, HubSettings.serializer(), it) }
     private val clients = ConcurrentHashMap<String, OAuthClientConfig>().apply {
@@ -117,7 +131,8 @@ class NimConnectorHub(
     private val listeners = mutableMapOf<String, Pair<ConnectorLoopbackCallback, Job>>()
     private val exchanging = mutableSetOf<String>()
     private val failedLogins = mutableSetOf<String>()
-    private var closed = false
+    @Volatile private var closed = false
+    private val consumedWrites = mutableMapOf<String, Long>()
 
     internal fun oauthConfig(id: String) = requireNotNull(clients[id]) { "Unknown connector" }
 
@@ -134,7 +149,7 @@ class NimConnectorHub(
         clock = clock
     )
     val remotePc = RemotePcBridge(clock = clock)
-    val workflows = ConnectorWorkflowEngine(clock = clock)
+    init { workflows.bindWorkspaceOAuth(oauth) }
     val proactive = ProactiveFollowupEngine()
 
     private val current = MutableStateFlow(snapshot())
@@ -299,6 +314,52 @@ class NimConnectorHub(
         } finally {
             refresh()
         }
+    }
+
+    /** Only the foreground card installs a live [WorkspaceDispatchGuard]. A copied approval
+     * on its own, including one passed to a background workflow, cannot enqueue anything. */
+    suspend fun executeApprovedWorkspaceWrite(
+        providerId: String, action: WorkspaceWriteAction, approval: WriteApproval,
+    ): Result<WorkspaceWriteReceipt> = try {
+        currentCoroutineContext().ensureActive()
+        if (providerId != action.provider.id || action.approvalActionId == null) {
+            throw ConnectorApprovalException("写操作与连接器不匹配")
+        }
+        approval.validate(action.provider, action, clock())
+        val foreground = currentCoroutineContext()[WorkspaceDispatchGuard]
+            ?: throw ConnectorApprovalException("需要前台确认")
+        val required = ConnectorCatalog.require(providerId).workspaceScopes(action)
+        val revision = oauth.sessionRevision(providerId)
+        fun allowed(): Boolean {
+            if (closed || !foreground.allowed() || clock() !in approval.issuedAtEpochMillis until approval.expiresAtEpochMillis) return false
+            val session = oauth.snapshot(providerId)
+            return session.connected && session.scopes.containsAll(required) && oauth.sessionRevision(providerId) == revision
+        }
+        if (!allowed() || !oauth.setup(providerId).canBeginAuthorization) {
+            throw ConnectorApprovalException("连接或授权无效")
+        }
+        val client = checkNotNull(workflows.resolveClient(providerId))
+        val token = oauth.approvedAccessToken(providerId, revision)
+        synchronized(consumedWrites) {
+            val now = clock()
+            consumedWrites.entries.removeAll { it.value <= now }
+            if (approval.approvalId in consumedWrites) throw ConnectorApprovalException("审批已使用")
+            consumedWrites[approval.approvalId] = approval.expiresAtEpochMillis
+        }
+        withContext(Dispatchers.IO + WorkspaceDispatchGuard(::allowed)) {
+            if (!allowed()) throw ConnectorApprovalException("审批已失效")
+            val receipt = client.submitApprovedWrite(token, action, approval).getOrThrow()
+            if (receipt.resourceId.contains(token) || receipt.resourceId.isBlank()) {
+                throw ConnectorProtocolException("回执无效")
+            }
+            Result.success(receipt)
+        }
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (e: ConnectorApprovalException) {
+        Result.failure(e)
+    } catch (_: Exception) {
+        Result.failure(ConnectorException("写入结果未确认"))
     }
 
     fun registerMcpServer(

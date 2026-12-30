@@ -173,6 +173,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         mutableStateOf<ConnectorChat.Turn?>(null)
     }
     var feedback by feedbackState
+    val write = rememberWorkspaceWrite(feedback?.takeIf { it.capability != null }?.ask.orEmpty(), feedback?.at)
     panels.RoutineAndNoteDialogs(vm, connector, box, feedbackState, onOpenNotebook)
     val devicesState = vm.worldNodes.collectAsStateWithLifecycle()
     val discoveryState = vm.discovery.collectAsStateWithLifecycle()
@@ -400,7 +401,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 }) + extractedCards + listOfNotNull(planEntry, morningCard, meetingReview, followup, feedback?.let { turn ->
                     InlineTurn("feedback", turn.at) {
                         NimBubble(turn.ask, true, config.shape)
-                        if (turn.capability != null) OnDemandEnableCard(vm, turn.capability, commands::runSyncReconcile) { feedback = null }
+                        if (turn.capability != null) OnDemandEnableCard(vm, turn.capability, commands::runSyncReconcile,
+                            prompt = turn.ask, write = write) { feedback = null }
                         else if (turn.followup) FollowupAnswer(turn, connector, connectorHub.proactive,
                             service, box, config, open = { panels.agenda = true })
                         else NimBubble(turn.answer, false, config.shape)
@@ -503,6 +505,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         panels.homeWorking != null -> uiString(R.string.ui_letters_screen_processing_home_action_text_kept)
                         panels.conversation -> uiString(R.string.ui_letters_screen_end_call_first_text_kept)
                         !ready -> uiString(R.string.ui_letters_screen_nim_getting_ready_text_kept)
+                        (box.paused || connector.editing || connector.writing) && io.sunaro.app.core.connectors.WorkspaceActionParser.parse(text) != null ->
+                            uiString(if (box.paused) R.string.ui_letters_screen_nim_paused_text_saved else R.string.ui_letters_screen_finish_current_action_first_text)
                         connector.busy || connector.appLaunch != null || connector.capture != null -> uiString(R.string.ui_letters_screen_finish_current_action_first_text)
                         pending != null || interpreting != null || service.busy.value -> uiString(R.string.ui_letters_screen_previous_message_still_processing_text)
                         panels.skillDraft && attachments.attached -> uiString(R.string.ui_cap_skill_text_only)

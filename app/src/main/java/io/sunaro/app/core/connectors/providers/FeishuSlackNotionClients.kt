@@ -23,6 +23,13 @@ import okio.Buffer
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+
+/** Recheck live foreground and session state at dispatch, including after an identity lookup. */
+internal class WorkspaceDispatchGuard(val allowed: () -> Boolean) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<WorkspaceDispatchGuard>
+}
 
 private const val MAX_WRITE_TEXT_CHARS = 8_000
 private const val READ_CHUNK_BYTES = 8_192L
@@ -111,32 +118,7 @@ abstract class BaseWorkspaceClient internal constructor(
         approval: WriteApproval,
     ) {
         requireToken(token)
-        if (action.provider != provider) {
-            throw ConnectorApprovalException("写操作与当前连接器不匹配，已拒绝发送")
-        }
-        if (approval.provider != provider) {
-            throw ConnectorApprovalException("审批令牌与当前连接器不匹配，已拒绝发送")
-        }
-        if (approval.kind != action.kind) {
-            throw ConnectorApprovalException("审批令牌与操作类型不匹配，已拒绝发送")
-        }
-        if (approval.approvalId.isBlank() || approval.approvedBy.isBlank()) {
-            throw ConnectorApprovalException("审批令牌缺少有效签发信息，已拒绝发送")
-        }
-        if (approval.expiresAtEpochMillis <= approval.issuedAtEpochMillis) {
-            throw ConnectorApprovalException("审批令牌有效期无效，已拒绝发送")
-        }
-        if (nowMillis() >= approval.expiresAtEpochMillis) {
-            throw ConnectorApprovalException("审批令牌已过期，已拒绝发送")
-        }
-        val expectedTarget = WriteApproval.targetHash(action)
-        if (!MessageDigests.equal(expectedTarget, approval.targetHash)) {
-            throw ConnectorApprovalException("审批令牌与目标不匹配，已拒绝发送")
-        }
-        val expectedContent = WriteApproval.contentHash(action)
-        if (!MessageDigests.equal(expectedContent, approval.contentHash)) {
-            throw ConnectorApprovalException("审批令牌与内容不匹配，已拒绝发送")
-        }
+        approval.validate(provider, action, nowMillis())
     }
 
     /** Builds a URL strictly under the provider's pinned HTTPS origin. */
@@ -228,10 +210,15 @@ abstract class BaseWorkspaceClient internal constructor(
         return builder.build()
     }
 
-    protected suspend fun execute(request: Request, token: String): String = withContext(Dispatchers.IO) {
+    protected suspend fun execute(request: Request, token: String): String = execute(request, token, null)
+
+    protected suspend fun execute(request: Request, token: String, expectedStatus: Int?): String = withContext(Dispatchers.IO) {
         requireOfficial(request.url)
+        val guard = coroutineContext[WorkspaceDispatchGuard]
         val response = try {
-            http.newCall(request).awaitResponse()
+            http.newCall(request).awaitResponse { enqueue ->
+                if (guard?.allowed() == false) false else { enqueue(); true }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
@@ -245,7 +232,7 @@ abstract class BaseWorkspaceClient internal constructor(
                     "${provider.displayName} 返回重定向（HTTP ${resp.code}），已拒绝跟随",
                 )
             }
-            if (!resp.isSuccessful) {
+            if (!resp.isSuccessful || expectedStatus != null && resp.code != expectedStatus) {
                 val rawError = try {
                     readBodyLimited(resp.body)
                 } catch (_: ConnectorResponseLimitException) {
@@ -312,13 +299,6 @@ abstract class BaseWorkspaceClient internal constructor(
         }
         return element as? JsonObject
             ?: throw ConnectorProtocolException("${provider.displayName} 响应格式无效")
-    }
-
-    private object MessageDigests {
-        fun equal(a: String, b: String): Boolean = java.security.MessageDigest.isEqual(
-            a.toByteArray(Charsets.UTF_8),
-            b.toByteArray(Charsets.UTF_8),
-        )
     }
 
     private companion object {

@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors.providers
 
+import io.sunaro.app.core.mail.MailDraft
 import io.sunaro.app.core.privacy.OutboundPrivacyGateway
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -19,6 +20,7 @@ internal fun ConnectorProvider.createWorkspaceClient(
     http: OkHttpClient = defaultConnectorHttpClient()
 ): WorkspaceConnectorClient = when (this) {
     ConnectorProvider.FEISHU -> FeishuWorkspaceClient(http, nowMillis = clock)
+    ConnectorProvider.DINGTALK -> DingTalkWorkspaceClient(http, nowMillis = clock)
     ConnectorProvider.SLACK -> SlackWorkspaceClient(http, nowMillis = clock)
     ConnectorProvider.NOTION -> NotionWorkspaceClient(http, nowMillis = clock)
     ConnectorProvider.GOOGLE_GMAIL -> GoogleGmailConnectorClient(http, nowMillis = clock)
@@ -31,7 +33,7 @@ internal fun ConnectorProvider.createWorkspaceClient(
 private fun JsonElement?.textOrNull(): String? =
     (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
-/** Google Workspace Gmail connector: read-only message listing and approval-gated draft creation. */
+/** Read only selected headers. Creating drafts and sending mail use distinct approvals and APIs. */
 class GoogleGmailConnectorClient internal constructor(
     httpClient: OkHttpClient = defaultConnectorHttpClient(),
     baseUrl: String = "https://gmail.googleapis.com",
@@ -66,8 +68,30 @@ class GoogleGmailConnectorClient internal constructor(
                     containerId = threadId,
                 )
             }
-            items
+            items.take(limit).mapIndexed { index, item ->
+                if (index >= 5) item else guarded(token) { metadata(token, item) }.getOrDefault(item)
+            }
         }
+
+    private suspend fun metadata(token: String, item: WorkspaceItem): WorkspaceItem {
+        val id = requireSafeIdentifier(item.id, "Gmail ID")
+        val url = officialUrl("gmail", "v1", "users", "me", "messages", id).newBuilder()
+            .addQueryParameter("format", "metadata")
+            .addQueryParameter("metadataHeaders", "Subject")
+            .addQueryParameter("metadataHeaders", "From")
+            .addQueryParameter("metadataHeaders", "Date").build()
+        val root = parseObject(execute(getJson(url, token), token, expectedStatus = 200), token)
+        if (root.str("id")?.let { it != id } == true) return item
+        val headers = root.obj("payload")?.arr("headers") ?: return item
+        fun header(name: String) = headers.firstNotNullOfOrNull { row ->
+            (row as? JsonObject)?.takeIf { it.str("name").equals(name, true) }?.get("value").textOrNull()
+                ?.trim()?.takeIf(String::isNotBlank)?.let { truncateUtf16(it, 180) }
+        }
+        val subject = header("Subject") ?: return item
+        val from = header("From") ?: return item
+        val date = header("Date") ?: return item
+        return item.copy(title = subject, summary = "$from · $date", author = from, updatedAt = date)
+    }
 
     override suspend fun submitApprovedWrite(
         token: String,
@@ -75,29 +99,47 @@ class GoogleGmailConnectorClient internal constructor(
         approval: WriteApproval,
     ): Result<WorkspaceWriteReceipt> = guarded(token) {
         validateWriteApproval(token, action, approval)
-        val draft = action as? WorkspaceWriteAction.GoogleGmailDraft
-            ?: throw ConnectorApprovalException("操作类型与 Gmail 连接器不匹配")
-        val safeSubject = OutboundPrivacyGateway.redact(draft.subject).text.replace("\r", " ").replace("\n", " ")
-        val safeBody = OutboundPrivacyGateway.redact(draft.body).text
-        val rawMime = "To: ${draft.to.trim()}\r\nSubject: $safeSubject\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n$safeBody"
-        val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(rawMime.toByteArray(Charsets.UTF_8))
-        val payload = buildJsonObject {
-            put("message", buildJsonObject { put("raw", encoded) })
+        val sending = action is WorkspaceWriteAction.GoogleGmailSend
+        val (to, subject, body) = when (action) {
+            is WorkspaceWriteAction.GoogleGmailSend -> {
+                if (!MailDraft.validAddress(action.to) || !validGmailSubject(action.subject)) {
+                    throw ConnectorValidationException("Gmail 收件人或主题无效")
+                }
+                Triple(action.to, action.subject, requireWriteText(action.body, "邮件正文"))
+            }
+            is WorkspaceWriteAction.GoogleGmailDraft -> {
+                if (action.to.any(Char::isISOControl) || !MailDraft.validAddress(action.to.trim())) {
+                    throw ConnectorValidationException("Gmail 收件人无效")
+                }
+                Triple(action.to.trim(), action.subject, action.body)
+            }
+            else -> throw ConnectorApprovalException("操作类型与 Gmail 连接器不匹配")
         }
-        val url = officialUrl("gmail", "v1", "users", "me", "drafts")
+        val safeSubject = OutboundPrivacyGateway.redact(subject).text.replace("\r", " ").replace("\n", " ")
+        val safeBody = OutboundPrivacyGateway.redact(body).text
+        val rawMime = "To: $to\r\nSubject: $safeSubject\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n$safeBody"
+        val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(rawMime.toByteArray(Charsets.UTF_8))
+        val message = buildJsonObject { put("raw", encoded) }
+        val payload = if (sending) message else buildJsonObject { put("message", message) }
+        val url = if (sending) officialUrl("gmail", "v1", "users", "me", "messages", "send")
+            else officialUrl("gmail", "v1", "users", "me", "drafts")
         val root = parseObject(execute(jsonPost(url, token, payload), token), token)
-        val draftId = root["id"].textOrNull()
-            ?: throw ConnectorProtocolException("Gmail 草稿创建回执缺少 id")
+        val id = root["id"].textOrNull()?.takeIf { it.isNotBlank() }
+            ?: throw ConnectorProtocolException("Gmail 回执缺少 id")
         WorkspaceWriteReceipt(
             provider = ConnectorProvider.GOOGLE_GMAIL,
-            kind = WorkspaceWriteKind.CREATE_DRAFT,
-            target = draft.to,
-            resourceId = draftId,
+            kind = action.kind,
+            target = action.target,
+            resourceId = id,
             approvalId = approval.approvalId,
             deliveredAtMillis = nowMillis(),
         )
     }
 }
+
+private val unsafeSubject = Regex("""[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|%(?:25)*(?:0d|0a)|=\?""", RegexOption.IGNORE_CASE)
+internal fun validGmailSubject(subject: String) =
+    subject.isNotBlank() && subject.length <= 250 && !unsafeSubject.containsMatchIn(subject)
 
 /** Google Workspace Calendar connector: read-only event listing and approval-gated event creation. */
 class GoogleCalendarConnectorClient internal constructor(
@@ -148,6 +190,7 @@ class GoogleCalendarConnectorClient internal constructor(
         val event = action as? WorkspaceWriteAction.GoogleCalendarEvent
             ?: throw ConnectorApprovalException("操作类型与 Google 日历连接器不匹配")
         val calendarId = requireSafeIdentifier(event.calendarId, "日历 ID")
+        validateEventTimes(event.startIso, event.endIso)
         val safeSummary = OutboundPrivacyGateway.redact(requireWriteText(event.summary, "日程标题", 500)).text
         val payload = buildJsonObject {
             put("summary", safeSummary)

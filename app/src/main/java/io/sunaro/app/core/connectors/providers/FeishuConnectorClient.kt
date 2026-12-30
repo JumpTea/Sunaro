@@ -1,12 +1,16 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors.providers
 
+import io.sunaro.app.core.privacy.OutboundPrivacyGateway
 import io.sunaro.app.core.store.CoreJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 
 private const val FEISHU_OFFICIAL_ORIGIN = "https://open.feishu.cn"
@@ -15,7 +19,7 @@ private const val FEISHU_OFFICIAL_ORIGIN = "https://open.feishu.cn"
  * Feishu client backed by `https://open.feishu.cn/open-apis/...`.
  *
  * Read: lists messages of [defaultChatId] (or chats when no chat is configured).
- * Write: sends a text message to a chat/user approved via [WriteApproval].
+ * Writes are bound to one approved message, task or event.
  */
 class FeishuWorkspaceClient(
     httpClient: OkHttpClient = defaultConnectorHttpClient(),
@@ -66,14 +70,71 @@ class FeishuWorkspaceClient(
         approval: WriteApproval,
     ): Result<WorkspaceWriteReceipt> = guarded(token) {
         validateWriteApproval(token, action, approval)
-        val message = action as? WorkspaceWriteAction.FeishuMessage
-            ?: throw ConnectorApprovalException("飞书连接器仅支持发送消息操作")
+        val resource = when (action) {
+            is WorkspaceWriteAction.FeishuMessage -> sendMessage(token, action)
+            is WorkspaceWriteAction.FeishuTask -> createTask(token, action)
+            is WorkspaceWriteAction.FeishuCalendarEvent -> createEvent(token, action, approval)
+            else -> throw ConnectorApprovalException("飞书操作类型无效")
+        }
+        if (resource.isNullOrBlank()) throw ConnectorProtocolException("飞书响应缺少资源 ID")
+        WorkspaceWriteReceipt(provider, action.kind, action.target, resource, approval.approvalId, nowMillis())
+    }
+
+    private suspend fun post(token: String, url: HttpUrl, payload: JsonObject): JsonObject {
+        val root = parseObject(execute(jsonPost(url, token, payload), token), token)
+        ensureFeishuOk(root, token)
+        return root.obj("data") ?: throw ConnectorProtocolException("飞书响应缺少 data")
+    }
+
+    private suspend fun createTask(token: String, action: WorkspaceWriteAction.FeishuTask): String? {
+        val payload = buildJsonObject {
+            put("summary", OutboundPrivacyGateway.redact(requireWriteText(action.summary, "任务标题", 500)).text)
+            if (action.description.isNotEmpty()) {
+                put("description", OutboundPrivacyGateway.redact(requireWriteText(action.description, "任务描述")).text)
+            }
+            action.dueTimestampSec?.let { seconds ->
+                if (seconds !in 1..253402300799L) throw ConnectorValidationException("任务截止时间无效")
+                // Task v2 uses millisecond strings, Calendar v4 uses seconds.
+                putJsonObject("due") { put("timestamp", (seconds * 1000).toString()) }
+            }
+        }
+        val data = post(token, officialUrl("open-apis", "task", "v2", "tasks"), payload)
+        return data.obj("task")?.str("guid") ?: data.obj("task")?.str("task_id") ?: data.str("task_id")
+    }
+
+    private suspend fun createEvent(
+        token: String, action: WorkspaceWriteAction.FeishuCalendarEvent, approval: WriteApproval,
+    ): String? {
+        if (action.startTimestampSec <= 0 || action.endTimestampSec <= action.startTimestampSec ||
+            action.endTimestampSec > 253402300799L) throw ConnectorValidationException("日程时间无效")
+        val payload = buildJsonObject {
+            put("summary", OutboundPrivacyGateway.redact(requireWriteText(action.summary, "日程标题", 500)).text)
+            putJsonObject("start_time") { put("timestamp", action.startTimestampSec.toString()) }
+            putJsonObject("end_time") { put("timestamp", action.endTimestampSec.toString()) }
+        }
+        // "primary" identifies this session's own calendar. Feishu exposes the lookup as a
+        // read-only POST. Never choose the first of multiple calendars or guess an ID.
+        val calendar = if (action.calendarId == "primary") {
+            val lookup = officialUrl("open-apis", "calendar", "v4", "calendars", "primary")
+            val data = post(token, lookup, buildJsonObject {})
+            val entry = data.arr("calendars")?.singleOrNull() as? JsonObject
+            val id = entry?.obj("calendar")?.str("calendar_id")
+                ?: throw ConnectorProtocolException("飞书未返回唯一主日历")
+            validateWriteApproval(token, action, approval)
+            requireSafeIdentifier(id, "主日历 ID")
+        } else requireSafeIdentifier(action.calendarId, "日历 ID")
+        val url = officialUrl("open-apis", "calendar", "v4", "calendars", calendar, "events")
+        val data = post(token, url, payload)
+        return data.obj("event")?.str("event_id") ?: data.str("event_id")
+    }
+
+    private suspend fun sendMessage(token: String, message: WorkspaceWriteAction.FeishuMessage): String? {
         val receiveId = requireSafeIdentifier(message.receiveId, "接收方 ID")
         val receiveIdType = message.receiveIdType.trim().lowercase()
         if (receiveIdType !in FEISHU_RECEIVE_ID_TYPES) {
             throw ConnectorValidationException("不支持的接收方类型")
         }
-        val text = requireWriteText(message.text, "消息内容")
+        val text = OutboundPrivacyGateway.redact(requireWriteText(message.text, "消息内容")).text
 
         val content = buildJsonObject {
             put("text", JsonPrimitive(text))
@@ -87,20 +148,7 @@ class FeishuWorkspaceClient(
             "open-apis", "im", "v1", "messages",
             query = linkedMapOf("receive_id_type" to receiveIdType),
         )
-        val root = parseObject(execute(jsonPost(url, token, payload), token), token)
-        ensureFeishuOk(root, token)
-        val messageId = root.obj("data")?.str("message_id").orEmpty()
-        if (messageId.isBlank()) {
-            throw ConnectorProtocolException("飞书响应缺少 message_id")
-        }
-        WorkspaceWriteReceipt(
-            provider = ConnectorProvider.FEISHU,
-            kind = message.kind,
-            target = receiveId,
-            resourceId = messageId,
-            approvalId = approval.approvalId,
-            deliveredAtMillis = nowMillis(),
-        )
+        return post(token, url, payload).str("message_id")
     }
 
     private fun ensureFeishuOk(root: JsonObject, token: String) {

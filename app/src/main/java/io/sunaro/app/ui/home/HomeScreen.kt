@@ -30,6 +30,8 @@ import io.sunaro.app.ui.letters.ErrandSheet
 import io.sunaro.app.ui.letters.OnDemandEnableCard
 import io.sunaro.app.ui.letters.chatCapability
 import io.sunaro.app.core.connectors.Capability
+import io.sunaro.app.core.connectors.WorkspaceActionParser
+import io.sunaro.app.ui.letters.rememberWorkspaceWrite
 import io.sunaro.app.ui.vision.*
 
 import io.sunaro.app.core.brain.ConversationEngine
@@ -395,6 +397,7 @@ internal fun HomeScreen(
                 key(session) {
                     val query = inlineMail
                     val local = capability
+                    val write = rememberWorkspaceWrite(local?.first?.text.orEmpty(), local?.first?.id)
                     if (query != null && canViewAgenda) {
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             io.sunaro.app.ui.letters.LettersScreen(vm,
@@ -404,7 +407,9 @@ internal fun HomeScreen(
                     } else ChatStream(
                         lines = if (local != null) chatLines + local.first else chatLines,
                         afterReply = when {
-                            local != null -> ({ OnDemandEnableCard(vm, local.second) { capability = null } })
+                            local != null -> ({
+                                OnDemandEnableCard(vm, local.second, prompt = local.first.text, write = write) { capability = null }
+                            })
                             offer != null -> ({ PlanPrompt(vm, offer) { openPlans?.invoke() } })
                             else -> null
                         },
@@ -500,10 +505,15 @@ internal fun HomeScreen(
                         }
                         val capture = CaptureCommand.parse(text)
                         val localMail = HomeMailRequest.nim(text)
+                        // Editor.submit trims leading/trailing control characters. Consent uses the original input.
+                        if (WorkspaceActionParser.parse(text) != null) {
+                            if (!personal || vm.core.letters.state.value.paused) return@InputBar reject(uiString(R.string.ui_workspace_local_only))
+                            if (WorkspaceActionParser.parse(original) == null) return@InputBar reject(uiString(R.string.ui_workspace_unsafe))
+                        }
                         if (personal && capture == null && localMail == null && !vm.core.letters.state.value.paused) {
-                            vm.chatCapability(text)?.let { item ->
+                            vm.chatCapability(original)?.let { item ->
                                 focus.clearFocus()
-                                capability = ChatLine(role = ChatRole.USER, text = text) to item
+                                capability = ChatLine(role = ChatRole.USER, text = original) to item
                                 return@InputBar true
                             }
                         }

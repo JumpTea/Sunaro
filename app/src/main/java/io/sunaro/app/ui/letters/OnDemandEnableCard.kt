@@ -23,6 +23,7 @@ import kotlinx.coroutines.*
 
 /** A local UI decision only. A provider mention is never forwarded to model intent inference. */
 internal fun SunaroViewModel.chatCapability(text: String): Capability? {
+    WorkspaceActionParser.parse(text)?.let { proposal -> return HubApp.entries.find { it.oauthId == proposal.providerId } }
     val match = CapabilityRequests.match(text) ?: when (val command = NimConnectorCommands.parse(text)) {
         is NimConnectorCommands.ConnectorCommand.WorkspaceRecent -> HubApp.entries.find { it.oauthId == command.providerId }
         NimConnectorCommands.ConnectorCommand.McpList -> HubApp.MCP
@@ -38,8 +39,14 @@ internal fun SunaroViewModel.chatCapability(text: String): Capability? {
 @Composable
 internal fun OnDemandEnableCard(
     vm: SunaroViewModel, capability: Capability, reconcile: (suspend () -> String)? = null, dismiss: () -> Unit
+) = OnDemandEnableCard(vm, capability, reconcile, prompt = "", dismiss = dismiss)
+
+@Composable
+internal fun OnDemandEnableCard(
+    vm: SunaroViewModel, capability: Capability, reconcile: (suspend () -> String)? = null,
+    prompt: String = "", write: WorkspaceWriteState? = rememberWorkspaceWrite(prompt), dismiss: () -> Unit
 ) {
-    key(capability) {
+    key(capability, prompt) {
         when (capability) {
             is DeviceCapability -> DeviceControl(vm, capability) { active, action ->
                 val dial = capability == DeviceCapability.DIAL
@@ -51,7 +58,10 @@ internal fun OnDemandEnableCard(
                 val state by hub.overview.collectAsStateWithLifecycle()
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { hub.refresh() }
                 val connect = rememberConnectorAction(hub, reconcile)
-                if (capability.connected(state)) {
+                val connected = capability.connected(state)
+                if (write != null && write.providerId == capability.oauthId && (connected || write.job != null)) {
+                    WorkspaceWriteCard(vm, capability, write, dismiss)
+                } else if (connected) {
                     ConnectedResult(vm, capability, state, dismiss) { connect(capability) }
                 } else EnableCard(capability, R.string.ui_cap_go, dismiss, { connect(capability) })
             }
@@ -145,7 +155,7 @@ private suspend fun NimConnectorHub.recentReadOnly(id: String): String {
     check(oauth.setup(id).canBeginAuthorization)
     val token = oauth.accessToken(id)
     val grant = oauth.snapshot(id)
-    check(grant.connected && grant.scopes.containsAll(connector.readOnlyActions.flatMap { it.scopes }))
+    check(grant.connected && grant.scopes.containsAll(connector.workspaceScopes()))
     val client = checkNotNull(workflows.resolveClient(id))
     val items = client.listRecentItems(token, 5).getOrThrow()
     currentCoroutineContext().ensureActive()
