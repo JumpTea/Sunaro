@@ -14,13 +14,25 @@ import io.sunaro.app.core.desk.DeskLaunchContract
  * `io.sunaro.app` and `io.sunaro.app.preview` resolve the right package without static mismatch.
  */
 object SunaroShortcuts {
+    fun shortcutIdForTarget(target: String?): String? = when (target) {
+        DeskLaunchContract.TARGET_MORNING -> "nim_morning"
+        DeskLaunchContract.TARGET_AGENDA -> "nim_agenda"
+        DeskLaunchContract.TARGET_NOTEBOOK -> "open_notebook"
+        else -> null
+    }
+
+    fun reportUsed(context: Context, target: String?) {
+        val id = shortcutIdForTarget(target) ?: return
+        runCatching { ShortcutManagerCompat.reportShortcutUsed(context, id) }
+    }
+
     fun sync(context: Context) {
         runCatching {
             val icon = IconCompat.createWithResource(context, R.mipmap.ic_launcher)
             val shortcuts = listOf(
-                shortcut(context, "nim_morning", "本机晨报", DeskLaunchContract.TARGET_MORNING, icon),
-                shortcut(context, "nim_agenda", "查看待办", DeskLaunchContract.TARGET_AGENDA, icon),
-                shortcut(context, "open_notebook", "笔记本", DeskLaunchContract.TARGET_NOTEBOOK, icon)
+                shortcut(context, "本机晨报", DeskLaunchContract.TARGET_MORNING, icon),
+                shortcut(context, "查看待办", DeskLaunchContract.TARGET_AGENDA, icon),
+                shortcut(context, "笔记本", DeskLaunchContract.TARGET_NOTEBOOK, icon)
             )
             ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
         }
@@ -28,7 +40,6 @@ object SunaroShortcuts {
 
     private fun shortcut(
         context: Context,
-        id: String,
         label: String,
         target: String,
         icon: IconCompat
@@ -37,7 +48,7 @@ object SunaroShortcuts {
             putExtra(DeskLaunchContract.EXTRA_OPEN_TARGET, target)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
-        return ShortcutInfoCompat.Builder(context, id)
+        return ShortcutInfoCompat.Builder(context, requireNotNull(shortcutIdForTarget(target)))
             .setShortLabel(label)
             .setLongLabel(label)
             .setIcon(icon)

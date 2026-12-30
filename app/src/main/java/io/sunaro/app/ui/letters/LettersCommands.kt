@@ -386,6 +386,11 @@ internal class LettersCommands(
                     NimConnectorCommands.ConnectorCommand.ProactiveCheck -> {
                         taskQuery(text)
                     }
+                    NimConnectorCommands.ConnectorCommand.MorningBrief -> when {
+                        box.paused -> respondHere(uiString(R.string.ui_letters_commands_nim_paused))
+                        morning == null -> respondHere(uiString(R.string.ui_letters_commands_morning_unavailable))
+                        else -> panels.showMorning = true
+                    }
                     NimConnectorCommands.ConnectorCommand.ExtractForm ->
                         respondHere(mailFormPreview?.let { uiString(R.string.ui_letters_commands_local_preview_above_fields_no, it.title, it.fields.size) }
                             ?: uiString(R.string.ui_letters_commands_open_an_email_containing_form))

@@ -1290,7 +1290,7 @@
     <string name="ui_oauth_read_verified_email_addresses">读取已验证邮箱</string>
     <string name="ui_oauth_create_edit_public_repository_content">在公开仓库创建或修改内容</string>
     <string name="ui_oauth_public_repo_covers_public_repositories">public_repo 仅覆盖公开仓库；私有仓库的 repo 权限更宽，默认不申请。</string>
-    <string name="ui_oauth_github_accepts_s256_pkce_token">GitHub 自 2025-07 起接受 S256 PKCE，但 OAuth App / GitHub App 的令牌交换仍需 client_secret。</string>
+    <string name="ui_oauth_github_accepts_s256_pkce_token">GitHub 自 2025 年 7 月起接受 S256 PKCE，但 OAuth App / GitHub App 的令牌交换仍需 client_secret。</string>
     <string name="ui_oauth_keep_client_secret_out_apk">禁止在 APK 中内置 client_secret；请使用后端代理，或改用 GitHub App 细粒度权限模型。</string>
     <string name="ui_oauth_revoke_tokens_requiring_app_credentials">应用凭据参与的令牌吊销只能在代理侧完成；客户端断开连接时至少彻底清除本地会话。</string>
     <string name="ui_oauth_read_linear_workspace_issues_comments">只读访问 Linear 工作区、Issue 与评论；创建 Issue 或评论需逐项审批。</string>
@@ -1366,6 +1366,7 @@
     <string name="ui_result_local_records_unavailable">本机记录暂不可用。</string>
     <string name="ui_result_no_matching_nim_messages_tasks">Nim 消息和任务中没有匹配内容。</string>
     <string name="ui_result_action_unavailable">此操作暂不可用。</string>
+    <string name="ui_letters_commands_morning_unavailable">本机晨报暂不可用。</string>
     <string name="ui_agenda_calendar_unavailable">日历暂时读不到</string>
     <string name="ui_agenda_no_more_busy_periods_today">今天接下来没有忙碌时段</string>
     <string name="ui_agenda_calendar_prefix">"日历 · "</string>

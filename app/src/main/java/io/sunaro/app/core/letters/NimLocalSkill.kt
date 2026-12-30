@@ -21,7 +21,7 @@ internal sealed interface NimLocalSkill {
     companion object {
         fun parse(text: String, nodes: List<PhysicalNode>, discovery: DiscoveryState): NimLocalSkill? {
             // Exact connector requests such as 预览表单 take precedence over the general 预览… routine.
-            NimConnectorCommands.parse(text)?.let { return Connector(it) }
+            NimConnectorCommands.parseDirect(text)?.let { return Connector(it) }
             NimMemoryCommand.parse(text)?.let { return Memory(it) }
             NimRoutines.parse(text)?.let { return Routine(it) }
             ProjectContinuity.parse(text)?.let { return Project(it) }

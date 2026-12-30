@@ -24,7 +24,7 @@ import kotlinx.coroutines.*
 /** A local UI decision only. A provider mention is never forwarded to model intent inference. */
 internal fun SunaroViewModel.chatCapability(text: String): Capability? {
     WorkspaceActionParser.parse(text)?.let { proposal -> return HubApp.entries.find { it.oauthId == proposal.providerId } }
-    val match = CapabilityRequests.match(text) ?: when (val command = NimConnectorCommands.parse(text)) {
+    val match = CapabilityRequests.match(text) ?: when (val command = NimConnectorCommands.parseDirect(text)) {
         is NimConnectorCommands.ConnectorCommand.WorkspaceRecent -> HubApp.entries.find { it.oauthId == command.providerId }
         NimConnectorCommands.ConnectorCommand.McpList -> HubApp.MCP
         NimConnectorCommands.ConnectorCommand.ProxyMailStatus -> HubApp.PROXY

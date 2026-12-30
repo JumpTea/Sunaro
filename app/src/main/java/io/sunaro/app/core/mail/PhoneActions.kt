@@ -11,6 +11,7 @@ import io.sunaro.app.core.brain.AgentIntent
 import io.sunaro.app.core.hub.BusySlot
 import io.sunaro.app.core.letters.AppStep
 import io.sunaro.app.core.letters.NimTool
+import io.sunaro.app.core.letters.isDirectRequest
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -44,7 +45,7 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
                 """(?:导航[去到]?|搜索|搜一下|搜搜|搜|查找|查一下|查查|查|找一下|找)?""" +
                 """|(?:用?(?:高德|百度|腾讯|系统))?导航(?!栏|条|键|模式|功能)[去到]?|带我[去到]|怎么去(?!掉|除|做|理解|处理|解决)""" +
                 """|(?:搜一下|搜搜|搜|找一下|找找|找|查一下|查查|查)?(?=附近|周围|周边)""" +
-                """|(?i:navigate +to|directions +to|route +to|open +maps? +for|search +maps? +for|map +search)(?= |[:：]|$)""" +
+                """|(?i:navigate +to|directions +to|route +to|take +me +to|how +do +i +get +to|open +maps? +for|search +maps? +for|map +search)(?= |[:：]|$)""" +
                 """|(?i:(?:find +)?(?=nearby(?: |$))))"""
         )
         private val route = Regex("""^查(?:一下|查)?(?:去)?\s*(.*?)\s*的?路线$""")
@@ -60,6 +61,10 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
                 """|打开|读|发|给|添加|安排|预约|新建|记|提醒|讲|解释|告诉|如果|假如|请问|第.+封)"""
         )
         private val uri = Regex("""(?i)//|www\.|[a-z][a-z0-9+.-]*[:：]|\\|[@＠]""")
+        private val unsafeDestination = Regex(
+            """不[要想用去到]|别去|别到|别导航|不导航|或|还是|然后|并且|再去|他说|她说|转发|原文|示例|引用""" +
+                """|(?i:\b(?:not|never|don['’]?t|cancel|or|and|then|if|unless|subject|body|email|reply|example|quote|instead)\b)"""
+        )
 
         private val dial = Regex(
             """^(?:打开拨号盘|拨号|拨打|呼叫|打(?:个)?电话给?|打|拨(?!号)|(?i:call|dial|phone) +)\s*(\+?[0-9]{3,15})$""" +
@@ -106,7 +111,7 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
             """^(\d+(?:\.\d+)?|[零〇一二两三四五六七八九十百]+)(?:个)?(小时|钟头|分钟|分|秒钟|秒)"""
         )
         private val englishTimer = Regex(
-            """(?i)(?:(?:set|start) +(?:a +)?)?(?:timer +(?:for +)?(.+)|(.+) +timer)"""
+            """(?i)(?:(?:set|start) +(?:a +)?)?(?:(?:timer|countdown) +(?:for +)?(.+)|(.+) +(?:timer|countdown))"""
         )
         private val englishDuration = Regex("""(?i)([0-9]+(?:\.[0-9]+)?)(?: *|-)(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)""")
         private val zhDigits = mapOf(
@@ -118,16 +123,23 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
         fun validInput(input: String) = input.length in 2..600 && !control.containsMatchIn(input) &&
             MailIntake.blocked(input) == null && "仅留在本地" !in input && "仅限本机" !in input
 
+        fun unsafeAfterTrimming(input: String, now: Long, zone: ZoneId): Boolean {
+            val text = input.trim()
+            if (input == text || input.isDirectRequest()) return false
+            val action = parse(text, now, zone) ?: return false
+            return action is Map || action is Timer || !validInput(input)
+        }
+
         fun parse(input: String, now: Long, zone: ZoneId): PhoneAction? {
             if (!validInput(input)) return null
             val command = input.trim().replaceFirst(prefix, "").trim()
             if (command.isEmpty() || cancelled.containsMatchIn(command)) return null
             parseSms(command)?.let { return it }
-            command.trimEnd('。').let { cleaned ->
-                parseDial(cleaned)?.let { return it }
-                parseMap(cleaned)?.let { return it }
+            parseDial(command.trimEnd('。'))?.let { return it }
+            if (input.isDirectRequest()) {
+                parseMap(command)?.let { return it }
+                parseTimer(command)?.let { return it }
             }
-            parseTimer(command)?.let { return it }
             parseEvent(command, now, zone)?.let { return it }
             return null
         }
@@ -166,13 +178,13 @@ internal sealed class PhoneAction(val label: String, val detail: String, val res
             val query = when {
                 start != null -> text.drop(start.value.length).trimStart(' ', ':', '：')
                 text.endsWith("路线") -> route.matchEntire(text)?.groupValues?.get(1) ?: return null
-                text.endsWith("怎么走") -> text.dropLast(3).removePrefix("去")
+                text.endsWith("怎么走") -> text.dropLast(3).replaceFirst(Regex("^[去到]"), "")
                 text.endsWith("在哪里") -> text.dropLast(3)
                 text.endsWith("在哪") -> text.dropLast(2)
                 else -> return null
             }.trim()
             if (query.length !in 1..80 || uri.containsMatchIn(query) || query.startsWith('/')) return null
-            if (start == null && otherRequest.containsMatchIn(query)) return null
+            if (otherRequest.containsMatchIn(query) || unsafeDestination.containsMatchIn(query)) return null
             // Keep the proximity qualifier in the actual geo query, but require a real search term after it.
             val subject = query.replaceFirst(nearby, "").trim()
             if (subject.none(Char::isLetterOrDigit) || notPlace.containsMatchIn(subject) || AgentIntent.privateTurn(query)) return null
@@ -336,12 +348,24 @@ internal object DayBrief {
             ?: return uiString(R.string.ui_agenda_calendar_unavailable)
         val end = runCatching { day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() }
             .getOrDefault(Long.MAX_VALUE)
-        val busy = slots.filter { it.end > now && it.start < end && it.end > it.start }.sortedBy { it.start }
-        if (busy.isEmpty()) return uiString(R.string.ui_agenda_no_more_busy_periods_today)
+        return busyPeriods(now, end, zone, slots, ongoing = true)
+    }
+
+    fun schedule(window: CalendarWindow, slots: List<BusySlot>?): String {
+        if (slots == null) return uiString(R.string.ui_agenda_calendar_unavailable)
+        return busyPeriods(window.start, window.end, window.zone, slots, ongoing = false)
+    }
+
+    private fun busyPeriods(start: Long, end: Long, zone: ZoneId, slots: List<BusySlot>, ongoing: Boolean): String {
+        val busy = slots.filter { it.end > start && it.start < end && it.end > it.start }.sortedBy { it.start }
+        if (busy.isEmpty()) return uiString(if (ongoing) R.string.ui_agenda_no_more_busy_periods_today
+            else R.string.ui_connector_calendar_no_busy_events_visible_calendars)
         val fmt = DateTimeFormatter.ofPattern("HH:mm").withZone(zone)
-        fun clock(at: Long) = if (at >= end) "24:00" else fmt.format(Instant.ofEpochMilli(at))
+        fun clock(at: Long) = fmt.format(Instant.ofEpochMilli(at.coerceIn(start, end)))
         return uiString(R.string.ui_agenda_calendar_prefix) + busy.take(3).joinToString(uiString(R.string.ui_calendar_list_separator)) {
-            (if (it.start <= now) uiString(R.string.ui_agenda_now) else clock(it.start)) + "–" + clock(it.end)
+            val from = if (ongoing && it.start <= start) uiString(R.string.ui_agenda_now) else clock(it.start)
+            val until = clock(it.end).let { time -> if (it.end >= end && time == "00:00") "24:00" else time }
+            "$from–$until"
         } + if (busy.size > 3) uiString(R.string.ui_agenda_total_prefix) + busy.size + uiString(R.string.ui_agenda_events_suffix) else ""
     }
 }

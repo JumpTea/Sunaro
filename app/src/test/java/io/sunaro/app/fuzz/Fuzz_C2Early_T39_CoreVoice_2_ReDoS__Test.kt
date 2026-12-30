@@ -8,6 +8,7 @@ import io.sunaro.app.core.voice.VoiceEndpoints
 import io.sunaro.app.core.voice.VoiceLiveController
 import io.sunaro.app.core.voice.VoiceVendor
 import kotlin.random.Random
+import kotlin.system.measureNanoTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -55,22 +56,22 @@ class Fuzz_C2Early_T39_CoreVoice_2_ReDoS__Test {
             assertCleanOutputInvariants(raw, out, "regex-fuzz seed=${display(seed)} reps=$reps")
         }
 
-        // 确定性缩放探针：重复的未终止 "<memory_story " 会让 actionOpenEnd 在
-        // VoiceLiveController.kt:645-647 反复扫描到串尾（源代码未缓存无 '>' 的失败结果）。
+        // Warm the same path and alternate sizes so both experience the same JIT and CPU load.
         val unit = "<memory_story "
-        repeat(3) { VoiceLiveController.cleanForTts(unit.repeat(200)) }
-        val smallInput = unit.repeat(3000)
-        val largeInput = unit.repeat(6000)
-        val smallNs = minTimeNs(3) { VoiceLiveController.cleanForTts(smallInput) }
-        val largeNs = minTimeNs(3) { VoiceLiveController.cleanForTts(largeInput) }
+        val smallInput = unit.repeat(4000)
+        val largeInput = unit.repeat(8000)
+        repeat(10) { VoiceLiveController.cleanForTts(smallInput) }
+        var smallNs = Long.MAX_VALUE
+        var largeNs = Long.MAX_VALUE
+        repeat(7) {
+            smallNs = minOf(smallNs, measureNanoTime { VoiceLiveController.cleanForTts(smallInput) })
+            largeNs = minOf(largeNs, measureNanoTime { VoiceLiveController.cleanForTts(largeInput) })
+        }
         val ratio = largeNs.toDouble() / smallNs.coerceAtLeast(1L)
         assertTrue(
             "cleanForTts quadratic scan on unterminated '<memory_story ' (ReDoS): " +
-                "input1=cleanForTts(\"<memory_story \".repeat(3000)) len=${smallInput.length} took ${smallNs}ns; " +
-                "input2=cleanForTts(\"<memory_story \".repeat(6000)) len=${largeInput.length} took ${largeNs}ns; " +
-                "double-length ratio=$ratio (linear expected <=3.0, quadratic ~4.0). " +
-                "Root cause: VoiceLiveController.kt:645-647 rescans to end for every opener because " +
-                "actionOpenEnd returns -1 when no '>' exists, so stripActionTags cache at :694 is never armed.",
+                "small len=${smallInput.length} took ${smallNs}ns, large len=${largeInput.length} took ${largeNs}ns, " +
+                "double-length ratio=$ratio (linear expected <=3.0, quadratic ~4.0).",
             ratio <= 3.0
         )
     }
@@ -598,17 +599,6 @@ class Fuzz_C2Early_T39_CoreVoice_2_ReDoS__Test {
                 isWellFormedUtf16(out)
             )
         }
-    }
-
-    private inline fun minTimeNs(runs: Int, block: () -> Unit): Long {
-        var best = Long.MAX_VALUE
-        repeat(runs) {
-            val start = System.nanoTime()
-            block()
-            val elapsed = System.nanoTime() - start
-            if (elapsed < best) best = elapsed
-        }
-        return best
     }
 
     private fun isWellFormedUtf16(s: String): Boolean {

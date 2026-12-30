@@ -53,10 +53,35 @@ internal data class NimErrand(
             """(?i)(?:please +)?remind +me +in +([1-9][0-9]{0,4}) +(mins?|minutes?|hrs?|hours?|days?) +to +(.+)"""
         )
         private val englishList = Regex("""(?i)(?:please +)?(?:create|make|add) +(?:a +)?(?:checklist|to-?do list) *: *(.+)""")
+        private val wake = Regex(
+            """(?:请)?(?:帮我)?((?:明早|(?:今天|明天|后天|每天)(?:早上|上午|晚上|下午))""" +
+                """(?:0?[1-9]|1[01]|[一二两三四五六七八九]|十一?)(?:点(?:半|[0-5]?[0-9]分)?|[:：][0-5][0-9]))""" +
+                """(?:叫我起床|叫醒我)[。！!]?"""
+        )
+        private val englishWake = Regex(
+            """(?i)(?:please +)?wake +me +up +(today|tomorrow) +at +(0?[1-9]|1[0-2])(?::([0-5][0-9]))? *(am|pm)[.!]?"""
+        )
+
+        /** A dated wake-up uses the existing reviewable reminder. Clock handoffs only carry a time of day. */
+        fun wakeUp(text: String, now: Long, zone: ZoneId = ZoneId.systemDefault()): NimErrand? {
+            if (!text.isDirectRequest()) return null
+            val user = text.trim()
+            val english = englishWake.matchEntire(user)
+            val moment = if (english == null) {
+                wake.matchEntire(user.replace(" ", ""))?.groupValues?.get(1) ?: return null
+            } else {
+                val (day, hour, minute, period) = english.destructured
+                val h = hour.toInt() % 12 + if (period.equals("pm", true)) 12 else 0
+                (if (day.equals("tomorrow", true)) "明天" else "今天") + h + ":" + minute.ifEmpty { "00" }
+            }
+            val due = findTime(moment, now, zone)?.takeIf { it.length == moment.length } ?: return null
+            return NimErrand(TaskKind.REMINDER, if (english == null) "起床" else "Wake up", due.at, due.repeat)
+        }
 
         fun from(text: String, now: Long, zone: ZoneId = ZoneId.systemDefault()): NimErrand? {
             val user = text.trim()
             if (user.isEmpty() || user.length > 600 || cautious.containsMatchIn(user)) return null
+            if (englishWake.matches(user) || "叫醒我" in user || "叫我起床" in user) return wakeUp(text, now, zone)
             if (text.length <= 600 && !text.any(LetterPolicy::unsafeChar) && LetterPolicy.wellFormed(text)) {
                 englishReminder.matchEntire(user)?.destructured?.let { (count, unit, action) ->
                     if (LetterPolicy.sensitive(action) || Regex("""(?i)\b(?:remind me|if|unless|instead)\b""").containsMatchIn(action)) return null
@@ -76,9 +101,14 @@ internal data class NimErrand(
                 }
             }
             val list = check.find(user)
-            if (list != null) return NimErrand(TaskKind.CHECKLIST, user.drop(list.value.length).trim())
+            if (list != null) {
+                val items = user.drop(list.value.length).trim()
+                if ("待办清单" in list.value && (items.isEmpty() || !text.isDirectRequest())) return null
+                return NimErrand(TaskKind.CHECKLIST, items)
+            }
             val cleaned = user.replaceFirst(polite, "").trim()
             val intent = reminder.find(cleaned) ?: return null
+            if (intent.value == "叫我" && !text.isDirectRequest()) return null
             val before = cleaned.take(intent.range.first).trimEnd('，', ',', ' ')
             val after = cleaned.drop(intent.range.last + 1).trimStart('：', ':', '，', ',', ' ')
             if (before.startsWith("提前")) {

@@ -6,8 +6,12 @@ import io.sunaro.app.core.connectors.oauth.ConnectorCatalog
 import io.sunaro.app.core.connectors.remote.RemotePcState
 import io.sunaro.app.core.letters.NimErrand
 import io.sunaro.app.core.letters.TaskKind
+import io.sunaro.app.core.letters.isDirectRequest
+import io.sunaro.app.core.mail.NimConnectors
 import io.sunaro.app.core.world.planLights
 import io.sunaro.app.uiString
+import java.time.LocalDate
+import java.time.ZoneId
 
 internal enum class HubCategory(val label: Int) {
     ALL(R.string.ui_cap_all), DOMESTIC(R.string.ui_cap_domestic),
@@ -129,12 +133,15 @@ internal object CapabilityRequests {
     )
     private val calendar = Regex("""(?:日历|日程)(?:空档|安排|冲突|有空吗)?|(?:calendar|schedule)(?: gaps?| availability)?""")
     private val reminder = Regex("""(?:请|帮我|麻烦)?(?:提醒我|提醒一下我|今天|明天|明早|今晚|每天|[零一二两三四五六七八九十\d]+分钟后)|(?:please +)?remind me """)
-    private val unsafe = Regex("""[\p{Cc}\p{Cf}"“”「」<>：:]""")
     private val suffix = Regex("""(?:的|里|上|中|最近|今天|未读|消息|邮件|来信|收件箱|动态|文件|文档|笔记|页面|日历|日程|空档|状态|工具|权限|提醒|会议|群聊|更新|一下|吧|呢|吗|有哪些|重要|工作|新| )++""")
     private val englishSuffix = Regex("""(?:unread |recent |new |important )?(?:messages|mail|inbox|updates|files|events|notes|pages|status|tools)(?: today)?""")
 
     fun match(raw: String): Capability? {
-        if (raw.length !in 1..256 || unsafe.containsMatchIn(raw)) return null
+        if (!raw.isDirectRequest()) return null
+        val zone = ZoneId.systemDefault()
+        if (NimConnectors.directWindow(raw, LocalDate.now(zone), zone) != null) return DeviceCapability.CALENDAR
+        if (NimErrand.wakeUp(raw, System.currentTimeMillis(), zone) != null) return DeviceCapability.ALARM
+        if (':' in raw || '：' in raw) return null
         val text = raw.trim().lowercase().trimEnd('?', '？', '。', '!', '！', '.')
         val mention = text.startsWith('@') || text.startsWith('＠')
         val subject = if (mention) text.drop(1) else text.replaceFirst(prefix, "")
@@ -148,7 +155,7 @@ internal object CapabilityRequests {
         if (mention) return null
         return when {
             planLights(raw, emptyList()) != null -> DeviceCapability.HOME
-            calendar.matches(subject) || subject in setOf("今天的日程", "明天的日程", "日历空闲时间") -> DeviceCapability.CALENDAR
+            calendar.matches(subject) -> DeviceCapability.CALENDAR
             subject in setOf("相册", "照片", "最近的照片", "媒体库", "gallery", "photos", "recent photos", "photo library") -> DeviceCapability.MEDIA
             subject in setOf("通知摘要", "通知", "未读通知", "今天的通知", "最近的通知", "notifications", "notification digest", "unread notifications") -> DeviceCapability.NOTIFICATIONS
             subject in setOf("通话记录", "最近通话", "call log", "call history") -> DeviceCapability.CALLS

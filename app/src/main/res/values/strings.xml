@@ -34,8 +34,6 @@
 
     <!-- Voice Live Shell (Gemini Live inspired) -->
     <string name="cd_open_voice_live">开启语音对话</string>
-    <string name="voice_live_state_muted">麦克风已静音</string>
-    <string name="voice_live_state_paused">语音陪伴已暂停</string>
     <string name="voice_mute">静音</string>
     <string name="voice_unmute">取消静音</string>
     <string name="voice_pause">暂停</string>
@@ -427,7 +425,6 @@
     <string name="voice_live_duplex_on">全双工</string>
     <string name="voice_live_duplex_off">半双工</string>
     <string name="voice_live_effort_fmt">思考·%1$s</string>
-    <string name="voice_live_phase_listening">正在倾听…</string>
     <string name="voice_live_phase_transcribing">正在识别你的话语…</string>
     <string name="voice_live_phase_thinking">正在思考回应…</string>
     <string name="voice_live_phase_speaking">%1$s 正在回应…</string>

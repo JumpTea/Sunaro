@@ -36,8 +36,6 @@
 
     <!-- Voice Live -->
     <string name="cd_open_voice_live">Start voice conversation</string>
-    <string name="voice_live_state_muted">Microphone muted</string>
-    <string name="voice_live_state_paused">Voice companion paused</string>
     <string name="voice_mute">Mute</string>
     <string name="voice_unmute">Unmute</string>
     <string name="voice_pause">Pause</string>
@@ -387,7 +385,6 @@
     <string name="voice_live_duplex_on">Full duplex</string>
     <string name="voice_live_duplex_off">Half duplex</string>
     <string name="voice_live_effort_fmt">Thinking · %1$s</string>
-    <string name="voice_live_phase_listening">Listening…</string>
     <string name="voice_live_phase_transcribing">Recognizing speech…</string>
     <string name="voice_live_phase_thinking">Thinking…</string>
     <string name="voice_live_phase_speaking">%1$s is replying…</string>

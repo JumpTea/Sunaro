@@ -1,6 +1,8 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.connectors
 
+import io.sunaro.app.core.letters.isDirectRequest
+
 object NimConnectorCommands {
     sealed interface ConnectorCommand {
         data object Overview : ConnectorCommand
@@ -11,6 +13,7 @@ object NimConnectorCommands {
         data object DeviceSyncStatus : ConnectorCommand
         data object WorkflowStatus : ConnectorCommand
         data object ProactiveCheck : ConnectorCommand
+        data object MorningBrief : ConnectorCommand
         data object ExtractForm : ConnectorCommand
         data object ExtractTrip : ConnectorCommand
     }
@@ -55,19 +58,37 @@ object NimConnectorCommands {
             """|(?:whatshouldi|whatdoineedto|anythingto)follow-?upon)"""
     )
     private val todoSlotRequest = Regex(
-        "^(?:给|帮)待办找(?:一个|个)?[^@]{0,24}(?:空档|空闲)(?:吧)?$"
+        """(?:给|帮)待办找(?:一个|个)?(?:今天|明天|后天|(?:下|这|本)?周[一二三四五六日天]|[0-9]{1,2}月[0-9]{1,2}[日号])?""" +
+            """(?:早上|上午|中午|下午|晚上)?(?:半小时|一刻钟|[0-9一二两三四五六七八九十]{1,3}(?:分钟|个?半?小时))?的?(?:空档|空闲)吧?"""
     )
+    private val todo = Regex(
+        """(?:请)?(?:帮我|给我)?(?:看看|看一下|查看|查一下|列出|显示|看)?""" +
+            """(?:(?:我?今天|今日)的?|我的|我)?(?:(?:还有|有)?(?:什么|哪些))?待办(?:事项|清单)?(?:有哪些|有什么)?[呢吗]?"""
+    )
+    private val englishTodo = Regex(
+        """(?:(?:show(?: me)?|list|check) (?:my |today['’]s )?|what are my )(?:tasks|to-?dos|to-?do list)(?: today)?"""
+    )
+    private val morning = Regex("""(?:请)?(?:帮我|给我)?(?:打开|看看|看一下|查看|看|显示)?(?:今天的?|今日的?|本机)?晨报""")
+    private val englishMorning = Regex("""(?:(?:show(?: me)?|open|view) )?(?:today['’]s |my )?morning brief(?:ing)?""")
 
     /** The same direct, read-only requests can be handed to Nim from home, chat or a call. */
-    fun isTaskQuery(input: String) = input.length <= 80 && when (parse(input)) {
+    fun isTaskQuery(input: String) = input.length <= 80 && when (parseDirect(input)) {
         ConnectorCommand.ProactiveCheck, ConnectorCommand.WorkflowStatus -> true
         else -> false
     }
 
-    /** Only whole requests are commands; a quoted topic or mail body must stay in chat. */
+    /** The legacy catalog accepts whitespace between labels. Chat and voice must inspect the raw line first. */
+    internal fun parseDirect(input: String): ConnectorCommand? =
+        if (input.isDirectRequest()) parse(input) else null
+
     fun parse(input: String): ConnectorCommand? {
         if (input.length > 256 || '@' in input || '＠' in input) return null
-        when (input.trim(' ').lowercase().removePrefix("please ").trimEnd('.', '?', '!')) {
+        val direct = input.isDirectRequest()
+        val query = input.trim().lowercase().trimEnd('。', '.', '?', '？', '!', '！')
+        val english = query.removePrefix("please ")
+        if (direct && (morning.matches(query) || englishMorning.matches(english))) return ConnectorCommand.MorningBrief
+        if (direct && (todo.matches(query) || englishTodo.matches(english))) return ConnectorCommand.ProactiveCheck
+        when (english) {
             "connected apps", "show connected apps", "list connected apps", "connector status", "list connectors" ->
                 return ConnectorCommand.Overview
             "mcp status", "mcp tools", "list mcp tools" -> return ConnectorCommand.McpList
@@ -83,8 +104,8 @@ object NimConnectorCommands {
         var candidate = text
         while (candidate.isNotEmpty()) {
             commands[candidate]?.let { return it }
-            if (followupQuestion.matches(candidate) || englishFollowup.matches(candidate) ||
-                (candidate.length <= 40 && todoSlotRequest.matches(candidate))) {
+            if (followupQuestion.matches(candidate) || direct && (englishFollowup.matches(candidate) ||
+                candidate.length <= 40 && todoSlotRequest.matches(candidate))) {
                 return ConnectorCommand.ProactiveCheck
             }
             val next = stripLeadingPrefix(candidate)

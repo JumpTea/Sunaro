@@ -2,6 +2,7 @@
 package io.sunaro.app
 
 import android.app.Application
+import android.content.Context
 import io.sunaro.app.appearance.AppearanceHost
 import io.sunaro.app.appearance.AppearanceRepository
 import io.sunaro.app.core.CoreHost
@@ -13,6 +14,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+
+/** The activity only needs the usage callback. Launcher registration stays in the app layer. */
+internal fun interface ShortcutReporter {
+    fun reportUsed(context: Context, target: String?)
+}
+
+internal val SunaroShortcuts = ShortcutReporter(io.sunaro.app.surface.SunaroShortcuts::reportUsed)
 
 class SunaroApp : Application(), CoreHost, AppearanceHost {
 

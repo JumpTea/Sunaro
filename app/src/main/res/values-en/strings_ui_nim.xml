@@ -1290,7 +1290,7 @@
     <string name="ui_oauth_read_verified_email_addresses">Read verified email addresses</string>
     <string name="ui_oauth_create_edit_public_repository_content">Create or edit public repository content</string>
     <string name="ui_oauth_public_repo_covers_public_repositories">public_repo covers public repositories only. Private repository access excluded.</string>
-    <string name="ui_oauth_github_accepts_s256_pkce_token">GitHub accepts S256 PKCE. Token exchange still requires client_secret.</string>
+    <string name="ui_oauth_github_accepts_s256_pkce_token">GitHub has supported S256 PKCE since July 2025. Token exchange for OAuth Apps and GitHub Apps still requires client_secret.</string>
     <string name="ui_oauth_keep_client_secret_out_apk">Keep client_secret out of the APK. Use a server proxy.</string>
     <string name="ui_oauth_revoke_tokens_requiring_app_credentials">Revoke tokens requiring app credentials through the proxy. Disconnect clears the local session.</string>
     <string name="ui_oauth_read_linear_workspace_issues_comments">Read Linear workspace, issues and comments. Approve each issue or comment.</string>
@@ -1366,6 +1366,7 @@
     <string name="ui_result_local_records_unavailable">Local records unavailable.</string>
     <string name="ui_result_no_matching_nim_messages_tasks">No matching Nim messages or tasks.</string>
     <string name="ui_result_action_unavailable">Action unavailable.</string>
+    <string name="ui_letters_commands_morning_unavailable">The local morning brief is unavailable.</string>
     <string name="ui_agenda_calendar_unavailable">Calendar unavailable</string>
     <string name="ui_agenda_no_more_busy_periods_today">No more busy periods today</string>
     <string name="ui_agenda_calendar_prefix">"Calendar · "</string>

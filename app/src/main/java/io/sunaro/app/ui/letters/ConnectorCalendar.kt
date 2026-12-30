@@ -35,9 +35,10 @@ internal sealed class ConnectorCalendar(
             pending = window
             return
         }
-        if (window.gapMinutes > 0) {
-            val slots = withContext(Dispatchers.IO) { readSlots(window.start, window.end) }
-            time = window.label + " · " + window.openings(slots.takeIf { permitted() }, clock())
+        if (window.schedule || window.gapMinutes > 0) {
+            val slots = withContext(Dispatchers.IO) { readSlots(window.start, window.end) }.takeIf { permitted() }
+            val result = if (window.schedule) DayBrief.schedule(window, slots) else window.openings(slots, clock())
+            time = window.label + " · " + result
             return
         }
         if (window.end <= clock()) {

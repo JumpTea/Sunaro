@@ -274,6 +274,13 @@ internal class ConnectorChat(
             return true
         }
         val text = input.trim()
+        // A trimmed handoff may look valid even though the original cannot safely open an app.
+        if (request == null && intent == null && !editing && PhoneAction.unsafeAfterTrimming(input, clock(), localZone())) {
+            ordinaryTurn()
+            turn(uiString(R.string.ui_connector_chat_phone_app))
+            message = uiString(R.string.ui_connector_chat_command_too_long_contains_control)
+            return true
+        }
         if (choices.isNotEmpty()) {
             val index = listOf("第一个", "第二个", "第三个").indexOf(text).takeIf { it >= 0 }
                 ?: text.toIntOrNull()?.minus(1)
@@ -331,12 +338,6 @@ internal class ConnectorChat(
             message = uiString(R.string.ui_connector_chat_which_email_action_try_reply)
             return true
         } else return false
-        if (plan is NimPlan.External && input != text && !PhoneAction.validInput(input)) {
-            ordinaryTurn()
-            turn(uiString(R.string.ui_connector_chat_phone_app))
-            message = uiString(R.string.ui_connector_chat_command_too_long_contains_control)
-            return true
-        }
         if (!captureAllowed() && !plan.readOnlyDuringPause()) {
             ordinaryTurn()
             message = uiString(R.string.ui_connector_chat_resume_nim_continue)

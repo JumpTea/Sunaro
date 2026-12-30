@@ -517,9 +517,14 @@ internal fun HomeScreen(
                                 return@InputBar true
                             }
                         }
+                        val raw = original.ifEmpty { text } // Temporary editors only expose their submitted text.
+                        if (personal && capture == null && localMail == null &&
+                            PhoneAction.unsafeAfterTrimming(raw, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+                        ) return@InputBar reject(uiString(R.string.ui_home_screen_command_too_long_contains_control))
                         val skill = if (capture == null && localMail == null)
-                            NimLocalSkill.parse(text, vm.worldNodes.value, vm.discovery.value) else null
-                        val plan = if (skill == null) NimRegistry.default.resolve(NimInput(text, localMail, -1, 0, false)) else null
+                            NimLocalSkill.parse(raw, vm.worldNodes.value, vm.discovery.value) else null
+                        val plan = if (skill == null) NimRegistry.default.resolve(
+                            NimInput(text, localMail, -1, 0, false, original = raw)) else null
                         val openInbox = text in setOf("整理邮件", "打开邮箱")
                         // Preserve the Home lamp picker/demo and the existing confirmation for an exact switch.
                         if (personal && localMail == null && plan == null && (skill == null ||
@@ -541,10 +546,7 @@ internal fun HomeScreen(
                                 if (mailbox.paused) return@InputBar reject(uiString(R.string.ui_home_screen_nim_paused_app_stayed_closed))
                                 if (!vm.core.letters.canAct(mailbox.pauseRevision))
                                     return@InputBar reject(uiString(R.string.ui_home_screen_nim_unavailable_text_saved))
-                                // Editor.submit trims the draft. Revalidate untrimmed length and control characters.
-                                val action = if (original == text) plan.action else PhoneAction.parse(
-                                    original, System.currentTimeMillis(), java.time.ZoneId.systemDefault()
-                                ) ?: return@InputBar reject(uiString(R.string.ui_home_screen_command_too_long_contains_control))
+                                val action = plan.action
                                 val outcome = action.open(context::startActivity)
                                 if (outcome.started && action is PhoneAction.Map) mapNotice = outcome.message
                                 vm.showBanner(outcome.message)
@@ -561,7 +563,7 @@ internal fun HomeScreen(
                             return@InputBar true
                         }
 
-                        if (personal) NimLocalSkill.errand(text, false) { context.getString(it) }?.let { request ->
+                        if (personal) NimLocalSkill.errand(raw, false) { context.getString(it) }?.let { request ->
                             focus.clearFocus()
                             // Keep the editor until the user has saved the local task.
                             errand = original to request

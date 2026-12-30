@@ -19,6 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModelProvider
 import io.sunaro.app.appearance.AppearanceHost
 import io.sunaro.app.R
+import io.sunaro.app.SunaroShortcuts
 import io.sunaro.app.core.connectors.oauth.OAuthCompletion
 import io.sunaro.app.core.desk.DeskLaunchContract
 import io.sunaro.app.core.emanator
@@ -119,8 +120,9 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        intent.getStringExtra(DeskLaunchContract.EXTRA_OPEN_TARGET)?.takeIf { it.isNotBlank() }?.let {
-            launchTarget = it
+        intent.getStringExtra(DeskLaunchContract.EXTRA_OPEN_TARGET)?.takeIf { it.isNotBlank() }?.let { target ->
+            launchTarget = target
+            SunaroShortcuts.reportUsed(this, target)
             intent.removeExtra(DeskLaunchContract.EXTRA_OPEN_TARGET)
         }
         val action = intent.action ?: return

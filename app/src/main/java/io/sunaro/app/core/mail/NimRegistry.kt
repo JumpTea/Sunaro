@@ -6,6 +6,7 @@ import io.sunaro.app.uiString
 import io.sunaro.app.core.letters.DayBriefRanker
 import io.sunaro.app.core.letters.NimAgenda
 import io.sunaro.app.core.letters.Mailbox
+import io.sunaro.app.core.letters.isDirectRequest
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -42,8 +43,9 @@ internal fun NimPlan.readOnlyDuringPause(): Boolean = when (this) {
 }
 
 internal data class NimInput(val text: String, val request: HomeMailRequest?, val selected: Int,
-    val count: Int, val editing: Boolean, val zone: ZoneId = ZoneId.systemDefault()) {
-    val window by lazy { NimConnectors.window(text, LocalDate.now(zone), zone) }
+    val count: Int, val editing: Boolean, val zone: ZoneId = ZoneId.systemDefault(),
+    val original: String = text) {
+    val window by lazy { NimConnectors.window(original, LocalDate.now(zone), zone) }
 }
 
 internal class NimConnectorTool(val id: String, val name: String, val sample: String, val plan: (NimInput) -> NimPlan?)
@@ -98,9 +100,10 @@ internal class NimRegistry(val tools: List<NimConnectorTool>) {
 
         fun direct(input: String, zone: ZoneId = ZoneId.systemDefault()): NimPlan? = when {
             CaptureCommand.parse(input) != null -> NimPlan.Capture
-            DayBrief.requested(input) -> NimPlan.Brief
-            input in setOf("连接邮箱", "添加邮箱", "管理邮箱", "绑定邮箱", "连接我的邮箱") -> NimPlan.ConnectMail
-            input in setOf("选择文件", "打开文件", "读取文件", "导入文档", "选择文档", "打开文档") -> NimPlan.Document
+            input.isDirectRequest() && DayBrief.requested(input) ->
+                NimConnectors.directWindow(input, LocalDate.now(zone), zone)?.let { NimPlan.Read(null, it) } ?: NimPlan.Brief
+            input.trim() in setOf("连接邮箱", "添加邮箱", "管理邮箱", "绑定邮箱", "连接我的邮箱") -> NimPlan.ConnectMail
+            input.trim() in setOf("选择文件", "打开文件", "读取文件", "导入文档", "选择文档", "打开文档") -> NimPlan.Document
             MeetingCommand.parse(input) != null -> NimPlan.Meeting
             else -> PhoneAction.parse(input, System.currentTimeMillis(), zone)?.let(NimPlan::External)
         }
@@ -115,7 +118,9 @@ internal class NimRegistry(val tools: List<NimConnectorTool>) {
                 }
             },
             // Never treat a location question inside a mail body as an app handoff.
-            NimConnectorTool("phone", "手机应用", "") { if (it.request == null) direct(it.text, it.zone) else null },
+            NimConnectorTool("phone", "手机应用", "") { i ->
+                if (i.request != null) null else direct(i.original, i.zone)
+            },
             NimConnectorTool("mail.style", "回复偏好", "") { i ->
                 when (i.text) {
                     "以后邮件简短些", "以后回复简短些", "以后邮件简短一点" -> NimPlan.Preference(true)
@@ -145,7 +150,8 @@ internal class NimRegistry(val tools: List<NimConnectorTool>) {
             },
             NimConnectorTool("calendar.free", "日历", "明天下午三点有空吗？") { i -> i.window?.let { NimPlan.Read(null, it) } },
             NimConnectorTool("tasks.pending", "待办", "还剩什么") {
-                if (NimAgenda.requested(it.text) || it.text.trimEnd('?', '？') == "还剩什么") NimPlan.Agenda else null
+                if (it.original.isDirectRequest() && (NimAgenda.requested(it.text) || it.text.trimEnd('?', '？') == "还剩什么"))
+                    NimPlan.Agenda else null
             },
             NimConnectorTool("photos.pick", "相册", "选择照片") {
                 if (it.text in setOf("选择照片", "从相册选照片", "打开相册")) NimPlan.Photo else null

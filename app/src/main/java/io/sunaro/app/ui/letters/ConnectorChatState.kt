@@ -432,7 +432,7 @@ internal sealed class ConnectorChatState(
     }
 
     fun localPlan(input: String, request: HomeMailRequest?): NimPlan? =
-        NimRegistry.default.resolve(NimInput(input.trim(), request, rows.indexOf(selected), rows.size, editing))
+        NimRegistry.default.resolve(NimInput(input.trim(), request, rows.indexOf(selected), rows.size, editing, original = input))
 
     // Keep sensitive values, primary approvals and explicit local draft fields on the device.
     fun modelInput(input: String, request: HomeMailRequest?): String? {
