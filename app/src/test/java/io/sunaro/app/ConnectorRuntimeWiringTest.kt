@@ -48,6 +48,7 @@ class ConnectorRuntimeWiringTest {
         try {
             val types = mapOf(
                 ConnectorCatalog.FEISHU to FeishuWorkspaceClient::class.java,
+                ConnectorCatalog.DINGTALK to DingTalkWorkspaceClient::class.java,
                 ConnectorCatalog.SLACK to SlackWorkspaceClient::class.java,
                 ConnectorCatalog.NOTION to NotionWorkspaceClient::class.java,
                 ConnectorCatalog.GOOGLE_GMAIL to GoogleGmailConnectorClient::class.java,

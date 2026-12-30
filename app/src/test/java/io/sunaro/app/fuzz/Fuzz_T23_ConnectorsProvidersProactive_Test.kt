@@ -192,7 +192,12 @@ class Fuzz_T23_ConnectorsProvidersProactive_Test {
         val defects = Defects("WriteApproval")
         val hex64 = Regex("^[0-9a-f]{64}$")
 
-        fun randomAction(): WorkspaceWriteAction = when (rnd.nextInt(3)) {
+        fun randomAction(round: Int): WorkspaceWriteAction = when (if (round < 400) rnd.nextInt(3) else rnd.nextInt(3, 8)) {
+            3 -> WorkspaceWriteAction.FeishuTask(rnd.weird(80), rnd.weird(40), rnd.nextLong())
+            4 -> WorkspaceWriteAction.DingTalkTodo(rnd.weird(80), rnd.weird(40), rnd.nextLong())
+            5 -> WorkspaceWriteAction.DingTalkCalendarEvent(rnd.weird(40), rnd.weird(20), rnd.weird(20))
+            6 -> WorkspaceWriteAction.FeishuCalendarEvent(rnd.weird(40), rnd.weird(40), rnd.nextLong(), rnd.nextLong())
+            7 -> WorkspaceWriteAction.GoogleGmailSend(rnd.weird(40), rnd.weird(40), rnd.weird(80))
             0 -> WorkspaceWriteAction.FeishuMessage(
                 receiveId = if (rnd.nextInt(4) == 0) rnd.weird(40) else "oc_${rnd.nextInt(1000)}",
                 text = rnd.weird(80),
@@ -213,8 +218,9 @@ class Fuzz_T23_ConnectorsProvidersProactive_Test {
             )
         }
 
-        repeat(400) { round ->
-            val action = randomAction()
+        // Preserve the original seeded rounds before exercising the additional action variants.
+        repeat(900) { round ->
+            val action = randomAction(round)
             val target1 = WriteApproval.targetHash(action)
             val target2 = WriteApproval.targetHash(action)
             val content1 = WriteApproval.contentHash(action)
@@ -244,6 +250,10 @@ class Fuzz_T23_ConnectorsProvidersProactive_Test {
 
             // Mutating canonical target or content must change the corresponding hash.
             val changedTarget: WorkspaceWriteAction? = when (action) {
+                is WorkspaceWriteAction.FeishuTask, is WorkspaceWriteAction.DingTalkTodo,
+                is WorkspaceWriteAction.DingTalkCalendarEvent -> null // Fixed self/primary destination
+                is WorkspaceWriteAction.FeishuCalendarEvent -> action.copy(calendarId = action.calendarId + "x")
+                is WorkspaceWriteAction.GoogleGmailSend -> action.copy(to = action.to + "x")
                 is WorkspaceWriteAction.FeishuMessage ->
                     if (action.receiveId != "mutated-receive-id") action.copy(receiveId = "mutated-receive-id") else null
                 is WorkspaceWriteAction.SlackMessage ->
@@ -264,6 +274,11 @@ class Fuzz_T23_ConnectorsProvidersProactive_Test {
                 ) { "round=$round target mutation did not change targetHash ($action)" }
             }
             val changedContent: WorkspaceWriteAction? = when (action) {
+                is WorkspaceWriteAction.FeishuTask -> action.copy(dueTimestampSec = null)
+                is WorkspaceWriteAction.DingTalkTodo -> action.copy(dueTimeMillis = null)
+                is WorkspaceWriteAction.DingTalkCalendarEvent -> action.copy(startIso = action.startIso + "x")
+                is WorkspaceWriteAction.FeishuCalendarEvent -> action.copy(endTimestampSec = action.endTimestampSec.inv())
+                is WorkspaceWriteAction.GoogleGmailSend -> action.copy(subject = action.subject + "x")
                 is WorkspaceWriteAction.FeishuMessage ->
                     if (action.text != "mutated-text") action.copy(text = "mutated-text") else null
                 is WorkspaceWriteAction.SlackMessage ->
