@@ -18,6 +18,7 @@ import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.store.JsonStore
 import io.sunaro.app.plugins.infotap.InfoTapPlugin
 import io.sunaro.app.plugins.world.WorldPlugin
+import io.sunaro.app.surface.island.LiveIslandNotificationPublisher
 import io.sunaro.app.surface.overlay.SystemComfortOverlayController
 import io.sunaro.app.surface.widget.GlanceDeskPublisher
 
@@ -33,6 +34,7 @@ object CoreAssembly {
     data class Bundle(
         val core: EmanatorCore,
         val widgetPublisher: GlanceDeskPublisher,
+        val islandPublisher: LiveIslandNotificationPublisher,
         val overlayController: SystemComfortOverlayController
     )
 
@@ -85,6 +87,7 @@ object CoreAssembly {
         return Bundle(
             core = core,
             widgetPublisher = widgetPublisher,
+            islandPublisher = LiveIslandNotificationPublisher(app),
             overlayController = overlayController
         )
     }

@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.core.brain.isTemporaryChat
+import io.sunaro.app.core.desk.DeskLaunchContract
+import io.sunaro.app.core.surface.IslandActivityKind
+import io.sunaro.app.ui.island.BindIslandCall
+import io.sunaro.app.ui.island.IslandCallActions
 import io.sunaro.app.core.hub.AndroidContextPort
 import io.sunaro.app.core.voice.LiveCallActionCard
 import io.sunaro.app.core.voice.LiveCallCapabilityRouter
@@ -253,6 +257,13 @@ internal fun rememberHomeVoice(
             owner.lifecycle.removeObserver(observer)
             voice.dispose()
         }
+    }
+    if (voice.mode.page == Page.IN_HOME_VOICE) {
+        BindIslandCall(IslandActivityKind.VOICE_CALL, DeskLaunchContract.TARGET_HOME,
+            IslandCallActions(
+                expand = { focus.clearFocus(); voice.type(false); voice.drawer = false },
+                camera = voice::openVideo, mute = vm::toggleVoiceMute, end = voice::end
+            ))
     }
     if (voice.explainCamera) CameraNotice(voice.denied, onOpen = {
         voice.explainCamera = false

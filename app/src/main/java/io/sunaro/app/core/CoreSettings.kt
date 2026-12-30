@@ -96,10 +96,15 @@ data class CoreSettings(
     val hapticsEnabled: Boolean = true,
     val notifFilter: NotificationFilterConfig = NotificationFilterConfig(),
     val voice: VoiceConfig = VoiceConfig(smartDuplex = true),
-    val preferHomeApi: Boolean = false
+    val preferHomeApi: Boolean = false,
+    val dynamicIslandEnabled: Boolean = true,
+    val globalFloatingOrbEnabled: Boolean = false,
+    val floatingOrbEdgeSnap: Boolean = true,
+    val floatingOrbIdleOpacity: Float = 0.72f
 )
 
 internal fun CoreSettings.sanitized(): CoreSettings = copy(
+    floatingOrbIdleOpacity = if (floatingOrbIdleOpacity.isFinite()) floatingOrbIdleOpacity.coerceIn(0.35f, 1f) else 0.72f,
     digestIntervalMin = clampDigestIntervalMin(digestIntervalMin),
     usageSeconds = clampUsageSeconds(usageSeconds),
     dreamIntervalHours = clampDreamIntervalHours(dreamIntervalHours),
@@ -144,7 +149,7 @@ class CoreSettingsRepository(private val store: JsonStore) {
     }
 
     private val _settings = MutableStateFlow(
-        store.readOrDefault(STORE_NAME, CoreSettings.serializer()) { CoreSettings() }
+        store.readOrDefault(STORE_NAME, CoreSettings.serializer()) { CoreSettings() }.sanitized()
     )
     val settings: StateFlow<CoreSettings> = _settings.asStateFlow()
 

@@ -23,6 +23,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ensureActive
@@ -113,7 +114,11 @@ class VoiceLiveController internal constructor(
         refreshPermission()
     }
 
-    private var sessionJob: Job? = null
+    private val sessionJobs = MutableStateFlow<Job?>(null)
+    private val sessionJob get() = sessionJobs.value
+    internal val runningState = combine(sessionJobs, state) { job, voice ->
+        voice.takeIf { job?.isActive == true }
+    }
     internal val sessionRunning get() = sessionJob?.isActive == true
     private val sessionLock = Mutex()
 
@@ -202,10 +207,17 @@ class VoiceLiveController internal constructor(
         if (sessionJob?.isActive == true) return
         val duplex = effective(voiceConfig()).fullDuplex
         _state.value = VoiceLiveState(
-            phase = VoicePhase.LISTENING,
+            phase = VoicePhase.LISTENING, startedAtMs = android.os.SystemClock.elapsedRealtime(),
             fullDuplex = duplex
         )
-        sessionJob = launchSession()
+        startLoop()
+    }
+
+    private fun startLoop() {
+        val job = launchSession()
+        sessionJobs.value = job
+        // An earlier microphone owner may finish releasing after the new loop starts.
+        job.invokeOnCompletion { sessionJobs.compareAndSet(job, null) }
     }
 
     /** Keep this chat and its visible text in place when the microphone moves to live vision. */
@@ -225,7 +237,7 @@ class VoiceLiveController internal constructor(
     internal fun returnToVoice(muted: Boolean, paused: Boolean) {
         if (sessionJob?.isActive == true) return
         _state.update { it.backToVoice(muted, paused) }
-        if (!paused) sessionJob = launchSession()
+        if (!paused) startLoop()
     }
 
     fun stopSession() {

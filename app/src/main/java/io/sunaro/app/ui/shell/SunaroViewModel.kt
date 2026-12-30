@@ -170,6 +170,22 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
         refreshDigest()
     }
 
+    fun setDynamicIslandEnabled(enabled: Boolean) {
+        core.settings.update { it.copy(dynamicIslandEnabled = enabled) }
+    }
+
+    fun setGlobalFloatingOrbEnabled(enabled: Boolean) {
+        core.settings.update { it.copy(globalFloatingOrbEnabled = enabled) }
+    }
+
+    fun setFloatingOrbEdgeSnap(enabled: Boolean) {
+        core.settings.update { it.copy(floatingOrbEdgeSnap = enabled) }
+    }
+
+    fun setFloatingOrbIdleOpacity(opacity: Float) {
+        core.settings.update { it.copy(floatingOrbIdleOpacity = opacity) }
+    }
+
     fun setTranscriptEnabled(enabled: Boolean) {
         core.settings.update { it.copy(transcript = it.transcript.copy(enabled = enabled)) }
     }

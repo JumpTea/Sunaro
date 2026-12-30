@@ -39,6 +39,7 @@ object DeskLaunchContract {
 
     const val ACTION_INFO_CENTER = "io.sunaro.app.action.INFO_CENTER"
     const val EXTRA_OPEN_TARGET = "io.sunaro.extra.OPEN_TARGET"
+    const val TARGET_HOME = "home"
     const val TARGET_LETTERS = "letters"
     const val TARGET_MORNING = "nim_morning"
     const val TARGET_AGENDA = "nim_agenda"

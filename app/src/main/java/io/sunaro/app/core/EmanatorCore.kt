@@ -72,6 +72,9 @@ import io.sunaro.app.core.session.SessionScope
 import io.sunaro.app.core.session.SessionTitleGenerator
 import io.sunaro.app.core.store.JsonStore
 import io.sunaro.app.core.store.SecretStore
+import io.sunaro.app.core.surface.LiveIslandHub
+import io.sunaro.app.core.surface.islandLabel
+import io.sunaro.app.core.surface.observeLiveIsland
 import io.sunaro.app.core.voice.VoiceLiveController
 import io.sunaro.app.core.world.UnifiedControlDispatcher
 import io.sunaro.app.core.world.WorldAdapter
@@ -247,6 +250,7 @@ class EmanatorCore(
             }
         }
     }
+    internal val liveIsland: LiveIslandHub = LiveIslandHub { appContext.getString(it.islandLabel()) }
     val voiceLive: VoiceLiveController = VoiceLiveController(
         appContext = appContext.applicationContext,
         settingsRepo = settings,
@@ -337,6 +341,7 @@ class EmanatorCore(
             started = true
         }
         digest.observeInbox(scope)
+        observeLiveIsland(appContext)
         InboxAccess.observe(scope, appContext, settings.settings, digest)
         scope.launch {
             // 1. Seed factory reflex rules on first run

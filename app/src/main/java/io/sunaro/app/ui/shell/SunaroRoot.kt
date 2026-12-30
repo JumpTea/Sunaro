@@ -5,6 +5,8 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +28,11 @@ import io.sunaro.app.core.brain.ChatLineKind
 import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.ConversationEngine
 import io.sunaro.app.core.evolution.ProposalStatus
+import io.sunaro.app.core.surface.IslandCommand
+import io.sunaro.app.core.surface.LiveIslandSnapshot
+import io.sunaro.app.ui.island.IslandCalls
+import io.sunaro.app.ui.island.LocalIslandCalls
+import io.sunaro.app.ui.island.SunaroDynamicIsland
 import io.sunaro.app.ui.digest.InfoCenterScreen
 import io.sunaro.app.ui.gallery.GalleryScreen
 import io.sunaro.app.ui.home.HomeDrawerContainer
@@ -175,23 +182,44 @@ fun SunaroRoot(
         }
     }
 
-    LaunchedEffect(launchTarget) {
-        if (launchTarget == null) return@LaunchedEffect
+    val island = vm.core.liveIsland
+    val calls = remember(vm) { IslandCalls() }
+    fun openTarget(target: String) {
         opening = false
-        val destination = deskDestination(launchTarget)
-        openMorning = launchTarget == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_MORNING
-        openAgenda = launchTarget == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_AGENDA
+        val destination = deskDestination(target)
+        openMorning = target == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_MORNING
+        openAgenda = target == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_AGENDA
         if (destination != null) {
             previous = ShellPhase.HOME
             toolsPage = false
             if (config.onboardingCompleted) {
                 pendingDesk = null
                 phase = destination
+                val current = island.state.value
+                if (current.launchTarget == target) calls[current]?.expand?.invoke()
             } else {
                 pendingDesk = destination
             }
         }
+    }
+    LaunchedEffect(launchTarget) {
+        if (launchTarget == null) return@LaunchedEffect
+        openTarget(launchTarget)
         onLaunchTargetConsumed()
+    }
+    LaunchedEffect(island, config.onboardingCompleted) {
+        island.commands.collect { command ->
+            val current = island.state.value
+            if (!current.active || !vm.settings.value.dynamicIslandEnabled) return@collect
+            val call = calls[current]
+            when (command) {
+                IslandCommand.ExpandCall -> current.launchTarget?.let(::openTarget)
+                IslandCommand.ToggleMute -> if (current.canToggleMute) call?.mute?.invoke()
+                IslandCommand.ToggleCamera -> if (current.canToggleCamera) call?.camera?.invoke()
+                IslandCommand.EndCall -> if (current.canEndCall) call?.end?.invoke()
+                is IslandCommand.OpenTarget -> openTarget(command.target)
+            }
+        }
     }
 
     val effectivePreset = if (phase == ShellPhase.THEME_GALLERY) {
@@ -228,7 +256,11 @@ fun SunaroRoot(
             io.sunaro.app.ui.splash.MeetSplash { opening = false }
             return@SunaroTheme
         }
-        PageDeck(phase, toolsPage, homeNotice = {
+        val snapshot = island.state.collectAsStateWithLifecycle()
+        val islandActive by remember(snapshot) { derivedStateOf { snapshot.value.active } }
+        val showIsland = coreSettings.dynamicIslandEnabled && config.onboardingCompleted &&
+            phase != ShellPhase.ONBOARDING && islandActive
+        PageDeck(phase, toolsPage, islandVisible = showIsland, homeNotice = {
             if (config.onboardingCompleted && launchTarget == null && !tryLight && appearanceWarning == null) {
                 io.sunaro.app.ui.splash.OpeningHint(
                     pending = openingHintPending && config.playMeetOnLaunch && !config.meetHintShown,
@@ -256,7 +288,9 @@ fun SunaroRoot(
                     phase = if (next == MainTab.NIM) ShellPhase.LETTERS else ShellPhase.HOME
                 }
             }
-            androidx.compose.runtime.CompositionLocalProvider(LocalNavigation provides navigation) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalNavigation provides navigation, LocalIslandCalls provides calls
+            ) {
             when (target) {
                 ShellPhase.ONBOARDING -> io.sunaro.app.ui.onboarding.FirstRun(
                     vm,
@@ -353,6 +387,18 @@ fun SunaroRoot(
                 onBrief = { showTool(ShellPhase.BRIEF, it) },
                 onMail = { showTool(ShellPhase.MAIL, it) }
             )
+            if (showIsland) IslandHost(vm, coreSettings.dynamicIslandEnabled, snapshot)
         }
+    }
+}
+
+@Composable
+private fun IslandHost(vm: SunaroViewModel, enabled: Boolean, state: State<LiveIslandSnapshot>) {
+    val island = vm.core.liveIsland
+    val snapshot = state.value
+    SunaroDynamicIsland(enabled, snapshot) { command ->
+        val latest = island.state.value
+        if (snapshot.kind == latest.kind && snapshot.launchTarget == latest.launchTarget &&
+            snapshot.startedAtMs == latest.startedAtMs) island.dispatch(command)
     }
 }

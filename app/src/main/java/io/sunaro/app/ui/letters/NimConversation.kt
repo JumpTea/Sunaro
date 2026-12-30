@@ -20,6 +20,10 @@ import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.shell.rememberReduceMotion
 import kotlinx.coroutines.*
 import io.sunaro.app.core.voice.*
+import io.sunaro.app.core.desk.DeskLaunchContract
+import io.sunaro.app.core.surface.IslandActivityKind
+import io.sunaro.app.ui.island.IslandCallActions
+import io.sunaro.app.ui.island.PublishIslandCall
 import io.sunaro.app.core.hub.AndroidContextPort
 import io.sunaro.app.ui.vision.NimVideoCall
 import io.sunaro.app.ui.vision.CameraNotice
@@ -70,6 +74,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
     var captionsOnly by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(false) }
+    var energy by remember { mutableFloatStateOf(0f) }
     CallRingback(started && !connected && !switching && video == null, muted)
     val log = remember { NimCallLog() }
     val audio = remember { context.getSystemService(AudioManager::class.java) }
@@ -117,6 +122,8 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
     }
     fun finishCall(reason: String? = null) {
         if (!sessions.end()) return
+        vm.core.liveIsland.clear("nim_call")
+        vm.core.liveIsland.clear("nim_video")
         clearTools()
         video = null
         active = null
@@ -222,7 +229,7 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
             elapsed = log.duration(now())
         }
     }, partial = { transcript = it }, reply = { reply = it }, captions = { captionsOnly = it },
-        answer = ::answerForVoice)
+        level = { energy = it }, answer = ::answerForVoice)
     suspend fun CoroutineScope.callWork(token: Long, feedback: String? = null) {
         active = coroutineContext.job
         try {
@@ -379,8 +386,27 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
             else -> finishCall()
         }
     }
+    if (started && video == null && !sessions.ended) {
+        val label = when {
+            muted -> R.string.ui_dot_call_chrome_microphone_muted
+            !connected -> R.string.ui_dot_call_chrome_connecting_2
+            status == R.string.nim_dictation_listening -> R.string.live_listening
+            status != 0 -> status
+            else -> R.string.ui_omni_running
+        }
+        PublishIslandCall(vm.core.liveIsland, "nim_call", IslandActivityKind.VOICE_CALL,
+            DeskLaunchContract.TARGET_LETTERS, stringResource(label), startedAt, muted, energy,
+            IslandCallActions(
+                expand = { collapse(false) },
+                camera = if (switching) null else ({ collapse(false); requestVideo() }),
+                mute = if (switching) null else ({ if (muted) resumeCall() else muteCall() }),
+                end = { finishCall() }
+            ))
+    }
     if (collapsed) {
-        CollapsedCallPill(palette, muted, connected, elapsed) { collapse(false) }
+        if (!settings.dynamicIslandEnabled || !started) {
+            CollapsedCallPill(palette, muted, connected, elapsed) { collapse(false) }
+        }
         return
     }
     val engineLabel = if (started && !captionsOnly) when {

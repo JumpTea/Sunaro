@@ -8,11 +8,13 @@ import io.sunaro.app.appearance.AppearanceRepository
 import io.sunaro.app.core.CoreHost
 import io.sunaro.app.core.EmanatorCore
 import io.sunaro.app.core.store.JsonStore
+import io.sunaro.app.core.surface.LiveIslandSnapshot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** The activity only needs the usage callback. Launcher registration stays in the app layer. */
@@ -46,6 +48,22 @@ class SunaroApp : Application(), CoreHost, AppearanceHost {
         appearance = AppearanceRepository(store, persistScope = core.scope)
         core.start()
         io.sunaro.app.surface.SunaroShortcuts.sync(this)
+
+        // Audio levels, captions and the on-screen clock must never trigger a system repost.
+        core.scope.launch {
+            val publicActivity = core.liveIsland.state.map { snapshot ->
+                LiveIslandSnapshot(
+                    active = snapshot.active,
+                    kind = snapshot.kind,
+                    safeLockscreenTitle = snapshot.safeLockscreenTitle,
+                    launchTarget = snapshot.launchTarget
+                )
+            }.distinctUntilChanged()
+            combine(
+                core.settings.settings.map { it.dynamicIslandEnabled }.distinctUntilChanged(),
+                publicActivity, ::Pair
+            ).collect { (enabled, status) -> bundle.islandPublisher.sync(enabled, status) }
+        }
 
         // Keep desktop Glance widget synchronized with live theme changes (debounced)
         core.scope.launch {

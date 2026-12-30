@@ -19,7 +19,8 @@ data class VoiceLiveState(
     val statusHint: String = "",
     val muted: Boolean = false,
     val paused: Boolean = false,
-    val fullDuplex: Boolean = false
+    val fullDuplex: Boolean = false,
+    val startedAtMs: Long = 0L
 )
 
 /** The camera borrows the live session. Mic ownership stays with VoiceLiveController / LiveVisionSession. */

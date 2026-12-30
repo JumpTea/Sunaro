@@ -33,6 +33,10 @@ import io.sunaro.app.core.session.LiveMediaRef
 import io.sunaro.app.core.session.LiveRecording
 import io.sunaro.app.core.vision.*
 import io.sunaro.app.core.hub.AndroidContextPort
+import io.sunaro.app.core.desk.DeskLaunchContract
+import io.sunaro.app.core.surface.IslandActivityKind
+import io.sunaro.app.ui.island.IslandCallActions
+import io.sunaro.app.ui.island.PublishIslandCall
 import io.sunaro.app.core.voice.*
 import io.sunaro.app.ui.letters.CallAudioFocus
 import io.sunaro.app.ui.letters.LiveCallCardOverlay
@@ -88,7 +92,8 @@ private class LensState(
     val toolsEnabled = nim != null || !temporary
     val cache = LiveCallSessionCache()
     private val tools = LiveCallCapabilityRouter(vm.core, AndroidContextPort(context.applicationContext))
-    val startedAt = nim?.startedAt ?: SystemClock.elapsedRealtime()
+    val startedAt = nim?.startedAt ?: vm.core.voiceLive.state.value.startedAtMs.takeIf { it > 0 }
+        ?: SystemClock.elapsedRealtime()
     private var originalJob: Job? = null
     private var originallyPaused = false
     private var returnMuted = !preferVoice
@@ -333,6 +338,26 @@ internal fun CameraConversation(
             val status = session?.status?.collectAsStateWithLifecycle()?.value
             val activeCard = session?.activeCard?.collectAsStateWithLifecycle()?.value
             var drawer by remember(session) { mutableStateOf(false) }
+            fun endCall() {
+                state.dispose()
+                onEnd()
+            }
+            if (state.foreground && state.opened && session != null && status != null && status.phase != LivePhase.ENDED) {
+                val label = when (status.phase) {
+                    LivePhase.TOOL_RUNNING -> R.string.ui_island_tool
+                    LivePhase.LISTENING -> R.string.live_listening
+                    LivePhase.ANSWERING, LivePhase.SPEAKING -> R.string.live_answering
+                    else -> if (status.muted) R.string.ui_dot_call_chrome_microphone_muted else R.string.live_vision
+                }
+                PublishIslandCall(vm.core.liveIsland, if (nim == null) "home_video" else "nim_video",
+                    IslandActivityKind.VIDEO_CALL,
+                    if (nim == null) DeskLaunchContract.TARGET_HOME else DeskLaunchContract.TARGET_LETTERS,
+                    stringResource(label), state.startedAt, status.muted, status.level,
+                    IslandCallActions(
+                        expand = { drawer = false },
+                        camera = ::cameraOff, mute = if (state.voice) session::toggleMute else null, end = ::endCall
+                    ))
+            }
             var editRequest by remember(session) { mutableStateOf<String?>(null) }
             val conversion = remember(session) { VisionConversionState() }
             val latest = status?.observation.orEmpty()
@@ -391,7 +416,7 @@ internal fun CameraConversation(
                 },
                 cameraOff = ::cameraOff,
                 pause = { if (state.opened) state.pause() else state.preview() },
-                end = { state.dispose(); onEnd() }
+                end = ::endCall
             ) {
                 LensPaused(state.fault, state.previousRequests, openSettings, configure)
             }

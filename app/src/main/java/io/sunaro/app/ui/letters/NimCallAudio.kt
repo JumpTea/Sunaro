@@ -22,6 +22,7 @@ internal class NimCallAudio(
     private val partial: (String) -> Unit,
     private val reply: (String) -> Unit,
     private val captions: (Boolean) -> Unit,
+    private val level: (Float) -> Unit,
     private val answer: suspend (String) -> String?
 ) {
     suspend fun run(feedback: String?) {
@@ -86,13 +87,15 @@ internal class NimCallAudio(
         fun current() = job.isActive && !heard.isCompleted && allowed()
         val attempt = DictationListener(
             { if (current()) status(it) },
-            { if (current()) partial(it) }
+            { if (current()) partial(it) },
+            { if (current()) level(it) }
         ) { words, issue -> heard.complete(words to issue) }
         val (words, issue) = try {
             attempt.start(context, speech)
             withTimeoutOrNull(if (speech.cloud != null) 70_000L else 30_000L) { heard.await() }
                 ?: (null to R.string.nim_dictation_empty)
         } finally {
+            level(0f)
             attempt.closeAndJoin()
         }
         job.ensureActive()

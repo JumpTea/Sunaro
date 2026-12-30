@@ -95,4 +95,17 @@
     <string name="ui_omni_mic_hint">Tap to interrupt</string>
     <string name="ui_omni_ask">Ask by text</string>
     <string name="ui_omni_note">note</string>
+    <string name="ui_island_channel">Live activities</string>
+    <string name="ui_island_video">Video call</string>
+    <string name="ui_island_voice">Voice call</string>
+    <string name="ui_island_tool">Tool in use</string>
+    <string name="ui_island_workflow">Tasks</string>
+    <string name="ui_island_reply">Replying</string>
+    <string name="ui_island_brief">Briefing</string>
+    <string name="ui_island_working">Running tasks · %1$d</string>
+    <string name="ui_island_waiting">Awaiting approval · %1$d</string>
+    <string name="ui_island_expand">Expand live activity</string>
+    <string name="ui_island_collapse">Collapse live activity</string>
+    <string name="ui_island_open">View details</string>
+    <string name="ui_island_badge">%1$s, total %2$d</string>
 </resources>

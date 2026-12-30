@@ -95,4 +95,17 @@
     <string name="ui_omni_mic_hint">轻触打断</string>
     <string name="ui_omni_ask">文字追问</string>
     <string name="ui_omni_note">笔记</string>
+    <string name="ui_island_channel">实时活动</string>
+    <string name="ui_island_video">视频通话</string>
+    <string name="ui_island_voice">语音通话</string>
+    <string name="ui_island_tool">工具运行中</string>
+    <string name="ui_island_workflow">任务进度</string>
+    <string name="ui_island_reply">正在回复</string>
+    <string name="ui_island_brief">晨报</string>
+    <string name="ui_island_working">%1$d 项任务正在运行</string>
+    <string name="ui_island_waiting">%1$d 项任务等待确认</string>
+    <string name="ui_island_expand">展开实时活动</string>
+    <string name="ui_island_collapse">收起实时活动</string>
+    <string name="ui_island_open">查看详情</string>
+    <string name="ui_island_badge">%1$s，共 %2$d 项</string>
 </resources>
