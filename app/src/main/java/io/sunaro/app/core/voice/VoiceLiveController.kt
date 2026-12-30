@@ -16,7 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -37,46 +36,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Waits for an explicit permission refresh, mute, or pause instead of polling the microphone
- * permission in a timed loop.
- */
-internal class VoicePermissionWatch {
-    private val _revision = MutableStateFlow(0L)
-    val revision: StateFlow<Long> = _revision.asStateFlow()
-
-    fun notifyChanged() {
-        _revision.update { it + 1 }
-    }
-
-    suspend fun awaitChange(state: StateFlow<VoiceLiveState>, seen: Long) {
-        combine(state, _revision) { current, version ->
-            version != seen || current.muted || current.paused
-        }.first { it }
-    }
-}
-
-enum class VoicePhase {
-    IDLE,
-    LISTENING,
-    TRANSCRIBING,
-    THINKING,
-    SPEAKING,
-    PAUSED,
-    ERROR
-}
-
-data class VoiceLiveState(
-    val phase: VoicePhase = VoicePhase.IDLE,
-    val micEnergy: Float = 0f,
-    val userTranscript: String = "",
-    val assistantTranscript: String = "",
-    val statusHint: String = "",
-    val muted: Boolean = false,
-    val paused: Boolean = false,
-    val fullDuplex: Boolean = false
-)
-
-/**
  * Turn-taking & Full-Duplex Voice Live state coordinator connecting ASR, ConversationEngine, and TTS.
  */
 class VoiceLiveController internal constructor(
@@ -89,6 +48,8 @@ class VoiceLiveController internal constructor(
     private val archive: io.sunaro.app.core.session.LiveArchive? = null
 ) {
     private val audioManager = appContext.getSystemService(android.media.AudioManager::class.java)
+    @Volatile private var audioSession: VoiceAudioSession? = null
+    internal fun audioRouteChanged() { audioSession?.routeChanged() }
     @Volatile private var speaking: Job? = null
     private val pendingPreRoll = PendingPreRoll<VoiceAudioRecorder.Input>(scope)
     private fun voiceConfig(): VoiceConfig {
@@ -102,10 +63,9 @@ class VoiceLiveController internal constructor(
     private fun effective(cfg: VoiceConfig): VoiceConfig {
         if (cfg.quickReply && cfg.fullDuplex) return cfg
         if (!cfg.smartDuplex) return cfg
-        val headphones = audioManager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any {
-            it.type in setOf(3, 4, 7, 8, 22, 26)
-        }
-        return effectiveDuplex(cfg, headphones, android.media.audiofx.AcousticEchoCanceler.isAvailable())
+        val headphones = runCatching { audioManager.headsets().isNotEmpty() }.getOrDefault(false)
+        val aec = runCatching { android.media.audiofx.AcousticEchoCanceler.isAvailable() }.getOrDefault(false)
+        return effectiveDuplex(cfg, headphones, aec)
     }
     fun useSmartDuplex() {
         settingsRepo.update { it.copy(voice = it.voice.copy(smartDuplex = true)) }
@@ -133,7 +93,8 @@ class VoiceLiveController internal constructor(
         nativeSpeech.stopPlayback()
         _state.update {
             it.copy(
-                phase = if (it.phase == VoicePhase.SPEAKING) VoicePhase.ERROR else it.phase,
+                phase = if (it.paused) VoicePhase.PAUSED else VoicePhase.ERROR,
+                assistantTranscript = "",
                 micEnergy = 0f,
                 statusHint = "需要麦克风权限才能开启实时语音"
             )
@@ -154,7 +115,21 @@ class VoiceLiveController internal constructor(
                 conversation.activeSessionId.first { it != sessionId }
                 owner.cancel()
             }
-            try { runConversationLoop(sessionId) } finally { pendingPreRoll.clear(); switched.cancel() }
+            try {
+                val audio = VoiceAudioSession(appContext, audioManager, _state) {
+                    nativeSpeech.stopPlayback()
+                    pendingPreRoll.clear()
+                }
+                audioSession = audio
+                audio.run {
+                    recorder.resetRoute()
+                    try { runConversationLoop(sessionId) } finally { pendingPreRoll.clear() }
+                }
+            } finally {
+                audioSession = null
+                pendingPreRoll.clear()
+                switched.cancel()
+            }
         }
     }
 
@@ -220,7 +195,7 @@ class VoiceLiveController internal constructor(
     internal fun holdForCamera(): Job? {
         val previous = sessionJob
         previous?.cancel()
-        _state.update { it.copy(phase = VoicePhase.PAUSED, paused = true, micEnergy = 0f) }
+        _state.update { it.copy(paused = true).interrupted() }
         capture.cancel()
         pendingPreRoll.clear()
         forceFinalizeFlag = false
@@ -232,7 +207,7 @@ class VoiceLiveController internal constructor(
     internal fun returnToVoice(muted: Boolean, paused: Boolean) {
         if (sessionJob?.isActive == true) return
         _state.update { it.backToVoice(muted, paused) }
-        sessionJob = launchSession()
+        if (!paused) sessionJob = launchSession()
     }
 
     fun stopSession() {
@@ -257,8 +232,9 @@ class VoiceLiveController internal constructor(
 
     fun togglePause() {
         if (!_state.value.paused) return pauseSession()
-        if (sessionJob?.isActive != true) return returnToVoice(muted = _state.value.muted, paused = false)
-        _state.update { it.copy(paused = false, phase = if (it.muted) VoicePhase.IDLE else VoicePhase.LISTENING) }
+        // Explicit resume always obtains fresh focus, including after a permanent loss.
+        holdForCamera()
+        returnToVoice(muted = _state.value.muted, paused = false)
     }
 
     fun toggleFullDuplex() {
@@ -276,8 +252,9 @@ class VoiceLiveController internal constructor(
             cur.paused -> togglePause()
             cur.phase == VoicePhase.SPEAKING || cur.phase == VoicePhase.THINKING -> {
                 speaking?.cancel()
+                pendingPreRoll.clear()
                 nativeSpeech.stopPlayback()
-                _state.update { it.copy(statusHint = "已打断播报，请继续说") }
+                _state.update { it.interrupted() }
             }
             cur.phase == VoicePhase.LISTENING -> {
                 forceFinalizeFlag = true
@@ -296,8 +273,7 @@ class VoiceLiveController internal constructor(
                     _state.update {
                         if (feedbackJob.isActive && it.paused) it.copy(phase = VoicePhase.PAUSED, micEnergy = 0f) else it
                     }
-                    state.first { !it.paused }
-                    continue
+                    return
                 }
                 if (snapshot.muted) {
                     feedback.update { it.copy(phase = VoicePhase.IDLE, micEnergy = 0f) }
@@ -332,14 +308,7 @@ class VoiceLiveController internal constructor(
                     continue
                 }
                 forceFinalizeFlag = false
-                feedback.update {
-                    it.copy(
-                        phase = VoicePhase.LISTENING,
-                        userTranscript = "",
-                        assistantTranscript = "",
-                        fullDuplex = cfg.fullDuplex
-                    )
-                }
+                feedback.update { it.listening(cfg.fullDuplex) }
 
                 val recording = archive?.recording(sessionId)
                 val heardText = capture.listen(
@@ -447,7 +416,7 @@ class VoiceLiveController internal constructor(
         val result = nativeSpeech.listenOnce(
             stop = { forceFinalizeFlag || _state.value.muted || _state.value.paused },
             onEnergy = { e -> feedback.update { it.copy(micEnergy = e) } },
-            onPartial = { partial -> feedback.update { it.copy(userTranscript = partial) } }
+            onPartial = { partial -> if (partial.isNotBlank()) feedback.update { it.copy(userTranscript = partial) } }
         )
         result.onFailure { err ->
             feedback.update { it.copy(statusHint = err.message ?: "未听清语音内容",
@@ -564,7 +533,7 @@ class VoiceLiveController internal constructor(
                         if (!isActive || _state.value.muted || _state.value.paused) pendingPreRoll.clear()
                         playback.cancel()
                         nativeSpeech.stopPlayback()
-                        feedback.update { it.copy(statusHint = "") }
+                        feedback.update { it.interrupted() }
                     } else pcm.fill(0)
                 }
             )

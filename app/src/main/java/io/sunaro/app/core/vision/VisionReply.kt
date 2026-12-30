@@ -120,15 +120,17 @@ internal class VisionReply(private val router: BrainRouter, private val worker: 
             return value.substring(0, end)
         }
 
-        /** Masks completed action blocks and anything from an incomplete action tag onward. */
-        private fun safeDisplay(raw: String): String {
-            val withoutCompleted = COMPLETED_ACTION.replace(raw, "")
+        /** Masks completed action blocks, mood tags, and incomplete action/mood tags onward. */
+        internal fun safeDisplay(raw: String): String {
+            val withoutMood = MoodTagParser.stripAll(raw).second
+            val withoutCompleted = COMPLETED_ACTION.replace(withoutMood, "")
             for (index in withoutCompleted.indices) {
                 if (withoutCompleted[index] != '<') continue
                 val tail = withoutCompleted.substring(index)
                 val isPartialAction = ACTION_OPEN_PREFIXES.any { prefix ->
                     tail.startsWith(prefix, ignoreCase = true) || prefix.startsWith(tail, ignoreCase = true)
-                }
+                } || "<mood:".startsWith(tail, ignoreCase = true) || "</mood:".startsWith(tail, ignoreCase = true) ||
+                    tail.startsWith("<mood:", ignoreCase = true) || tail.startsWith("</mood:", ignoreCase = true)
                 if (isPartialAction) return withoutCompleted.substring(0, index).trimEnd()
             }
             return withoutCompleted.trimEnd()

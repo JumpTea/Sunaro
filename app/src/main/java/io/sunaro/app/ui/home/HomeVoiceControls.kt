@@ -94,6 +94,7 @@ private fun AudioRouteButton(voice: HomeVoiceSession) {
             CallRoute.SwitchResult(next, changed = next != label, failed = next == label)
         }.getOrElse { CallRoute.SwitchResult(label, changed = false, failed = true) }
         label = result.label
+        if (result.changed && !result.failed) voice.vm.core.voiceLive.audioRouteChanged()
         voice.vm.showBanner(context.getString(when {
             result.failed -> R.string.ui_nim_conversation_audio_switch_failed_still_using
             result.changed -> R.string.ui_nim_conversation_switched

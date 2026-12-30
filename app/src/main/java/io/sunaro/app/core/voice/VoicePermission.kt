@@ -1,6 +1,13 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.voice
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+
 /** A permission dialog can pause the host. Leaving the screen invalidates its pending action. */
 internal class VoicePermission(openOnEntry: Boolean = false) {
     enum class Action { NONE, REQUEST, OPEN }
@@ -39,5 +46,24 @@ internal class VoicePermission(openOnEntry: Boolean = false) {
     fun stop() {
         pause()
         pending = Pending.NONE
+    }
+}
+
+/**
+ * Waits for an explicit permission refresh, mute, or pause instead of polling the microphone
+ * permission in a timed loop.
+ */
+internal class VoicePermissionWatch {
+    private val _revision = MutableStateFlow(0L)
+    val revision: StateFlow<Long> = _revision.asStateFlow()
+
+    fun notifyChanged() {
+        _revision.update { it + 1 }
+    }
+
+    suspend fun awaitChange(state: StateFlow<VoiceLiveState>, seen: Long) {
+        combine(state, _revision) { current, version ->
+            version != seen || current.muted || current.paused
+        }.first { it }
     }
 }

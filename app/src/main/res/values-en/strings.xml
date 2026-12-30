@@ -389,6 +389,8 @@
     <string name="voice_live_phase_thinking">Thinking…</string>
     <string name="voice_live_phase_speaking">%1$s is replying…</string>
     <string name="voice_live_need_mic_perm">Microphone access required</string>
+    <string name="voice_focus_wait">Audio is busy. Listening will resume when it’s available.</string>
+    <string name="voice_focus_lost">Another app is using audio. Voice is paused. Tap the microphone to resume.</string>
     <string name="gallery_date_today">Today</string>
     <string name="gallery_date_yesterday">Yesterday</string>
     <string name="gallery_chip_retouch">Editing tips</string>

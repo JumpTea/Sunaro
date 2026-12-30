@@ -429,6 +429,8 @@
     <string name="voice_live_phase_thinking">正在思考回应…</string>
     <string name="voice_live_phase_speaking">%1$s 正在回应…</string>
     <string name="voice_live_need_mic_perm">开启语音需要麦克风权限</string>
+    <string name="voice_focus_wait">音频暂时被占用，恢复后会继续聆听。</string>
+    <string name="voice_focus_lost">其他应用正在使用音频。语音已暂停，点按麦克风继续。</string>
 
     <!-- Phase D2: Smart Gallery v2 & Pluggable Notebook Skills -->
     <string name="gallery_date_today">今天</string>

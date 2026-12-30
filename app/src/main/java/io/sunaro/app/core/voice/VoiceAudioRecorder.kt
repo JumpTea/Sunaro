@@ -14,6 +14,7 @@ import android.media.audiofx.NoiseSuppressor
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -23,6 +24,10 @@ import kotlin.math.sqrt
  * Low-latency 16kHz PCM audio capture with VAD silence detection and Full-Duplex AEC barge-in monitoring.
  */
 class VoiceAudioRecorder(private val appContext: Context, private val onSpeechStarted: () -> Unit = {}) {
+
+    // The session serializes monitors. A route switch joins the old monitor before resetting.
+    private val detector = BargeInDetector()
+    internal fun resetRoute() = detector.reset(newRoute = true)
 
     fun hasRecordPermission(): Boolean =
         ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -55,11 +60,24 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
             )
         }.getOrNull() ?: return null
 
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+        return try {
+            check(recorder.state == AudioRecord.STATE_INITIALIZED)
+            val id = recorder.audioSessionId
+            Input(recorder, attachAec(id), attachNs(id))
+        } catch (_: Exception) {
             runCatching { recorder.release() }
-            return null
+            null
         }
-        return Input(recorder, attachAec(recorder.audioSessionId), attachNs(recorder.audioSessionId))
+    }
+
+    /** A detached device can return zero indefinitely. Keep cancellation and rebind responsive. */
+    private suspend fun AudioRecord.readFrame(buffer: ShortArray): Int {
+        repeat(100) {
+            val count = read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
+            if (count != 0) return count
+            delay(10)
+        }
+        return AudioRecord.ERROR_DEAD_OBJECT
     }
 
     internal suspend fun captureUtterance(
@@ -74,7 +92,7 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
         val recorder = input.recorder
 
         val pcmOut = ByteArrayOutputStream()
-        val preRoll = ArrayDeque<ByteArray>(PRE_ROLL_FRAMES)
+        val preRoll = PcmPreRoll(PRE_ROLL_FRAMES * FRAME_SAMPLES * 2)
         val buf = ShortArray(FRAME_SAMPLES)
         val sessionStartMs = SystemClock.elapsedRealtime()
         val interrupted = initialPcm != null && initialPcm.isNotEmpty()
@@ -91,9 +109,8 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
                 onSpeechStarted()
             }
             while (isActive) {
-                val read = recorder.read(buf, 0, buf.size)
-                if (read < 0) break
-                if (read == 0) continue
+                val read = recorder.readFrame(buf)
+                if (read < 0) return@withContext null
 
                 val rms = computeRms(buf, read)
                 val energy = (rms / 6500f).coerceIn(0f, 1f)
@@ -103,14 +120,13 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
                 val now = SystemClock.elapsedRealtime()
 
                 if (!speechStarted) {
-                    if (preRoll.size >= PRE_ROLL_FRAMES) preRoll.removeFirst()
-                    preRoll.addLast(frameBytes)
+                    preRoll.append(frameBytes)
                     if (rms >= SPEECH_ONSET_RMS) {
                         speechStarted = true
                         onSpeechStarted()
                         speechStartMs = now
                         lastVoiceMs = now
-                        preRoll.forEach { pcmOut.write(it) }
+                        pcmOut.write(preRoll.snapshot())
                         preRoll.clear()
                     } else if (forceSendCheck() || (now - sessionStartMs > IDLE_TIMEOUT_MS)) {
                         break
@@ -134,6 +150,7 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
             return@withContext null
         } finally {
             // A transferred input belongs to the segment, even if dispatch was cancelled.
+            preRoll.clear()
             if (runningInput == null) input.close()
             onEnergy(0f)
         }
@@ -155,15 +172,14 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
         val recorder = input.recorder
         var transferred = false
         val buf = ShortArray(FRAME_SAMPLES)
-        val detector = BargeInDetector()
+        detector.reset()
         val preRoll = PcmPreRoll()
 
         try {
             recorder.startRecording()
             while (isActive) {
-                val read = recorder.read(buf, 0, buf.size)
+                val read = recorder.readFrame(buf)
                 if (read < 0) break
-                if (read == 0) continue
                 val rms = computeRms(buf, read)
                 onEnergy((rms / 7500f).coerceIn(0f, 1f))
                 preRoll.append(shortsToLittleEndianBytes(buf, read))
@@ -184,12 +200,20 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
         }
     }
 
+    private fun <T : android.media.audiofx.AudioEffect> T.tryEnable(): T? = try {
+        enabled = true
+        this
+    } catch (_: Exception) {
+        runCatching { release() }
+        null
+    }
+
     private fun attachAec(sessionId: Int): AcousticEchoCanceler? = runCatching {
-        if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(sessionId)?.apply { enabled = true } else null
+        if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(sessionId)?.tryEnable() else null
     }.getOrNull()
 
     private fun attachNs(sessionId: Int): NoiseSuppressor? = runCatching {
-        if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(sessionId)?.apply { enabled = true } else null
+        if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(sessionId)?.tryEnable() else null
     }.getOrNull()
 
     private fun computeRms(buf: ShortArray, count: Int): Float {

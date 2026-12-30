@@ -1,6 +1,27 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.voice
 
+enum class VoicePhase {
+    IDLE,
+    LISTENING,
+    TRANSCRIBING,
+    THINKING,
+    SPEAKING,
+    PAUSED,
+    ERROR
+}
+
+data class VoiceLiveState(
+    val phase: VoicePhase = VoicePhase.IDLE,
+    val micEnergy: Float = 0f,
+    val userTranscript: String = "",
+    val assistantTranscript: String = "",
+    val statusHint: String = "",
+    val muted: Boolean = false,
+    val paused: Boolean = false,
+    val fullDuplex: Boolean = false
+)
+
 /** The camera borrows the live session. Mic ownership stays with VoiceLiveController / LiveVisionSession. */
 @ConsistentCopyVisibility
 internal data class HomeVoiceMode private constructor(

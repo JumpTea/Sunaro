@@ -89,6 +89,8 @@ internal class LiveVisionSession(
     @Volatile private var epoch = 0
     @Volatile private var closed = false
     @Volatile private var nextReview = 0L
+    @Volatile private var supervisionFailures = 0
+    @Volatile private var supervisionBackoffUntil = 0L
 
     init {
         life.invokeOnCompletion { close() }
@@ -98,7 +100,8 @@ internal class LiveVisionSession(
         if (!life.isActive || closed) return
         // A pending request or playback can last many seconds. Recheck on preview samples, not every frame.
         val question = pending
-        val checking = _status.value.phase == LivePhase.SUPERVISING && !_status.value.muted && !transcribing && speech?.inputActive != true
+        val checking = _status.value.phase == LivePhase.SUPERVISING && !_status.value.muted &&
+            !transcribing && speech?.inputActive != true && reached(now, supervisionBackoffUntil)
         val due = current == null && (question != null || checking) && gate.isDue(now, question != null)
         if (due || reached(now, nextReview)) {
             if (!allowed()) return close(LiveFault.DESTINATION)
@@ -162,17 +165,23 @@ internal class LiveVisionSession(
                     recording?.frame(image, question)?.invoke(answer)
                     respond?.invoke(answer)
                     coachingGoal = goal
+                    supervisionFailures = 0
+                    supervisionBackoffUntil = 0L
                     context = VisionContext(goal, answer)
                     sequence.add(now, answer)
                     if (speech != null && !_status.value.muted) speak(answer, ticket)
                     if (ticket == epoch) _status.update { it.answering(answer) }
                 }
             } catch (_: TimeoutCancellationException) {
-                if (ticket == epoch && question != null) close(LiveFault.TIMEOUT)
+                if (ticket == epoch) {
+                    if (question != null) close(LiveFault.TIMEOUT) else recordSupervisionFailure(now)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (ticket == epoch && question != null) close(LiveFault.RESPONSE)
+                if (ticket == epoch) {
+                    if (question != null) close(LiveFault.RESPONSE) else recordSupervisionFailure(now)
+                }
             } finally {
                 if (ticket == epoch && !closed) {
                     current = null
@@ -209,6 +218,8 @@ internal class LiveVisionSession(
         cancelTurn()
         stopListening()
         coachingGoal = null
+        supervisionFailures = 0
+        supervisionBackoffUntil = 0L
         pending = text
         _status.update { it.hearing(text).copy(phase = LivePhase.ANSWERING, level = 0f) }
         return true
@@ -325,8 +336,18 @@ internal class LiveVisionSession(
         _status.update { it.copy(muted = true, voiceFault = reason, level = 0f, phase = LivePhase.WATCHING) }
     }
 
+    private fun recordSupervisionFailure(now: Long) {
+        val step = supervisionFailures.coerceAtMost(3)
+        supervisionFailures = (supervisionFailures + 1).coerceAtMost(4)
+        supervisionBackoffUntil = advance(now, SUPERVISION_BACKOFF_BASE_MS shl step)
+    }
+
     private fun advance(now: Long, delta: Long) =
         if (now > Long.MAX_VALUE - delta) Long.MAX_VALUE else now + delta
+
+    private companion object {
+        const val SUPERVISION_BACKOFF_BASE_MS = 4_000L
+    }
 
     private fun reached(now: Long, at: Long) =
         now > at || (now == at && at != Long.MAX_VALUE)

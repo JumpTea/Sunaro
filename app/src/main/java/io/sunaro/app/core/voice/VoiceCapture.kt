@@ -5,7 +5,6 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -63,6 +62,16 @@ internal class BargeInDetector {
         const val MAX_GAP = 16L * 80
     }
 
+    /** Keep only the ambient estimate between utterances on the same device. */
+    fun reset(newRoute: Boolean = false) {
+        voiced = 0L
+        gap = 0L
+        if (newRoute) {
+            noiseFloor = 260f
+            calibrated = false
+        }
+    }
+
     fun accept(rms: Float, samples: Int): Boolean {
         if (samples <= 0 || !rms.isFinite() || rms < 0f) return false
         val onset = maxOf(760f, noiseFloor * 2.3f).coerceAtMost(1900f)
@@ -75,7 +84,9 @@ internal class BargeInDetector {
             // Never train on speech or the brief, softer sounds within it.
             if (voiced == 0L) {
                 val quiet = rms.coerceIn(40f, 830f)
-                noiseFloor = if (calibrated) noiseFloor + .12f * (quiet - noiseFloor) else quiet
+                // Very short reads should not move the estimate as much as a full 40 ms frame.
+                val weight = .12f * minOf(samples, 640) / 640f
+                noiseFloor = if (calibrated) noiseFloor + weight * (quiet - noiseFloor) else quiet
                 calibrated = true
             }
         }
@@ -84,8 +95,8 @@ internal class BargeInDetector {
 }
 
 /** One half-second of mono PCM16, including partial recorder reads. */
-internal class PcmPreRoll {
-    private val ring = ByteArray(16_000)
+internal class PcmPreRoll(capacity: Int = 16_000) {
+    private val ring = ByteArray(capacity)
     private var next = 0
     private var size = 0
 
@@ -116,10 +127,11 @@ internal class PendingPreRoll<T : AutoCloseable>(
 ) {
     class Segment<T : AutoCloseable>(val pcm: ByteArray) : AutoCloseable {
         var input: T? = null
-        override fun close() {
+        @Synchronized override fun close() {
             pcm.fill(0)
-            input?.close()
+            val displaced = input
             input = null
+            runCatching { displaced?.close() }
         }
     }
 
@@ -138,7 +150,7 @@ internal class PendingPreRoll<T : AutoCloseable>(
         segment = next
         route = cfg
         timestamp = now()
-        expiry = scope.launch(Dispatchers.IO) { delay(2000L) }.also { job ->
+        expiry = scope.launch(start = CoroutineStart.UNDISPATCHED) { delay(2000L) }.also { job ->
             job.invokeOnCompletion {
                 synchronized(this) { if (segment === next) clear() }
             }
@@ -148,13 +160,19 @@ internal class PendingPreRoll<T : AutoCloseable>(
     /** The callback may have rejected the audio, or mute may already have discarded it. */
     @Synchronized fun retain(bytes: ByteArray, input: T): Boolean {
         val next = segment ?: return false
+        if (expired()) {
+            clear()
+            return false // Recorder still owns this input.
+        }
         if (next.pcm !== bytes || next.input != null) return false
         next.input = input
         return true
     }
 
+    private fun expired() = now() - timestamp !in 0L until 2_000_000_000L
+
     @Synchronized fun take(cfg: VoiceConfig): Segment<T>? {
-        val keep = route == cfg && now() - timestamp in 0L..2_000_000_000L
+        val keep = route == cfg && !expired()
         val result = if (keep) segment.also { segment = null } else null
         clear()
         return result

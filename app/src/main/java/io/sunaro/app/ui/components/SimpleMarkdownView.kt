@@ -2,17 +2,25 @@
 package io.sunaro.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -39,147 +47,151 @@ fun SimpleMarkdownView(
     val primary = MaterialTheme.colorScheme.primary
     val onBg = MaterialTheme.colorScheme.onBackground
     val codeBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-    val lines = markdown.lines()
-    val orderedRegex = ORDERED_LIST_REGEX
+    val blocks = remember(markdown) { MarkdownBlocks.parse(markdown) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        var idx = 0
-        while (idx < lines.size) {
-            val raw = lines[idx]
-            val trimmed = raw.trim()
-
-            when {
-                trimmed.startsWith("```") -> {
-                    val buf = StringBuilder()
-                    idx++
-                    while (idx < lines.size && !lines[idx].trim().startsWith("```")) {
-                        if (buf.isNotEmpty()) buf.append('\n')
-                        buf.append(lines[idx])
-                        idx++
+        blocks.forEach { block ->
+            when (block) {
+                is MarkdownBlock.Code -> MarkdownCode(
+                    block.code,
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(codeBg).padding(12.dp)
+                )
+                MarkdownBlock.Divider -> Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).height(0.6.dp)
+                        .background(visuals.muted.copy(alpha = 0.28f))
+                )
+                is MarkdownBlock.Heading -> {
+                    val style = when (block.level) {
+                        1 -> MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                        2 -> MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                        else -> MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                     }
-                    MarkdownCode(buf.toString(), Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                        .background(codeBg).padding(12.dp))
+                    Text(parseInlineMarkdown(block.text, primary, codeBg), style = style, color = onBg)
                 }
-                trimmed == "---" || trimmed == "***" -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .height(0.6.dp)
-                            .background(visuals.muted.copy(alpha = 0.28f))
-                    )
-                }
-                trimmed.startsWith("### ") -> {
-                    Text(
-                        text = parseInlineMarkdown(trimmed.removePrefix("### "), primary, codeBg),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = onBg
-                    )
-                }
-                trimmed.startsWith("## ") -> {
-                    Text(
-                        text = parseInlineMarkdown(trimmed.removePrefix("## "), primary, codeBg),
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, fontWeight = FontWeight.SemiBold),
-                        color = onBg
-                    )
-                }
-                trimmed.startsWith("# ") -> {
-                    Text(
-                        text = parseInlineMarkdown(trimmed.removePrefix("# "), primary, codeBg),
-                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold),
-                        color = onBg
-                    )
-                }
-                trimmed.startsWith("> ") -> {
+                is MarkdownBlock.Quote -> {
                     val quoteColor = primary.copy(alpha = 0.65f)
                     Text(
-                        text = parseInlineMarkdown(trimmed.removePrefix("> "), primary, codeBg),
+                        text = parseInlineMarkdown(block.text, primary, codeBg),
                         style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
                         color = visuals.muted,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .drawBehind {
-                                drawLine(
-                                    color = quoteColor,
-                                    start = Offset(0f, 3.dp.toPx()),
-                                    end = Offset(0f, size.height - 3.dp.toPx()),
-                                    strokeWidth = 2.5.dp.toPx()
-                                )
-                            }
-                            .padding(start = 12.dp, top = 2.dp, bottom = 2.dp)
+                        modifier = Modifier.fillMaxWidth().drawBehind {
+                            drawLine(quoteColor, Offset(0f, 3.dp.toPx()), Offset(0f, size.height - 3.dp.toPx()), 2.5.dp.toPx())
+                        }.padding(start = 12.dp, top = 2.dp, bottom = 2.dp)
                     )
                 }
-                trimmed.startsWith("- [ ] ") || trimmed.startsWith("- [x] ") || trimmed.startsWith("- [X] ") -> {
-                    val checked = trimmed.startsWith("- [x]", ignoreCase = true)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = if (checked) "☑" else "☐",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (checked) primary else visuals.muted
-                        )
-                        Text(
-                            text = parseInlineMarkdown(trimmed.drop(6), primary, codeBg),
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                            color = if (checked) visuals.muted else textColor,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "•",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = primary
-                        )
-                        Text(
-                            text = parseInlineMarkdown(trimmed.drop(2), primary, codeBg),
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                            color = textColor,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                orderedRegex.find(trimmed) != null -> {
-                    val match = orderedRegex.find(trimmed)!!
-                    val num = match.groupValues[1]
-                    val rest = trimmed.substring(match.range.last + 1)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "$num.",
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                            color = primary
-                        )
-                        Text(
-                            text = parseInlineMarkdown(rest, primary, codeBg),
-                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
-                            color = textColor,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-                trimmed.isNotEmpty() -> {
+                is MarkdownBlock.Checklist -> Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = (block.depth * 16).dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        text = parseInlineMarkdown(raw, primary, codeBg),
-                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
-                        color = textColor
+                        text = if (block.checked) "☑" else "☐",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (block.checked) primary else visuals.muted
+                    )
+                    Text(
+                        text = parseInlineMarkdown(block.text, primary, codeBg),
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                        color = if (block.checked) visuals.muted else textColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                is MarkdownBlock.Bullet -> Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = (block.depth * 16).dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val marker = when (block.depth) {
+                        0 -> "•"
+                        1 -> "◦"
+                        else -> "▪"
+                    }
+                    Text(marker, style = MaterialTheme.typography.bodyLarge, color = primary)
+                    Text(
+                        text = parseInlineMarkdown(block.text, primary, codeBg),
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                        color = textColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                is MarkdownBlock.Ordered -> Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = (block.depth * 16).dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "${block.number}.",
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = primary
+                    )
+                    Text(
+                        text = parseInlineMarkdown(block.text, primary, codeBg),
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 24.sp),
+                        color = textColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                is MarkdownBlock.Table -> MarkdownTableView(block, primary, codeBg, textColor)
+                is MarkdownBlock.Paragraph -> Text(
+                    text = parseInlineMarkdown(block.text, primary, codeBg),
+                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 25.sp),
+                    color = textColor
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownTableView(
+    table: MarkdownBlock.Table,
+    primary: Color,
+    codeBg: Color,
+    textColor: Color
+) {
+    val visuals = LocalSunaroVisuals.current
+    val m = visuals.materials
+    val scrollable = table.headers.size >= 3
+    val shape = RoundedCornerShape(12.dp)
+    val tableModifier = Modifier
+        .clip(shape)
+        .border(0.6.dp, m.hairline, shape)
+        .background(m.card.copy(alpha = 0.72f))
+    val inner: @Composable () -> Unit = {
+        Column(if (scrollable) Modifier.width(IntrinsicSize.Max) else Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().background(m.chrome.copy(alpha = 0.65f))) {
+                table.headers.forEach { header ->
+                    Text(
+                        text = parseInlineMarkdown(header, primary, codeBg),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = m.ink,
+                        modifier = (if (scrollable) Modifier.widthIn(min = 96.dp, max = 220.dp) else Modifier.weight(1f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
                     )
                 }
             }
-            idx++
+            table.rows.forEach { row ->
+                HorizontalDivider(thickness = 0.5.dp, color = m.hairline)
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { cell ->
+                        Text(
+                            text = parseInlineMarkdown(cell, primary, codeBg),
+                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                            color = textColor,
+                            modifier = (if (scrollable) Modifier.widthIn(min = 96.dp, max = 220.dp) else Modifier.weight(1f))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
         }
+    }
+    if (scrollable) {
+        Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            Box(tableModifier) { inner() }
+        }
+    } else {
+        Box(tableModifier.fillMaxWidth()) { inner() }
     }
 }
 
@@ -279,5 +291,3 @@ internal fun parseInlineMarkdown(
         }
     }
 }
-
-private val ORDERED_LIST_REGEX = Regex("^(\\d+)\\.\\s+")
