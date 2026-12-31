@@ -541,6 +541,10 @@ class FloatingOrbController(
     private inner class OrbRadialMenuView(context: Context) : View(context) {
         private val scrim = Paint(Paint.ANTI_ALIAS_FLAG)
         private val button = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1.1f)
+        }
         private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = dp(2f)
@@ -549,7 +553,7 @@ class FloatingOrbController(
         }
         private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textAlign = Paint.Align.CENTER
-            textSize = dp(11f)
+            textSize = dp(12f)
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
         }
         private var slots: List<OrbPoint> = emptyList()
@@ -559,25 +563,45 @@ class FloatingOrbController(
 
         @Suppress("DrawAllocation")
         override fun onDraw(canvas: Canvas) {
-            scrim.color = 0x72000000
+            scrim.color = 0x80000000.toInt()
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrim)
             val center = OrbPoint(orbX + orbSize / 2f, orbY + orbSize / 2f)
+            val orbRadius = dp(24f)
+            val radialRadius = minOf(dp(146f), maxOf(dp(116f), viewport.width * 0.34f))
+            val circleSpan = orbRadius * 2f
             drawOrbVisual(canvas, center.x - orbSize / 2f, center.y - orbSize / 2f, orbSize, 1f)
             slots = FloatingOrbGeometry.computeRadialSlots(
-                center, actions.size, dp(116f), menuItemSize, edge, viewport, dp(8f)
+                center, actions.size, radialRadius, circleSpan, edge, viewport, dp(14f)
             )
+            val labelOnLeft = edge == OrbEdge.RIGHT
             actions.forEachIndexed { index, action ->
                 val point = slots[index]
                 val selected = index == activeIndex
-                val left = point.x
-                val top = point.y
-                button.color = if (selected) accentArgb.withAlpha(0xE8) else if (isDark) 0xE51C2028.toInt() else 0xEAF8F5F0.toInt()
-                canvas.drawRoundRect(left + dp(4f), top + dp(4f), left + menuItemSize - dp(4f), top + menuItemSize - dp(4f), dp(18f), dp(18f), button)
-                icon.color = if (isDark || selected) Color.WHITE else 0xFF25211E.toInt()
-                drawIcon(canvas, action.iconType, left + menuItemSize / 2f, top + dp(33f), dp(20f), icon)
-                label.color = if (isDark || selected) Color.WHITE else 0xFF25211E.toInt()
-                canvas.drawRoundRect(left + dp(8f), top + dp(65f), left + menuItemSize - dp(8f), top + dp(99f), dp(17f), dp(17f), button.apply { color = if (isDark) 0xA52B3039.toInt() else 0xBFFFFFFF.toInt() })
-                canvas.drawText(action.label, left + menuItemSize / 2f, top + dp(86f) - (label.ascent() + label.descent()) / 2f, label)
+                val cx = point.x + circleSpan / 2f
+                val cy = point.y + circleSpan / 2f
+
+                // Sleek obsidian circular glass button with warm specular rim
+                button.color = if (selected) accentArgb.withAlpha(0xF0) else 0xEC18191D.toInt()
+                canvas.drawCircle(cx, cy, orbRadius, button)
+                rim.color = if (selected) 0xFFFFF4D2.toInt() else accentArgb.withAlpha(0x78)
+                canvas.drawCircle(cx, cy, orbRadius - dp(0.55f), rim)
+                icon.color = Color.WHITE
+                drawIcon(canvas, action.iconType, cx, cy, dp(20f), icon)
+
+                // Compact translucent label pill tucked cleanly on the inward side of the circle
+                val textWidth = label.measureText(action.label)
+                val pillW = textWidth + dp(20f)
+                val pillH = dp(28f)
+                val gap = dp(8f)
+                val rawPillLeft = if (labelOnLeft) cx - orbRadius - gap - pillW else cx + orbRadius + gap
+                val pillLeft = rawPillLeft.coerceIn(viewport.leftInset + dp(8f), viewport.width - viewport.rightInset - dp(8f) - pillW)
+                val pillTop = cy - pillH / 2f
+                button.color = if (selected) accentArgb.withAlpha(0xE8) else 0xDE1B1C20.toInt()
+                canvas.drawRoundRect(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH, pillH / 2f, pillH / 2f, button)
+                rim.color = 0x38FFFFFF
+                canvas.drawRoundRect(pillLeft + dp(0.5f), pillTop + dp(0.5f), pillLeft + pillW - dp(0.5f), pillTop + pillH - dp(0.5f), pillH / 2f, pillH / 2f, rim)
+                label.color = Color.WHITE
+                canvas.drawText(action.label, pillLeft + pillW / 2f, cy - (label.ascent() + label.descent()) / 2f, label)
             }
             if (ValueAnimator.areAnimatorsEnabled()) postInvalidateDelayed(50L)
         }
@@ -618,14 +642,21 @@ class FloatingOrbController(
         }
 
         private fun hitIndex(x: Float, y: Float): Int {
+            val orbRadius = dp(24f)
+            val circleSpan = orbRadius * 2f
+            val radialRadius = minOf(dp(146f), maxOf(dp(116f), viewport.width * 0.34f))
             val center = OrbPoint(orbX + orbSize / 2f, orbY + orbSize / 2f)
             if (slots.size != actions.size) {
-                slots = FloatingOrbGeometry.computeRadialSlots(center, actions.size, dp(116f), menuItemSize, edge, viewport, dp(8f))
+                slots = FloatingOrbGeometry.computeRadialSlots(center, actions.size, radialRadius, circleSpan, edge, viewport, dp(14f))
             }
+            val labelOnLeft = edge == OrbEdge.RIGHT
             return slots.indexOfFirst { point ->
-                val cx = point.x + menuItemSize / 2f
-                val cy = point.y + menuItemSize / 2f
-                kotlin.math.hypot((x - cx).toDouble(), (y - cy).toDouble()) <= dp(34f).toDouble()
+                val cx = point.x + circleSpan / 2f
+                val cy = point.y + circleSpan / 2f
+                val hitCircle = kotlin.math.hypot((x - cx).toDouble(), (y - cy).toDouble()) <= dp(32f).toDouble()
+                val hitLabel = if (labelOnLeft) x in (cx - orbRadius - dp(116f))..(cx - orbRadius) && kotlin.math.abs(y - cy) <= dp(24f)
+                    else x in (cx + orbRadius)..(cx + orbRadius + dp(116f)) && kotlin.math.abs(y - cy) <= dp(24f)
+                hitCircle || hitLabel
             }
         }
     }

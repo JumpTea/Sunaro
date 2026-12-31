@@ -131,6 +131,13 @@ Sunaro 采用 **CalVer 年历版本体系（`YY.MINOR-stage.BUILD`）**，当前
 - [x] **Wave 7.3 全双工打断抗压、音频焦点/蓝牙恢复、视觉退避与 Markdown 表格/嵌套列表**：加固多轮全双工打断与 500ms 预录续接；新增 `VoiceAudioRecovery` / `VoiceAudioSession` 处理通话抢占焦点与蓝牙/耳机路由切换恢复提示；Live Vision 后台监测增加指数退避（`4s → 8s → 16s → 32s`）并剥离全形态 `<mood:...>` / `</mood:...>` 标签；新增线性时间有界 Markdown 块解析器（`MarkdownBlocks.kt` + `SimpleMarkdownView.kt`），支持暖调细边框管道表格（3 列及以上窄屏横向滚动）与多级缩进/任务列表。
 - [x] **Wave 7.4 Android 15 模拟器全量拟人化体验巡检与双屏回归**：覆盖欢迎页、主题选择、主页、模型/思考等级弹层、底栏收起/展开、原地语音框、附件/资料空间、全部功能、Nim、能力与连接中心、笔记本预览、设置与 `320dp` 深色 `130%` 大字极限场景，定位并修复 12+ 项视觉与交互缺陷（含紧凑屏模型胶囊单行防裁切、顶栏居中与计划卡包圆玻璃化、右侧收起手柄避让推荐卡与 `48dp` 对称底栏间距、计划卡包/资料空间/语音与画面全屏弹窗 edge-to-edge 去除灰边、资料空间独立文件夹图标与两行摘要、Nim 圆角玻璃顶栏与单行输入框占位、`SimpleMarkdownView` 纯段落单节点紧凑排版、主页离线演示灯与 Nim 日历权限判断恢复、`MemoryPanel` 画像底座置顶，以及 `LetterStream` 小屏大字展开草稿「回到最新」回弹死循环）。
 
+#### Wave 8 · 全双工全模态视频通话、通话内全能力闭环、灵动岛与全局悬浮球（已通过全量门禁与模拟器视觉实测 · 待真机验收）
+由 GPT-6.3 Astra（`xhigh`）分四波串行完成并经 Android 15 模拟器实机视觉与交互验收（全量单测 **`293` 套件 / `2,131` 用例 `0` 失败**，Lint **`0` 错误 / `0` 可行动警告**，`:app:assembleRelease` + `:app:checkReleaseFeatures` 通过，`pr_guardrails.py` 通过，全部生产 `.kt` 文件 `<= 800` 行）：
+- [x] **Wave 8.1 通话内全能力桥接与交互工具卡（`84a869d`）**：新增 `LiveCallToolModels.kt`（18 类能力类型与线程安全 `LiveCallSessionCache`）、`LiveCallCapabilityRouter.kt`（语音自纠正评估、工作区读写、个人邮箱读信/按序号追问/起草回复、日历空档、待办、晨报、笔记、智能家居、记忆体检、例行试跑、项目动态与本机动作，严守暂停拦截、出站脱敏与前台确认红线）及 `LiveCallToolDeck.kt`（黑曜石磨砂交互卡、可编辑邮件/工作区确认卡与快捷能力抽屉）；新增中英文对齐 `strings_ui_omnimodal.xml`。
+- [x] **Wave 8.2 主页与 Nim 统一全双工全模态视频通话（`3fb65b4`）**：新增 `OmnimodalCallEngine.kt`（4 种镜头模式与视觉→工具上下文融合）、`OmnimodalCallChrome.kt`（屏幕边缘自适应声波光晕、玻璃顶栏、模式胶囊条与五键液态操控坞）与 `NimCallHost.kt`（`LettersScreen.kt` 精简至 732 行）；升级 `LiveCamera.kt`（补光/变焦/定格帧及安全回收）、`LiveVisionSession.kt`（通话内工具拦截与播报不挂断）、`VisionReply.kt`（全模式防注入隔离）与 `NimConversation.kt`（语音↔视频无缝切换与通话内执行能力）；Android 15 `320dp`/`130%` 实测修复追踪菜单挂断与静音崩溃。
+- [x] **Wave 8.3 液态形变灵动岛与 Android 16 系统实时更新（`de71c03`）**：新增 `LiveIslandState.kt` / `LiveIslandSources.kt`（6 级活动优先级仲裁、双岛卫星与隐私安全标题过滤）、`SunaroDynamicIsland.kt`（空闲零占位、液态胶囊、5 柱实时声波频谱、弹簧展开卡片与 `48dp+` 触控按钮）及 `LiveIslandNotificationPublisher.kt`（`VISIBILITY_PUBLIC` 仅展示安全标题、API 33+ 权限检查与 API 36 `POST_PROMOTED_NOTIFICATIONS` / `setShortCriticalText` 实时状态胶囊）；`CoreSettings` 新增 4 项向后兼容设置并实测空闲与关闭态截图逐像素一致。
+- [x] **Wave 8.4 跨应用全局悬浮球、5 向扇形轨道菜单与全模态深链（`a5bbea5`）**：新增 `FloatingOrbGeometry.kt`（边界/安全区钳制、磁吸边缘吸附、静置半透缩进、防裁切扇形槽位与隐藏区判定）与 `FloatingOrbController.kt`（`TYPE_APPLICATION_OVERLAY` 54dp 液态黑曜石球体、暖琥珀内核、实时能量柱、提醒红点、拖拽磁吸/隐藏回调、双击直开视频、长按 Nim 语音、单击 5 向轨道快捷菜单：`护眼开关 / 待办晨报 / Nim 助手 / 语音速问 / 全双工视频`）；补齐 4 个全模态深链目标、视频通话快捷方式、`护眼与显示 → 实时活动与全局悬浮球` 设置面板及「全部功能 → 全双工视频」入口（`Wave6NavAndPlanCardsTest` 同步更新为 13 项）。Android 15 模拟器实测捕获并修复扇形菜单方形底框重叠缺陷，重构为无框黑曜石圆球 + 暖金细边 + 内侧半透文字胶囊，复测零重叠并验证桌面一键直达视频通话（`fatal=0`, `anr=0`）。
+
 ---
 
 ### 阶段 2 · Alpha（目标：`26.x-alpha` — 多机型真实场景稳定与功耗验收）
