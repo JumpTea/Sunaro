@@ -45,6 +45,10 @@ object DeskLaunchContract {
     const val TARGET_AGENDA = "nim_agenda"
     const val TARGET_NOTEBOOK = "notebook"
     const val TARGET_INFO_CENTER = "info_center"
+    const val TARGET_VIDEO_CALL = "video_call"
+    const val TARGET_VOICE_LIVE = "voice_live"
+    const val TARGET_NIM_CALL = "nim_call"
+    const val TARGET_NIM_VIDEO_CALL = "nim_video_call"
 }
 
 interface SurfacePublisher {

@@ -150,6 +150,10 @@ fun SunaroRoot(
     var tryReminder by remember { mutableStateOf(false) }
     var openMorning by rememberSaveable { mutableStateOf(false) }
     var openAgenda by rememberSaveable { mutableStateOf(false) }
+    var openVoiceLive by rememberSaveable { mutableStateOf(false) }
+    var openVideoCall by rememberSaveable { mutableStateOf(false) }
+    var openNimCall by rememberSaveable { mutableStateOf(false) }
+    var openNimVideoCall by rememberSaveable { mutableStateOf(false) }
     var nimQuery by remember { mutableStateOf<Pair<String, io.sunaro.app.core.brain.AgentIntent?>?>(null) }
     var tryLight by rememberSaveable { mutableStateOf(false) }
     var openWorld by rememberSaveable { mutableStateOf(false) }
@@ -189,6 +193,10 @@ fun SunaroRoot(
         val destination = deskDestination(target)
         openMorning = target == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_MORNING
         openAgenda = target == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_AGENDA
+        openVoiceLive = target == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_VOICE_LIVE
+        openVideoCall = target == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_VIDEO_CALL
+        openNimCall = target == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_NIM_CALL
+        openNimVideoCall = target == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_NIM_VIDEO_CALL
         if (destination != null) {
             previous = ShellPhase.HOME
             toolsPage = false
@@ -311,6 +319,8 @@ fun SunaroRoot(
                 ShellPhase.LETTERS -> io.sunaro.app.ui.letters.LettersScreen(vm, openReminder = tryReminder,
                     openMorning = openMorning, morningOpened = { openMorning = false },
                     openAgenda = openAgenda, agendaOpened = { openAgenda = false },
+                    openNimCall = openNimCall, nimCallOpened = { openNimCall = false },
+                    openNimVideoCall = openNimVideoCall, nimVideoCallOpened = { openNimVideoCall = false },
                     onOpenNotebook = { showTool(ShellPhase.NOTEBOOK) },
                     initialQuery = nimQuery?.first, initialIntent = nimQuery?.second, consumed = { nimQuery = null }) {
                     tryReminder = false
@@ -320,6 +330,10 @@ fun SunaroRoot(
                 ShellPhase.HOME -> HomeDrawerContainer(
                     tryLight = tryLight,
                     lightOpened = { tryLight = false },
+                    openVoiceLive = openVoiceLive,
+                    openVideoCall = openVideoCall,
+                    onVoiceLiveConsumed = { openVoiceLive = false },
+                    onVideoCallConsumed = { openVideoCall = false },
                     onLetters = { toolsPage = false; nimQuery = null; phase = ShellPhase.LETTERS },
                     onNimQuery = { text, intent -> toolsPage = false; nimQuery = text to intent; phase = ShellPhase.LETTERS },
                     showToolGuide = showToolGuide,

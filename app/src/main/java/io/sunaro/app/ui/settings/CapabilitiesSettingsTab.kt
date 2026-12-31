@@ -126,6 +126,82 @@ internal fun ComfortSettings(vm: SunaroViewModel) {
 }
 
 @Composable
+internal fun DynamicIslandAndOrbSettings(vm: SunaroViewModel) {
+    val context = LocalContext.current
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) canOverlay = Settings.canDrawOverlays(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val overlaySettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        canOverlay = Settings.canDrawOverlays(context)
+        if (canOverlay) vm.setGlobalFloatingOrbEnabled(true)
+    }
+    fun openOverlayPermission() {
+        overlaySettingsLauncher.launch(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri())
+        )
+    }
+
+    SectionTitle(stringResource(R.string.settings_dynamic_island_orb_title))
+    SettingsGroupCard {
+        ToggleRow(
+            label = stringResource(R.string.settings_dynamic_island_enabled),
+            subtitle = stringResource(R.string.settings_dynamic_island_enabled_subtitle),
+            checked = settings.dynamicIslandEnabled,
+            onCheckedChange = vm::setDynamicIslandEnabled
+        )
+        HairlineDivider()
+        ToggleRow(
+            label = stringResource(R.string.settings_global_floating_orb_enabled),
+            subtitle = stringResource(R.string.settings_global_floating_orb_enabled_subtitle),
+            checked = settings.globalFloatingOrbEnabled && canOverlay,
+            onCheckedChange = { wantEnable ->
+                canOverlay = Settings.canDrawOverlays(context)
+                if (wantEnable && !canOverlay) openOverlayPermission()
+                else vm.setGlobalFloatingOrbEnabled(wantEnable)
+            }
+        )
+        if (!canOverlay) {
+            Text(
+                stringResource(R.string.settings_floating_orb_permission_needed),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            PillButton(
+                text = stringResource(R.string.settings_floating_orb_open_permission),
+                onClick = ::openOverlayPermission,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        HairlineDivider()
+        ToggleRow(
+            label = stringResource(R.string.settings_floating_orb_edge_snap),
+            subtitle = stringResource(R.string.settings_floating_orb_edge_snap_subtitle),
+            checked = settings.floatingOrbEdgeSnap,
+            onCheckedChange = vm::setFloatingOrbEdgeSnap
+        )
+        LabeledSlider(
+            label = stringResource(R.string.settings_floating_orb_idle_opacity),
+            valueText = stringResource(
+                R.string.settings_floating_orb_idle_opacity_value,
+                (settings.floatingOrbIdleOpacity.coerceIn(0.35f, 1f) * 100f).roundToInt()
+            ),
+            value = settings.floatingOrbIdleOpacity,
+            valueRange = 0.35f..1f,
+            onValueChange = vm::setFloatingOrbIdleOpacity
+        )
+    }
+}
+
+@Composable
 internal fun ModelSettings(vm: SunaroViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     SettingsGroupCard {

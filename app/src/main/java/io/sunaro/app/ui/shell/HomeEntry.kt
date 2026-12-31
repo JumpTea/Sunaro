@@ -13,10 +13,14 @@ internal enum class ShellPhase {
 
 internal fun deskDestination(target: String?) = when (target) {
     DeskLaunchContract.TARGET_HOME -> ShellPhase.HOME
+    DeskLaunchContract.TARGET_VIDEO_CALL,
+    DeskLaunchContract.TARGET_VOICE_LIVE -> ShellPhase.HOME
     DeskLaunchContract.TARGET_INFO_CENTER -> ShellPhase.INFO_CENTER
     DeskLaunchContract.TARGET_LETTERS,
     DeskLaunchContract.TARGET_MORNING,
-    DeskLaunchContract.TARGET_AGENDA -> ShellPhase.LETTERS
+    DeskLaunchContract.TARGET_AGENDA,
+    DeskLaunchContract.TARGET_NIM_CALL,
+    DeskLaunchContract.TARGET_NIM_VIDEO_CALL -> ShellPhase.LETTERS
     DeskLaunchContract.TARGET_NOTEBOOK -> ShellPhase.NOTEBOOK
     else -> null
 }

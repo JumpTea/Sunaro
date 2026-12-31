@@ -109,6 +109,8 @@ internal fun HomeScreen(
     showToolGuide: Boolean,
     voiceRequested: Boolean,
     onVoiceRequest: (Boolean) -> Unit,
+    openVideoCall: Boolean = false,
+    onVideoCallConsumed: () -> Unit = {},
     dismissGuide: () -> Unit,
     panel: HomePanel?,
     onPanel: (HomePanel?) -> Unit,
@@ -199,6 +201,7 @@ internal fun HomeScreen(
         }
     }
     var showHistory by remember(session) { mutableStateOf(false) }
+    var featureVideoRequested by remember { mutableStateOf(false) }
     if (showHistory) LiveHistory(vm, close = { showHistory = false })
     val toggleTemporary: () -> Unit = {
         onPanel(null)
@@ -268,6 +271,12 @@ internal fun HomeScreen(
                 Feature.MARKET -> onPanel(HomePanel.MARKET)
                 Feature.INFO -> onOpenInfoCenter()
                 Feature.SETTINGS -> onOpenSettings()
+                Feature.VIDEO_CALL -> {
+                    onPanel(null)
+                    navigation?.select(MainTab.HOME)
+                    featureVideoRequested = true
+                    onVoiceRequest(true)
+                }
             }
         }
         return
@@ -282,8 +291,17 @@ internal fun HomeScreen(
             onVoiceRequest(false)
         }
     } else null
+    LaunchedEffect(openVideoCall, featureVideoRequested, homeVoice, active) {
+        if ((openVideoCall || featureVideoRequested) && active && homeVoice != null) {
+            homeVoice.requestVideo()
+            if (openVideoCall) onVideoCallConsumed()
+            featureVideoRequested = false
+        }
+    }
     LaunchedEffect(inlineMail, active, native) {
         if (voiceRequested && (inlineMail != null || !active || native)) onVoiceRequest(false)
+        if (openVideoCall && (inlineMail != null || !active || native)) onVideoCallConsumed()
+        if (featureVideoRequested && (inlineMail != null || !active || native)) featureVideoRequested = false
     }
     val video = homeVoice?.mode?.page == HomeVoiceMode.Page.FULL_SCREEN_VIDEO
     lightRequest?.takeIf { panel == null && !showSpirits }?.let { request ->

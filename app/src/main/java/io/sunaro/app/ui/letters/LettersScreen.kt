@@ -46,6 +46,8 @@ import io.sunaro.app.ui.theme.*
 internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     openMorning: Boolean = false, morningOpened: () -> Unit = {},
     openAgenda: Boolean = false, agendaOpened: () -> Unit = {},
+    openNimCall: Boolean = false, nimCallOpened: () -> Unit = {},
+    openNimVideoCall: Boolean = false, nimVideoCallOpened: () -> Unit = {},
     initialQuery: String? = null, initialIntent: AgentIntent? = null,
     modelIntent: (suspend (String, String) -> AgentIntent?)? = null, consumed: () -> Unit = {},
     embedded: Boolean = false, onOpenNotebook: () -> Unit = {},
@@ -89,8 +91,21 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     val briefs = service.briefings
     val morning = briefs?.state?.collectAsStateWithLifecycle()?.value
     val morningProblem = briefs?.problem?.collectAsStateWithLifecycle()?.value == true
+    var requestedNimVideo by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(openMorning, ready, embedded) {
         if (!embedded && openMorning && ready) { panels.showMorning = true; morningOpened() }
+    }
+    LaunchedEffect(openNimCall, openNimVideoCall, ready, embedded) {
+        if (!embedded && ready && (openNimCall || openNimVideoCall)) {
+            panels.collapsed = false
+            panels.conversation = true
+            if (openNimVideoCall) {
+                requestedNimVideo = true
+                nimVideoCallOpened()
+            } else {
+                nimCallOpened()
+            }
+        }
     }
     panels.ProfileAndProjectPanels(vm, box, config, target, settings, profileBase)
     val turnScope = rememberCoroutineScope()
@@ -718,7 +733,13 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 }, listening = { listening = it })
             }
         }
-        NimCallHost(vm, connector, panels) { summary ->
+        NimCallHost(
+            vm = vm,
+            connector = connector,
+            panels = panels,
+            videoRequested = requestedNimVideo,
+            videoRequestConsumed = { requestedNimVideo = false }
+        ) { summary ->
             if (summary.isNotBlank()) {
                 val last = maxOf(service.state.value.calls.lastOrNull()?.time ?: 0L, pendingCall?.at ?: 0L)
                 pendingCall = PendingCall(

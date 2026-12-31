@@ -2,6 +2,7 @@
 package io.sunaro.app
 
 import android.content.Context
+import android.content.Intent
 import io.sunaro.app.core.CoreSettingsRepository
 import io.sunaro.app.core.EmanatorCore
 import io.sunaro.app.core.actuator.CalendarAlarmActuator
@@ -15,11 +16,13 @@ import io.sunaro.app.core.actuator.ShizukuL2Bridge
 import io.sunaro.app.core.actuator.VolumeActuator
 import io.sunaro.app.core.agent.DshGoBridge
 import io.sunaro.app.core.bus.SignalBus
+import io.sunaro.app.core.desk.DeskLaunchContract
 import io.sunaro.app.core.store.JsonStore
 import io.sunaro.app.plugins.infotap.InfoTapPlugin
 import io.sunaro.app.plugins.world.WorldPlugin
 import io.sunaro.app.surface.island.LiveIslandNotificationPublisher
 import io.sunaro.app.surface.overlay.SystemComfortOverlayController
+import io.sunaro.app.surface.overlay.FloatingOrbController
 import io.sunaro.app.surface.widget.GlanceDeskPublisher
 
 /**
@@ -35,7 +38,8 @@ object CoreAssembly {
         val core: EmanatorCore,
         val widgetPublisher: GlanceDeskPublisher,
         val islandPublisher: LiveIslandNotificationPublisher,
-        val overlayController: SystemComfortOverlayController
+        val overlayController: SystemComfortOverlayController,
+        val floatingOrbController: FloatingOrbController
     )
 
     fun build(context: Context, store: JsonStore): Bundle {
@@ -84,11 +88,34 @@ object CoreAssembly {
         )
 
         core.prepareMailReply = io.sunaro.app.plugins.infotap.NotificationReply::prepare
+        val floatingOrbController = FloatingOrbController(
+            context = app,
+            onOpenTarget = { target ->
+                runCatching {
+                    app.startActivity(
+                        DeskLaunchContract.mainIntent(app)
+                            .putExtra(DeskLaunchContract.EXTRA_OPEN_TARGET, target)
+                            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    )
+                }
+            },
+            onToggleComfort = {
+                val current = comfort.state.value
+                if (current.dim > 0.01f || current.warmth > 0.01f) {
+                    comfort.reset()
+                } else {
+                    comfort.setWarmth(0.30f)
+                    comfort.setDim(0.15f)
+                }
+            },
+            onDismissedByUser = { settings.update { it.copy(globalFloatingOrbEnabled = false) } }
+        )
         return Bundle(
             core = core,
             widgetPublisher = widgetPublisher,
             islandPublisher = LiveIslandNotificationPublisher(app),
-            overlayController = overlayController
+            overlayController = overlayController,
+            floatingOrbController = floatingOrbController
         )
     }
 }

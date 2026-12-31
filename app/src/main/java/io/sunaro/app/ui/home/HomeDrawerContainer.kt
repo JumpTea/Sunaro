@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,10 @@ import io.sunaro.app.ui.shell.togglePinSession
 internal fun HomeDrawerContainer(
     tryLight: Boolean = false,
     lightOpened: () -> Unit = {},
+    openVoiceLive: Boolean = false,
+    openVideoCall: Boolean = false,
+    onVoiceLiveConsumed: () -> Unit = {},
+    onVideoCallConsumed: () -> Unit = {},
     showToolGuide: Boolean,
     onToolGuide: (Boolean) -> Unit,
     vm: SunaroViewModel,
@@ -67,6 +72,10 @@ internal fun HomeDrawerContainer(
     ) { io.sunaro.app.ui.settings.AvatarPicker(vm) }
     var showDshGoDetail by remember { mutableStateOf(false) }
     var voice by remember(activeSessionId, settings.persona, settings.cardId) { mutableStateOf(false) }
+    LaunchedEffect(openVoiceLive, openVideoCall) {
+        if (openVoiceLive || openVideoCall) voice = true
+        if (openVoiceLive) onVoiceLiveConsumed()
+    }
 
     val independent = settings.persona == io.sunaro.app.core.brain.HomePersona.NATIVE
     val historyScope = settings.persona.historyScope
@@ -183,6 +192,8 @@ internal fun HomeDrawerContainer(
                     dismissGuide = { onToolGuide(false) },
                     panel = panel,
                     voiceRequested = voice, onVoiceRequest = { voice = it },
+                    openVideoCall = openVideoCall,
+                    onVideoCallConsumed = onVideoCallConsumed,
                     onPanel = { panel = if (inTools && it == HomePanel.TOOLS) null else it },
                     onOpenSettings = onOpenSettings,
                     onOpenWorld = onOpenWorld,

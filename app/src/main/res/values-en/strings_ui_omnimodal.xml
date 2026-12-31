@@ -108,4 +108,25 @@
     <string name="ui_island_collapse">Collapse live activity</string>
     <string name="ui_island_open">View details</string>
     <string name="ui_island_badge">%1$s, total %2$d</string>
+    <string name="settings_dynamic_island_orb_title">Live activity and floating orb</string>
+    <string name="settings_dynamic_island_enabled">Live activity</string>
+    <string name="settings_dynamic_island_enabled_subtitle">Show safe live activity status inside the app.</string>
+    <string name="settings_global_floating_orb_enabled">Global floating orb</string>
+    <string name="settings_global_floating_orb_enabled_subtitle">Show fixed actions above other apps without private text.</string>
+    <string name="settings_floating_orb_edge_snap">Snap to screen edge</string>
+    <string name="settings_floating_orb_edge_snap_subtitle">Dock the orb to the nearest screen edge after dragging.</string>
+    <string name="settings_floating_orb_idle_opacity">Idle opacity</string>
+    <string name="settings_floating_orb_idle_opacity_value">%1$d%%</string>
+    <string name="settings_floating_orb_permission_needed">Overlay permission is required to show the orb above other apps.</string>
+    <string name="settings_floating_orb_open_permission">Open overlay permission</string>
+    <string name="feature_video_call_title">Full-duplex video</string>
+    <string name="feature_video_call_detail">Start a Sunaro full-duplex video call immediately.</string>
+    <string name="shortcut_video_call">Video call</string>
+    <string name="floating_orb_action_video">Full-duplex video</string>
+    <string name="floating_orb_action_voice">Quick voice ask</string>
+    <string name="floating_orb_action_nim">Nim assistant</string>
+    <string name="floating_orb_action_morning">Morning brief</string>
+    <string name="floating_orb_action_comfort">Comfort switch</string>
+    <string name="floating_orb_dismiss">× Hide</string>
+    <string name="floating_orb_content_description">Global floating orb</string>
 </resources>

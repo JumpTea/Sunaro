@@ -18,7 +18,7 @@ import io.sunaro.app.uiString
 @Composable
 internal fun NimCallHost(
     vm: SunaroViewModel, connector: ConnectorChat, panels: LettersPanels,
-    videoRequested: Boolean = false, record: (String) -> Unit
+    videoRequested: Boolean = false, videoRequestConsumed: () -> Unit = {}, record: (String) -> Unit
 ) {
     val reduced = rememberReduceMotion()
     val enter = if (reduced) EnterTransition.None else fadeIn(SunaroMotion.enter())
@@ -30,7 +30,8 @@ internal fun NimCallHost(
             vm.showBanner(uiString(R.string.ui_letters_screen_moved_text_field_review_before))
         }
         NimConversation(vm, connector, panels.collapsed, { panels.collapsed = it }, record,
-            onEditInText = ::edit, videoRequested = videoRequested, close = { panels.conversation = false }
+            onEditInText = ::edit, videoRequested = videoRequested,
+            videoRequestConsumed = videoRequestConsumed, close = { panels.conversation = false }
         ) { call, muted, returnToVoice, end ->
             androidx.compose.animation.AnimatedVisibility(call != null, Modifier.fillMaxSize(), enter, exit) {
                 Surface(Modifier.fillMaxSize()) {

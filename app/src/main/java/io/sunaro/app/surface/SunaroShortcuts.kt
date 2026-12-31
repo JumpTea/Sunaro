@@ -18,6 +18,7 @@ object SunaroShortcuts {
         DeskLaunchContract.TARGET_MORNING -> "nim_morning"
         DeskLaunchContract.TARGET_AGENDA -> "nim_agenda"
         DeskLaunchContract.TARGET_NOTEBOOK -> "open_notebook"
+        DeskLaunchContract.TARGET_VIDEO_CALL -> "video_call"
         else -> null
     }
 
@@ -30,6 +31,7 @@ object SunaroShortcuts {
         runCatching {
             val icon = IconCompat.createWithResource(context, R.mipmap.ic_launcher)
             val shortcuts = listOf(
+                shortcut(context, context.getString(R.string.shortcut_video_call), DeskLaunchContract.TARGET_VIDEO_CALL, icon),
                 shortcut(context, "本机晨报", DeskLaunchContract.TARGET_MORNING, icon),
                 shortcut(context, "查看待办", DeskLaunchContract.TARGET_AGENDA, icon),
                 shortcut(context, "笔记本", DeskLaunchContract.TARGET_NOTEBOOK, icon)

@@ -38,6 +38,7 @@ import kotlinx.serialization.builtins.serializer
 import java.util.Locale
 
 internal enum class Feature(@param:StringRes val title: Int, @param:StringRes val detail: Int) {
+    VIDEO_CALL(R.string.feature_video_call_title, R.string.feature_video_call_detail),
     BRIEF(R.string.brief_title, R.string.brief_manual),
     MAIL(R.string.brief_mails, R.string.brief_mail_hint),
     HOME(R.string.item_world, R.string.house_discover),
@@ -52,6 +53,7 @@ internal enum class Feature(@param:StringRes val title: Int, @param:StringRes va
     SETTINGS(R.string.settings_title, R.string.ui_features_settings);
 
     val icon: ImageVector get() = when (this) {
+        VIDEO_CALL -> SunaroIcons.Camera
         BRIEF -> SunaroIcons.Note
         MAIL -> SunaroIcons.Envelope
         HOME -> SunaroIcons.Home

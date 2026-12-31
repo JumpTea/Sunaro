@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Context
 import io.sunaro.app.appearance.AppearanceHost
 import io.sunaro.app.appearance.AppearanceRepository
+import io.sunaro.app.appearance.ColorMath
+import io.sunaro.app.appearance.ThemeMode
 import io.sunaro.app.core.CoreHost
 import io.sunaro.app.core.EmanatorCore
 import io.sunaro.app.core.store.JsonStore
@@ -39,6 +41,16 @@ class SunaroApp : Application(), CoreHost, AppearanceHost {
         val backgroundHex: String
     )
 
+    private data class FloatingOrbSyncKey(
+        val enabled: Boolean,
+        val edgeSnap: Boolean,
+        val idleOpacity: Float,
+        val accentArgb: Int,
+        val isDark: Boolean,
+        val comfortActive: Boolean,
+        val island: LiveIslandSnapshot
+    )
+
     override fun onCreate() {
         super.onCreate()
         UiStrings.initialize(resources)
@@ -48,6 +60,42 @@ class SunaroApp : Application(), CoreHost, AppearanceHost {
         appearance = AppearanceRepository(store, persistScope = core.scope)
         core.start()
         io.sunaro.app.surface.SunaroShortcuts.sync(this)
+
+        core.scope.launch {
+            combine(
+                core.settings.settings,
+                core.liveIsland.state,
+                appearance.config,
+                core.comfort.state
+            ) { settingsState, islandState, appearanceState, comfortState ->
+                val preset = appearance.activePreset()
+                val systemDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                    android.content.res.Configuration.UI_MODE_NIGHT_YES
+                FloatingOrbSyncKey(
+                    enabled = settingsState.globalFloatingOrbEnabled,
+                    edgeSnap = settingsState.floatingOrbEdgeSnap,
+                    idleOpacity = settingsState.floatingOrbIdleOpacity,
+                    accentArgb = ColorMath.parseHex(preset.palette.accent, 0xFFFFB547L).toInt(),
+                    isDark = when (preset.mode) {
+                        ThemeMode.DARK -> true
+                        ThemeMode.LIGHT -> false
+                        ThemeMode.SYSTEM -> systemDark
+                    },
+                    comfortActive = comfortState.dim > 0.01f || comfortState.warmth > 0.01f,
+                    island = islandState
+                )
+            }.distinctUntilChanged().collect { key ->
+                bundle.floatingOrbController.sync(
+                    enabled = key.enabled,
+                    edgeSnap = key.edgeSnap,
+                    idleOpacity = key.idleOpacity,
+                    accentArgb = key.accentArgb,
+                    isDark = key.isDark,
+                    comfortActive = key.comfortActive,
+                    island = key.island
+                )
+            }
+        }
 
         // Audio levels, captions and the on-screen clock must never trigger a system repost.
         core.scope.launch {

@@ -114,6 +114,7 @@ internal class HomeVoiceSession(
     var denied by mutableStateOf(false)
     private var resumeAfterDialog = false
     private var pickerActive = false
+    private var pendingVideo = false
     private val started get() = vm.core.voiceLive.sessionRunning || vm.voiceLiveState.value.paused
     lateinit var requestMic: () -> Unit
 
@@ -142,7 +143,11 @@ internal class HomeVoiceSession(
     }
 
     fun openVideo() {
-        if (!camera.foreground) return
+        if (!camera.foreground) {
+            pendingVideo = true
+            return
+        }
+        pendingVideo = false
         val settings = vm.settings.value
         when {
             settings.persona == HomePersona.WHALE && !settings.access.accountVision ->
@@ -150,6 +155,11 @@ internal class HomeVoiceSession(
             !cameraAllowed() -> explainCamera = true
             else -> { clearTools(switchingLens = true); mode = mode.video() }
         }
+    }
+
+    fun requestVideo() {
+        pendingVideo = true
+        if (camera.foreground) openVideo()
     }
 
     fun enter(action: Action) {
@@ -186,6 +196,7 @@ internal class HomeVoiceSession(
                 if (resumeAfterDialog && hasMic) vm.core.voiceLive.returnToVoice(vm.voiceLiveState.value.muted, false)
                 resumeAfterDialog = false
                 if (camera.resume(cameraAllowed()) == Action.OPEN) openVideo()
+                if (pendingVideo && camera.foreground) openVideo()
             }
             Lifecycle.Event.ON_PAUSE -> {
                 // A camera permission dialog may pause the host before its result arrives.
@@ -210,6 +221,7 @@ internal class HomeVoiceSession(
         mode = mode.end()
         microphone.stop()
         camera.stop()
+        pendingVideo = false
         vm.stopVoiceLive()
     }
 

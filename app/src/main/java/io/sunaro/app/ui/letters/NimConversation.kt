@@ -36,7 +36,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 @Composable
 internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
     collapsed: Boolean, collapse: (Boolean) -> Unit, record: (String) -> Unit,
-    onEditInText: (String) -> Unit, videoRequested: Boolean, close: () -> Unit,
+    onEditInText: (String) -> Unit, videoRequested: Boolean, videoRequestConsumed: () -> Unit = {}, close: () -> Unit,
     videoLayer: @Composable (NimVideoCall?, Boolean, () -> Unit, () -> Unit) -> Unit) {
     val context = LocalContext.current.applicationContext
     val voice = vm.core.voiceLive
@@ -329,7 +329,12 @@ internal fun NimConversation(vm: SunaroViewModel, connector: ConnectorChat,
         switching = false
         if (video == null && !muted) resumeCall()
     }
-    LaunchedEffect(started) { if (started && videoRequested) requestVideo() }
+    LaunchedEffect(started, videoRequested) {
+        if (started && videoRequested) {
+            requestVideo()
+            videoRequestConsumed()
+        }
+    }
     LaunchedEffect(resumed, window.isWindowFocused, granted, recipient, box.paused, grant) {
         if (started || resumed != Lifecycle.State.RESUMED || !window.isWindowFocused || box.paused ||
             callTarget == null || !grant.useConnectedModel || plan == null || speech.issue != null || speech.component != null) return@LaunchedEffect
