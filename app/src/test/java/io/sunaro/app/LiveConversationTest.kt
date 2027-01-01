@@ -116,7 +116,7 @@ class LiveConversationTest : BrainProvider {
         access = access.copy(useMemory = false)
         assertFalse(chat.liveContext(original, "蓝色怎么样").contains("我喜欢蓝色"))
         access = AccessOptions()
-        val user = "这个房间怎么这么暗"
+        val user = "这个安静的房间怎么这么暗"
         val reply = checkNotNull(chat.beginVisualQuestion(original, user))
         reply("照片是逆光拍摄")
         reply("重复的迟到回答")
@@ -124,7 +124,7 @@ class LiveConversationTest : BrainProvider {
             while (memory.recentWorkingTurns().lastOrNull()?.userText != user) delay(5)
         }
         assertTrue(memory.recentWorkingTurns().last().assistantText.isEmpty())
-        assertFalse("preference.soft_light" in memory.profile.value.traits)
+        assertFalse("preference.quiet" in memory.profile.value.traits)
         assertEquals(1, chat.lines.value.count { it.text == "照片是逆光拍摄" })
         chat.sendAndAwaitReply("怎么解决")
         assertTrue(requests.last { it.purpose == BrainPurpose.CHAT }.turns.any { "逆光" in it.content })

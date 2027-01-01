@@ -164,9 +164,9 @@ class BilingualIntentAndI18nTest {
         assertEquals(LampOperation.OFF, (NimHome.parse("turn off bedroom light", nodes) as NimHome.Lights).request.operation)
         assertSame(NimHome.Missing, NimHome.parse("turn off bedroom light", listOf(living)))
         assertEquals(.5f, localDevicePlan("set volume to 50%", nodes)!!.action.fraction)
-        assertEquals("comfort", (NimHome.parse("turn on eye comfort", nodes) as NimHome.Device).request.action.kind)
+        assertEquals("volume", (NimHome.parse("set volume to 30%", nodes) as NimHome.Device).request.action.kind)
         for (text in listOf("turn off bedroom light?", "turn on all lights", "turn on garage light",
-            "turn on living room light and bedroom light", "do not turn on eye comfort", "set volume to 101%",
+            "turn on living room light and bedroom light", "do not set volume to 50%", "set volume to 101%",
             "set volume to -1%", "set volume to 50% and send", "set volume to 50%\u0000")) {
             assertNull(text, NimHome.parse(text, nodes))
             assertNull(text, localDevicePlan(text, nodes))
