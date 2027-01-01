@@ -17,7 +17,7 @@ import java.time.ZoneOffset
 class LiveSourceIsolationTest {
     private val now = Instant.parse("2026-12-31T09:00:00Z").toEpochMilli()
     private class Inbox : MailVault, MailProvider {
-        val account = MailAccount("local", "fixture@example.invalid", MailCheck.OK, MailCheck.OK, 1)
+        val account = MailAccount("local", "fixture@${MailService.QQ.domain}", MailCheck.OK, MailCheck.OK, 1)
         private var credential = MailCredential(account, "fixture")
         private val key = InboxKey(account.id, account.version, 4)
         private val headers = listOf(

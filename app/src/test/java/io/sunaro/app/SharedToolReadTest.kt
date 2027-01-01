@@ -11,7 +11,8 @@ import java.time.Instant
 import java.time.ZoneOffset
 
 internal class ToolInbox : MailVault, MailProvider {
-    val account = MailAccount("test", "sample@example.invalid", MailCheck.OK, MailCheck.OK, 1)
+    // Validate the sender through the real provider rules. All I/O stays in this fake inbox.
+    val account = MailAccount("test", "sample@${MailService.QQ.domain}", MailCheck.OK, MailCheck.OK, 1)
     var entries = listOf(MailCredential(account, "test"))
     private val key = InboxKey(account.id, account.version, 4)
     var headers = listOf(
