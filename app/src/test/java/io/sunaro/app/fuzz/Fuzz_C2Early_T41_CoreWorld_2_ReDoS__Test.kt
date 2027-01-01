@@ -3,7 +3,6 @@ package io.sunaro.app.fuzz
 
 import io.sunaro.app.core.actuator.ActuatorHub
 import io.sunaro.app.core.actuator.ActuatorResult
-import io.sunaro.app.core.actuator.ComfortChannel
 import io.sunaro.app.core.actuator.DisabledL2Bridge
 import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.evolution.AdaptiveTuner
@@ -78,7 +77,6 @@ class Fuzz_C2Early_T41_CoreWorld_2_ReDoS__Test {
         return UnifiedControlDispatcher(
             world,
             actuators,
-            ComfortChannel(),
             AdaptiveTuner(store, bus),
             HabitLogStore(store, bus)
         ) { "resource-$it" }

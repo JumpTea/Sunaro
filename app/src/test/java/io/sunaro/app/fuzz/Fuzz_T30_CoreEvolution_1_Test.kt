@@ -56,7 +56,7 @@ class Fuzz_T30_CoreEvolution_1_Test {
         "触发规则:😀\n第二行", "<<<>>>", "\r\n\t", "ﬁ", "𝕏",
         "a".repeat(79) + "😀", "a".repeat(74) + "😀", "a".repeat(59) + "😀",
         "a".repeat(35) + "😀", "a".repeat(23) + "😀",
-        "user_disabled", "ui_dim_zero", "l1.comfort", "```json\n{}\n```"
+        "user_disabled", "ui_dnd_off", "l1.dnd", "```json\n{}\n```"
     )
 
     private val specialDoubles = doubleArrayOf(
@@ -252,8 +252,6 @@ class Fuzz_T30_CoreEvolution_1_Test {
     // ---------------------------------------------------------------------
     private fun isReversalAction(action: String): Boolean = when (action) {
         "user_disabled" -> true
-        "chat_comfort_off", "ui_comfort_zero", "ui_comfort_reset",
-        "ui_dim_zero", "ui_warm_zero" -> true
         "chat_dnd_off", "chat_dnd_restore", "ui_dnd_off", "ui_dnd_restore" -> true
         else -> false
     }
@@ -270,14 +268,12 @@ class Fuzz_T30_CoreEvolution_1_Test {
             tuner.declare("threshold", 0.5, 0.0, 1.0, 0.1)
 
             val targets = listOf(
-                "l1.comfort", "l1.dnd", "l1.volume", "", "l1.comfort\u0000",
-                "../l1.comfort", "😀", "x".repeat(1000), "l1.comfort "
+                "l1.haptics", "l1.dnd", "l1.volume", "", "l1.dnd\u0000",
+                "../l1.dnd", "😀", "x".repeat(1000), "l1.dnd "
             )
             val actions = listOf(
-                "user_disabled", "chat_comfort_off", "ui_comfort_zero", "ui_comfort_reset",
-                "ui_dim_zero", "ui_warm_zero", "chat_dnd_off", "chat_dnd_restore",
-                "ui_dnd_off", "ui_dnd_restore", "ui_comfort_increase", "ui_comfort_adjust",
-                "chat_comfort_on", "ui_dnd_custom", "chat_dnd_x", "ui_volume_up",
+                "user_disabled", "chat_dnd_off", "chat_dnd_restore", "ui_dnd_off", "ui_dnd_restore",
+                "ui_dnd_priority", "chat_dnd_alarms", "ui_dnd_custom", "chat_dnd_x", "ui_volume_up",
                 "chat_volume_down", "", "UNKNOWN\n", "user_disabled\u0000"
             )
             val feedbacks = listOf(Feedback.ACCEPT, Feedback.REJECT_TOO_EAGER, Feedback.REJECT_TOO_LATE)
@@ -297,9 +293,9 @@ class Fuzz_T30_CoreEvolution_1_Test {
                 if (rnd.nextBoolean()) {
                     verbs[fireTarget] = when (rnd.nextInt(4)) {
                         0 -> emptySet()
-                        1 -> setOf("dim")
-                        2 -> setOf("warm")
-                        else -> setOf("dim", "warm", "x")
+                        1 -> setOf("priority")
+                        2 -> setOf("alarms")
+                        else -> setOf("priority", "alarms", "x")
                     }
                 }
                 val active = rnd.nextBoolean()
@@ -330,7 +326,7 @@ class Fuzz_T30_CoreEvolution_1_Test {
                         if (!isReversalAction(ev.userAction)) {
                             if (failures.size < 120) failures += "override emitted for non-reversal action ${ev.userAction}"
                         }
-                        if (ev.target !in setOf("l1.comfort", "l1.dnd")) {
+                        if (ev.target != "l1.dnd") {
                             if (failures.size < 120) failures += "override emitted for unsupported target ${describe(ev.target)}"
                         }
                     }
@@ -398,9 +394,9 @@ class Fuzz_T30_CoreEvolution_1_Test {
             var t = Long.MAX_VALUE
             val tuner2 = AdaptiveTuner(JsonStore(dir2), SignalBus()) { t }
             tuner2.declare("p", 0.5, 0.0, 1.0, 0.1)
-            tuner2.recordReflexFire("rule.overflow", listOf("l1.comfort"), "p")
+            tuner2.recordReflexFire("rule.overflow", listOf("l1.dnd"), "p")
             t = Long.MIN_VALUE
-            val overflowRes = runCatching { tuner2.observeUserManualAction("l1.comfort", "chat_comfort_off") }
+            val overflowRes = runCatching { tuner2.observeUserManualAction("l1.dnd", "chat_dnd_off") }
             if (overflowRes.isFailure) {
                 failures += "elapsed overflow observeUserManualAction threw: ${overflowRes.exceptionOrNull()}"
             } else if (overflowRes.getOrNull() != null) {
@@ -609,8 +605,8 @@ class Fuzz_T30_CoreEvolution_1_Test {
                 "wiredConnected", "kind", "faceDown", "charging"
             )
             val tagValues = listOf(
-                "1", "0", "", "\u0000", "bt_audio", "wired_audio", "ui_dim_zero",
-                "chat_comfort_off", "trigger_rule", "😀", "\uD83D", "x".repeat(1000), "../"
+                "1", "0", "", "\u0000", "bt_audio", "wired_audio", "ui_dnd_off",
+                "chat_dnd_off", "trigger_rule", "😀", "\uD83D", "x".repeat(1000), "../"
             )
             val valueKeys = listOf("lux", "level", "tempC", "connected")
 

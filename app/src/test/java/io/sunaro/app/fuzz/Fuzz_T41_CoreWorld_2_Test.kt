@@ -3,7 +3,6 @@ package io.sunaro.app.fuzz
 
 import io.sunaro.app.core.actuator.ActuatorHub
 import io.sunaro.app.core.actuator.ActuatorResult
-import io.sunaro.app.core.actuator.ComfortChannel
 import io.sunaro.app.core.actuator.DisabledL2Bridge
 import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.evolution.AdaptiveTuner
@@ -72,16 +71,15 @@ private class T41Adapter(
     }
 }
 
-private fun t41NewDispatcher(world: WorldHub): Pair<UnifiedControlDispatcher, ComfortChannel> {
+private fun t41NewDispatcher(world: WorldHub): Pair<UnifiedControlDispatcher, HabitLogStore> {
     val dir = Files.createTempDirectory("sunaro_fuzz_t41_ctrl_").toFile()
     dir.deleteOnExit()
     val store = JsonStore(dir)
     val bus = SignalBus()
     val actuators = ActuatorHub(bus, world, DisabledL2Bridge, { false }, emptyList())
-    val comfort = ComfortChannel()
     val tuner = AdaptiveTuner(store, bus)
     val habitLog = HabitLogStore(store, bus)
-    return UnifiedControlDispatcher(world, actuators, comfort, tuner, habitLog) { "resource-$it" } to comfort
+    return UnifiedControlDispatcher(world, actuators, tuner, habitLog) { "resource-$it" } to habitLog
 }
 
 private fun t41Hook(url: String, enabled: Boolean = true): WebhookConfig =
@@ -548,14 +546,14 @@ class Fuzz_T41_CoreWorld_2_Test {
         world.refreshNodes()
         val nodes = world.nodes.value
         assertEquals(7, nodes.size)
-        val (dispatcher, comfort) = t41NewDispatcher(world)
+        val (dispatcher, habitLog) = t41NewDispatcher(world)
 
         val refs = listOf(
             "switch.office" to "ha", "scene.movie" to "ha", "light.living" to "ha",
             "switch.door" to "ha", "desk_fan" to "mqtt", "primary" to "webhook",
             "书房插座" to "", "书桌风扇" to "mqtt", "不存在" to "ha", "" to ""
         )
-        val kindChoices = listOf("node", "comfort", "dnd", "media", "volume", "schedule", "NODE", "weird", "")
+        val kindChoices = listOf("node", "dnd", "media", "volume", "schedule", "NODE", "weird", "")
         val verbChoices = listOf(
             "on", "off", "turn_on", "turn_off", "ON", "toggle", "priority", "alarms", "none",
             "off", "restore", "pause", "play", "next", "previous", "mute", "set", "alarm",
@@ -566,20 +564,20 @@ class Fuzz_T41_CoreWorld_2_Test {
         val intTokens = listOf("0", "8", "23", "24", "59", "60", "-1", "2147483647", "-2147483648", "999999999999")
         val titleChoices = listOf("晨间闹钟", "a".repeat(81), "bad\u0000title", "line\ntitle", "\u202etitle", "😀标题", "")
         val userChoices = listOf(
-            "有点暗", "开灯", "关灯", "关闭护眼", "开启勿扰", "请勿开启勿扰", "不要关闭客厅灯",
-            "如何关闭客厅灯？", "他说关闭护眼", "你好", "打开客厅灯", "关闭客厅灯",
+            "有点暗", "开灯", "关灯", "关闭勿扰", "开启勿扰", "请勿开启勿扰", "不要关闭客厅灯",
+            "如何关闭客厅灯？", "他说关闭勿扰", "你好", "打开客厅灯", "关闭客厅灯",
             "打开书房风扇", "关掉所有灯", "\u0000", "😀", "שלום", "a".repeat(500), ""
         )
 
         fun actionJson(iteration: Int): String {
             if (iteration % 41 == 40) {
                 val depth = 64
-                return "{\"kind\":\"comfort\",\"x\":" + "[".repeat(depth) + "0" + "]".repeat(depth) + "}"
+                return "{\"kind\":\"volume\",\"x\":" + "[".repeat(depth) + "0" + "]".repeat(depth) + "}"
             }
             if (iteration % 53 == 52) {
                 return listOf(
                     "{\"kind\":", "\"kind\":\"node\"", "{", "[]", "null", "{\"kind\":\"node\",\"verb\":}",
-                    "\u0000\u0001", "{\"kind\":\"node\",\"warmth\":1e999}"
+                    "\u0000\u0001", "{\"kind\":\"node\",\"fraction\":1e999}"
                 )[rnd.nextInt(8)]
             }
             val kind = kindChoices[rnd.nextInt(kindChoices.size)]
@@ -603,8 +601,6 @@ class Fuzz_T41_CoreWorld_2_Test {
                     "{\"kind\":${t41JsonEscape(kind)},\"nodeId\":${t41JsonEscape(nodeId)}," +
                         "\"adapterId\":${t41JsonEscape(adapterId)},\"verb\":${t41JsonEscape(verb)}}"
                 }
-                "comfort" -> "{\"kind\":${t41JsonEscape(kind)},\"verb\":${t41JsonEscape(verbChoices[rnd.nextInt(verbChoices.size)])}," +
-                    "\"warmth\":${floatTokens[rnd.nextInt(floatTokens.size)]},\"dim\":${floatTokens[rnd.nextInt(floatTokens.size)]}}"
                 "dnd" -> "{\"kind\":${t41JsonEscape(kind)},\"verb\":${t41JsonEscape(verbChoices[rnd.nextInt(verbChoices.size)])}}"
                 "media" -> "{\"kind\":${t41JsonEscape(kind)},\"verb\":${t41JsonEscape(verbChoices[rnd.nextInt(verbChoices.size)])}}"
                 "volume" -> "{\"kind\":${t41JsonEscape(kind)},\"verb\":${t41JsonEscape(verbChoices[rnd.nextInt(verbChoices.size)])}," +
@@ -638,7 +634,7 @@ class Fuzz_T41_CoreWorld_2_Test {
             val rawReply = raw.toString()
             val userText = userChoices[rnd.nextInt(userChoices.size)]
 
-            val comfortBefore = comfort.state.value
+            val habitsBefore = habitLog.state.value
             val callsBefore = adapters.sumOf { it.calls.size }
             val result = try {
                 dispatcher.processModelReply(userText, rawReply)
@@ -650,7 +646,7 @@ class Fuzz_T41_CoreWorld_2_Test {
             assertNotNull(result)
             assertTrue("cleaned text cannot grow", result.cleanedText.length <= rawReply.length)
             assertTrue("processModelReply must not execute adapters", adapters.sumOf { it.calls.size } == callsBefore)
-            assertEquals("processModelReply must not execute comfort", comfortBefore, comfort.state.value)
+            assertEquals("processModelReply must not record actions", habitsBefore, habitLog.state.value)
 
             result.suggestion?.let { sug ->
                 assertTrue("suggestion label nonblank", sug.label.isNotBlank())
@@ -662,7 +658,6 @@ class Fuzz_T41_CoreWorld_2_Test {
                         assertNotNull("node suggestion target must exist", target)
                         assertTrue("node suggestion target must be eligible", target!!.eligibleLocalDevice(nodes))
                     }
-                    "comfort" -> assertTrue("comfort verb", action.verb in setOf("on", "off", "reset"))
                     "dnd" -> assertTrue("dnd verb", action.verb in setOf("priority", "alarms", "none", "off", "restore"))
                     "media" -> assertTrue("media verb", action.verb in setOf("pause", "play", "next", "previous", "play_pause"))
                     "volume" -> assertTrue("volume verb", action.verb in setOf("mute", "restore", "set"))
@@ -686,14 +681,6 @@ class Fuzz_T41_CoreWorld_2_Test {
                     0f, 1f, -0f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
                     Float.MIN_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, rnd.nextFloat(), -rnd.nextFloat()
                 )[rnd.nextInt(11)],
-                warmth = listOf(
-                    0f, 0.6f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
-                    Float.MIN_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, rnd.nextFloat() * 2 - 1
-                )[rnd.nextInt(9)],
-                dim = listOf(
-                    0f, 0.7f, Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY,
-                    Float.MIN_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, rnd.nextFloat() * 2 - 1
-                )[rnd.nextInt(9)],
                 nodeId = listOf("light.living", "switch.office", "scene.movie", "desk_fan", "primary", "", "\u0000", "😀")[rnd.nextInt(8)],
                 adapterId = listOf("ha", "mqtt", "webhook", "", "HA")[rnd.nextInt(5)],
                 hour = listOf(Int.MIN_VALUE, -1, 0, 23, 24, 59, 60, Int.MAX_VALUE)[rnd.nextInt(8)],

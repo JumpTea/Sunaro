@@ -6,9 +6,6 @@ import io.sunaro.app.core.actuator.Actuator
 import io.sunaro.app.core.actuator.ActuatorHub
 import io.sunaro.app.core.actuator.ActuatorResult
 import io.sunaro.app.core.actuator.CapabilityTier
-import io.sunaro.app.core.actuator.ComfortActuator
-import io.sunaro.app.core.actuator.ComfortChannel
-import io.sunaro.app.core.actuator.ComfortState
 import io.sunaro.app.core.actuator.DisabledL2Bridge
 import io.sunaro.app.core.actuator.L2Bridge
 import io.sunaro.app.core.actuator.NoticeActuator
@@ -109,35 +106,6 @@ private fun randomDoubleMap(rng: Random): Map<String, Double> {
         out[randomToken(rng, 0, 4)] = randomFiniteDouble(rng)
     }
     return out
-}
-
-private fun randomFloat(rng: Random): Float = when (rng.nextInt(7)) {
-    0 -> Float.NaN
-    1 -> Float.POSITIVE_INFINITY
-    2 -> Float.NEGATIVE_INFINITY
-    3 -> -0.0f
-    4 -> Float.fromBits(rng.nextInt())
-    5 -> Float.MAX_VALUE
-    else -> rng.nextFloat() * 4f - 2f
-}
-
-private fun mutateLevel(rng: Random): String = when (rng.nextInt(7)) {
-    0 -> listOf(
-        "NaN", "-NaN", "+NaN", "nan", "Infinity", "+Infinity", "-Infinity",
-        "1e999", "-1e999", "0x1.0p2", "", " ", "0", "0.1", ".5", "1e-45",
-        "-0", "1,5", "\u0000", "9".repeat(512)
-    )[rng.nextInt(20)]
-    1 -> {
-        val chars = "NaInfinity0123456789.eE+-xXpP, _\u0000"
-        val sb = StringBuilder()
-        repeat(rng.nextInt(1, 32)) { sb.append(chars[rng.nextInt(chars.length)]) }
-        sb.toString()
-    }
-    2 -> "NaN"
-    3 -> "Infinity"
-    4 -> rng.nextInt().toString() + "." + rng.nextInt(1000)
-    5 -> "x".repeat(rng.nextInt(1, 128))
-    else -> (rng.nextFloat() * 10f - 5f).toString()
 }
 
 private fun statusOf(result: ActuatorResult): String = when (result) {
@@ -614,105 +582,6 @@ class Fuzz_T04_CoreActuatorReflexBus_Test {
             )
         }
 
-        violations.assertEmpty()
-    }
-
-    @Test
-    fun fuzzComfortActuatorAndChannel_nanBounds() = runTest {
-        val rng = Random(0x54A20404)
-        val violations = Violations()
-
-        val verbs = listOf("dim", "warm", "reset", "DIM", "Warm", "", "\u0000", "dim ", "עברית", "😀")
-        repeat(300) { round ->
-            val channel = ComfortChannel()
-            val verb = if (rng.nextInt(3) == 0) verbs[rng.nextInt(verbs.size)] else verbs[rng.nextInt(3)]
-            val level = mutateLevel(rng)
-            val args = if (rng.nextInt(10) == 0) emptyMap() else mapOf("level" to level)
-            val actuator = ComfortActuator(channel)
-            try {
-                val result = actuator.execute(ActionCommand("l1.comfort", verb, args))
-                val state = channel.state.value
-                if (state.dim.isNaN() || state.dim < 0f || state.dim > 0.7f) {
-                    violations.add(
-                        "ComfortChannel dim invariant broken after execute",
-                        "round=$round verb=$verb level=${level.take(40)} result=$result dim=${state.dim}"
-                    )
-                }
-                if (state.warmth.isNaN() || state.warmth < 0f || state.warmth > 0.6f) {
-                    violations.add(
-                        "ComfortChannel warmth invariant broken after execute",
-                        "round=$round verb=$verb level=${level.take(40)} result=$result warmth=${state.warmth}"
-                    )
-                }
-                if (result is ActuatorResult.Done && result.message.contains("NaN")) {
-                    violations.add("ComfortActuator Done message contains NaN", "round=$round level=${level.take(40)} result=$result")
-                }
-            } catch (e: Throwable) {
-                violations.add(
-                    "ComfortActuator.execute threw uncaught exception",
-                    "round=$round verb=$verb level=${level.take(40)} ${e.javaClass.simpleName}: ${e.message}"
-                )
-                val state = channel.state.value
-                if (state.dim.isNaN() || state.warmth.isNaN()) {
-                    violations.add(
-                        "ComfortActuator leaves channel state as NaN after throwing",
-                        "round=$round verb=$verb level=${level.take(40)} state=$state"
-                    )
-                }
-            }
-        }
-
-        val direct = ComfortChannel()
-        repeat(300) { round ->
-            val dim = randomFloat(rng)
-            val warmth = randomFloat(rng)
-            try {
-                direct.setDim(dim)
-                direct.setWarmth(warmth)
-                val state = direct.state.value
-                if (state.dim.isNaN() || state.dim < 0f || state.dim > 0.7f) {
-                    violations.add(
-                        "ComfortChannel.setDim accepts NaN/out-of-range value",
-                        "round=$round input=$dim stored=${state.dim}"
-                    )
-                }
-                if (state.warmth.isNaN() || state.warmth < 0f || state.warmth > 0.6f) {
-                    violations.add(
-                        "ComfortChannel.setWarmth accepts NaN/out-of-range value",
-                        "round=$round input=$warmth stored=${state.warmth}"
-                    )
-                }
-            } catch (e: Throwable) {
-                violations.add("ComfortChannel.setDim/setWarmth threw", "round=$round dim=$dim warmth=$warmth ${e.javaClass.simpleName}: ${e.message}")
-            }
-        }
-
-        try {
-            val channel = ComfortChannel()
-            channel.setDim(0.2f)
-            channel.setWarmth(0.2f)
-            val before = channel.state.value
-            val method = ComfortChannel::class.java.declaredMethods.firstOrNull { candidate ->
-                (candidate.name == "replaceIfUnchanged" || candidate.name.startsWith("replaceIfUnchanged$")) &&
-                    candidate.parameterTypes.size == 2 &&
-                    candidate.parameterTypes[0] == ComfortState::class.java &&
-                    candidate.parameterTypes[1] == ComfortState::class.java
-            } ?: error("ComfortChannel.replaceIfUnchanged not found")
-            method.isAccessible = true
-            val after = ComfortState(dim = 9f, warmth = -4f)
-            val swapped = method.invoke(channel, before, after) as Boolean
-            if (swapped) {
-                val state = channel.state.value
-                if (state.dim !in 0f..0.7f || state.warmth !in 0f..0.6f) {
-                    violations.add(
-                        "ComfortChannel.replaceIfUnchanged bypasses bounds clamping",
-                        "installed=$state"
-                    )
-                }
-            }
-        } catch (e: Throwable) {
-            violations.add("ComfortChannel.replaceIfUnchanged reflection failed", "${e.javaClass.simpleName}: ${e.message}")
-        }
         violations.assertEmpty()
     }
 

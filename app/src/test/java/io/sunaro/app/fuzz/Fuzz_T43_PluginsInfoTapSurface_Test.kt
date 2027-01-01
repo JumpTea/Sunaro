@@ -20,7 +20,7 @@ import kotlin.random.Random
  * Pure Kotlin / directly callable surfaces covered:
  * - transcriptEndpoint (LocalFolderTranscriptSource.kt)
  * - EnvironmentSensorPlugin.isSignificantLuxDelta
- * - ColorMath hex parsing consumed by SunaroDeskWidget & SystemComfortOverlayController
+ * - ColorMath hex parsing consumed by SunaroDeskWidget
  * - Plugin descriptors / factory reflex rules (pure data)
  *
  * Android-framework-coupled paths (SAF ContentResolver/Cursor, MediaMetadataRetriever,

@@ -699,7 +699,7 @@ class Fuzz_T40_CoreWorld_1_Test {
     @Test
     fun fuzzActionSuggestionMalformedFields() {
         val rnd = Random(20261225)
-        val kinds = listOf("comfort", "dnd", "media", "volume", "schedule", "node", "", "unknown", "\u0000")
+        val kinds = listOf("dnd", "media", "volume", "schedule", "node", "", "unknown", "\u0000")
         val verbs = listOf(
             "off", "reset", "on", "priority", "alarms", "none", "restore", "pause", "play",
             "next", "previous", "play_pause", "mute", "set", "alarm", "timer", "calendar",
@@ -717,8 +717,6 @@ class Fuzz_T40_CoreWorld_1_Test {
                 verb = if (rnd.nextBoolean()) verbs[rnd.nextInt(verbs.size)] else rnd.weirdString(8),
                 channel = if (rnd.nextBoolean()) channels[rnd.nextInt(channels.size)] else rnd.weirdString(8),
                 fraction = rnd.extremeFloat(),
-                warmth = rnd.extremeFloat(),
-                dim = rnd.extremeFloat(),
                 hour = rnd.extremeInt(),
                 minute = rnd.extremeInt(),
                 seconds = rnd.extremeInt(),
@@ -744,11 +742,6 @@ class Fuzz_T40_CoreWorld_1_Test {
             }
         }
 
-        assertEquals("关闭护眼", describeAction(SunaroActionDraft(kind = "comfort", verb = "off"), emptyList())?.label)
-        assertNull(describeAction(SunaroActionDraft(kind = "comfort", verb = "on", warmth = Float.NaN), emptyList()))
-        assertNull(describeAction(SunaroActionDraft(kind = "comfort", verb = "on", dim = Float.POSITIVE_INFINITY), emptyList()))
-        assertNull(describeAction(SunaroActionDraft(kind = "comfort", verb = "on", warmth = 0.61f, dim = 0.1f), emptyList()))
-        assertNotNull(describeAction(SunaroActionDraft(kind = "comfort", verb = "on", warmth = 0.6f, dim = 0.7f), emptyList()))
         assertNull(
             describeAction(
                 SunaroActionDraft(kind = "volume", verb = "set", channel = "music", fraction = Float.POSITIVE_INFINITY),

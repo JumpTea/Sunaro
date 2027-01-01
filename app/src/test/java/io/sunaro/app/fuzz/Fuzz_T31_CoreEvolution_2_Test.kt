@@ -74,7 +74,7 @@ private fun mutateString(rnd: Random, iteration: Int): String {
         "\u202E\u202D", "שלום", "العربية", "../", "..\\..\\", "/etc/passwd",
         "{\"a\":", "{\"a\":1}", "}", "[", "]", "```json\n", "```", "<think>",
         "</think>", "<mood:calm>", "NaN", "Infinity", "null", "true",
-        "喜欢摄影", "偏好", "安静", "暖", "护眼", "暗", "累", "勿扰", "胶片",
+        "喜欢摄影", "偏好", "安静", "暖", "读书", "暗", "累", "勿扰", "胶片",
         "色调", "构图", "\n\r\t", "q".repeat(1 + rnd.nextInt(24))
     )
     val sb = StringBuilder()
@@ -111,8 +111,8 @@ private fun jsonEscape(s: String): String = buildString {
 
 private fun rule(
     id: String,
-    target: String = "l1.comfort",
-    verb: String = "warm",
+    target: String = "l1.haptics",
+    verb: String = "tick",
     threshold: Double = 30.0,
     cooldownMs: Long = 60_000L,
     state: RuleState = RuleState.ACTIVE,
@@ -410,10 +410,10 @@ class Fuzz_T31_CoreEvolution_2_Test {
 
         val weirdIds = listOf("", " ", "\u0000", "../x", "😀😀", "r".repeat(300), "base_rule")
         val targets = listOf(
-            "l1.comfort", "l1.", "l1.dnd", "l2.bridge", "world:lamp", "../l1.x",
-            "l1.comfort/../x", "", "l1.comfort\u0000"
+            "l1.haptics", "l1.", "l1.dnd", "l2.bridge", "world:lamp", "../l1.x",
+            "l1.haptics/../x", "", "l1.haptics\u0000"
         )
-        val verbs = listOf("warm", "", " ", "\u0000", "v".repeat(200))
+        val verbs = listOf("tick", "", " ", "\u0000", "v".repeat(200))
 
         repeat(220) { i ->
             val op = PatchOp.entries[rnd.nextInt(PatchOp.entries.size)]
@@ -678,9 +678,9 @@ class Fuzz_T31_CoreEvolution_2_Test {
         val bus = SignalBus()
         val habitLog = HabitLogStore(store, bus)
         val actuator = object : Actuator {
-            override val id: String = "l1.comfort"
+            override val id: String = "l1.haptics"
             override val tier: CapabilityTier = CapabilityTier.L1_STANDARD
-            override val title: String = "Comfort"
+            override val title: String = "Haptics"
             override fun available(): Boolean = true
             override suspend fun execute(command: ActionCommand): ActuatorResult = ActuatorResult.Done("ok")
         }
@@ -700,7 +700,7 @@ class Fuzz_T31_CoreEvolution_2_Test {
         repeat(220) { i ->
             if (i == 0) {
                 allow = false
-                provider.raw = validDraftJson("denied_rule", "t", "r", "l1.comfort", "warm", 30.0)
+                provider.raw = validDraftJson("denied_rule", "t", "r", "l1.haptics", "tick", 30.0)
                 val denied = runCatching { synthesizer.synthesize() }
                 if (denied.getOrNull()?.isSuccess == true) {
                     violations += "allowCloud=false returned success"
@@ -713,23 +713,23 @@ class Fuzz_T31_CoreEvolution_2_Test {
                     ruleId = "r_$i",
                     title = mutateString(rnd, i).take(60),
                     rationale = mutateString(rnd, i + 1).take(80),
-                    target = "l1.comfort",
-                    verb = "warm",
+                    target = "l1.haptics",
+                    verb = "tick",
                     threshold = FINITE_DOUBLES[rnd.nextInt(FINITE_DOUBLES.size)]
                 )
                 1 -> "```json\n" + validDraftJson(
-                    "r_$i", "t", "r", "l1.comfort", "warm", 25.0
+                    "r_$i", "t", "r", "l1.haptics", "tick", 25.0
                 ) + "\n```" + mutateString(rnd, i).take(40)
                 2 -> "<think>secret chain</think><mood:calm>" + validDraftJson(
-                    "r_$i", "t", "r", "l1.comfort", "warm", 25.0
+                    "r_$i", "t", "r", "l1.haptics", "tick", 25.0
                 )
                 3 -> "not json " + mutateString(rnd, i).take(120)
                 4 -> {
-                    val target = listOf("l1.comfort", "l1.", "l2.bridge", "world:lamp", "l1.comfort/../x", "")[rnd.nextInt(6)]
+                    val target = listOf("l1.haptics", "l1.", "l2.bridge", "world:lamp", "l1.haptics/../x", "")[rnd.nextInt(6)]
                     "{\"title\":\"x\",\"patches\":[{\"op\":\"ADD\",\"ruleId\":\"r_$i\"," +
                         "\"rule\":{\"id\":\"r_$i\",\"title\":\"t\",\"topic\":\"fixture.level\"," +
                         "\"condition\":{\"key\":\"k\",\"op\":\"GT\",\"threshold\":1.0}," +
-                        "\"actions\":[{\"target\":\"${jsonEscape(target)}\",\"verb\":\"warm\"}]}}]}"
+                        "\"actions\":[{\"target\":\"${jsonEscape(target)}\",\"verb\":\"tick\"}]}}]}"
                 }
                 5 -> {
                     val dormantId = listOf("", "base", "../x", "\u0000")[rnd.nextInt(4)]
@@ -742,7 +742,7 @@ class Fuzz_T31_CoreEvolution_2_Test {
                     "{\"patches\":[{\"op\":\"MODIFY\",\"ruleId\":\"r_$i\"}]}",
                     "{\"title\":\"t\",\"patches\":[{\"op\":\"WAKE\",\"ruleId\":\"base\"}]}",
                     "{\"patches\":null}", "{\"title\":null,\"patches\":null}",
-                    "{\"title\":\"${jsonEscape(mutateString(rnd, i).take(80))}\",\"rationale\":\"r\",\"patches\":[{\"op\":\"MODIFY\",\"ruleId\":\"r_$i\",\"rule\":{\"id\":\"r_$i\",\"title\":\"t\",\"topic\":\"fixture.level\",\"condition\":{\"key\":\"k\",\"op\":\"GT\",\"threshold\":NaN},\"actions\":[{\"target\":\"l1.comfort\",\"verb\":\"warm\"}]}}]}"
+                    "{\"title\":\"${jsonEscape(mutateString(rnd, i).take(80))}\",\"rationale\":\"r\",\"patches\":[{\"op\":\"MODIFY\",\"ruleId\":\"r_$i\",\"rule\":{\"id\":\"r_$i\",\"title\":\"t\",\"topic\":\"fixture.level\",\"condition\":{\"key\":\"k\",\"op\":\"GT\",\"threshold\":NaN},\"actions\":[{\"target\":\"l1.haptics\",\"verb\":\"tick\"}]}}]}"
                 )[rnd.nextInt(8)]
             }
             provider.raw = raw
@@ -764,7 +764,7 @@ class Fuzz_T31_CoreEvolution_2_Test {
                 for (patch in proposal.patches) {
                     val r = patch.rule ?: continue
                     for (a in r.actions) {
-                        if (a.target != "l1.comfort") {
+                        if (a.target != "l1.haptics") {
                             violations += "round=$i accepted disallowed target '${a.target}'"
                         }
                         if (r.origin != RuleOrigin.EMERGED) {

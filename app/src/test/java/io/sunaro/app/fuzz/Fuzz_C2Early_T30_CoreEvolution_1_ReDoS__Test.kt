@@ -384,8 +384,8 @@ class Fuzz_C2Early_T30_CoreEvolution_1_ReDoS__Test {
                 }
             }
             val actionPool = arrayOf(
-                "user_disabled", "ui_comfort_increase", "ui_comfort_zero", "ui_dim_zero",
-                "ui_warm_zero", "ui_dnd_off", "chat_dnd_off", "ui_dnd_" + "x".repeat(1000),
+                "user_disabled", "ui_volume_up", "ui_dnd_priority", "ui_dnd_restore",
+                "chat_dnd_restore", "ui_dnd_off", "chat_dnd_off", "ui_dnd_" + "x".repeat(1000),
                 NUL + RLM, ""
             )
             val feedbacks = Feedback.values()
@@ -396,7 +396,7 @@ class Fuzz_C2Early_T30_CoreEvolution_1_ReDoS__Test {
                 val pkg = pkgPool[rnd.nextInt(pkgPool.size)]
                 val action = actionPool[rnd.nextInt(actionPool.size)]
                 val target = when (rnd.nextInt(5)) {
-                    0 -> "l1.comfort"
+                    0 -> "l1.haptics"
                     1 -> "l1.dnd"
                     2 -> "l1.volume"
                     3 -> "t$round$NUL$RLM"
@@ -419,10 +419,10 @@ class Fuzz_C2Early_T30_CoreEvolution_1_ReDoS__Test {
                     tuner.importance(pkg)
                     tuner.recordReflexFire(
                         "rule$round$NUL$RLO",
-                        listOf("l1.comfort", "l1.dnd"),
+                        listOf("l1.haptics", "l1.dnd"),
                         key,
                         verbs = mapOf(
-                            "l1.comfort" to setOf("dim", "warm"),
+                            "l1.haptics" to setOf("tick"),
                             "l1.dnd" to emptySet()
                         )
                     )
@@ -432,7 +432,7 @@ class Fuzz_C2Early_T30_CoreEvolution_1_ReDoS__Test {
                         tuner.resetParam(key)
                         tuner.setAutomaticAdjustment(rnd.nextBoolean())
                         tuner.resetNotificationPriority(pkg)
-                        tuner.recordReflexFire("rule2$NUL", listOf("l1.comfort"), key)
+                        tuner.recordReflexFire("rule2$NUL", listOf("l1.dnd"), key)
                     }
                 }.exceptionOrNull()
 

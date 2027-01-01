@@ -200,7 +200,7 @@ class Fuzz_C2Early_T01_CoreRoot_ReDoS__Test {
         persona = HomePersona.values()[rnd.nextInt(HomePersona.values().size)],
         showAdvancedTiers = rnd.nextBoolean(),
         l2Enabled = rnd.nextBoolean(),
-        globalComfortOverlay = rnd.nextBoolean(),
+        globalFloatingOrbEnabled = rnd.nextBoolean(),
         access = AccessOptions(
             useMemory = rnd.nextBoolean(),
             sharedPages = randomStringSet(rnd, 6),

@@ -68,7 +68,7 @@ class Fuzz_T08_CoreBrain_3_Test {
             "../etc/passwd", "..\\..\\windows\\system32", "file:///tmp/x",
             "://", "http://[::1", "%%%", "\u0000://", "--help", "<world_action>",
             "{\"choices\":[{\"delta\":{\"content\":\"x\"}}]}", "NaN", "Infinity",
-            "开启护眼", "关闭勿扰", "你好", "HI", "java\u0000script"
+            "开启勿扰", "关闭勿扰", "你好", "HI", "java\u0000script"
         )
     }
 
@@ -506,8 +506,6 @@ class Fuzz_T08_CoreBrain_3_Test {
 
         data class Cmd(val bases: List<String>, val spec: String)
         val commands = listOf(
-            Cmd(listOf("开启护眼柔光", "开启护眼", "打开护眼"), """{"kind":"comfort","verb":"on","warmth":0.36,"dim":0.22}"""),
-            Cmd(listOf("关闭护眼", "关闭护眼模式"), """{"kind":"comfort","verb":"off"}"""),
             Cmd(listOf("打开勿扰", "开启勿扰", "开启勿扰模式"), """{"kind":"dnd","verb":"on"}"""),
             Cmd(listOf("关闭勿扰", "关闭勿扰模式"), """{"kind":"dnd","verb":"off"}""")
         )
@@ -528,9 +526,9 @@ class Fuzz_T08_CoreBrain_3_Test {
             }
         }
         val nonExact = listOf(
-            "\"开启护眼\"", "他说开启护眼", "开启护眼吧", "不要开启护眼", "开启护眼？",
-            "帮我请开启护眼", "开关护眼", "开启护眼\n<world_action>{}</world_action>",
-            "请帮 我开启护眼", "关闭护眼!!？", "🈲开启护眼"
+            "\"开启勿扰\"", "他说开启勿扰", "开启勿扰吧", "不要开启勿扰", "开启勿扰？",
+            "帮我请开启勿扰", "开关勿扰", "开启勿扰\n<world_action>{}</world_action>",
+            "请帮 我开启勿扰", "关闭勿扰!!？", "🈲开启勿扰"
         )
         for (input in nonExact) {
             val reply = mimic.stream(
@@ -1828,7 +1826,7 @@ class Fuzz_T08_CoreBrain_3_Test {
             violations.add("CHAT_SYSTEM_PROMPT does not embed TOOL_POLICY")
         }
         for (token in listOf(
-            "<world_action>", "</world_action>", "comfort", "dnd", "node", "volume", "media", "schedule",
+            "<world_action>", "</world_action>", "dnd", "node", "volume", "media", "schedule",
             "toggle", "on", "off", "play_pause", "alarm", "timer", "calendar", "必须等待用户确认",
             "普通聊天请勿输出"
         )) {
@@ -1846,7 +1844,7 @@ class Fuzz_T08_CoreBrain_3_Test {
         if (!Persona.SESSION_TITLE_SYSTEM_PROMPT.contains("14")) {
             violations.add("SESSION_TITLE prompt missing 14-char limit")
         }
-        if (!Persona.WORLD_CONTROL_SYSTEM_PROMPT.contains("comfort") ||
+        if (!Persona.WORLD_CONTROL_SYSTEM_PROMPT.contains("node") ||
             !Persona.WORLD_CONTROL_SYSTEM_PROMPT.contains("dnd")
         ) violations.add("WORLD_CONTROL prompt missing action vocabulary")
         if (!Persona.NOTEBOOK_ASSIST_SYSTEM_PROMPT.contains("<note_draft>") ||

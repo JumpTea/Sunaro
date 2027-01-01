@@ -154,7 +154,7 @@ class Fuzz_T01_CoreRoot_Test {
         persona = HomePersona.values()[rnd.nextInt(HomePersona.values().size)],
         showAdvancedTiers = rnd.nextBoolean(),
         l2Enabled = rnd.nextBoolean(),
-        globalComfortOverlay = rnd.nextBoolean(),
+        globalFloatingOrbEnabled = rnd.nextBoolean(),
         access = randomAccessOptions(rnd),
         modelHintSeen = rnd.nextBoolean(),
         saveLiveMedia = when (rnd.nextInt(3)) {
