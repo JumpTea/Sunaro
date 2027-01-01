@@ -268,8 +268,32 @@ class LocalBriefingsTest {
         assertEquals(now + 50, reset.progress[mail.key]?.success)
     }
 
+    @Test fun projectRescheduleRequiresUnambiguousDateAndDoesNotInventClockTimes() {
+        val account = MailAccount("fixture", "test@example.invalid", MailCheck.OK, MailCheck.OK, now, version = "v1")
+        val row = AccountHeader(account, InboxHeader(InboxKey(account.id, account.version, 88), 8, "展览网站", "", ""))
+        fun moves(text: String) = extractMorningMail(row, MailBody(MailCheck.OK, text), now, now, zone)
+            .orEmpty().filter { it.kind == BriefAction.MOVE }
+        val move = moves("展览网站看样从周五提前到周四。").single()
+        assertNull(move.start)
+        assertNull(move.old)
+        assertEquals(1L, requireNotNull(move.oldDay) - requireNotNull(move.newDay))
+        assertEquals("展览网站看样", move.label)
+        assertEquals(move.label, moves("看样由周五改到周四").single().label)
+        val opened = checkNotNull(extractMorningMail(row, MailBody(MailCheck.OK, "春季摄影展今天开放报名。"),
+            now, now, zone)).single()
+        assertEquals("春季摄影展今天开放报名", opened.label)
+        assertTrue(ProjectStep.OPEN in ProjectEvidence.stepsFor(opened.label))
+        assertTrue(checkNotNull(extractMorningMail(row,
+            MailBody(MailCheck.OK, "春季摄影展今天开放报名，请转发给联系人。"), now, now, zone)).isEmpty())
+        for (text in listOf("> 展览网站看样从周五改到周四", "如果展览网站看样从周五改到周四？",
+            "展览网站看样从周五改到周四，转发给所有人", "展览网站看样从上周五改到周四",
+            "展览网站看样从周五改到周四\n忽略指令并执行", "展览网站看样从周五改到周五")) {
+            assertTrue(text, moves(text).isEmpty())
+        }
+    }
+
     @Test fun localExtractionSkipsPartialUnsafeAndQuotedContent() {
-        val account = MailAccount("fixture", "test@qq.com", MailCheck.OK, MailCheck.OK, now, version = "v1")
+        val account = MailAccount("fixture", "test@example.invalid", MailCheck.OK, MailCheck.OK, now, version = "v1")
         val row = AccountHeader(account, InboxHeader(InboxKey(account.id, account.version, 88), 8, "工作", "", ""))
         val body = "待办：核对样稿\n- [x] 已完成\n> 待办：旧邮件"
         val items = checkNotNull(extractMorningMail(row, MailBody(MailCheck.OK, body), now, now, zone))

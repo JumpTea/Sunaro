@@ -4,7 +4,6 @@ package io.sunaro.app
 import io.sunaro.app.core.actuator.ActionCommand
 import io.sunaro.app.core.actuator.ActuatorHub
 import io.sunaro.app.core.actuator.ActuatorResult
-import io.sunaro.app.core.actuator.ComfortChannel
 import io.sunaro.app.core.actuator.L2Bridge
 import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.connectors.ConnectorAuthState
@@ -67,11 +66,10 @@ class NimHomeConnectorTest {
             override suspend fun execute(command: ActionCommand): ActuatorResult =
                 ActuatorResult.Unavailable("noop")
         }
-        val comfort = ComfortChannel()
         val actuators = ActuatorHub(bus, hub, l2, isL2Enabled = { false }, initialActuators = emptyList())
         val tuner = AdaptiveTuner(store, bus)
         val habitLog = HabitLogStore(store, bus)
-        return UnifiedControlDispatcher(hub, actuators, comfort, tuner, habitLog)
+        return UnifiedControlDispatcher(hub, actuators, tuner, habitLog)
     }
 
     private fun account(

@@ -48,6 +48,10 @@ class HubCloudTest {
             assertFalse(it, NoticePrivacy.safe(it, "demo"))
         }
         assertTrue(NoticePrivacy.safe("通知", "会议改到 18:45"))
+        assertTrue(NoticePrivacy.safe("Mo", "New time"))
+        listOf("one time", "one-time", "onetime", "o.n.e • t.i.m.e").forEach {
+            assertFalse(it, NoticePrivacy.safe("Mo", it))
+        }
     }
 
     @Test fun mergedOnceNoOriginalsOrApiDetailsOnDisk() = runTest {

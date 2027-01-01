@@ -3,7 +3,6 @@ package io.sunaro.app
 
 import io.sunaro.app.core.actuator.ActuatorHub
 import io.sunaro.app.core.actuator.ActuatorResult
-import io.sunaro.app.core.actuator.ComfortChannel
 import io.sunaro.app.core.actuator.DisabledL2Bridge
 import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.connectors.NimHome
@@ -218,7 +217,7 @@ class NimConnectorRegressionTest {
         private val bus = SignalBus()
         private val store = JsonStore(folder.newFolder())
         val dispatcher = UnifiedControlDispatcher(hub, ActuatorHub(bus, hub, DisabledL2Bridge, { false }),
-            ComfortChannel(), AdaptiveTuner(store, bus), HabitLogStore(store, bus))
+            AdaptiveTuner(store, bus), HabitLogStore(store, bus))
         val calls = mutableListOf<WorldAction>()
         override suspend fun discover() = devices
         override suspend fun perform(action: WorldAction): ActuatorResult {

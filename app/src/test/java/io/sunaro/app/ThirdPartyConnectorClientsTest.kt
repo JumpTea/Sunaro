@@ -40,6 +40,16 @@ import org.junit.Test
 
 class ThirdPartyConnectorClientsTest {
 
+    @Test fun feishuForwardsTheBoundOperationUuidExactlyOnce() = runBlocking<Unit> {
+        val fake = FakeTransport { FakeReply(body = """{"code":0,"data":{"message_id":"message"}}""") }
+        val client = FeishuWorkspaceClient(fake.client, defaultChatId = "oc_chat", nowMillis = { 1_000L })
+        val action = WorkspaceWriteAction.FeishuMessage("oc_chat", "已确认")
+        val approval = WriteApproval.issue(ConnectorProvider.FEISHU, action, "user", 1_000L, 5_000L)
+        val receipt = client.submitApprovedWrite("fixture", action, approval).getOrThrow()
+        assertEquals(approval.approvalId, fake.requests.single().json()["uuid"]!!.jsonPrimitive.content)
+        assertEquals(approval.approvalId, receipt.approvalId)
+    }
+
     private data class CapturedRequest(
         val method: String,
         val url: String,
