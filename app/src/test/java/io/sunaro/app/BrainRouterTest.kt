@@ -82,17 +82,17 @@ class BrainRouterTest {
     }
 
     @Test
-    fun mimicBrain_handlesStarterComfortAndAvoidsStaleCapsuleText() = runBlocking {
+    fun mimicBrain_handlesStarterDndAndAvoidsStaleCapsuleText() = runBlocking {
         val mimic = MimicBrain()
-        val comfortReq = BrainRequest(
-            turns = listOf(ChatTurn(ChatRole.USER, "开启护眼柔光")),
+        val dndReq = BrainRequest(
+            turns = listOf(ChatTurn(ChatRole.USER, "开启勿扰模式")),
             purpose = BrainPurpose.CHAT
         )
-        val comfortReply = mimic.stream(comfortReq).toList()
+        val dndReply = mimic.stream(dndReq).toList()
             .filterIsInstance<BrainChunk.Token>()
             .joinToString("") { it.text }
-        assertTrue(comfortReply.contains("<world_action>"))
-        assertTrue(comfortReply.contains("comfort"))
+        assertTrue(dndReply.contains("<world_action>"))
+        assertTrue(dndReply.contains("dnd"))
 
         val calmReq = BrainRequest(
             turns = listOf(ChatTurn(ChatRole.USER, "聊聊今天")),
@@ -132,7 +132,7 @@ class BrainRouterTest {
 
     @Test
     fun actionTagMask_hidesPartialAndCompletedActionTags() {
-        assertEquals("已开启护眼", ActionTagMask.maskForDisplay("已开启护眼\n<world_action>{\"kind\":\"comfort\"}</world_action>"))
+        assertEquals("已开启勿扰", ActionTagMask.maskForDisplay("已开启勿扰\n<world_action>{\"kind\":\"dnd\"}</world_action>"))
         assertEquals("正在处理", ActionTagMask.maskForDisplay("正在处理\n<world_act"))
         assertEquals("已润色", ActionTagMask.maskForDisplay("已润色\n<note_draft># 标题\n正文</note_draft>"))
         assertEquals("筛选中", ActionTagMask.maskForDisplay("筛选中\n<gallery_fil"))

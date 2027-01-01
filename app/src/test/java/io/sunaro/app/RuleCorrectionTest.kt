@@ -25,10 +25,10 @@ class RuleCorrectionTest {
             declare("lux", 12.0, 2.0, 40.0, 2.0, TunePolarity.LOWER_IS_STRICTER)
         }
     }
-    private val comfort = "l1.comfort"
-    private val dim = ActionCommand(comfort, "dim", mapOf("level" to "0.15"))
+    private val dnd = "l1.dnd"
+    private val priority = ActionCommand(dnd, "priority")
     private val rule = ReflexRule("read", "fixture", "fixture",
-        RuleCondition("lux", CompareOp.LT, 12.0, "lux"), listOf(dim), cooldownMs = 1000)
+        RuleCondition("lux", CompareOp.LT, 12.0, "lux"), listOf(priority), cooldownMs = 1000)
     private val commands = mutableListOf<ActionCommand>()
     private var afterAction: () -> Unit = {}
     private var accept = true
@@ -36,7 +36,7 @@ class RuleCorrectionTest {
     private fun replay(rules: List<ReflexRule>, test: suspend (ReflexEngine) -> Unit) = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val fake = object : Actuator {
-            override val id = comfort
+            override val id = dnd
             override val tier = CapabilityTier.L1_STANDARD
             override val title = "fixture"
             override fun available() = true
@@ -61,7 +61,7 @@ class RuleCorrectionTest {
             emit(4)
             assertEquals(1, engine.fireCount.value)
             assertTrue(tuner.setAutomaticAdjustment(false))
-            assertNull(tuner.observeUserManualAction(comfort, "ui_comfort_reset"))
+            assertNull(tuner.observeUserManualAction(dnd, "ui_dnd_off"))
             assertTrue(tuner.feedback("lux", Feedback.REJECT_TOO_LATE))
             now += 60_000
             emit(1, "other")
@@ -76,48 +76,48 @@ class RuleCorrectionTest {
             assertFalse(opened.state.value.automaticAdjustment)
             assertEquals(14.0, opened.value("lux", -1.0), 0.0)
             assertTrue(tuner.setAutomaticAdjustment(true))
-            assertNull(tuner.observeUserManualAction(comfort, "ui_dim_zero"))
+            assertNull(tuner.observeUserManualAction(dnd, "ui_dnd_off"))
         }
 
     @Test fun noAdjustmentAfterUnrelatedSliderOrSameDirectionChoice() = replay(listOf(rule)) {
         emit(1)
-        assertNull(tuner.observeUserManualAction(comfort, "ui_warm_zero"))
+        assertNull(tuner.observeUserManualAction("l1.volume", "ui_volume_mute"))
         now += 60_001
         emit(100)
         emit(1)
-        assertNull(tuner.observeUserManualAction(comfort, "chat_comfort_on"))
-        assertNull(tuner.observeUserManualAction(comfort, "ui_comfort_reset"))
+        assertNull(tuner.observeUserManualAction(dnd, "chat_dnd_priority"))
+        assertNull(tuner.observeUserManualAction(dnd, "ui_dnd_off"))
         assertEquals(0, tuner.state.value.overrides.size)
         now += 60_001
         emit(100)
         emit(1)
-        assertNull(tuner.observeUserManualAction(comfort, "ui_comfort_adjust"))
-        assertNotNull(tuner.observeUserManualAction(comfort, "ui_dim_zero"))
+        assertNull(tuner.observeUserManualAction("l1.volume", "ui_volume_set"))
+        assertNotNull(tuner.observeUserManualAction(dnd, "ui_dnd_off"))
         assertEquals(10.0, tuner.value("lux", -1.0), 0.0)
     }
 
     @Test fun automaticResetOrRejectedActionDoesNotTeachAReversal() =
-        replay(listOf(rule.copy(actions = listOf(dim.copy(verb = "reset"))))) { engine ->
+        replay(listOf(rule.copy(actions = listOf(priority.copy(verb = "off"))))) { engine ->
             accept = false
             emit(1)
             assertEquals(0, engine.fireCount.value)
-            assertNull(tuner.observeUserManualAction(comfort, "ui_comfort_reset"))
+            assertNull(tuner.observeUserManualAction(dnd, "ui_dnd_off"))
             accept = true
             now += 60_001
             emit(100)
             emit(1)
             assertEquals(1, engine.fireCount.value)
-            assertNull(tuner.observeUserManualAction(comfort, "ui_comfort_reset"))
+            assertNull(tuner.observeUserManualAction(dnd, "ui_dnd_off"))
             assertEquals(12.0, tuner.value("lux", -1.0), 0.0)
         }
 
     @Test fun pausingRuleDuringDispatchStopsLaterActionsAndInvalidatesCorrection() =
-        replay(listOf(rule.copy(actions = listOf(dim, dim.copy(verb = "warm"))))) {
+        replay(listOf(rule.copy(actions = listOf(priority, priority.copy(verb = "alarms"))))) {
             afterAction = { assertTrue(book.setRuleState(rule.id, RuleState.DORMANT)) }
             emit(1)
             assertEquals(1, commands.size)
             assertTrue(book.rollbackTo(1))
-            assertNull(tuner.observeUserManualAction(comfort, "ui_dim_zero"))
+            assertNull(tuner.observeUserManualAction(dnd, "ui_dnd_off"))
             assertEquals(listOf(1, 2), book.state.value.snapshots.map { it.version })
             assertTrue(RuleBook(store).rollbackTo(2))
             assertTrue(RuleBook(store).activeRules().isEmpty())
@@ -129,7 +129,7 @@ class RuleCorrectionTest {
             listOf(RulePatch(op, rule.id, next)))
         assertTrue(book.propose(edit(PatchOp.ADD, rule)).isFailure)
         assertTrue(book.propose(edit(PatchOp.MODIFY, rule.copy(id = "other"))).isFailure)
-        val proposal = edit(PatchOp.MODIFY, rule.copy(actions = listOf(dim.copy(verb = "warm"))))
+        val proposal = edit(PatchOp.MODIFY, rule.copy(actions = listOf(priority.copy(verb = "alarms"))))
         assertTrue(book.propose(proposal).isSuccess)
         assertTrue(book.setRuleState(rule.id, RuleState.DORMANT))
         assertFalse(book.approve(proposal.id))

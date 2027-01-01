@@ -34,17 +34,16 @@ class MemoryStoreTest {
             memory.onDreamThresholdReached = { dreamTriggered = true }
 
             repeat(12) { idx ->
-                memory.observe("我有点累，想安静开启护眼 #$idx", "好的，我陪你。", "calm")
+                memory.observe("我有点累，想安静阅读 #$idx", "好的，我陪你。", "calm")
             }
 
             assertTrue(dreamTriggered)
             assertTrue(memory.profile.value.traits.containsKey("preference.quiet"))
-            assertTrue(memory.profile.value.traits.containsKey("preference.soft_light"))
             assertEquals(2, memory.profile.value.episodes.size)
 
             val fact1 = LongTermFact(id = "f1", category = "preference", summary = "喜欢深夜写代码", confidence = 0.7)
             val factDup = LongTermFact(id = "f2", category = "preference", summary = "喜欢深夜写代码！", confidence = 0.9)
-            val routine = Routine(label = "夜间护眼", windowHint = "22:00-02:00", confidence = 0.85)
+            val routine = Routine(label = "夜间阅读", windowHint = "22:00-02:00", confidence = 0.85)
 
             memory.applyDreamResult(
                 upserts = listOf(fact1, factDup),

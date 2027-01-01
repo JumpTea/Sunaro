@@ -2,6 +2,12 @@
 package io.sunaro.app
 
 import io.sunaro.app.core.desk.DeskLaunchContract
+import io.sunaro.app.core.surface.IslandActivityKind
+import io.sunaro.app.core.surface.LiveIslandSnapshot
+import io.sunaro.app.core.surface.OrbEnvironment
+import io.sunaro.app.core.surface.OrbReturn
+import io.sunaro.app.core.surface.publicNonCall
+import io.sunaro.app.surface.overlay.OrbIcon
 import io.sunaro.app.surface.overlay.FloatingOrbGeometry
 import io.sunaro.app.surface.overlay.OrbEdge
 import io.sunaro.app.surface.overlay.OrbPoint
@@ -15,6 +21,62 @@ import org.junit.Test
 
 class Wave8FloatingOrbTest {
     private val viewport = OrbViewport(320f, 640f, leftInset = 8f, topInset = 24f, rightInset = 10f, bottomInset = 28f)
+
+    @Test
+    fun orbRequiresOptInPermissionUnlockedBackgroundAndNoCall() {
+        for (bits in 0 until 32) {
+            fun enabled(flag: Int) = bits and flag != 0
+            val environment = OrbEnvironment(visible = enabled(4), locked = enabled(8), live = enabled(16))
+            assertEquals("state $bits", bits == 3, environment.canShow(enabled(1), enabled(2)))
+        }
+    }
+
+    @Test
+    fun menuReturnsToTheLastConversationWithoutOpeningMedia() {
+        val history = OrbReturn()
+        assertEquals(listOf(OrbIcon.CONVERSATION, OrbIcon.MORNING, OrbIcon.NIM, OrbIcon.VOICE, OrbIcon.VIDEO), OrbIcon.entries)
+        assertEquals(DeskLaunchContract.TARGET_HOME, OrbIcon.CONVERSATION.target(history))
+        history.rememberNim(true)
+        assertEquals(listOf(DeskLaunchContract.TARGET_LETTERS, DeskLaunchContract.TARGET_MORNING,
+            DeskLaunchContract.TARGET_LETTERS, DeskLaunchContract.TARGET_VOICE_LIVE,
+            DeskLaunchContract.TARGET_VIDEO_CALL), OrbIcon.entries.map { it.target(history) })
+        history.rememberNim(false)
+        assertEquals(DeskLaunchContract.TARGET_HOME, OrbIcon.CONVERSATION.target(history))
+    }
+
+    @Test
+    fun ordinaryNotificationsExcludeCallsAndConversationDetails() {
+        val activity = LiveIslandSnapshot(active = true, kind = IslandActivityKind.WORKFLOW_PENDING,
+            title = "private", subtitle = "private", safeLockscreenTitle = "Tasks", launchTarget = "letters")
+        assertEquals(LiveIslandSnapshot(active = true, kind = activity.kind, safeLockscreenTitle = "Tasks",
+            launchTarget = "letters"), activity.publicNonCall())
+        for (call in listOf(IslandActivityKind.VIDEO_CALL, IslandActivityKind.VOICE_CALL)) {
+            assertEquals(LiveIslandSnapshot(), activity.copy(kind = call).publicNonCall())
+        }
+    }
+
+    @Test
+    fun radialSlotsKeepOrderAndTouchSizeAtCorners() {
+        for (edge in OrbEdge.entries) {
+            for (y in listOf(40f, 320f, 600f)) {
+                val center = OrbPoint(if (edge == OrbEdge.LEFT) 35f else 280f, y)
+                val slots = FloatingOrbGeometry.computeRadialSlots(center, 5, 116f, 48f, edge, viewport, 8f)
+                slots.zipWithNext().forEach { (a, b) -> assertTrue(b.y - a.y >= 48f) }
+                slots.forEach { assertTrue(kotlin.math.abs(it.x + 24f - center.x) >= 48f) }
+            }
+        }
+    }
+
+    @Test
+    fun shortLandscapeMenusSpendMarginBeforeOverlappingTouchTargets() {
+        val landscape = OrbViewport(640f, 320f, topInset = 24f, bottomInset = 48f)
+        val slots = FloatingOrbGeometry.computeRadialSlots(
+            OrbPoint(600f, 210f), 5, 146f, 48f, OrbEdge.RIGHT, landscape
+        )
+        assertTrue(slots.first().y >= landscape.topInset)
+        assertTrue(slots.last().y + 48f <= landscape.height - landscape.bottomInset)
+        slots.zipWithNext().forEach { (a, b) -> assertTrue(b.y - a.y >= 48f) }
+    }
 
     @Test
     fun clampPositionHonorsBoundsInsetsAndMalformedValues() {

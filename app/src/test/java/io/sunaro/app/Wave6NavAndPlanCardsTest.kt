@@ -233,8 +233,9 @@ class Wave6NavAndPlanCardsTest {
         assertEquals(listOf(Feature.PLANS), ids("PLAN CaRdS"))
         assertEquals(listOf(Feature.NOTES), ids("Organize"))
         assertTrue(ids("missing").isEmpty())
-        assertEquals(13, Feature.entries.size)
-        assertTrue(Feature.VIDEO_CALL in Feature.entries)
+        assertEquals(setOf(Feature.VIDEO_CALL, Feature.BRIEF, Feature.MAIL, Feature.HOME, Feature.PLANS,
+            Feature.NOTES, Feature.GALLERY, Feature.VAULT, Feature.HISTORY, Feature.TEMPORARY, Feature.MARKET,
+            Feature.INFO, Feature.SETTINGS, Feature.ACTIVITY, Feature.PROJECTS, Feature.GUIDE), Feature.entries.toSet())
         assertEquals(R.string.ui_vault_title, Feature.VAULT.title)
         val pins = FeaturePins(store())
         assertTrue(pins.load().isEmpty())

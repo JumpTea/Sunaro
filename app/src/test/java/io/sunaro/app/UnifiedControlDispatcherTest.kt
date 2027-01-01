@@ -4,7 +4,8 @@ package io.sunaro.app
 import io.sunaro.app.core.actuator.ActionCommand
 import io.sunaro.app.core.actuator.ActuatorHub
 import io.sunaro.app.core.actuator.ActuatorResult
-import io.sunaro.app.core.actuator.ComfortChannel
+import io.sunaro.app.core.actuator.Actuator
+import io.sunaro.app.core.actuator.CapabilityTier
 import io.sunaro.app.core.actuator.L2Bridge
 import io.sunaro.app.core.brain.ChatLineKind
 import io.sunaro.app.core.bus.SignalBus
@@ -29,7 +30,7 @@ import java.nio.file.Files
 
 class UnifiedControlDispatcherTest {
 
-    private fun newDispatcher(world: WorldHub = WorldHub()): Pair<UnifiedControlDispatcher, ComfortChannel> {
+    private fun newDispatcher(world: WorldHub = WorldHub()): Pair<UnifiedControlDispatcher, List<String>> {
         val dir = Files.createTempDirectory("sunaro_ctrl_test").toFile()
         dir.deleteOnExit()
         val store = JsonStore(dir)
@@ -42,10 +43,20 @@ class UnifiedControlDispatcherTest {
                 ActuatorResult.Unavailable("noop")
         }
         val actuators = ActuatorHub(bus, world, l2, isL2Enabled = { false }, initialActuators = emptyList())
-        val comfort = ComfortChannel()
+        val calls = mutableListOf<String>()
+        actuators.register(object : Actuator {
+            override val id = "l1.dnd"
+            override val title = "DND"
+            override val tier = CapabilityTier.L1_STANDARD
+            override fun available() = true
+            override suspend fun execute(command: ActionCommand): ActuatorResult {
+                calls += command.verb
+                return ActuatorResult.Done(command.verb)
+            }
+        })
         val tuner = AdaptiveTuner(store, bus)
         val habitLog = HabitLogStore(store, bus)
-        return UnifiedControlDispatcher(world, actuators, comfort, tuner, habitLog) { "resource-$it" } to comfort
+        return UnifiedControlDispatcher(world, actuators, tuner, habitLog) { "resource-$it" } to calls
     }
 
     private class TestLights : WorldAdapter {
@@ -536,7 +547,7 @@ class UnifiedControlDispatcherTest {
     }
 
     @Test fun modelSuggestionRequiresFreshSingleConfirmation() = runBlocking {
-        val (dispatcher, comfort) = newDispatcher()
+        val (dispatcher, calls) = newDispatcher()
         val store = JsonStore(Files.createTempDirectory("control_confirmation").toFile())
         val sessions = SessionRepository(store)
         val model = object : BrainProvider {
@@ -544,26 +555,27 @@ class UnifiedControlDispatcherTest {
             override fun isReady() = true
             override fun stream(request: BrainRequest) = kotlinx.coroutines.flow.flowOf(
                 BrainChunk.Token(if ("CONTROL" in request.turns.first().content) "CONTROL"
-                    else """<world_action>{"kind":"comfort","verb":"off"}</world_action>"""),
+                    else """<world_action>{"kind":"dnd","verb":"off"}</world_action>"""),
                 BrainChunk.Done
             )
         }
         val router = BrainRouter(model, MimicBrain())
         val engine = ConversationEngine(router, SignalBus(), MemoryStore(store), sessions,
             SessionTitleGenerator(router, sessions), this, controlDispatcher = dispatcher)
-        engine.sendAndAwaitReply("开启护眼")
-        assertEquals(0f, comfort.state.value.warmth, 0.01f)
+        engine.sendAndAwaitReply("开启勿扰")
+        assertTrue(calls.isEmpty())
         assertNotNull(engine.resolveSuggestion(requireNotNull(engine.suggestion.value), true))
-        engine.sendAndAwaitReply("有点暗")
+        engine.sendAndAwaitReply("有点吵")
         val old = engine.suggestion.value!!
         engine.newSession()
         assertEquals(null, engine.resolveSuggestion(old, true))
-        engine.sendAndAwaitReply("有点暗")
+        engine.sendAndAwaitReply("有点吵")
         val pending = engine.suggestion.value!!
-        assertTrue(comfort.state.value.warmth > 0f)
+        assertEquals(listOf("priority"), calls)
         assertNotNull(engine.resolveSuggestion(pending, true))
-        assertEquals(0f, comfort.state.value.warmth, 0.01f)
+        assertEquals(listOf("priority", "off"), calls)
         assertEquals(null, engine.resolveSuggestion(pending, true))
+        assertEquals(listOf("priority", "off"), calls)
     }
 
     @Test fun failedRefreshClearsStaleLightsWithoutReplayingActions() = runBlocking {
@@ -614,35 +626,20 @@ class UnifiedControlDispatcherTest {
 
     @Test
     fun localIntentOwnsParametersAndModelCannotOperatePhone() = runBlocking {
-        val (dispatcher, comfort) = newDispatcher()
-        val suggestion = """<world_action>{"kind":"comfort","verb":"off"}</world_action>"""
-        val enable = requireNotNull(dispatcher.processReply("请帮我开启护眼", suggestion).suggestion)
-        assertEquals(0f, comfort.state.value.warmth, 0.01f)
+        val (dispatcher, calls) = newDispatcher()
+        val suggestion = """<world_action>{"kind":"dnd","verb":"off"}</world_action>"""
+        val enable = requireNotNull(dispatcher.processReply("请帮我开启勿扰", suggestion).suggestion)
+        assertTrue(calls.isEmpty())
         dispatcher.confirm(enable)
-        assertEquals(0.36f, comfort.state.value.warmth, 0.01f)
-        for (text in listOf("你好", "不要关闭护眼", "怎么关闭护眼", "他说关闭护眼", "关闭护眼和勿扰")) {
+        assertEquals(listOf("priority"), calls)
+        for (text in listOf("你好", "不要关闭勿扰", "怎么关闭勿扰", "他说关闭勿扰", "关闭勿扰和音乐")) {
             dispatcher.processReply(text, suggestion)
             dispatcher.processReply(text, "好的")
-            assertEquals(0.36f, comfort.state.value.warmth, 0.01f)
+            assertEquals(listOf("priority"), calls)
         }
-        val disable = requireNotNull(dispatcher.processReply("关闭护眼", "").suggestion)
-        assertEquals(0.36f, comfort.state.value.warmth, 0.01f)
+        val disable = requireNotNull(dispatcher.processReply("关闭勿扰", "").suggestion)
+        assertEquals(listOf("priority"), calls)
         dispatcher.confirm(disable)
-        assertEquals(0f, comfort.state.value.warmth, 0.01f)
-    }
-
-    @Test
-    fun comfortActuator_clampsOutOfRangeDimAndWarmthInBothStateAndMessage() = runBlocking {
-        val channel = ComfortChannel()
-        val actuator = io.sunaro.app.core.actuator.ComfortActuator(channel)
-        val dimRes = actuator.execute(io.sunaro.app.core.actuator.ActionCommand(target = "l1.comfort", verb = "dim", args = mapOf("level" to "1.5")))
-        assertTrue(dimRes is io.sunaro.app.core.actuator.ActuatorResult.Done)
-        assertTrue((dimRes as io.sunaro.app.core.actuator.ActuatorResult.Done).message.contains("70%"))
-        assertEquals(0.7f, channel.state.value.dim, 0.001f)
-
-        val warmRes = actuator.execute(io.sunaro.app.core.actuator.ActionCommand(target = "l1.comfort", verb = "warm", args = mapOf("level" to "1.2")))
-        assertTrue(warmRes is io.sunaro.app.core.actuator.ActuatorResult.Done)
-        assertTrue((warmRes as io.sunaro.app.core.actuator.ActuatorResult.Done).message.contains("60%"))
-        assertEquals(0.6f, channel.state.value.warmth, 0.001f)
+        assertEquals(listOf("priority", "off"), calls)
     }
 }

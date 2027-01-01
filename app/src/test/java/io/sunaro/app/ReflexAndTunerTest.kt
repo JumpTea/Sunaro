@@ -60,8 +60,8 @@ class ReflexAndTunerTest {
             assertEquals(15.0, tuner.value("low_batt", 20.0), 0.001)
 
             tuner.declare("high_temp", default = 40.0, min = 35.0, max = 50.0, step = 2.0, polarity = TunePolarity.HIGHER_IS_STRICTER)
-            tuner.recordReflexFire("r1", listOf("l1.comfort"), "high_temp")
-            val override = tuner.observeUserManualAction("l1.comfort", "user_disabled")
+            tuner.recordReflexFire("r1", listOf("l1.dnd"), "high_temp")
+            val override = tuner.observeUserManualAction("l1.dnd", "user_disabled")
             assertNotNull(override)
             assertEquals(42.0, tuner.value("high_temp", 40.0), 0.001)
 

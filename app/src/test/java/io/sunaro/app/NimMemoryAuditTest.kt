@@ -113,10 +113,10 @@ class NimMemoryAuditTest {
         assertTrue(text.contains("我偏好日程提醒提前十五分钟"))
         assertTrue(text.contains("来自对话学习"))
         assertTrue(text.contains("日程与待办"))
-        assertTrue(text.contains("周末上午不排会"))
-        assertTrue(text.contains("来自主页共享 · 个人设定"))
-        assertTrue(text.contains("回复语气保持克制"))
-        assertTrue(text.contains("来自主页共享 · 对话偏好"))
+        assertFalse(text.contains("周末上午不排会"))
+        assertFalse(text.contains("回复语气保持克制"))
+        assertEquals(setOf("周末上午不排会", "回复语气保持克制"),
+            audit.items.filter { it.shared }.map { it.text }.toSet())
         assertTrue(text.contains("工作日早晨先列重点"))
         assertTrue(text.contains(NimMemoryAudit.BOUNDARY_NOTE))
 

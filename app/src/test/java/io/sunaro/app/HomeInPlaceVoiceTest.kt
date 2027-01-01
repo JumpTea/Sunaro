@@ -25,6 +25,7 @@ class HomeInPlaceVoiceTest {
 
     @Test fun expansionNeedsARequestForDetail() {
         for (text in listOf("你好", "给我一个拥抱", "给我一个笑话", "How are you?", "巴黎在哪个国家", "2 + 2?", "What is a planet?",
+            "今天过得如何？", "你最近心情如何", "今天天气如何？", "How was your day?",
             "一句话总结新闻", "Compare them briefly", "验证码", "listen", "What is the country code for France?", "什么是代码")) {
             assertFalse(text, VoiceDetailHeuristics.needsExpandedText(text))
         }

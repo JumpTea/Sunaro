@@ -118,7 +118,7 @@ class Wave6VisionAndContinuityTest {
         val box = Mailbox(messages = listOf(Letter("你好", 2L, mine = true)))
         val requests = LetterRequests(BrainRouter(MimicBrain(), MimicBrain(), model),
             kotlinx.coroutines.flow.MutableStateFlow(box), { emptyArray() }, { 2L }, { grant },
-            { LetterTarget(grant.destination, "account") }, { true }, { emptyList() })
+            { LetterTarget(grant.destination, "account") }, { true })
         val result = requests.generate(grant, box, false, chatError = { fail(it) })
         assertEquals(model.reply, result?.lines?.single())
         assertNull(requests.complete(model.requests.single(), grant))
@@ -130,7 +130,7 @@ class Wave6VisionAndContinuityTest {
         val settings = CoreSettings(letters = LetterAccess().allowModel(LetterTarget.ACCOUNT, 1L))
         val ask = ChatLine(role = ChatRole.USER, text = "计划去海岛旅行")
         val reply = ChatLine(role = ChatRole.ASSISTANT, text = "海岛东部有一座灯塔", tags = mapOf("persona" to "DEFAULT"))
-        fun lookup() = requireNotNull(CrossEntityLookup.fromHome("海岛旅行", settings, PartnerMemory(), sessions) { emptyList() })
+        fun lookup() = requireNotNull(CrossEntityLookup.fromHome("查一下 Chat 里聊过的海岛旅行", settings, PartnerMemory(), sessions) { emptyList() })
         assertTrue(sessions.saveLines(id, SessionScope.MAIN, listOf(ask, reply)))
         val excerpt = lookup()
         assertTrue(sessions.saveLines(id, SessionScope.MAIN, listOf(ask, reply, ChatLine(role = ChatRole.USER, text = "在吗"))))
@@ -327,11 +327,14 @@ class Wave6VisionAndContinuityTest {
             assertTrue(nim.state.value.messages.any { "灯塔" in it.text })
             val history = nim.state.value.messages
             model.reply = "灯塔就在东岸。"
-            engine.send("海岛旅行怎么走")
+            assertNull(nim.forHome("海岛旅行怎么走", HomePersona.DEFAULT, false))
+            assertNull(CrossEntityLookup.fromHome("骑车路线", settings.current(), original, sessions) { error("implicit") })
+            engine.send("查一下 Nim 里聊过的海岛旅行怎么走")
             engine.busy.first { !it }
             val homeRequest = model.requests.last().turns.first().content
             assertTrue("灯塔" in homeRequest && "我喜欢海岛旅行" in homeRequest)
             assertTrue("已脱敏" in homeRequest && "private.jpg" !in homeRequest)
+            assertTrue(engine.lines.value.last().text.startsWith(uiString(R.string.follow_from_nim)))
             assertEquals(history, nim.state.value.messages)
             assertTrue(home.recentWorkingTurns().isEmpty())
             assertFalse(sessions.loadLines(engine.activeSessionId.value).any { "灯塔" in it.text })
@@ -341,27 +344,28 @@ class Wave6VisionAndContinuityTest {
                 ChatLine(role = ChatRole.ASSISTANT, text = "去湖边骑车 /storage/emulated/0/private.jpg",
                     tags = mapOf("persona" to "DEFAULT")))))
             model.reply = "去湖边骑车，戴蓝色头盔。"
-            nim.send("骑车路线")
+            nim.send("查一下 Chat 里聊过的骑车路线")
             nim.busy.first { !it }
             val nimRequest = model.requests.last().turns.first().content
             assertTrue("湖边" in nimRequest && "蓝色头盔" in nimRequest)
             assertTrue("已脱敏" in nimRequest && "private.jpg" !in nimRequest)
+            assertTrue(nim.personalReplies.value.last().text.startsWith(uiString(R.string.follow_from_home)))
             assertFalse(nim.state.value.messages.any { "湖边" in it.text })
             assertEquals(original, nim.state.value.memory)
             assertEquals("骑车喜欢蓝色头盔", home.profile.value.facts.single().summary)
             // A later turn with the global profile alone cannot mask revocation of a prior shared reply.
             assertTrue(base.save(base.current.copy(preferredName = "小树")) is ProfileSaveResult.Saved)
             model.reply = "东岸的白色灯塔"
-            engine.send("海岛旅行继续")
+            engine.send("参考 Nim 里聊过的海岛旅行继续")
             engine.busy.first { !it }
-            assertTrue(engine.lines.value.any { it.text == model.reply })
+            assertTrue(engine.lines.value.any { it.text.endsWith(model.reply) })
             model.reply = "猫咪喜欢纸箱"
             engine.send("猫咪喜欢什么")
             engine.busy.first { !it }
             val unrelated = model.requests.last().turns.first().content
             assertTrue("小树" in unrelated && "灯塔" !in unrelated && "海岛" !in unrelated)
             assertTrue(engine.lines.value.any { it.text == model.reply })
-            val snapshot = requireNotNull(nim.forHome("海岛旅行", HomePersona.DEFAULT, false))
+            val snapshot = requireNotNull(nim.forHome("查 Nim 里的海岛旅行", HomePersona.DEFAULT, false))
             assertTrue(snapshot.current())
             nim.send("另一条无关消息")
             nim.busy.first { !it }
@@ -371,14 +375,14 @@ class Wave6VisionAndContinuityTest {
             model.reply = "再给它一根逗猫棒"
             engine.send("继续说猫咪")
             engine.busy.first { !it }
-            assertFalse(engine.lines.value.any { it.text == "东岸的白色灯塔" })
+            assertFalse(engine.lines.value.any { "东岸的白色灯塔" in it.text })
             assertTrue(engine.lines.value.any { it.text == "猫咪喜欢纸箱" })
-            assertNull(nim.forHome("海岛旅行", HomePersona.DEFAULT, false))
+            assertNull(nim.forHome("查 Nim 里的海岛旅行", HomePersona.DEFAULT, false))
             assertNull(CrossEntityLookup.fromHome("骑车", settings.current(), original, sessions) { error("disabled") })
             assertFalse(CoreSettingsRepository(store).current().letters.crossLookup)
             assertTrue(nim.setCrossLookup(true))
             assertFalse(snapshot.current())
-            assertNotNull(nim.forHome("海岛旅行", HomePersona.DEFAULT, false))
+            assertNotNull(nim.forHome("查 Nim 里的海岛旅行", HomePersona.DEFAULT, false))
         }
     }
 
@@ -390,13 +394,13 @@ class Wave6VisionAndContinuityTest {
             NimMemory("海岛的秘密建议", 2L, suggested = true), NimMemory("海岛的邮件正文", 2L),
             NimMemory("海岛的秘密项目", 2L, taskScope = "unrecognized")))
         val box = Mailbox(messages = listOf(ask, answer), memory = book, guidance = "海岛的私人工作指令")
-        fun read(box: Mailbox) = CrossEntityLookup.fromNim("海岛旅行", settings, box, HomePersona.DEFAULT, false)
+        fun read(box: Mailbox) = CrossEntityLookup.fromNim("查 Nim 里的海岛旅行", settings, box, HomePersona.DEFAULT, false)
         val excerpt = requireNotNull(read(box))
         assertTrue("灯塔" in excerpt && "秘密" !in excerpt && "邮件" !in excerpt && "私人" !in excerpt)
         for (persona in HomePersona.entries.filterNot { it == HomePersona.DEFAULT }) {
-            assertNull(CrossEntityLookup.fromNim("海岛旅行", settings, box, persona, false))
+            assertNull(CrossEntityLookup.fromNim("查 Nim 里的海岛旅行", settings, box, persona, false))
         }
-        assertNull(CrossEntityLookup.fromNim("海岛旅行", settings, box, HomePersona.DEFAULT, true))
+        assertNull(CrossEntityLookup.fromNim("查 Nim 里的海岛旅行", settings, box, HomePersona.DEFAULT, true))
         assertNull(read(box.copy(paused = true)))
         assertNull(read(box.copy(memory = book.revokeAllSharing())))
         for (other in listOf(answer.copy(chatOnly = true), answer.copy(fromHome = true), answer.copy(thread = "call"),

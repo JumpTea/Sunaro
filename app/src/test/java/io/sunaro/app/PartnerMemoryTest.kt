@@ -183,7 +183,7 @@ class PartnerMemoryTest {
                 val box = LetterBox(delivery, { "fixture" }, { arrayOf("fixture") }, settings, store,
                     BrainRouter(cloud, MimicBrain()), sessions, this, memory.profile) { mail.due }
                 box.deliver()
-                assertTrue(shared in requests.single().turns.last().content)
+                assertFalse(shared in requests.single().turns.last().content)
                 assertTrue(box.availableFacts().isEmpty())
                 assertTrue(box.state.value.messages.isEmpty())
                 assertEquals(shared, memory.profile.value.facts.single().summary)

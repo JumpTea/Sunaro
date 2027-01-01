@@ -8,6 +8,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NimExperienceTest {
+    @Test fun videoHistoryShowsTheRightMediumWithoutAnEmptySummaryOrPrivateContent() {
+        val log = NimCallLog(video = true)
+        log.connect(1000)
+        assertEquals(listOf("视频通话 · 00:04"), visibleCallLines(requireNotNull(log.finish(5000))))
+        val upgraded = NimCallLog()
+        upgraded.connect(1000)
+        upgraded.videoStarted()
+        val lines = visibleCallLines(requireNotNull(upgraded.finish(31000, "连接中断")))
+        assertEquals("视频通话 · 00:30", lines.first())
+        assertEquals("连接中断", callHeadline(lines))
+        assertEquals(listOf("语音通话 · 01:00"), visibleCallLines("语音通话 · 01:00\n没有完整的对话可供总结"))
+    }
+
     @Test fun noReadinessNeverCreatesDurationOrSummary() {
         val log = NimCallLog()
         log.note("ignored", "ignored")

@@ -43,7 +43,7 @@ class SettingsDestinationTest {
             assertEquals(query, listOf(destination), SettingsDestination.entries.filter { it.matches(terms, "") })
             assertEquals(query, label, destination.targetLabel(terms))
         }
-        for (term in listOf("日冕", "开屏音乐", "桌面图标", "感知与权限", "电量")) {
+        for (term in listOf("日冕", "开屏音乐", "桌面图标", "感知与权限", "电量", "护眼", "eye comfort")) {
             assertTrue(term, SettingsDestination.entries.none { it.matches(term, "") })
         }
         assertTrue(SettingsDestination.AVATAR.matches("角色卡", ""))
@@ -58,7 +58,7 @@ class SettingsDestinationTest {
         assertTrue(SettingsDestination.EFFECTS.matches("横纹", "画面效果"))
         assertTrue(SettingsDestination.VOICE.matches("  TTS  语音 ", "实时语音"))
         assertTrue(SettingsDestination.ADVANCED.matches("DSH-GO", "搭档与扩展"))
-        assertFalse(SettingsDestination.COMFORT.matches("TTS", "护眼与显示"))
+        assertFalse(SettingsDestination.LIVE_ACTIVITY.matches("TTS", "实时活动与悬浮球"))
     }
 
     @Test fun commonFormsOfTechnicalTermsAndFullWidthInputFindOnlyTheRightPage() {
@@ -83,9 +83,13 @@ class SettingsDestinationTest {
         assertEquals(R.string.voice_quick_reply, SettingsDestination.VOICE.targetLabel(searchTerms("快速接话")))
         assertEquals(R.string.history_open, SettingsDestination.MEMORY.targetLabel(searchTerms("历史画面")))
         assertEquals(R.string.section_evolution, SettingsDestination.MEMORY.targetLabel(searchTerms("规则提案")))
-        assertEquals(R.string.toggle_global_overlay, SettingsDestination.COMFORT.targetLabel(searchTerms("护眼蒙版")))
+        val live = SettingsDestination.LIVE_ACTIVITY
+        assertEquals(R.string.settings_global_floating_orb_enabled, live.targetLabel(searchTerms("悬浮球")))
+        assertEquals(R.string.settings_dynamic_island_enabled, live.targetLabel(searchTerms("灵动岛")))
+        assertEquals(R.string.settings_assistant_open, live.targetLabel(searchTerms("digital assistant")))
+        assertTrue(live.matches("floating orb", ""))
         assertTrue(SettingsDestination.MEMORY.matches("规则提案", "记忆与规则"))
-        assertFalse(SettingsDestination.COMFORT.matches("规则提案", "护眼与显示"))
+        assertFalse(SettingsDestination.LIVE_ACTIVITY.matches("规则提案", "实时活动与悬浮球"))
     }
 
     @Test fun whitespaceResetsSearchWhilePunctuationAndUnrelatedTermsDoNotMatchEverything() {

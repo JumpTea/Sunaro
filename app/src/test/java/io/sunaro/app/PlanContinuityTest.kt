@@ -93,7 +93,8 @@ class PlanContinuityTest {
             other.last().copy(tags = other.last().tags + ("source" to "voice"))) +
             pair(id, response = "海岛验证码 123456") + pair(id, "绘画课", "周三上课")))
         val grant = LetterAccess(since = 1).allowModel("model", 2)
-        fun lookup(g: LetterAccess) = HomeContinuity.find("海岛那趟旅行", g, sessions)
+        assertNull(HomeContinuity.find("海岛那趟旅行", grant, sessions))
+        fun lookup(g: LetterAccess) = HomeContinuity.find("查一下 Chat 里的海岛那趟旅行", g, sessions)
         assertNull(lookup(grant.copy(crossLookup = false)))
         val permitted = grant
         val excerpt = requireNotNull(lookup(permitted))
@@ -189,7 +190,7 @@ class PlanContinuityTest {
             val id = chat.sessions.createSession(SessionScope.MAIN).id
             check(chat.sessions.saveLines(id, SessionScope.MAIN, pair(id)))
             chat.fake.waitFor = CompletableDeferred()
-            chat.nim.send("还记得海岛旅行吗")
+            chat.nim.send("还记得 Chat 里说过的海岛旅行吗")
             chat.fake.entered.await()
             assertTrue(chat.fake.requests.last().turns.any { text in it.content })
             chat.sessions.deleteSession(id)

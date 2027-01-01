@@ -3,7 +3,6 @@ package io.sunaro.app
 
 import io.sunaro.app.core.actuator.ActuatorHub
 import io.sunaro.app.core.actuator.ActuatorResult
-import io.sunaro.app.core.actuator.ComfortChannel
 import io.sunaro.app.core.actuator.DisabledL2Bridge
 import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.connectors.NimHome
@@ -172,7 +171,7 @@ class SmartHomeContinuityEdgeTest {
         val bus = SignalBus()
         val store = JsonStore(folder.root)
         return UnifiedControlDispatcher(hub, ActuatorHub(bus, hub, DisabledL2Bridge, { false }),
-            ComfortChannel(), AdaptiveTuner(store, bus), HabitLogStore(store, bus))
+            AdaptiveTuner(store, bus), HabitLogStore(store, bus))
     }
 
     @Test fun lampShortcutsRecheckNormalizedDuplicatesAndKeepUniqueLiteralActions() = runBlocking {

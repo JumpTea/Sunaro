@@ -28,16 +28,15 @@ class AccessPolicyTest {
         assertTrue(AccessOptions(cloudDream = true).withAccountDream(false).cloudDream)
     }
 
-    @Test fun onlyOneTimelyReversalChangesTheComfortThreshold() = isolated { store ->
+    @Test fun onlyOneTimelyReversalChangesTheDndThreshold() = isolated { store ->
         var time = 100L
         val tuner = AdaptiveTuner(store, SignalBus()) { time }
         tuner.declare("lux", 20.0, 5.0, 40.0, 5.0, TunePolarity.LOWER_IS_STRICTER)
-        fun fire() = tuner.recordReflexFire("reading", listOf("l1.comfort"), "lux")
-        fun reset() = tuner.observeUserManualAction("l1.comfort", "ui_comfort_reset")
+        fun fire() = tuner.recordReflexFire("reading", listOf("l1.dnd"), "lux")
+        fun reset() = tuner.observeUserManualAction("l1.dnd", "ui_dnd_off")
         fire()
-        assertNull(tuner.observeUserManualAction("l1.comfort", "ui_comfort_increase"))
-        assertNull(tuner.observeUserManualAction("l1.dnd", "ui_dnd_off"))
-        assertNull(tuner.observeUserManualAction("l1.comfort", "ui_dnd_off"))
+        assertNull(tuner.observeUserManualAction("l1.dnd", "ui_dnd_priority"))
+        assertNull(tuner.observeUserManualAction("l1.volume", "ui_volume_mute"))
         time += 60_001
         assertNull(reset())
         assertEquals(20.0, tuner.value("lux", 0.0), 0.0)
@@ -54,7 +53,7 @@ class AccessPolicyTest {
 
     @Test fun failedDeletionKeepsDisplayedAndStoredMemoryConsistent() = isolated { store ->
         val memory = MemoryStore(store)
-        memory.observe("我喜欢暖光", "好的", "calm")
+        memory.observe("我喜欢安静", "好的", "calm")
         assertTrue(memory.editFact(null, "手动事实"))
         memory.applyDreamResult(emptyList(), emptySet(), DreamRecord(mode = "LOCAL", summary = "test"),
             listOf(Routine("阅读", "夜间", 0.8)))
@@ -64,7 +63,7 @@ class AccessPolicyTest {
         assertTrue(blocker.mkdir())
         blocker.resolve("occupied").writeText("test")
         assertFalse(memory.removeFact(id))
-        assertFalse(memory.removeTrait("preference.soft_light"))
+        assertFalse(memory.removeTrait("preference.quiet"))
         assertFalse(memory.removeRoutine("阅读"))
         assertFalse(memory.clearAllMemory())
         assertEquals(previous, memory.profile.value)
@@ -132,7 +131,7 @@ class AccessPolicyTest {
         assertTrue(memory.promptContext("NOTEBOOK").contains("简洁"))
         policy = policy.copy(sharedPages = setOf("MAIN"))
         assertEquals("", memory.promptContext("NOTEBOOK"))
-        memory.observe("喜欢护眼","ok","calm","NOTEBOOK")
+        memory.observe("喜欢安静","ok","calm","NOTEBOOK")
         assertEquals(0, memory.profile.value.pendingTurnsCount)
         memory.applyDreamResult(emptyList(),setOf(saved.id),DreamRecord(mode="LOCAL",summary="test"))
         assertTrue(memory.editFact(saved.id, "偏好详细"))
