@@ -4,6 +4,12 @@ package io.sunaro.app.ui.home
 import io.sunaro.app.uiString
 import kotlinx.coroutines.launch
 import io.sunaro.app.ui.shell.MainPage
+import io.sunaro.app.ui.shell.ConversationAction
+import io.sunaro.app.ui.shell.ConversationRequest
+import io.sunaro.app.ui.shell.ConversationScope
+import io.sunaro.app.ui.shell.destination
+import io.sunaro.app.ui.shell.LocalConversationInputs
+import io.sunaro.app.ui.shell.conversationScope
 import io.sunaro.app.ui.shell.LocalHomeNotice
 import io.sunaro.app.ui.shell.LocalNavigation
 import io.sunaro.app.ui.shell.MainTab
@@ -39,6 +45,11 @@ import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.ChatLine
 import io.sunaro.app.core.brain.ChatLineKind
 import io.sunaro.app.core.voice.HomeVoiceMode
+import io.sunaro.app.core.voice.ToolSurface
+import io.sunaro.app.core.voice.inChat
+import io.sunaro.app.core.letters.CrossEntityLookup
+import io.sunaro.app.core.letters.FollowCommand
+import io.sunaro.app.ui.shell.rememberDirectTools
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -86,7 +97,6 @@ import io.sunaro.app.core.agent.HandoffResult
 import io.sunaro.app.core.evolution.ProposalStatus
 import io.sunaro.app.ui.components.glassSurface
 import io.sunaro.app.ui.fx.ChromaticEdge
-import io.sunaro.app.ui.fx.ComfortOverlay
 import io.sunaro.app.ui.fx.scanlines
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.shell.selectPersona
@@ -147,15 +157,15 @@ internal fun HomeScreen(
         if (mapNotice != null && vm.statusBanner.value == mapNotice) vm.showBanner(uiString(R.string.ui_home_screen_sent_maps_lookup))
         mapNotice = null
     }
-    val canViewAgenda = !temporary && !settings.persona.isolated
+    val owner = ConversationScope(session, settings.persona, settings.cardId)
+    val canViewAgenda = owner.personal
     var agenda by remember(session, canViewAgenda) { mutableStateOf(false) }
     if (agenda && canViewAgenda) NimAgendaSheet(vm) { agenda = false }
     val earlier by vm.core.conversation.earlier.collectAsStateWithLifecycle()
     val lines by vm.lines.collectAsStateWithLifecycle()
     val mood by vm.mood.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
-    val comfort by vm.comfort.collectAsStateWithLifecycle()
-    val infoCount by vm.infoCount.collectAsStateWithLifecycle()
+    val infoCount = if (owner.personal) vm.infoCount.collectAsStateWithLifecycle().value else 0
     val banner by vm.statusBanner.collectAsStateWithLifecycle()
     val worldNodes by vm.worldNodes.collectAsStateWithLifecycle()
     val discovery by vm.discovery.collectAsStateWithLifecycle()
@@ -183,7 +193,7 @@ internal fun HomeScreen(
     }
     val lightRequest by vm.lightConfirmation.collectAsStateWithLifecycle()
     val ruleBook by vm.ruleBook.collectAsStateWithLifecycle()
-    val pendingProposal = ruleBook.proposals.lastOrNull { it.status == ProposalStatus.PENDING }
+    val pendingProposal = if (owner.personal) ruleBook.proposals.lastOrNull { it.status == ProposalStatus.PENDING } else null
 
     var listening by remember(session, settings.persona) { mutableStateOf(false) }
     var readingHistory by remember(session) { mutableStateOf(false) }
@@ -201,27 +211,43 @@ internal fun HomeScreen(
         }
     }
     var showHistory by remember(session) { mutableStateOf(false) }
-    var featureVideoRequested by remember { mutableStateOf(false) }
-    if (showHistory) LiveHistory(vm, close = { showHistory = false })
+    if (showHistory && owner.personal) LiveHistory(vm, close = { showHistory = false })
     val toggleTemporary: () -> Unit = {
         onPanel(null)
         confirmScope.launch(Dispatchers.IO) { vm.core.conversation.toggleTemporary() }
     }
     val navigation = LocalNavigation.current
+    val origin = navigation?.takeIf { it.tab == MainTab.TOOLS }?.toolsOrigin ?: MainTab.HOME
     val native = settings.persona == io.sunaro.app.core.brain.HomePersona.NATIVE
-    val attachments = rememberAttachments(vm, session, settings.persona)
-    var browseVault by remember(attachments) { mutableStateOf(false) }
-    if (browseVault) io.sunaro.app.ui.vault.DataVaultScreen(attachments.vault,
-        dismiss = { browseVault = false }, reuse = if (native) null else ({ entry ->
-            vm.homeDrafts.reference(session, settings.persona, entry).also { added ->
-                if (added) {
-                    browseVault = false
-                    onPanel(null)
-                    navigation?.select(MainTab.HOME)
-                }
+    val active = io.sunaro.app.ui.shell.LocalPageActive.current
+    val inputs = LocalConversationInputs.current?.takeIf { it.scope == owner }
+    val attachments = inputs?.chat ?: rememberAttachments(vm, session, settings.persona)
+    val requests = vm.homeDrafts.requests
+    fun launchIn(request: ConversationRequest) {
+        if (!active || owner != vm.conversationScope() || !lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return
+        focus.clearFocus()
+        onPanel(null)
+        requests.open(request)
+        val tab = request.tab
+        if (navigation?.tab != tab) {
+            if (navigation != null) navigation.select(tab) else if (tab == MainTab.NIM) onLetters()
+        }
+    }
+    val nimTools = origin == MainTab.NIM
+    val vaultOwner = if (nimTools) inputs?.nim else attachments
+    var browseVault by remember(vaultOwner) { mutableStateOf(false) }
+    if (browseVault) io.sunaro.app.ui.vault.DataVaultScreen((vaultOwner ?: attachments).vault,
+        dismiss = { browseVault = false }, reuse = if (vaultOwner == null || native && !nimTools) null else ({ entry ->
+            val added = active && owner == vm.conversationScope() && vaultOwner.current() &&
+                if (nimTools) vaultOwner.reuse(entry) else vm.homeDrafts.reference(session, settings.persona, entry)
+            if (added) {
+                browseVault = false
+                onPanel(null)
+                navigation?.select(origin)
             }
+            added
         }))
-    val plansEnabled = !temporary && settings.persona == io.sunaro.app.core.brain.HomePersona.DEFAULT
+    val plansEnabled = owner.allows(Feature.PLANS, origin)
     var showPlans by remember(session, plansEnabled) { mutableStateOf(false) }
     val openPlans: (() -> Unit)? = if (!plansEnabled) null else ({ focus.clearFocus(); onPanel(null); showPlans = true })
     if (showPlans && plansEnabled) PlanCollection(vm, session, dismiss = { showPlans = false }) { toNim ->
@@ -229,7 +255,11 @@ internal fun HomeScreen(
         inlineMail = null
         if (toNim) onLetters() else navigation?.select(MainTab.HOME)
     }
-    val sending = busy || interpreting != null
+    val tools = rememberDirectTools(vm, owner, ToolSurface.CHAT_TEXT,
+        active && owner.personal && inlineMail == null && !covered && panel == null)
+    val exchanges by tools.history.collectAsStateWithLifecycle()
+    val visibleLines = remember(chatLines, exchanges) { exchanges.inChat(chatLines) }
+    val sending = busy || interpreting != null || exchanges.lastOrNull()?.let { it.answer == null } == true
     val offer = remember(plansEnabled, session, chatLines, sending) {
         if (plansEnabled && !sending) io.sunaro.app.core.plans.PlanDiscussion.offer(session, chatLines) else null
     }
@@ -247,14 +277,20 @@ internal fun HomeScreen(
         if (navigation?.tab == MainTab.TOOLS) inlineMail = null
     }
     if (navigation?.tab == MainTab.TOOLS || panel == HomePanel.TOOLS) {
-        val toolsActive = (panel == null || panel == HomePanel.TOOLS) && !showHistory && !showPlans && !browseVault
-        androidx.activity.compose.BackHandler(enabled = io.sunaro.app.ui.shell.LocalPageActive.current && toolsActive) {
-            onPanel(null)
-            navigation?.select(MainTab.HOME)
+        var voiceExamples by remember { mutableStateOf(false) }
+        if (voiceExamples) VoiceExamples { voiceExamples = false }
+        val toolsActive = (panel == null || panel == HomePanel.TOOLS) && !showHistory && !showPlans && !browseVault && !voiceExamples
+        fun returnToDrawer() = launchIn(ConversationRequest(origin, owner, ConversationAction.DRAWER))
+        androidx.activity.compose.BackHandler(enabled = active && toolsActive, onBack = ::returnToDrawer)
+        if (config.background.kind == io.sunaro.app.appearance.BackgroundKind.AMBIENT) {
+            AmbientBackground(config.background, mood, Modifier.fillMaxSize())
         }
-        AllFeatures(vm.core.store, worldNodes.size, temporary = temporary, plansEnabled = plansEnabled,
-            native = native, busy = sending, showBar = toolsActive) { feature ->
+        AllFeatures(vm.core.store, worldNodes.size, temporary = temporary, owner = owner, origin = origin,
+            busy = sending, canClose = toolsActive, back = ::returnToDrawer) { feature ->
+            if (owner != vm.conversationScope() || !owner.allows(feature, origin)) return@AllFeatures
             when (feature) {
+                Feature.ACTIVITY, Feature.PROJECTS, Feature.VIDEO_CALL -> launchIn(feature.destination(origin, owner))
+                Feature.GUIDE -> voiceExamples = true
                 Feature.BRIEF -> onBrief(null)
                 Feature.MAIL -> onMail()
                 Feature.HOME -> onPanel(HomePanel.HOME)
@@ -271,39 +307,58 @@ internal fun HomeScreen(
                 Feature.MARKET -> onPanel(HomePanel.MARKET)
                 Feature.INFO -> onOpenInfoCenter()
                 Feature.SETTINGS -> onOpenSettings()
-                Feature.VIDEO_CALL -> {
-                    onPanel(null)
-                    navigation?.select(MainTab.HOME)
-                    featureVideoRequested = true
-                    onVoiceRequest(true)
-                }
             }
         }
         return
     }
-    val showVoiceLive = voiceRequested
-    val active = io.sunaro.app.ui.shell.LocalPageActive.current
+    val pending = requests.destination(MainTab.HOME, owner, active)
+    val requestingCall = pending?.action == ConversationAction.VOICE || pending?.action == ConversationAction.VIDEO
+    val live = vm.core.liveCalls
+    val liveState by live.state.collectAsStateWithLifecycle()
+    val activeChat = liveState?.takeIf { it.role == io.sunaro.app.core.live.CallRole.CHAT && it.session == session }
+    val standardChat = settings.persona == io.sunaro.app.core.brain.HomePersona.DEFAULT
+    val showVoiceLive = voiceRequested || requestingCall && lifecycle.isAtLeast(Lifecycle.State.RESUMED) || activeChat != null
     LaunchedEffect(attachments, active) {
         if (active) vm.homeDrafts.takeReference(session, settings.persona)?.let(attachments::reuse)
     }
-    val homeVoice = if (showVoiceLive && active && !native && inlineMail == null) {
+    val homeVoice = if (!standardChat && showVoiceLive && active && !native && inlineMail == null) {
         rememberHomeVoice(vm, session, covered || showSpirits || showPlans || panel != null || agenda) {
+            if (pending != null) requests.cancel(pending)
+            if (openVideoCall) onVideoCallConsumed()
             onVoiceRequest(false)
         }
     } else null
-    LaunchedEffect(openVideoCall, featureVideoRequested, homeVoice, active) {
-        if ((openVideoCall || featureVideoRequested) && active && homeVoice != null) {
-            homeVoice.requestVideo()
+    LaunchedEffect(pending, homeVoice, active, lifecycle, standardChat) {
+        if (!active || pending == null || !lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
+        if (pending.action == ConversationAction.DRAWER) {
+            requests.accept(pending, vm.conversationScope()) { onOpenDrawer() }
+        } else if (standardChat && inlineMail == null && requestingCall) {
+            requests.accept(pending, vm.conversationScope()) { action ->
+                focus.clearFocus()
+                live.enqueue(live.currentRequest(io.sunaro.app.core.live.CallRole.CHAT, action == ConversationAction.VIDEO))
+            }
+        } else if (homeVoice != null) {
+            requests.accept(pending, vm.conversationScope()) { action ->
+                onVoiceRequest(true)
+                if (action == ConversationAction.VIDEO) homeVoice.requestVideo()
+            }
+        } else if (native || inlineMail != null) requests.cancel(pending)
+    }
+    LaunchedEffect(openVideoCall, voiceRequested, homeVoice, active, native, inlineMail, lifecycle) {
+        if (!active || !lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
+        if (inlineMail != null || native) {
+            if (voiceRequested) onVoiceRequest(false)
             if (openVideoCall) onVideoCallConsumed()
-            featureVideoRequested = false
+        } else if (standardChat && (voiceRequested || openVideoCall)) {
+            live.enqueue(live.currentRequest(io.sunaro.app.core.live.CallRole.CHAT, openVideoCall))
+            if (openVideoCall) onVideoCallConsumed()
+            onVoiceRequest(false)
+        } else if (openVideoCall && homeVoice != null) {
+            homeVoice.requestVideo()
+            onVideoCallConsumed()
         }
     }
-    LaunchedEffect(inlineMail, active, native) {
-        if (voiceRequested && (inlineMail != null || !active || native)) onVoiceRequest(false)
-        if (openVideoCall && (inlineMail != null || !active || native)) onVideoCallConsumed()
-        if (featureVideoRequested && (inlineMail != null || !active || native)) featureVideoRequested = false
-    }
-    val video = homeVoice?.mode?.page == HomeVoiceMode.Page.FULL_SCREEN_VIDEO
+    val video = homeVoice?.mode?.page == HomeVoiceMode.Page.FULL_SCREEN_VIDEO || activeChat?.video == true
     lightRequest?.takeIf { panel == null && !showSpirits }?.let { request ->
         val title = if (request.demo) R.string.lamp_demo_title else R.string.landing_light_confirm
         io.sunaro.app.ui.panels.SunaroSheet(stringResource(title), onDismiss = { vm.resolveLight(request, null) }) {
@@ -340,20 +395,16 @@ internal fun HomeScreen(
         // Layer 3: Subtle chromatic edge micro-FX
         ChromaticEdge(modifier = Modifier.fillMaxSize())
 
-        MainPage(
-            showBar = inlineMail == null && !voiceRequested && !listening && !obscured &&
-                !attachments.menu && !attachments.vaultOpen,
-            modifier = if (video) Modifier.clearAndSetSemantics { } else Modifier
-        ) { composer ->
+        MainPage(modifier = if (video) Modifier.clearAndSetSemantics { } else Modifier) {
             if (showToolGuide) {
                 ToolGuide(Modifier.weight(1f), dismissGuide)
                 if (native) return@MainPage
             } else {
-                TelemetryHeader(
-                    infoCount = infoCount,
-                    onOpenPlans = if (homeVoice == null) openPlans else null,
-                    voiceControls = homeVoice?.let { voice -> { HomeVoiceControls(voice) } },
-                    onOpenDigest = onOpenInfoCenter,
+                val narrowEditor = activeChat != null && keyboardVisible && io.sunaro.app.ui.live.shortCallWindow()
+                if (!narrowEditor) TelemetryHeader(
+                    onOpenModels = openAvatarPicker,
+                    voiceControls = if (activeChat != null) ({ io.sunaro.app.ui.live.ChatCallOptions(live, activeChat) })
+                        else homeVoice?.let { voice -> { HomeVoiceControls(voice) } },
                     vm = vm,
                     onOpenDrawer = onOpenDrawer
                 )
@@ -361,7 +412,7 @@ internal fun HomeScreen(
                 val notice = if (!voiceRequested && !obscured && !keyboardVisible && banner == null && inlineMail == null &&
                     !readingHistory && !listening && !sending && pendingProposal == null
                 ) LocalHomeNotice.current else null
-                StatusBanner(vm, obscured)
+                if (!narrowEditor) StatusBanner(vm, obscured)
                 if (native) {
                     val service = vm.core.nativeProfiles
                     val book by service.book.collectAsStateWithLifecycle()
@@ -378,11 +429,11 @@ internal fun HomeScreen(
                         key(snapshot.active) {
                             if (selected.history.isNotEmpty()) notice?.invoke()
                             NativeChat(vm, snapshot, onCopied = { vm.showBanner(context.getString(R.string.chat_copied_banner)) },
-                                modifier = composer) {
+                                modifier = Modifier) {
                                 EmptyGreeting(
                                     { onPanel(HomePanel.HOME) }, worldNodes.isNotEmpty(), infoCount, onOpenInfoCenter,
                                     onOpenSpirits = openAvatarPicker, agendaCount = 0, onAgenda = {},
-                                    temporary = false, keyboard = keyboardVisible, cardGreeting = "", notice = notice
+                                    temporary = false, keyboard = true, cardGreeting = "", notice = notice
                                 )
                             }
                         }
@@ -423,7 +474,7 @@ internal fun HomeScreen(
                                 embedded = true, onOpenNotebook = onNotebook, back = { inlineMail = null })
                         }
                     } else ChatStream(
-                        lines = if (local != null) chatLines + local.first else chatLines,
+                        lines = if (local != null) visibleLines + local.first else visibleLines,
                         afterReply = when {
                             local != null -> ({
                                 OnDemandEnableCard(vm, local.second, prompt = local.first.text, write = write) { capability = null }
@@ -456,7 +507,16 @@ internal fun HomeScreen(
                                 { onPanel(HomePanel.HOME) }, worldNodes.isNotEmpty(), infoCount, onOpenInfoCenter,
                                 onOpenSpirits = openAvatarPicker,
                                 agendaCount = outstanding, onAgenda = { agenda = true },
-                                temporary = temporary, keyboard = keyboardVisible,
+                                temporary = temporary, keyboard = keyboardVisible || settings.persona.isolated,
+                                inCall = showVoiceLive || video || openVideoCall,
+                                conversation = vm.core.conversation, session = session,
+                                openingActive = active && !obscured && !covered && !showToolGuide &&
+                                    lifecycle.isAtLeast(Lifecycle.State.RESUMED),
+                                openingBlocked = sending || listening || showVoiceLive || video || openVideoCall ||
+                                    liveState != null || attachments.attached || attachments.loading || attachments.menu ||
+                                    attachments.vaultOpen || vm.homeDrafts[session].isNotEmpty() || !plansEnabled,
+                                openingDraftEmpty = { vm.homeDrafts[session].isEmpty() && !attachments.attached &&
+                                    !attachments.loading && live.state.value == null },
                                 cardGreeting = vm.core.cards.find(settings.cardId)?.greeting.orEmpty(),
                                 notice = notice
                             )
@@ -483,15 +543,16 @@ internal fun HomeScreen(
                         }
                     }
                 }
-                io.sunaro.app.ui.components.attachmentPicker(attachments, homeVoice)
-                InputBar(
+                if (activeChat != null) {
+                    if (!video) io.sunaro.app.ui.live.ChatLiveDock(vm, activeChat)
+                } else InputBar(
                     session = session,
                     voice = homeVoice,
                     attachments = attachments,
-                    canListen = !covered && !voiceRequested && !attachments.loading && panel == null,
+                    canListen = active && !obscured && !showVoiceLive && !attachments.loading,
                     onListening = { listening = it },
                     drafts = vm.homeDrafts,
-                    modifier = composer.align(Alignment.CenterHorizontally).widthIn(max = 760.dp),
+                    modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 760.dp),
                     mood = mood,
                     busy = sending,
                     onSend = { text ->
@@ -499,7 +560,7 @@ internal fun HomeScreen(
                             vm.showBanner(reason)
                             return false
                         }
-                        if (interpreting != null || vm.activeSessionId.value != session || vm.busy.value ||
+                        if (!active || obscured || interpreting != null || tools.busy || vm.activeSessionId.value != session || vm.busy.value ||
                             settings.persona != vm.settings.value.persona || route != vm.settings.value.homeRoute ||
                             !lifecycle.isAtLeast(Lifecycle.State.RESUMED)
                         ) return@InputBar reject(uiString(R.string.ui_home_screen_chat_changed_try_sending_again))
@@ -513,12 +574,23 @@ internal fun HomeScreen(
 
                         val original = vm.homeDrafts[session]
                         val personal = canViewAgenda && !vm.core.conversation.isolated
+                        if (personal && (FollowCommand.parse(original) != null || CrossEntityLookup.requestsNim(original))) {
+                            return@InputBar vm.sendDraft(session, text, AgentIntent(AgentTool.CHAT))
+                        }
                         val imported = settings.persona == io.sunaro.app.core.brain.HomePersona.CARD
                         val online = vm.core.brain.usesAccountForHome() || vm.brainMode.value == BrainMode.CLOUD
                         // Pasted excerpts and note bodies are data. Do not interpret their contents as commands.
                         if (!imported) MessageBrief.fromHome(text)?.let { excerpt ->
                             if (excerpt.length > MessageBrief.INPUT_LIMIT) return@InputBar reject(context.getString(R.string.brief_over))
+                            if (excerpt.isBlank() && !owner.personal) return@InputBar reject(uiString(R.string.fusion_access))
                             if (excerpt.isBlank()) onOpenInfoCenter() else onBrief(excerpt)
+                            return@InputBar true
+                        }
+                        // Only the original submitted draft has tool authority, never previews or model output.
+                        if (personal && tools.handles(original)) {
+                            if (!tools.submit(original, lines.withoutHomeGreeting().lastOrNull()?.id))
+                                return@InputBar reject(uiString(R.string.tool_stale))
+                            focus.clearFocus()
                             return@InputBar true
                         }
                         val capture = CaptureCommand.parse(text)
@@ -672,20 +744,17 @@ internal fun HomeScreen(
                             }
                         }
                     },
-                    onStop = { interpreting?.cancel() ?: vm.stop() },
-                    onOpenVoiceLive = { focus.clearFocus(); onVoiceRequest(true) },
+                    onStop = { if (tools.busy) tools.stop() else interpreting?.cancel() ?: vm.stop() },
+                    onOpenVoiceLive = { launchIn(ConversationRequest(MainTab.HOME, owner, ConversationAction.VOICE)) },
+                    onOpenVideo = { launchIn(ConversationRequest(MainTab.HOME, owner, ConversationAction.VIDEO)) },
                     guide = showToolGuide,
                     onLeadingAction = {
-                        if (showToolGuide) dismissGuide()
                         focus.clearFocus()
-                        attachments.menu = true
+                        if (showToolGuide) dismissGuide() else attachments.menu = true
                     }
                 )
             }
         }
-
-        // Layer 5: In-app eye-comfort dim/warm overlay
-        ComfortOverlay(comfort = comfort, modifier = Modifier.fillMaxSize())
 
         if (homeVoice != null) HomeVideoLayer(homeVoice)
     }

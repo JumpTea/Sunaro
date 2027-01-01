@@ -2,125 +2,153 @@
 package io.sunaro.app.surface.overlay
 
 import android.animation.ValueAnimator
+import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
-import android.graphics.RadialGradient
-import android.graphics.RectF
-import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
+import androidx.core.graphics.ColorUtils
 import io.sunaro.app.R
 import io.sunaro.app.core.desk.DeskLaunchContract
-import io.sunaro.app.core.surface.IslandActivityKind
-import io.sunaro.app.core.surface.LiveIslandSnapshot
+import io.sunaro.app.core.surface.OrbEnvironment
+import io.sunaro.app.core.surface.OrbReturn
+import io.sunaro.app.withAppLanguage
 import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
-enum class OrbIcon { VIDEO, VOICE, NIM, MORNING, COMFORT }
+internal enum class OrbIcon(val label: Int) {
+    CONVERSATION(R.string.floating_orb_action_conversation),
+    MORNING(R.string.floating_orb_action_morning),
+    NIM(R.string.floating_orb_action_nim),
+    VOICE(R.string.floating_orb_action_voice),
+    VIDEO(R.string.floating_orb_action_video);
 
-data class OrbAction(val id: String, val label: String, val iconType: OrbIcon)
+    fun target(history: OrbReturn): String = when (this) {
+        CONVERSATION -> history.target
+        MORNING -> DeskLaunchContract.TARGET_MORNING
+        NIM -> DeskLaunchContract.TARGET_LETTERS
+        VOICE -> DeskLaunchContract.TARGET_VOICE_LIVE
+        VIDEO -> DeskLaunchContract.TARGET_VIDEO_CALL
+    }
+}
+
+internal data class OrbPalette(
+    val background: Int, val surface: Int, val onSurface: Int, val accent: Int, val error: Int
+) {
+    fun foreground(fill: Int, preferred: Int = onSurface): Int {
+        val opaque = fill or Color.BLACK
+        return when {
+            ColorUtils.calculateContrast(preferred, opaque) >= 4.5 -> preferred
+            ColorUtils.calculateContrast(Color.WHITE, opaque) >= 4.5 -> Color.WHITE
+            else -> Color.BLACK
+        }
+    }
+}
+
+internal data class OrbPresentation(
+    val enabled: Boolean,
+    val edgeSnap: Boolean,
+    val idleOpacity: Float,
+    val palette: OrbPalette,
+    val environment: OrbEnvironment,
+    val pending: Boolean
+)
 
 /** Local-only system overlay. It paints safe activity state and fixed launch actions only. */
-class FloatingOrbController(
+class FloatingOrbController internal constructor(
     context: Context,
     private val onOpenTarget: (String) -> Unit,
-    private val onToggleComfort: () -> Unit,
+    private val history: OrbReturn,
     private val onDismissedByUser: () -> Unit
 ) {
     private val appContext = context.applicationContext
     private val windowManager = appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val keyguard = appContext.getSystemService(KeyguardManager::class.java)
+    private val power = appContext.getSystemService(PowerManager::class.java)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val density = appContext.resources.displayMetrics.density.coerceAtLeast(1f)
     private val orbSize = 54f * density
     private val edgeMargin = 12f * density
-    private val menuItemSize = 112f * density
     private val touchSlop = ViewConfiguration.get(appContext).scaledTouchSlop.toFloat()
     private val doubleTapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
-    private val actions = listOf(
-        OrbAction(DeskLaunchContract.TARGET_VIDEO_CALL, appContext.getString(R.string.floating_orb_action_video), OrbIcon.VIDEO),
-        OrbAction(DeskLaunchContract.TARGET_VOICE_LIVE, appContext.getString(R.string.floating_orb_action_voice), OrbIcon.VOICE),
-        OrbAction(DeskLaunchContract.TARGET_LETTERS, appContext.getString(R.string.floating_orb_action_nim), OrbIcon.NIM),
-        OrbAction(DeskLaunchContract.TARGET_MORNING, appContext.getString(R.string.floating_orb_action_morning), OrbIcon.MORNING),
-        OrbAction(COMFORT_ACTION, appContext.getString(R.string.floating_orb_action_comfort), OrbIcon.COMFORT)
-    )
+    private val mark = requireNotNull(appContext.getDrawable(R.drawable.launcher_mark_white)).mutate()
 
     private var released = false
     private var edge = OrbEdge.RIGHT
+    private var edgeSnapEnabled = true
     private var orbX = 0f
     private var orbY = 0f
     private var idleOpacity = 0.72f
-    private var accentArgb = 0xFFFFB547.toInt()
-    private var isDark = true
-    private var island = LiveIslandSnapshot()
+    private lateinit var palette: OrbPalette
+    private var pending = false
+    private var untuckedX: Float? = null
+    private var positioned = false
     private var viewport = OrbViewport(0f, 0f)
     private var orbView: FloatingOrbView? = null
     private var orbParams: WindowManager.LayoutParams? = null
     private var dismissView: OrbDismissTargetView? = null
-    private var dismissParams: WindowManager.LayoutParams? = null
     private var menuView: OrbRadialMenuView? = null
-    private var menuParams: WindowManager.LayoutParams? = null
     private var positionAnimator: ValueAnimator? = null
     private var idleRunnable: Runnable? = null
 
-    fun sync(
-        enabled: Boolean,
-        edgeSnap: Boolean,
-        idleOpacity: Float,
-        accentArgb: Int,
-        isDark: Boolean,
-        comfortActive: Boolean,
-        island: LiveIslandSnapshot
-    ) {
+    /** Called by the application collector on Main.immediate, including lock and foreground changes. */
+    internal fun sync(state: OrbPresentation) {
         if (released) return
-        mainHandler.post {
-            if (released) return@post
-            val canShow = enabled && Settings.canDrawOverlays(appContext)
-            if (!canShow) {
-                detachAllOnMain()
-                return@post
-            }
-            edgeSnapEnabled = edgeSnap
-            this.idleOpacity = safeOpacity(idleOpacity)
-            this.accentArgb = accentArgb
-            this.isDark = isDark
-            this.island = island
-            viewport = displayViewport()
-            if (orbView == null) {
-                val initial = FloatingOrbGeometry.snapToEdge(
-                    viewport.width - orbSize - edgeMargin, viewport.height * 0.48f,
-                    0f, orbSize, viewport, edgeMargin
-                )
-                edge = initial.edge
-                orbX = initial.x
-                orbY = initial.y
-                addOrbOnMain()
-                scheduleIdleTuck()
-            } else {
-                val safe = FloatingOrbGeometry.clampPosition(orbX, orbY, orbSize, viewport, edgeMargin)
-                orbX = safe.x
-                orbY = safe.y
-                updateOrbLayoutOnMain()
-                orbView?.invalidate()
-                menuView?.invalidate()
-            }
-            @Suppress("UNUSED_VARIABLE") val ignoredComfortActive = comfortActive
+        val allowed = state.enabled && Settings.canDrawOverlays(appContext)
+        if (!state.environment.canShow(state.enabled, allowed)) {
+            detachAllOnMain()
+            return
         }
+        edgeSnapEnabled = state.edgeSnap
+        idleOpacity = safeOpacity(state.idleOpacity)
+        palette = state.palette
+        pending = state.pending
+        val next = displayViewport()
+        val changed = next != viewport
+        viewport = next
+        if (!positioned) {
+            orbX = viewport.width - orbSize - edgeMargin
+            orbY = viewport.height * 0.48f
+            positioned = true
+        }
+        if (orbView == null || changed) {
+            detachAllOnMain()
+            val safe = FloatingOrbGeometry.clampPosition(orbX, orbY, orbSize, viewport, edgeMargin)
+            orbX = safe.x
+            orbY = safe.y
+            if (edgeSnapEnabled) orbX = FloatingOrbGeometry.snapToEdge(
+                if (edge == OrbEdge.RIGHT) viewport.width else 0f, orbY, 0f, orbSize, viewport, edgeMargin
+            ).x
+            addOrbOnMain()
+            scheduleIdleTuck()
+        } else {
+            orbView?.invalidate()
+            menuView?.refresh()
+            dismissView?.invalidate()
+        }
+    }
+
+    private fun canInteract(): Boolean {
+        if (released || orbView == null) return false
+        // Recheck delayed taps even if the lock broadcast has not reached the collector yet.
+        if (power?.isInteractive == true && keyguard?.isKeyguardLocked == false &&
+            Settings.canDrawOverlays(appContext)) return true
+        detachAllOnMain()
+        return false
     }
 
     fun release() {
@@ -130,9 +158,9 @@ class FloatingOrbController(
 
     private fun addOrbOnMain() {
         if (orbView != null) return
-        val view = FloatingOrbView(appContext)
+        val view = FloatingOrbView(appContext.withAppLanguage())
         val params = orbLayoutParams().apply {
-            x = orbX.roundToInt()
+            x = horizontalOffset()
             y = orbY.roundToInt()
         }
         val added = runCatching {
@@ -147,7 +175,7 @@ class FloatingOrbController(
 
     private fun addDismissOnMain() {
         if (dismissView != null) return
-        val view = OrbDismissTargetView(appContext)
+        val view = OrbDismissTargetView(appContext.withAppLanguage())
         val params = fullScreenParams(touchable = false)
         val added = runCatching {
             windowManager.addView(view, params)
@@ -155,7 +183,6 @@ class FloatingOrbController(
         }.getOrDefault(false)
         if (added) {
             dismissView = view
-            dismissParams = params
         }
     }
 
@@ -167,7 +194,7 @@ class FloatingOrbController(
             return
         }
         orbView?.visibility = View.INVISIBLE
-        val view = OrbRadialMenuView(appContext)
+        val view = OrbRadialMenuView(appContext.withAppLanguage())
         val params = fullScreenParams(touchable = true)
         val added = runCatching {
             windowManager.addView(view, params)
@@ -175,16 +202,15 @@ class FloatingOrbController(
         }.getOrDefault(false)
         if (added) {
             menuView = view
-            menuParams = params
         } else {
             orbView?.visibility = View.VISIBLE
+            scheduleIdleTuck()
         }
     }
 
     private fun closeMenuOnMain() {
         val view = menuView ?: return
         menuView = null
-        menuParams = null
         runCatching { windowManager.removeViewImmediate(view) }
         orbView?.visibility = View.VISIBLE
         scheduleIdleTuck()
@@ -198,25 +224,28 @@ class FloatingOrbController(
     private fun hideDismissOnMain() {
         val view = dismissView ?: return
         dismissView = null
-        dismissParams = null
         runCatching { windowManager.removeViewImmediate(view) }
     }
 
     private fun dismissByUserOnMain() {
-        cancelIdleTuck()
-        closeMenuOnMain()
-        hideDismissOnMain()
-        detachOrbOnMain()
+        detachAllOnMain()
         onDismissedByUser()
     }
 
-    private fun detachAllOnMain() {
-        cancelIdleTuck()
+    private fun stopAnimation() {
+        positionAnimator?.removeAllListeners()
         positionAnimator?.cancel()
         positionAnimator = null
+    }
+
+    private fun detachAllOnMain() {
+        stopAnimation()
         closeMenuOnMain()
+        cancelIdleTuck()
         hideDismissOnMain()
         detachOrbOnMain()
+        untuckedX?.let { orbX = it }
+        untuckedX = null
     }
 
     private fun detachOrbOnMain() {
@@ -226,58 +255,44 @@ class FloatingOrbController(
         runCatching { windowManager.removeViewImmediate(view) }
     }
 
-    private fun updateOrbLayoutOnMain() {
+    private fun updateOrbLayoutOnMain(alpha: Float = 1f) {
         val view = orbView ?: return
         val params = orbParams ?: return
-        params.x = orbX.roundToInt()
+        params.x = horizontalOffset()
         params.y = orbY.roundToInt()
-        mainHandler.post {
-            if (released || orbView !== view) return@post
-            runCatching { windowManager.updateViewLayout(view, params) }
-        }
-    }
-
-    private fun setOrbAlphaOnMain(alpha: Float) {
-        val view = orbView ?: return
-        val params = orbParams ?: return
         params.alpha = alpha.coerceIn(0.15f, 1f)
-        mainHandler.post {
-            if (released || orbView !== view) return@post
-            runCatching { windowManager.updateViewLayout(view, params) }
-        }
+        runCatching { windowManager.updateViewLayout(view, params) }
     }
 
     private fun animateOrbTo(targetX: Float, targetY: Float, targetAlpha: Float, then: (() -> Unit)? = null) {
-        positionAnimator?.cancel()
+        stopAnimation()
         val startX = orbX
         val startY = orbY
         val startAlpha = orbParams?.alpha ?: 1f
         if (!ValueAnimator.areAnimatorsEnabled()) {
             orbX = targetX
             orbY = targetY
-            updateOrbLayoutOnMain()
-            setOrbAlphaOnMain(targetAlpha)
+            updateOrbLayoutOnMain(targetAlpha)
             then?.invoke()
             return
         }
         positionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 280L
-            interpolator = OvershootInterpolator(0.8f)
+            interpolator = DecelerateInterpolator()
             addUpdateListener {
                 val t = it.animatedValue as Float
                 orbX = startX + (targetX - startX) * t
                 orbY = startY + (targetY - startY) * t
-                updateOrbLayoutOnMain()
-                setOrbAlphaOnMain(startAlpha + (targetAlpha - startAlpha) * t)
+                updateOrbLayoutOnMain(startAlpha + (targetAlpha - startAlpha) * t)
             }
             addListener(endListener { positionAnimator = null; then?.invoke() })
             start()
         }
     }
 
-    private fun settleFromDrag(velocityX: Float, edgeSnap: Boolean) {
+    private fun settleFromDrag(velocityX: Float) {
         hideDismissOnMain()
-        if (edgeSnap) {
+        if (edgeSnapEnabled) {
             val snapped = FloatingOrbGeometry.snapToEdge(orbX, orbY, velocityX, orbSize, viewport, edgeMargin)
             edge = snapped.edge
             animateOrbTo(snapped.x, snapped.y, 1f) { scheduleIdleTuck() }
@@ -287,7 +302,6 @@ class FloatingOrbController(
             orbY = safe.y
             edge = if (orbX + orbSize / 2f <= viewport.width / 2f) OrbEdge.LEFT else OrbEdge.RIGHT
             updateOrbLayoutOnMain()
-            setOrbAlphaOnMain(1f)
             scheduleIdleTuck()
         }
     }
@@ -295,12 +309,16 @@ class FloatingOrbController(
     private fun tuckOnMain() {
         if (menuView != null || dismissView != null || orbView == null) return
         edge = if (orbX + orbSize / 2f <= viewport.width / 2f) OrbEdge.LEFT else OrbEdge.RIGHT
-        val target = orbX + FloatingOrbGeometry.idleTuckOffsetX(edge, orbSize)
+        untuckedX = orbX
+        val target = if (edgeSnapEnabled) FloatingOrbGeometry.clampPosition(
+            orbX + FloatingOrbGeometry.idleTuckOffsetX(edge, orbSize), orbY, orbSize, viewport
+        ).x else orbX
         animateOrbTo(target, orbY, idleOpacity)
     }
 
     private fun scheduleIdleTuck() {
         cancelIdleTuck()
+        if (orbView == null) return
         idleRunnable = Runnable { tuckOnMain() }.also { mainHandler.postDelayed(it, IDLE_TUCK_DELAY_MS) }
     }
 
@@ -311,34 +329,17 @@ class FloatingOrbController(
 
     private fun restoreFromTuckOnMain() {
         cancelIdleTuck()
-        val offset = FloatingOrbGeometry.idleTuckOffsetX(edge, orbSize)
-        val restoredX = if (edge == OrbEdge.LEFT) orbX - offset else orbX - offset
-        val safe = FloatingOrbGeometry.clampPosition(restoredX, orbY, orbSize, viewport, edgeMargin)
-        orbX = safe.x
-        orbY = safe.y
+        stopAnimation()
+        untuckedX?.let { orbX = it }
+        untuckedX = null
         updateOrbLayoutOnMain()
-        setOrbAlphaOnMain(1f)
     }
 
-    private fun handleOrbSingleTap() = mainHandler.post { if (!released) openMenuOnMain() }
-
-    private fun handleOrbDoubleTap() = mainHandler.post {
-        if (!released) {
-            closeMenuOnMain()
-            onOpenTarget(DeskLaunchContract.TARGET_VIDEO_CALL)
-        }
-    }
-
-    private fun handleOrbLongPress() = mainHandler.post {
-        if (!released) {
-            closeMenuOnMain()
-            onOpenTarget(DeskLaunchContract.TARGET_NIM_CALL)
-        }
-    }
-
-    private fun handleMenuAction(action: OrbAction) {
+    private fun launch(target: String) {
+        if (!canInteract()) return
         closeMenuOnMain()
-        if (action.id == COMFORT_ACTION) onToggleComfort() else onOpenTarget(action.id)
+        scheduleIdleTuck()
+        onOpenTarget(target)
     }
 
     @Suppress("DiscouragedApi")
@@ -356,11 +357,15 @@ class FloatingOrbController(
         )
     }
 
+    // Raw touch coordinates are physical. A centre-relative offset keeps the
+    // orb under the finger in both layout directions.
+    private fun horizontalOffset() = (orbX - (viewport.width - orbSize) / 2f).roundToInt()
+
     private fun orbLayoutParams() = WindowManager.LayoutParams(
         orbSize.roundToInt(), orbSize.roundToInt(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT
-    ).apply { gravity = Gravity.TOP or Gravity.START; alpha = 1f }
+    ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; alpha = 1f }
 
     private fun fullScreenParams(touchable: Boolean) = WindowManager.LayoutParams(
         WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -368,7 +373,7 @@ class FloatingOrbController(
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
         PixelFormat.TRANSLUCENT
     ).apply {
-        gravity = Gravity.TOP or Gravity.START
+        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         if (!touchable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
     }
 
@@ -386,18 +391,21 @@ class FloatingOrbController(
         private var lastTapAt = 0L
         private var singleTap: Runnable? = null
         private val longPress = Runnable {
-            if (!dragging) {
+            if (!dragging && orbView === this) {
                 longPressTriggered = true
-                performClick()
-                handleOrbLongPress()
+                lastTapAt = 0L
+                launch(DeskLaunchContract.TARGET_NIM_CALL)
             }
         }
 
         init {
             isClickable = true
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-            contentDescription = appContext.getString(R.string.floating_orb_content_description)
-            setLayerType(LAYER_TYPE_HARDWARE, null)
+            contentDescription = context.getString(R.string.floating_orb_content_description)
+            setOnLongClickListener {
+                if (orbView === this) launch(DeskLaunchContract.TARGET_NIM_CALL)
+                true
+            }
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -406,10 +414,15 @@ class FloatingOrbController(
 
         override fun performClick(): Boolean {
             super.performClick()
+            if (orbView !== this || !canInteract()) return false
+            restoreFromTuckOnMain()
+            openMenuOnMain()
             return true
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (orbView !== this || released) return false
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && !canInteract()) return false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     restoreFromTuckOnMain()
@@ -428,7 +441,8 @@ class FloatingOrbController(
                 MotionEvent.ACTION_MOVE -> {
                     tracker.addMovement(event)
                     val moved = abs(event.rawX - downRawX) > touchSlop || abs(event.rawY - downRawY) > touchSlop
-                    if (moved && !dragging) {
+                    if (moved && !dragging && !longPressTriggered) {
+                        lastTapAt = 0L
                         dragging = true
                         mainHandler.removeCallbacks(longPress)
                         showDismissOnMain()
@@ -464,7 +478,7 @@ class FloatingOrbController(
                         if (FloatingOrbGeometry.isInDismissZone(orbCenter, dismissCenter(), dp(78f))) {
                             dismissByUserOnMain()
                         } else {
-                            settleFromDrag(tracker.xVelocity, latestEdgeSnap)
+                            settleFromDrag(tracker.xVelocity)
                         }
                     } else if (!longPressTriggered) {
                         val now = SystemClock.uptimeMillis()
@@ -472,15 +486,13 @@ class FloatingOrbController(
                             lastTapAt = 0L
                             singleTap?.let(mainHandler::removeCallbacks)
                             singleTap = null
-                            performClick()
-                            handleOrbDoubleTap()
+                            launch(DeskLaunchContract.TARGET_VIDEO_CALL)
                         } else {
                             lastTapAt = now
                             val task = Runnable {
                                 singleTap = null
                                 lastTapAt = 0L
                                 performClick()
-                                handleOrbSingleTap()
                             }
                             singleTap = task
                             mainHandler.postDelayed(task, doubleTapTimeout)
@@ -493,7 +505,8 @@ class FloatingOrbController(
                     dragging = false
                     scaleX = 1f
                     scaleY = 1f
-                    hideDismissOnMain()
+                    lastTapAt = 0L
+                    settleFromDrag(0f)
                     invalidate()
                     return true
                 }
@@ -508,17 +521,11 @@ class FloatingOrbController(
             tracker.recycle()
             super.onDetachedFromWindow()
         }
-
-        private val latestEdgeSnap: Boolean
-            get() = edgeSnapEnabled
     }
-
-    private var edgeSnapEnabled = true
 
     private inner class OrbDismissTargetView(context: Context) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
             textSize = dp(15f)
             textAlign = Paint.Align.CENTER
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
@@ -528,181 +535,188 @@ class FloatingOrbController(
             val center = dismissCenter()
             val width = dp(156f)
             val height = dp(52f)
-            paint.color = 0xE51F242B.toInt()
+            paint.color = palette.error
+            text.color = palette.foreground(paint.color)
             canvas.drawRoundRect(
                 center.x - width / 2f, center.y - height / 2f,
                 center.x + width / 2f, center.y + height / 2f,
                 height / 2f, height / 2f, paint
             )
-            canvas.drawText(appContext.getString(R.string.floating_orb_dismiss), center.x, center.y - (text.ascent() + text.descent()) / 2f, text)
+            canvas.drawText(context.getString(R.string.floating_orb_dismiss), center.x, center.y - (text.ascent() + text.descent()) / 2f, text)
         }
     }
 
-    private inner class OrbRadialMenuView(context: Context) : View(context) {
-        private val scrim = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val button = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = dp(1.1f)
-        }
-        private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = dp(2f)
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textAlign = Paint.Align.CENTER
-            textSize = dp(12f)
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-        }
-        private var slots: List<OrbPoint> = emptyList()
-        private var activeIndex = -1
-        private var downX = 0f
-        private var downY = 0f
+    /** Native children expose the entire icon/label pair as one accessible button. */
+    private inner class OrbRadialMenuView(context: Context) : ViewGroup(context) {
+        private val buttons = OrbIcon.entries.map { MenuButton(context, it) }
+        private val close = MenuButton(context, null)
+        private val places = Array(buttons.size + 1) { android.graphics.Point() }
 
-        @Suppress("DrawAllocation")
-        override fun onDraw(canvas: Canvas) {
-            scrim.color = 0x80000000.toInt()
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrim)
-            val center = OrbPoint(orbX + orbSize / 2f, orbY + orbSize / 2f)
-            val orbRadius = dp(24f)
-            val radialRadius = minOf(dp(146f), maxOf(dp(116f), viewport.width * 0.34f))
-            val circleSpan = orbRadius * 2f
-            drawOrbVisual(canvas, center.x - orbSize / 2f, center.y - orbSize / 2f, orbSize, 1f)
-            slots = FloatingOrbGeometry.computeRadialSlots(
-                center, actions.size, radialRadius, circleSpan, edge, viewport, dp(14f)
+        init {
+            setOnClickListener { closeMenuOnMain() }
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            buttons.forEach { addView(it) }
+            addView(close)
+            refresh()
+        }
+
+        fun refresh() {
+            // A bright app or launcher otherwise merges with a light menu.
+            setBackgroundColor(ColorUtils.blendARGB(palette.background, Color.BLACK, .82f).withAlpha(0x82))
+            buttons.forEach { it.invalidate() }
+            close.invalidate()
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
+            val available = measuredWidth - viewport.leftInset - viewport.rightInset - dp(16f)
+            val item = dp(48f).roundToInt()
+            val maxButton = (available - dp(118f)).roundToInt().coerceAtLeast(item)
+            for (button in buttons) {
+                val width = (button.textWidth + dp(74f)).roundToInt().coerceIn(item, maxButton)
+                button.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(item, MeasureSpec.EXACTLY))
+            }
+            val side = MeasureSpec.makeMeasureSpec(orbSize.roundToInt(), MeasureSpec.EXACTLY)
+            close.measure(side, side)
+        }
+
+        // A new menu is created on each open. Only a size change can move the
+        // fan while visible, so keep layout passes free of geometry allocations.
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            val bounds = viewport.copy(width = width.toFloat(), height = height.toFloat())
+            val margin = dp(8f)
+            val item = buttons.first().measuredHeight.toFloat()
+            val start = bounds.leftInset + margin
+            val end = bounds.width - bounds.rightInset - margin
+            val widest = buttons.maxOf { it.measuredWidth }
+            val reach = (end - start - widest - orbSize).coerceAtLeast(0f)
+            // A free-floating orb can be too close to the middle to fit the labels on either side.
+            val x = if (edge == OrbEdge.RIGHT) maxOf(orbX, end - orbSize - reach * .24f)
+                else minOf(orbX, start + reach * .24f)
+            val origin = FloatingOrbGeometry.clampPosition(x, orbY, orbSize, bounds, margin)
+            val center = OrbPoint(origin.x + orbSize / 2f, origin.y + orbSize / 2f)
+            places.last().set(origin.x.roundToInt(), origin.y.roundToInt())
+            val slots = FloatingOrbGeometry.computeRadialSlots(
+                center, buttons.size, minOf(dp(146f), maxOf(dp(116f), bounds.width * .36f)),
+                item, edge, bounds, margin
             )
-            val labelOnLeft = edge == OrbEdge.RIGHT
-            actions.forEachIndexed { index, action ->
-                val point = slots[index]
-                val selected = index == activeIndex
-                val cx = point.x + circleSpan / 2f
-                val cy = point.y + circleSpan / 2f
-
-                // Sleek obsidian circular glass button with warm specular rim
-                button.color = if (selected) accentArgb.withAlpha(0xF0) else 0xEC18191D.toInt()
-                canvas.drawCircle(cx, cy, orbRadius, button)
-                rim.color = if (selected) 0xFFFFF4D2.toInt() else accentArgb.withAlpha(0x78)
-                canvas.drawCircle(cx, cy, orbRadius - dp(0.55f), rim)
-                icon.color = Color.WHITE
-                drawIcon(canvas, action.iconType, cx, cy, dp(20f), icon)
-
-                // Compact translucent label pill tucked cleanly on the inward side of the circle
-                val textWidth = label.measureText(action.label)
-                val pillW = textWidth + dp(20f)
-                val pillH = dp(28f)
-                val gap = dp(8f)
-                val rawPillLeft = if (labelOnLeft) cx - orbRadius - gap - pillW else cx + orbRadius + gap
-                val pillLeft = rawPillLeft.coerceIn(viewport.leftInset + dp(8f), viewport.width - viewport.rightInset - dp(8f) - pillW)
-                val pillTop = cy - pillH / 2f
-                button.color = if (selected) accentArgb.withAlpha(0xE8) else 0xDE1B1C20.toInt()
-                canvas.drawRoundRect(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH, pillH / 2f, pillH / 2f, button)
-                rim.color = 0x38FFFFFF
-                canvas.drawRoundRect(pillLeft + dp(0.5f), pillTop + dp(0.5f), pillLeft + pillW - dp(0.5f), pillTop + pillH - dp(0.5f), pillH / 2f, pillH / 2f, rim)
-                label.color = Color.WHITE
-                canvas.drawText(action.label, pillLeft + pillW / 2f, cy - (label.ascent() + label.descent()) / 2f, label)
+            buttons.forEachIndexed { index, button ->
+                val pt = slots[index]
+                val bx = if (edge == OrbEdge.RIGHT) maxOf(start, pt.x + item - button.measuredWidth)
+                    else minOf(end - button.measuredWidth, pt.x)
+                places[index].set(bx.roundToInt(), pt.y.roundToInt())
             }
-            if (ValueAnimator.areAnimatorsEnabled()) postInvalidateDelayed(50L)
         }
 
-        override fun performClick(): Boolean {
-            super.performClick()
-            return true
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            for (i in places.indices) {
+                val child = getChildAt(i)
+                val p = places[i]
+                child.layout(p.x, p.y, p.x + child.measuredWidth, p.y + child.measuredHeight)
+            }
         }
 
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = event.x
-                    downY = event.y
-                    activeIndex = hitIndex(event.x, event.y)
-                    invalidate()
-                    return true
-                }
-                MotionEvent.ACTION_UP -> {
-                    val hit = hitIndex(event.x, event.y)
-                    if (hit >= 0 && hit == activeIndex && abs(event.x - downX) < touchSlop * 2f && abs(event.y - downY) < touchSlop * 2f) {
-                        performClick()
-                        handleMenuAction(actions[hit])
-                    } else {
-                        performClick()
-                        closeMenuOnMain()
+        private inner class MenuButton(context: Context, private val action: OrbIcon?) : View(context) {
+            private val label = context.getString(action?.label ?: R.string.floating_orb_close)
+            private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = dp(2f)
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textAlign = Paint.Align.CENTER
+                textSize = android.util.TypedValue.applyDimension(
+                    android.util.TypedValue.COMPLEX_UNIT_SP, 13f, resources.displayMetrics
+                )
+            }
+            val textWidth = text.measureText(label)
+
+            init {
+                contentDescription = label
+                isFocusable = true
+                setOnClickListener {
+                    if (menuView === this@OrbRadialMenuView) {
+                        if (action == null) closeMenuOnMain() else launch(action.target(history))
                     }
-                    activeIndex = -1
-                    return true
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    activeIndex = -1
-                    closeMenuOnMain()
-                    return true
                 }
             }
-            return true
-        }
 
-        private fun hitIndex(x: Float, y: Float): Int {
-            val orbRadius = dp(24f)
-            val circleSpan = orbRadius * 2f
-            val radialRadius = minOf(dp(146f), maxOf(dp(116f), viewport.width * 0.34f))
-            val center = OrbPoint(orbX + orbSize / 2f, orbY + orbSize / 2f)
-            if (slots.size != actions.size) {
-                slots = FloatingOrbGeometry.computeRadialSlots(center, actions.size, radialRadius, circleSpan, edge, viewport, dp(14f))
+            override fun getAccessibilityClassName() = android.widget.Button::class.java.name
+
+            override fun drawableStateChanged() {
+                super.drawableStateChanged()
+                invalidate()
             }
-            val labelOnLeft = edge == OrbEdge.RIGHT
-            return slots.indexOfFirst { point ->
-                val cx = point.x + circleSpan / 2f
-                val cy = point.y + circleSpan / 2f
-                val hitCircle = kotlin.math.hypot((x - cx).toDouble(), (y - cy).toDouble()) <= dp(32f).toDouble()
-                val hitLabel = if (labelOnLeft) x in (cx - orbRadius - dp(116f))..(cx - orbRadius) && kotlin.math.abs(y - cy) <= dp(24f)
-                    else x in (cx + orbRadius)..(cx + orbRadius + dp(116f)) && kotlin.math.abs(y - cy) <= dp(24f)
-                hitCircle || hitLabel
+
+            override fun onDraw(canvas: Canvas) {
+                val radius = height / 2f
+                val iconRight = edge == OrbEdge.RIGHT
+                val cx = if (iconRight) width - radius else radius
+                val cy = radius
+                val selected = isPressed || isFocused
+                val fill = when {
+                    selected -> palette.accent
+                    action == null -> palette.onSurface
+                    else -> palette.surface
+                } or Color.BLACK
+                icon.color = palette.foreground(fill, if (action == null) palette.surface else palette.onSurface)
+                paint.color = icon.color.withAlpha(0x36)
+                canvas.drawCircle(cx, cy, radius, paint)
+                paint.color = fill
+                canvas.drawCircle(cx, cy, radius - dp(1f), paint)
+                if (action == null) {
+                    val half = dp(6f)
+                    canvas.drawLine(cx - half, cy - half, cx + half, cy + half, icon)
+                    canvas.drawLine(cx - half, cy + half, cx + half, cy - half, icon)
+                    return
+                }
+                drawIcon(canvas, action, cx, cy, dp(20f), icon)
+                val pill = width - height - dp(6f)
+                if (pill <= dp(12f)) return
+                val start = if (iconRight) 0f else width - pill
+                val halfHeight = ((text.descent() - text.ascent()) / 2f + dp(6f)).coerceIn(dp(14f), radius)
+                paint.color = icon.color.withAlpha(0x36)
+                canvas.drawRoundRect(start, cy - halfHeight, start + pill, cy + halfHeight,
+                    halfHeight, halfHeight, paint)
+                val inset = dp(1f)
+                paint.color = fill
+                canvas.drawRoundRect(start + inset, cy - halfHeight + inset, start + pill - inset, cy + halfHeight - inset,
+                    halfHeight - inset, halfHeight - inset, paint)
+                text.color = icon.color
+                text.textScaleX = minOf(1f, (pill - dp(12f)) / textWidth.coerceAtLeast(1f))
+                canvas.drawText(label, start + pill / 2f, cy - (text.ascent() + text.descent()) / 2f, text)
             }
         }
     }
+
+    private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun drawOrbVisual(canvas: Canvas, left: Float, top: Float, size: Float, scale: Float) {
         val cx = left + size / 2f
         val cy = top + size / 2f
-        val breathing = if (ValueAnimator.areAnimatorsEnabled()) {
-            1f + 0.045f * kotlin.math.sin(SystemClock.uptimeMillis().toDouble() / 700.0).toFloat()
-        } else 1f
-        val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(cx, cy, size * 0.58f * breathing, intArrayOf(accentArgb.withAlpha(0x60), accentArgb.withAlpha(0x00)), floatArrayOf(0.45f, 1f), Shader.TileMode.CLAMP)
+        orbPaint.color = palette.accent.withAlpha(0x66)
+        canvas.drawCircle(cx, cy, size * .49f, orbPaint)
+        orbPaint.color = palette.onSurface
+        canvas.drawCircle(cx, cy, size * .445f * scale, orbPaint)
+        drawMark(canvas, cx, cy, size * .4f, palette.foreground(palette.onSurface, palette.surface))
+        if (pending) {
+            orbPaint.color = palette.surface
+            canvas.drawCircle(cx + size * .32f, cy - size * .32f, size * .095f, orbPaint)
+            orbPaint.color = palette.error
+            canvas.drawCircle(cx + size * .32f, cy - size * .32f, size * .072f, orbPaint)
         }
-        canvas.drawCircle(cx, cy, size * 0.57f * breathing * scale, halo)
-        val body = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(cx - size * 0.20f, cy - size * 0.23f, size * 0.70f, intArrayOf(0xFF4A4B50.toInt(), 0xFF17191D.toInt(), 0xFF07080A.toInt()), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        }
-        canvas.drawCircle(cx, cy, size * 0.42f * scale, body)
-        val core = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(cx - size * 0.10f, cy - size * 0.10f, size * 0.28f, intArrayOf(0xFFFFE1A0.toInt(), accentArgb.withAlpha(0xD8), accentArgb.withAlpha(0x25)), floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP)
-        }
-        canvas.drawCircle(cx, cy, size * 0.23f * scale, core)
-        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = size * 0.035f
-            shader = LinearGradient(left, top, left + size, top + size, 0xFFFFF4D2.toInt(), accentArgb.withAlpha(0xD0), Shader.TileMode.CLAMP)
-        }
-        canvas.drawCircle(cx, cy, size * 0.415f * scale, rim)
-        val specular = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB8FFFFFF.toInt() }
-        canvas.drawOval(RectF(cx - size * 0.22f, cy - size * 0.34f, cx + size * 0.08f, cy - size * 0.20f), specular)
+    }
 
-        if (island.active) {
-            val energy = if (island.audioEnergy.isFinite()) island.audioEnergy.coerceIn(0f, 1f) else 0f
-            val bars = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; strokeWidth = size * 0.035f; strokeCap = Paint.Cap.ROUND }
-            val baseY = cy + size * 0.27f
-            val heights = floatArrayOf(0.10f + energy * 0.11f, 0.16f + energy * 0.18f, 0.08f + energy * 0.15f)
-            heights.forEachIndexed { index, height ->
-                val x = cx + (index - 1) * size * 0.10f
-                canvas.drawLine(x, baseY, x, baseY - size * height, bars)
-            }
-        }
-        if (island.satellite != null || island.kind == IslandActivityKind.WORKFLOW_PENDING) {
-            val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF6B55.toInt() }
-            canvas.drawCircle(cx + size * 0.34f, cy - size * 0.34f, size * 0.07f, badge)
-        }
-        if (ValueAnimator.areAnimatorsEnabled()) orbView?.postInvalidateDelayed(50L)
+    private fun drawMark(canvas: Canvas, cx: Float, cy: Float, size: Float, tint: Int) {
+        val half = size * .75f
+        mark.setTint(tint)
+        mark.setBounds((cx - half).roundToInt(), (cy - half).roundToInt(),
+            (cx + half).roundToInt(), (cy + half).roundToInt())
+        mark.draw(canvas)
     }
 
     private fun drawIcon(canvas: Canvas, type: OrbIcon, cx: Float, cy: Float, size: Float, paint: Paint) {
@@ -710,7 +724,12 @@ class FloatingOrbController(
         when (type) {
             OrbIcon.VIDEO -> {
                 canvas.drawRoundRect(cx - half, cy - half * .72f, cx + half * .35f, cy + half * .72f, half * .25f, half * .25f, paint)
-                val path = Path().apply { moveTo(cx + half * .35f, cy - half * .5f); lineTo(cx + half, cy - half * .85f); lineTo(cx + half, cy + half * .85f); lineTo(cx + half * .35f, cy + half * .5f) }
+                val path = Path().apply {
+                    moveTo(cx + half * .35f, cy - half * .5f)
+                    lineTo(cx + half, cy - half * .85f)
+                    lineTo(cx + half, cy + half * .85f)
+                    lineTo(cx + half * .35f, cy + half * .5f)
+                }
                 canvas.drawPath(path, paint)
             }
             OrbIcon.VOICE -> {
@@ -724,17 +743,11 @@ class FloatingOrbController(
                 canvas.drawCircle(cx + half * .28f, cy - half * .08f, half * .08f, paint)
             }
             OrbIcon.MORNING -> {
-                canvas.drawArc(cx - half, cy - half * .15f, cx + half, cy + half * 1.15f, 200f, 140f, false, paint)
-                canvas.drawLine(cx - half * .95f, cy + half * .15f, cx + half * .95f, cy + half * .15f, paint)
-                canvas.drawLine(cx, cy - half, cx, cy - half * .65f, paint)
+                canvas.drawCircle(cx, cy, half * .9f, paint)
+                canvas.drawLine(cx, cy - half * .55f, cx, cy, paint)
+                canvas.drawLine(cx, cy, cx + half * .4f, cy + half * .25f, paint)
             }
-            OrbIcon.COMFORT -> {
-                canvas.drawCircle(cx, cy, half * .62f, paint)
-                canvas.drawLine(cx, cy - half, cx, cy - half * .74f, paint)
-                canvas.drawLine(cx, cy + half * .74f, cx, cy + half, paint)
-                canvas.drawLine(cx - half, cy, cx - half * .74f, cy, paint)
-                canvas.drawLine(cx + half * .74f, cy, cx + half, cy, paint)
-            }
+            OrbIcon.CONVERSATION -> drawMark(canvas, cx, cy, size, paint.color)
         }
     }
 
@@ -748,7 +761,6 @@ class FloatingOrbController(
         }
 
     companion object {
-        private const val COMFORT_ACTION = "comfort_toggle"
         private const val IDLE_TUCK_DELAY_MS = 3500L
     }
 }

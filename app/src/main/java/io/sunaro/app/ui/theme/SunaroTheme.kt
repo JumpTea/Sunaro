@@ -177,6 +177,38 @@ private fun materialsFrom(scheme: ColorScheme, isDark: Boolean): SunaroMaterials
     }
 }
 
+internal fun sunaroColorScheme(
+    context: android.content.Context,
+    preset: ThemePreset,
+    config: AppearanceConfig,
+    isDark: Boolean
+): ColorScheme {
+    val v = resolveVariant(preset, isDark)
+    val p = if (!isDark && preset.light != null) {
+        // Accent overrides follow the user into the light variant; background overrides stay dark-only.
+        val ov = config.paletteOverride
+        v.palette.copy(
+            primary = ov.primary ?: v.palette.primary,
+            accent = ov.accent ?: v.palette.accent
+        )
+    } else {
+        v.palette
+    }
+    val useDynamic = preset.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    return if (useDynamic) {
+        val base = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        val ov = config.paletteOverride
+        base.copy(
+            primary = ov.primary?.let { hexColor(it) } ?: base.primary,
+            tertiary = ov.accent?.let { hexColor(it) } ?: base.tertiary,
+            background = ov.background?.let { hexColor(it) } ?: base.background,
+            surfaceTint = Color.Transparent
+        )
+    } else {
+        schemeFrom(p, isDark)
+    }
+}
+
 @Composable
 fun SunaroTheme(
     preset: ThemePreset,
@@ -204,32 +236,12 @@ fun SunaroTheme(
 
     val context = LocalContext.current
     val v = resolveVariant(preset, isDark)
-    val p = if (!isDark && preset.light != null) {
-        // Accent overrides follow the user into the light variant; background overrides stay dark-only.
-        val ov = config.paletteOverride
-        v.palette.copy(
-            primary = ov.primary ?: v.palette.primary,
-            accent = ov.accent ?: v.palette.accent
-        )
-    } else {
-        v.palette
-    }
+    val p = v.palette
     val useDynamic = preset.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val colorScheme = if (useDynamic) {
-        val base = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        val ov = config.paletteOverride
-        base.copy(
-            primary = ov.primary?.let { hexColor(it) } ?: base.primary,
-            tertiary = ov.accent?.let { hexColor(it) } ?: base.tertiary,
-            background = ov.background?.let { hexColor(it) } ?: base.background,
-            surfaceTint = Color.Transparent
-        )
-    } else {
-        schemeFrom(p, isDark)
-    }
+    val colorScheme = sunaroColorScheme(context, preset, config, isDark)
 
     val moodTints = Mood.entries.associateWith { mood ->
-        val baseHex = v.moodTints[mood.key] ?: p.accent
+        val baseHex = v.moodTints[mood.key] ?: config.paletteOverride.accent ?: p.accent
         val presetTint = hexColor(baseHex)
         if (useDynamic) {
             val anchor = if (mood == Mood.WARM || mood == Mood.PLAYFUL) {

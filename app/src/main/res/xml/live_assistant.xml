@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<!-- Enabled only on Android 12+, where recognitionService is a required, unused field.
+     Older releases use ACTION_ASSIST so the system recognizer is never replaced. -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="io.sunaro.app.surface.live.LiveAssistantSessionService"
+    android:recognitionService="android.speech.RecognitionService"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false"
+    android:supportsLocalInteraction="false" />

@@ -65,6 +65,7 @@ import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.MoodTagParser
 import io.sunaro.app.core.evolution.Feedback
 import io.sunaro.app.ui.components.ChromeIconButton
+import io.sunaro.app.core.live.visibleLiveDetail
 import io.sunaro.app.ui.components.SimpleMarkdownView
 import io.sunaro.app.ui.fx.pressScale
 import io.sunaro.app.ui.theme.SunaroIcon
@@ -245,6 +246,7 @@ private fun ChatBubble(
         }
     }
     val expanded = MoodTagParser.stripAll(line.tags["voiceExpanded"].orEmpty()).second
+        .visibleLiveDetail(line.streaming || line.tags["liveInterrupted"] == "true")
     val displayText = if (!isUser && line.kind == ChatLineKind.TEXT) MoodTagParser.stripAll(line.text).second else line.text
     val copyAction = { copyText(if (expanded.isBlank()) displayText else displayText + "\n\n" + expanded) }
 
@@ -323,7 +325,8 @@ private fun ChatBubble(
         val bodyColor = MaterialTheme.colorScheme.onBackground.copy(alpha = if (visuals.isDark) 0.92f else 1f)
         val voice = line.tags["source"] == "voice"
         val animate = voice && !rememberReduceMotion()
-        val visible = if (animate) spokenText(line.id, displayText, line.streaming) else displayText
+        val visible = if (animate && line.tags["realtime"] != "true")
+            spokenText(line.id, displayText, line.streaming) else displayText
         Column(if (animate) Modifier.animateContentSize(animationSpec = SunaroMotion.expressiveSpring()) else Modifier) {
             if (visible.isNotBlank()) {
                 if (line.kind == ChatLineKind.TEXT && !line.streaming && (!voice || visible == displayText)) {
@@ -337,6 +340,11 @@ private fun ChatBubble(
         }
         if (expanded.isNotBlank()) {
             SimpleMarkdownView(markdown = expanded, textColor = bodyColor)
+        }
+        if (line.tags["liveInterrupted"] == "true") {
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.live_reply_interrupted), style = MaterialTheme.typography.labelMedium,
+                color = visuals.muted)
         }
 
         val retryPrompt = line.tags["retryPrompt"]

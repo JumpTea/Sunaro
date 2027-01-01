@@ -8,49 +8,8 @@ import android.provider.Settings
 import io.sunaro.app.core.bus.Signal
 import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.bus.Topics
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
-
-data class ComfortState(
-    val dim: Float = 0f,
-    val warmth: Float = 0f
-)
-
-class ComfortChannel {
-    private val _state = MutableStateFlow(ComfortState())
-    val state: StateFlow<ComfortState> = _state.asStateFlow()
-
-    fun update(transform: (ComfortState) -> ComfortState) {
-        _state.update { current ->
-            val next = transform(current)
-            ComfortState(
-                dim = clampValue(next.dim, current.dim, 0f, 0.7f),
-                warmth = clampValue(next.warmth, current.warmth, 0f, 0.6f)
-            )
-        }
-    }
-
-    fun setDim(dim: Float) = update { it.copy(dim = dim) }
-    fun setWarmth(warmth: Float) = update { it.copy(warmth = warmth) }
-    fun reset() { _state.value = ComfortState() }
-    internal fun replaceIfUnchanged(before: ComfortState, after: ComfortState): Boolean {
-        val sanitized = ComfortState(
-            dim = clampValue(after.dim, before.dim, 0f, 0.7f),
-            warmth = clampValue(after.warmth, before.warmth, 0f, 0.6f)
-        )
-        return _state.compareAndSet(before, sanitized)
-    }
-
-    private fun clampValue(value: Float, fallback: Float, min: Float, max: Float): Float {
-        if (!value.isNaN()) return value.coerceIn(min, max)
-        val safeFallback = if (fallback.isNaN()) min else fallback.coerceIn(min, max)
-        return safeFallback
-    }
-}
 
 class VolumeActuator(context: Context) : Actuator {
     private val audio = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -192,39 +151,6 @@ class DndActuator(context: Context) : Actuator {
         val prior = previousFilter ?: nm.currentInterruptionFilter
         nm.setInterruptionFilter(filter)
         if (previousFilter == null) previousFilter = prior
-    }
-}
-
-class ComfortActuator(private val channel: ComfortChannel) : Actuator {
-    override val id: String = "l1.comfort"
-    override val tier: CapabilityTier = CapabilityTier.L1_STANDARD
-    override val title: String = "柔光护眼与屏幕舒缓"
-
-    override fun available(): Boolean = true
-
-    override suspend fun execute(command: ActionCommand): ActuatorResult {
-        return when (command.verb.lowercase()) {
-            "dim" -> {
-                val clamped = parseLevel(command.args["level"], 0.15f, 0.7f)
-                channel.update { it.copy(dim = clamped) }
-                ActuatorResult.Done("已调柔和亮度遮罩 (${(clamped * 100).roundToInt()}%)")
-            }
-            "warm" -> {
-                val clamped = parseLevel(command.args["level"], 0.2f, 0.6f)
-                channel.update { it.copy(warmth = clamped) }
-                ActuatorResult.Done("已开启暖色护眼滤光 (${(clamped * 100).roundToInt()}%)")
-            }
-            "reset" -> {
-                channel.reset()
-                ActuatorResult.Done("已恢复默认显示舒适度")
-            }
-            else -> ActuatorResult.Failed("未知护眼指令: ${command.verb}")
-        }
-    }
-
-    private fun parseLevel(raw: String?, default: Float, max: Float): Float {
-        val parsed = raw?.toFloatOrNull()
-        return if (parsed == null || parsed.isNaN()) default else parsed.coerceIn(0f, max)
     }
 }
 

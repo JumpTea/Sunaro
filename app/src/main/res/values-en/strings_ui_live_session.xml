@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_precommit_cancelled">Stopped pending actions. Anything already submitted cannot be recalled.</string>
+    <string name="live_workspace_thread_unavailable">This Gmail list only includes summaries. I cannot read or reply to the original thread here.</string>
+</resources>

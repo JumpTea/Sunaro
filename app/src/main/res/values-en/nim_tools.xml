@@ -26,7 +26,6 @@
     <string name="nt_authorize">Enable for 30 days</string>
     <string name="nt_filter">Filter by app or content</string>
     <string name="nt_empty">No records. Check Info Center access or filters.</string>
-    <string name="nt_call">Continuous voice</string>
     <string name="nt_speaking">Speaking</string>
     <string name="nt_call_failure">Chat stopped. Check offline voice pack, model and permissions.</string>
     <string name="nt_center">External tools and web monitoring</string>

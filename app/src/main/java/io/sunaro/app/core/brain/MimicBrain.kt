@@ -87,9 +87,6 @@ class MimicBrain(private val label: (Int) -> String = { "" }) : BrainProvider {
     private fun candidate(input: String): String? {
         val command = input.trim().trimEnd('。', '!', '！').removePrefix("请").trim().removePrefix("帮我").trim()
         val spec = when (command) {
-            "开启护眼柔光", "开启护眼", "打开护眼" ->
-                """{"kind":"comfort","verb":"on","warmth":0.36,"dim":0.22}"""
-            "关闭护眼", "关闭护眼模式" -> """{"kind":"comfort","verb":"off"}"""
             "打开勿扰", "开启勿扰", "开启勿扰模式" -> """{"kind":"dnd","verb":"on"}"""
             "关闭勿扰", "关闭勿扰模式" -> """{"kind":"dnd","verb":"off"}"""
             else -> return null
@@ -102,7 +99,7 @@ class MimicBrain(private val label: (Int) -> String = { "" }) : BrainProvider {
         val plain = input.trim().trimEnd('。', '？', '?', '！', '!')
         return label(when {
             isHandoff -> R.string.local_handoff
-            plain.anyContains("护眼", "调暗", "屏幕亮度", "勿扰") ->
+            plain.anyContains("音量", "勿扰") ->
                 if (plain.anyContains("别", "不", "取消")) R.string.local_controls_safe else R.string.local_controls
             plain.anyContains("通知", "消息摘要", "未接来电") -> R.string.local_info
             plain.anyContains("要去机场", "去赶飞机", "要出差", "要出发", "去火车站") &&

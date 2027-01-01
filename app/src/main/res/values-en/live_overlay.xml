@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="live_overlay_name">Sunaro Live</string>
+    <string name="live_overlay_channel">Live calls and screen sharing</string>
+    <string name="live_overlay_unavailable">Background controls are unavailable. Return to Sunaro to control the call.</string>
+    <string name="live_overlay_mic_lost">Microphone permission was revoked. The call ended.</string>
+    <string name="live_overlay_mic_needed">Allow microphone access to start a call.</string>
+    <string name="live_overlay_connect">Connecting</string>
+    <string name="live_overlay_listen">Voice call</string>
+    <string name="live_overlay_paused">Paused while locked. Microphone and sharing are off.</string>
+    <string name="live_overlay_video_paused">Video paused</string>
+    <string name="live_overlay_muted">Muted</string>
+    <string name="live_overlay_mute">Mute</string>
+    <string name="live_overlay_unmute">Unmute</string>
+    <string name="live_overlay_end">End call</string>
+    <string name="live_overlay_return">Return to call</string>
+    <string name="live_overlay_expand">Expand call controls</string>
+    <string name="live_overlay_collapse">Minimize panel and keep call active</string>
+    <string name="live_overlay_share">Share screen</string>
+    <string name="live_overlay_stop">Stop sharing</string>
+    <string name="live_overlay_sharing">Sharing</string>
+    <string name="live_overlay_share_notice">Only the view approved by Android is shared.</string>
+    <string name="live_overlay_idle_notice">Screen sharing is off.</string>
+    <string name="live_overlay_request">Review request</string>
+    <string name="live_overlay_allow_share">Choose what to share in Android</string>
+    <string name="live_overlay_allow_snapshot">Capture one screenshot for the original conversation only</string>
+    <string name="live_overlay_requested">Waiting for approval</string>
+    <string name="live_overlay_single">Taking one screenshot</string>
+    <string name="live_overlay_projection_failed">Screen capture could not start. Return to the call and try again.</string>
+    <string name="live_overlay_no_frame">This view is unavailable. You can describe the page instead.</string>
+    <string name="live_overlay_start_failed">Cannot start the call. Check permissions and live service settings in Sunaro.</string>
+    <string name="live_overlay_action_failed">Return to Sunaro to continue.</string>
+    <string name="live_overlay_assistant_title">Sunaro Live assistant</string>
+    <string name="live_overlay_stop_capture">Cancel capture</string>
+</resources>

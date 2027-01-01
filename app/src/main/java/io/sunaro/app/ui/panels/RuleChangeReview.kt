@@ -69,7 +69,6 @@ internal fun RuleChangeReview(
                         .filter(String::isNotEmpty).joinToString(" · "))
                     rule.actions.forEach { action ->
                         val name = when (action.target) {
-                            "l1.comfort" -> R.string.rule_comfort
                             "l1.dnd" -> R.string.rule_dnd
                             "l1.volume" -> R.string.rule_volume
                             "l1.notice" -> R.string.rule_notice

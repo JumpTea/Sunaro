@@ -2,7 +2,6 @@
 <!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
 <resources>
     <string name="nim_dictation">On-device dictation</string>
-    <string name="nim_dictation_summary">Speak, check the text and append to your draft</string>
     <string name="nim_dictation_notice">Dictated by %1$s. Sunaro discards audio. Appending changes only the draft.</string>
     <string name="nim_dictation_unavailable">Requires Android 12+ with on-device recognition. Keep typing instead.</string>
     <string name="nim_dictation_permission">Allow microphone access</string>

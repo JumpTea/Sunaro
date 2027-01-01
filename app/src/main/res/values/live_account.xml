@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_service">实时音视频服务</string>
+    <string name="live_service_pick">配置实时服务</string>
+    <string name="live_service_missing">当前服务没有连续的双向音视频连接。可配置实时服务，或使用普通通话。</string>
+    <string name="live_standard">普通通话</string>
+    <string name="live_standard_desc">按轮回答。视频只在提问时取画面。</string>
+    <string name="live_service_summary">Qwen Omni · %1$s · %2$s</string>
+    <string name="live_service_notice">保存后，Chat 和 Nim 通话会把声音传给所选百炼工作区的 Qwen Omni 和语音识别服务。镜头或共享开启时传送画面。可附带语言和表达风格，Chat 还可带上当前会话最近两轮普通问答。详答和指定的画面摘录也用此工作区。服务商可能计费。</string>
+    <string name="live_workspace">业务空间 ID</string>
+    <string name="live_secret">此空间的 API Key</string>
+    <string name="live_region_bj">北京</string>
+    <string name="live_region_sg">新加坡</string>
+    <string name="live_unchanged">密钥已加密保存，留空保持不变</string>
+    <string name="live_mode_smart">智能双工</string>
+    <string name="live_mode_full">全双工</string>
+    <string name="live_mode_half">半双工</string>
+    <string name="live_voice_mode">语音模式</string>
+    <string name="live_voice_mode_hint">智能模式按耳机和回声消除能力选择。通话时可说「切到全双工」。实时视频始终使用全双工。</string>
+    <string name="live_voice_name">音色</string>
+    <string name="live_context">沿用语言和表达风格。仅 Chat 会附上当前会话最近两轮普通问答</string>
+    <string name="live_account_save">保存并启用</string>
+    <string name="live_account_forget">停用并移除密钥</string>
+    <string name="live_account_error">未能保存。请检查工作区、地区和密钥。</string>
+    <string name="live_account_cancel">取消</string>
+    <string name="live_account_change">更改</string>
+    <string name="live_service_error_auth">实时服务拒绝了连接。请核对工作区、地区和密钥。</string>
+    <string name="live_service_error_quota">实时通道繁忙或缓冲区已满，通话已停止。</string>
+    <string name="live_service_error_protocol">实时服务没有提供所需的音频、字幕或整句打断能力。</string>
+    <string name="live_service_error_mic">音频设备不可用，请检查录音权限和声音输出。</string>
+    <string name="live_service_error_net">实时连接已断开。未收到结果的操作不会自动重试。</string>
+    <string name="live_call_retry">重新连接</string>
+</resources>

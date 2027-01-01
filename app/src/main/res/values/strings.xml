@@ -53,7 +53,6 @@
     <string name="toggle_breathing_subtitle">让屏幕边缘随情绪呈现柔和多彩的呼吸光晕</string>
     <string name="label_glow_position">呼吸光晕位置</string>
     <string name="glow_pos_auto">跟随主题</string>
-    <string name="home_pending">查看 %1$d 条待处理信息</string>
     <string name="glow_pos_top">屏幕顶部</string>
     <string name="glow_pos_bottom">屏幕底部</string>
     <string name="label_glow_intensity">流光色彩强度</string>
@@ -96,14 +95,6 @@
     <string name="action_open_notif_settings">开启通知摘要权限</string>
     <string name="action_request_call_log">授权未接来电提醒</string>
     <string name="hint_call_log_granted">已开启通话摘要提醒（仅本机脱敏统计）</string>
-    <string name="hint_comfort_reset">关闭护眼滤镜</string>
-
-    <!-- Global Eye-Comfort Overlay -->
-    <string name="label_comfort_warmth">夜间暖色温</string>
-    <string name="label_comfort_dim">柔和降亮强度</string>
-    <string name="toggle_global_overlay">跨应用全局护眼蒙版</string>
-    <string name="toggle_global_overlay_subtitle">切出 Sunaro 后依然保持全屏柔和暖光，不影响任何触控操作</string>
-    <string name="action_grant_overlay_perm">前往授予悬浮显示权限</string>
 
     <!-- WorkManager Periodic Digest & SAF Transcript Folder -->
     <string name="toggle_bg_digest">后台低功耗定时整理</string>
@@ -141,9 +132,9 @@
     <string name="toggle_ble_subtitle">发现已配对 BLE 智能外设并发送特征指令</string>
     <string name="action_grant_ble">授权蓝牙外设连接</string>
     <string name="toggle_nfc_enable">启用 NFC 桌面贴纸场景</string>
-    <string name="toggle_nfc_subtitle">手机轻触写入 sunaro://nfc/标识 的贴纸即可触发柔光场景</string>
+    <string name="toggle_nfc_subtitle">轻触写有 sunaro://nfc/标识 的贴纸。只有已绑定操作的贴纸才会触发操作。</string>
     <string name="hint_nfc_tag_id">贴纸标识（如 night_desk）</string>
-    <string name="hint_nfc_label">场景名称（如 深夜书桌暖光）</string>
+    <string name="hint_nfc_label">贴纸名称（如书桌）</string>
     <string name="action_bind_nfc">绑定贴纸</string>
     <string name="label_discovered_nodes">已发现 %1$d 台设备</string>
     <string name="action_refresh_nodes">刷新设备</string>
@@ -226,7 +217,6 @@
     <string name="theme_dark_only">固定深色，不随系统切换</string>
     <string name="theme_light_only">固定浅色，不随系统切换</string>
     <string name="cd_open_drawer">打开会话与功能</string>
-    <string name="cd_open_digest">打开信息摘要</string>
     <string name="cd_dismiss">关闭</string>
     <string name="cd_attach">添加附件</string>
     <string name="greeting_morning">早上好</string>
@@ -239,7 +229,7 @@
     <string name="cd_undo">撤销</string>
     <string name="cd_redo">重做</string>
     <string name="theme_tagline_holo_rain">OLED 纯黑底配霓虹雨夜蓝紫微光</string>
-    <string name="theme_tagline_midnight_amber">克制的深夜琥珀光晕，温暖护眼</string>
+    <string name="theme_tagline_midnight_amber">克制的深夜琥珀光晕，温暖柔和</string>
     <string name="theme_tagline_material_you">随系统壁纸动态取色，自然融合</string>
     <string name="theme_tagline_minimal_light">固定浅色。想随系统切换，请选「暮色 · 晨光」。</string>
     <string name="theme_tagline_custom">自定义导入主题配置</string>

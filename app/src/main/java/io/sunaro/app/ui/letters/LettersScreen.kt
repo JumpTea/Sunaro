@@ -16,6 +16,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.activity.compose.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -33,8 +37,20 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.R
 import io.sunaro.app.core.letters.*
 import io.sunaro.app.core.plans.PlanDiscussion
-import io.sunaro.app.ui.components.ChromeIconButton
-import io.sunaro.app.ui.home.PlanButton
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import io.sunaro.app.ui.home.ConversationHeader
+import io.sunaro.app.ui.shell.ConversationAction
+import io.sunaro.app.ui.shell.ConversationScope
+import io.sunaro.app.ui.shell.rememberDirectTools
+import io.sunaro.app.core.voice.ToolSurface
+import io.sunaro.app.ui.shell.LocalConversationInputs
+import io.sunaro.app.ui.shell.LocalPageActive
+import io.sunaro.app.ui.shell.MainTab
+import io.sunaro.app.ui.shell.canOfferLiveCalls
+import io.sunaro.app.ui.shell.conversationScope
+import io.sunaro.app.ui.shell.rememberReduceMotion
 import io.sunaro.app.ui.home.PlanCollection
 import io.sunaro.app.ui.home.PlanPrompt
 import io.sunaro.app.ui.shell.MainPage
@@ -52,9 +68,23 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     modelIntent: (suspend (String, String) -> AgentIntent?)? = null, consumed: () -> Unit = {},
     embedded: Boolean = false, onOpenNotebook: () -> Unit = {},
     connector: ConnectorChat = LocalMailConversation.current ?: rememberConnectorChat(vm.core.mailAccounts),
-    modelWriter: (suspend (String, io.sunaro.app.core.mail.MailDraft?) -> String?)? = null, back: () -> Unit) {
-    val panels = remember { LettersPanels() }
-    BackHandler(enabled = io.sunaro.app.ui.shell.LocalPageActive.current, onBack = back)
+    modelWriter: (suspend (String, io.sunaro.app.core.mail.MailDraft?) -> String?)? = null,
+    onOpenSettings: () -> Unit = {}, onOpenInfoCenter: () -> Unit = {}, back: () -> Unit) {
+    val active = LocalPageActive.current
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val inputs = if (embedded) null else LocalConversationInputs.current
+    val composer = inputs?.nimDraft ?: remember { NimDraft() }
+    val panels = remember(composer) { LettersPanels(composer) }
+    val editorActive = remember(panels) { mutableStateOf(false) }
+    val canEdit = active && !panels.coversTimeline && !panels.discover
+    DisposableEffect(panels, canEdit) {
+        editorActive.value = canEdit
+        onDispose { editorActive.value = false }
+    }
+    DisposableEffect(composer, connector) {
+        onDispose { composer.clearProtected() }
+    }
+    BackHandler(enabled = active, onBack = back)
     val tap = rememberActionHaptic()
     val service = vm.core.letters
     val boxState = service.state.collectAsStateWithLifecycle()
@@ -91,21 +121,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     val briefs = service.briefings
     val morning = briefs?.state?.collectAsStateWithLifecycle()?.value
     val morningProblem = briefs?.problem?.collectAsStateWithLifecycle()?.value == true
-    var requestedNimVideo by rememberSaveable { mutableStateOf(false) }
+    var jumpTo by remember(composer) { mutableStateOf<Letter?>(null) }
     LaunchedEffect(openMorning, ready, embedded) {
         if (!embedded && openMorning && ready) { panels.showMorning = true; morningOpened() }
-    }
-    LaunchedEffect(openNimCall, openNimVideoCall, ready, embedded) {
-        if (!embedded && ready && (openNimCall || openNimVideoCall)) {
-            panels.collapsed = false
-            panels.conversation = true
-            if (openNimVideoCall) {
-                requestedNimVideo = true
-                nimVideoCallOpened()
-            } else {
-                nimCallOpened()
-            }
-        }
     }
     panels.ProfileAndProjectPanels(vm, box, config, target, settings, profileBase)
     val turnScope = rememberCoroutineScope()
@@ -137,8 +155,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     }
     var listening by remember { mutableStateOf(false) }
     var sendToken by remember { mutableLongStateOf(0L) }
-    var pending by remember { mutableStateOf<PendingChat?>(null) }
-    var unsent by remember { mutableStateOf<PendingChat?>(null) }
+    var pending by remember(panels, config.destination, config.cloudSince) { mutableStateOf<PendingChat?>(null) }
+    var unsent by remember(panels, config.destination, config.cloudSince) { mutableStateOf<PendingChat?>(null) }
     data class PendingReaction(val text: String, val mark: String, val before: Letter?)
     var reaction by remember { mutableStateOf<PendingReaction?>(null) }
     LaunchedEffect(box.messages, reaction, busy, live?.at) {
@@ -152,8 +170,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     }
     DisposableEffect(Unit) { onDispose { voices.clear() } }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { voices.stop() }
-    var interpreting by remember { mutableStateOf<Job?>(null) }
+    var interpreting by remember(panels) { mutableStateOf<Job?>(null) }
     fun restore(turn: PendingChat) {
+        if (vm.core.profileBase.current.generation != profileBase.generation ||
+            !config.sameSources(vm.settings.value.letters)) return
         if (panels.draft.isEmpty()) {
             panels.composeDraft(turn.text, turn.skill)
             panels.protectedInput = turn.privateInput
@@ -189,8 +209,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
     var homeRequest by homeRequestState
     val manageHomeState = rememberSaveable { mutableStateOf(false) }
     val manageHome by manageHomeState
-    DisposableEffect(revision) {
+    DisposableEffect(revision, panels, config.destination, config.cloudSince) {
         onDispose {
+            // A cancelled inference must not restore a private reply into a later connector.
+            if (pending?.privateInput == true) pending = null
             panels.homeWorking?.cancel()
             interpreting?.cancel()
         }
@@ -199,7 +221,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         if (interpreting != null) vm.showBanner(uiString(R.string.ui_letters_screen_app_moved_background_message_unsent))
         if (connector.active || panels.protectedInput || interpreting != null) panels.draft = ""
         panels.voiceMenu = false
-        panels.dictate = false
+        panels.dismissDictation()
         voices.clear()
         actions.clear()
         reaction = null
@@ -279,9 +301,14 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         }
     }
     val session by vm.activeSessionId.collectAsStateWithLifecycle()
-    val attachments = io.sunaro.app.ui.home.rememberAttachments(vm, session, recipient = recipient)
+    val owner = ConversationScope(session, settings.persona, settings.cardId)
+    val direct = rememberDirectTools(vm, owner, ToolSurface.NIM_TEXT, active && !embedded && !panels.conversation)
+    val exchanges by direct.history.collectAsStateWithLifecycle()
+    val runningTool = exchanges.lastOrNull()?.let { it.answer == null } == true
+    val attachments = inputs?.takeIf { it.scope == owner && it.recipient == recipient }?.nim
+        ?: io.sunaro.app.ui.home.rememberAttachments(vm, session, recipient = recipient)
     val attach = if (embedded) null else io.sunaro.app.ui.components.attachmentPicker(attachments)
-    val canRead = !attachments.attached && panels.draft.isBlank() && !connector.busy && !connector.editing && !busy &&
+    val canRead = !runningTool && !attachments.attached && panels.draft.isBlank() && !connector.busy && !connector.editing && !busy &&
         interpreting == null && !listening && panels.homeWorking == null && homeRequest == null
     val canStart = canRead && !box.paused
     val sheets = panels.lettersSheetsHost(vm, connector, commands, boxState, config, target, connected,
@@ -305,6 +332,44 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
             if (!toNim) back()
         }
     }
+    val requests = vm.homeDrafts.requests
+    val destination = requests.destination(MainTab.NIM, owner, active && !embedded)
+    fun preparePanel() {
+        focus.clearFocus()
+        keyboard?.hide()
+        voices.stop()
+    }
+    fun openDestination(action: ConversationAction) {
+        if (action == ConversationAction.VIDEO || action == ConversationAction.VOICE) {
+            val live = vm.core.liveCalls
+            live.enqueue(live.currentRequest(io.sunaro.app.core.live.CallRole.NIM, action == ConversationAction.VIDEO))
+        } else panels.openDestination(action)
+    }
+    LaunchedEffect(openNimCall, openNimVideoCall, ready, active, embedded, lifecycle) {
+        if (!embedded && ready && active && lifecycle.isAtLeast(Lifecycle.State.RESUMED) &&
+            (openNimCall || openNimVideoCall)) {
+            preparePanel()
+            openDestination(if (openNimVideoCall) ConversationAction.VIDEO else ConversationAction.VOICE)
+            if (openNimVideoCall) nimVideoCallOpened() else nimCallOpened()
+        }
+    }
+    LaunchedEffect(destination, ready, active, lifecycle) {
+        if (destination != null && ready && active && lifecycle.isAtLeast(Lifecycle.State.RESUMED)) {
+            requests.accept(destination, vm.conversationScope()) {
+                preparePanel()
+                openDestination(it)
+            }
+        }
+    }
+    val composerBusy = runningTool || panels.conversation || busy || connector.busy || pending != null ||
+        interpreting != null || panels.homeWorking != null
+    fun startCall(action: ConversationAction) {
+        if (!embedded && editorActive.value && owner == vm.conversationScope() &&
+            lifecycle.isAtLeast(Lifecycle.State.RESUMED) && !listening &&
+            canOfferLiveCalls(panels.draft, attachments.attached, composerBusy)) {
+            requests.open(MainTab.NIM, owner, action)
+        }
+    }
     val plan = if (embedded || busy || unreadable || live != null || pending != null ||
         interpreting != null || panels.conversation || listening || connector.busy) null
     else remember(box.messages, box.pending, box.paused, revision) { PlanDiscussion.nimOffer(box) }
@@ -316,7 +381,9 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
         }
     }
     Box(Modifier.fillMaxSize()) {
-        Surface(Modifier.fillMaxSize(), color = if (embedded) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background) {
+        val hidden = panels.drawer || panels.conversation && !panels.collapsed
+        Surface(Modifier.fillMaxSize().then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier),
+            color = if (embedded) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background) {
             val visual = LocalSunaroVisuals.current
             val appearance by vm.appearance.collectAsStateWithLifecycle()
             if (!embedded && visual.warmInk && appearance.background.kind == io.sunaro.app.appearance.BackgroundKind.AMBIENT) {
@@ -328,42 +395,32 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                 MaterialTheme.colorScheme.surface,
                 MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .18f)
             )))
-            MainPage(showBar = !panels.coversTimeline && !panels.discover && !manageHome &&
-                !panels.voiceMenu && !panels.dictate && !listening && !showPlans && !attachments.vaultOpen,
-                modifier = page, gutter = gutter, embedded = embedded) { composer ->
+            MainPage(modifier = page, gutter = gutter, embedded = embedded) {
                 if (embedded) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.ui_letters_screen_nim_mail), Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
                         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     TextButton(back, enabled = !connector.sending, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.ui_letters_screen_collapse_mail)) }
-                } else Row(Modifier.fillMaxWidth().padding(top = 4.dp).lensSurface(SunaroRadius.Lg)
-                    .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ChromeIconButton(SunaroIcons.Back, stringResource(R.string.mail_back), back, size = ChatHeader.action, iconSize = 20.dp,
-                        container = androidx.compose.ui.graphics.Color.Transparent)
-                    CompactPartnerHeader(config, box, busy) { panels.activity = "" }
-                    PlanButton(::openPlans)
-                    ChromeIconButton(SunaroIcons.Link, uiString(R.string.ui_connected_apps_apps), {
-                        tap()
-                        focus.clearFocus()
-                        keyboard?.hide()
-                        panels.discover = true
-                    }, size = ChatHeader.action, iconSize = 20.dp, container = androidx.compose.ui.graphics.Color.Transparent)
-                    ChromeIconButton(SunaroIcons.Handset, if (panels.conversation) uiString(R.string.ui_letters_screen_return_call) else uiString(R.string.ui_letters_screen_start_voice_call), {
-                        tap()
-                        focus.clearFocus()
-                        keyboard?.hide()
-                        voices.stop()
-                        panels.collapsed = false
-                        panels.conversation = true
-                    }, size = ChatHeader.action, iconSize = 20.dp, container = androidx.compose.ui.graphics.Color.Transparent,
-                        enabled = panels.conversation || (!listening && !busy && interpreting == null && !connector.busy))
+                } else {
+                    ConversationHeader(vm, MainTab.NIM, onOpenDrawer = {
+                        preparePanel()
+                        panels.drawer = true
+                    }, selectedAction = {
+                        preparePanel()
+                        panels.activity = ""
+                    }, modifier = Modifier.padding(vertical = 6.dp))
+                    if (panels.conversation && panels.collapsed && settings.dynamicIslandEnabled) {
+                        TextButton({ panels.collapsed = false }, Modifier.heightIn(min = 48.dp)) {
+                            SunaroIcon(SunaroIcons.Handset, null, size = 20.dp)
+                            Text(stringResource(R.string.ui_letters_screen_return_call))
+                        }
+                    }
                 }
                 if (!manageHome && !panels.conversation) {
-                    io.sunaro.app.ui.home.StatusBanner(vm, obscured = panels.manageMail || panels.options || panels.tools || homeRequest != null)
+                    io.sunaro.app.ui.home.StatusBanner(vm, obscured = !active || panels.coversTimeline || homeRequest != null)
                 }
                 if (config.checksMail && initialQuery == null)
-                    MailArrivalHint(connector, canRead && pending == null && feedback == null && connector.handoffReceipt == null &&
+                    MailArrivalHint(connector, active && !panels.drawer && canRead && pending == null && feedback == null && connector.handoffReceipt == null &&
                         !connector.active && !typing && !panels.options && !panels.manageMail)
-                if (!embedded && !typing && !connector.active) LocalSourceHints(vm)
                 if (!embedded && box.monitors.any { it.change.isNotEmpty() } && !typing) TextButton({ panels.center = true }) {
                     Text(stringResource(R.string.nt_changed))
                 }
@@ -380,7 +437,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         MeetingReturn(ticket, meetingWorkflow, shown, service.tasks, config.shape, config.notify)
                     }
                 }
-                val followup = automaticFollowup(service, box, config, canStart && !embedded && !typing &&
+                val followup = automaticFollowup(service, box, config, canStart && active && !panels.drawer && !embedded && !typing &&
                     !connector.active && connector.handoffReceipt == null && feedback == null && !panels.conversation && !panels.options && !panels.agenda && !panels.discover &&
                     !panels.manageMail && panels.project == null && panels.activity == null && !panels.voiceMenu && !panels.dictate && pending == null,
                     open = { panels.agenda = true })
@@ -414,7 +471,13 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             service, box, config, open = { panels.agenda = true })
                         else NimBubble(turn.answer, false, config.shape)
                     }
-                }) + records + replies + voices.clips.map { clip ->
+                }) + exchanges.map { turn ->
+                    InlineTurn(turn.id, turn.at) {
+                        NimBubble(turn.words, true, config.shape)
+                        if (turn.answer == null) NimWaiting(config.shape)
+                        else NimBubble(turn.answer, false, config.shape)
+                    }
+                } + records + replies + voices.clips.map { clip ->
                         InlineTurn("audio-" + clip.at, clip.at) { VoiceMessageRow(voices, clip, !panels.conversation) }
                     } + listOfNotNull(
                         pending?.takeUnless { it.recorded(box.messages) }?.let { (at, text) -> InlineTurn("pending", at) {
@@ -434,7 +497,8 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     EmptyLetters(config.shape, connected, typing, edit = { if (panels.draft.isBlank()) panels.draft = it },
                         brief = if (canStart && !panels.conversation) ({ sheets.startApp(uiString(R.string.ui_composer_projects_what_needs_my_attention_today)) }) else null)
                 } else {
-                    val covered = panels.coversTimeline || panels.discover || attachments.vaultOpen || showPlans || errand != null
+                    val covered = !active || destination != null || panels.coversTimeline || panels.discover ||
+                        attachments.vaultOpen || showPlans || errand != null || manageHome || homeRequest != null
                     CompositionLocalProvider(LocalMessageActions provides actions) {
                         LetterStream(timeline, config.shape, if (embedded || covered) null else service::read, { panels.activity = it }, { panels.project = it },
                             { ProjectReply(vm, service, it, config, target, box.paused) },
@@ -446,6 +510,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                                     it.dispatch.isNotEmpty() && it.dispatch == letter.dispatch
                                 }.joinToString("\n") { it.text }.ifBlank { letter.text }.take(600).dropLastWhile(Char::isHighSurrogate)))
                             }, stop = { service.stopRemaining(it) }, inline = entries,
+                            jumpTo = jumpTo, jumped = { jumpTo = null },
                             reveal = when {
                                 feedback != null -> "feedback"
                                 connector.handoffReceipt != null -> "handoff"
@@ -454,6 +519,10 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                             },
                             anchor = when {
                                 pending != null -> "pending"
+                                exchanges.lastOrNull()?.let {
+                                    it.at >= maxOf(connector.at, feedback?.at ?: 0L, box.messages.lastOrNull()?.time ?: 0L,
+                                        callRecords.lastOrNull()?.time ?: 0L, voices.clips.lastOrNull()?.at ?: 0L)
+                                } == true -> exchanges.last().id
                                 !embedded && (live != null || planEntry != null && box.messages.last().time >= connector.at) -> null
                                 followup != null -> followup.key
                                 meeting != null && meeting.at >= maxOf(connector.at, feedback?.at ?: 0L,
@@ -503,9 +572,12 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     panels.composeDraft(it, true)
                 }
                 LetterComposer(panels.draft, {
+                    if (!editorActive.value) return@LetterComposer
                     panels.composeDraft(it)
                     panels.protectedInput = it.isNotBlank() && (connector.active || panels.protectedInput)
-                }, panels.conversation || busy || connector.busy || pending != null || interpreting != null || panels.homeWorking != null, send = {
+                }, composerBusy, send = {
+                    if (!editorActive.value || !lifecycle.isAtLeast(Lifecycle.State.RESUMED) ||
+                        profileBase.generation != vm.core.profileBase.current.generation) return@LetterComposer
                     val text = panels.draft
                     val blocked = when {
                         homeRequest != null -> uiString(R.string.ui_letters_screen_confirm_cancel_home_action_first)
@@ -515,7 +587,7 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                         (box.paused || connector.editing || connector.writing) && io.sunaro.app.core.connectors.WorkspaceActionParser.parse(text) != null ->
                             uiString(if (box.paused) R.string.ui_letters_screen_nim_paused_text_saved else R.string.ui_letters_screen_finish_current_action_first_text)
                         connector.busy || connector.appLaunch != null || connector.capture != null -> uiString(R.string.ui_letters_screen_finish_current_action_first_text)
-                        pending != null || interpreting != null || service.busy.value -> uiString(R.string.ui_letters_screen_previous_message_still_processing_text)
+                        direct.busy || pending != null || interpreting != null || service.busy.value -> uiString(R.string.ui_letters_screen_previous_message_still_processing_text)
                         panels.skillDraft && attachments.attached -> uiString(R.string.ui_cap_skill_text_only)
                         text.isBlank() && !attachments.attached -> uiString(R.string.ui_letters_screen_enter_message)
                         else -> null
@@ -570,6 +642,13 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     ) {
                         if (connector.accept(text, null)) consume()
                         else vm.showBanner(uiString(R.string.ui_letters_screen_slot_changed_text_kept))
+                        return@LetterComposer
+                    }
+                    if (!embedded && !turn.privateInput && !connector.editing && !connector.writing &&
+                        connector.choices.isEmpty() && connector.pendingSlot == null &&
+                        FollowCommand.parse(text) == null && !CrossEntityLookup.requestsHome(text) &&
+                        direct.handles(text)) {
+                        if (direct.submit(text)) consume() else vm.showBanner(uiString(R.string.tool_stale))
                         return@LetterComposer
                     }
                     CaptureCommand.parse(text)?.let { command ->
@@ -722,23 +801,32 @@ internal fun LettersScreen(vm: SunaroViewModel, openReminder: Boolean = false,
                     tap()
                     focus.clearFocus()
                     panels.tools = true
-                }, modifier = composer, online = connected, attachment = attachments.attached, voice = {
-                    focus.clearFocus()
-                    voices.stop()
-                    panels.voiceMenu = true
-                }, beforeListen = {
-                    focus.clearFocus()
-                    keyboard?.hide()
-                    voices.stop()
-                }, listening = { listening = it })
+                }, online = connected, attachment = attachments.attached, voice = {
+                    preparePanel()
+                    panels.beginDictation()
+                }, liveVoice = if (embedded) null else ({ startCall(ConversationAction.VOICE) }),
+                    liveVideo = if (embedded) null else ({ tap(); startCall(ConversationAction.VIDEO) }),
+                    canListen = canEdit && !showPlans && !attachments.vaultOpen && !manageHome && homeRequest == null,
+                    dictate = panels.inlineDictation, dictated = { panels.inlineDictation = false },
+                    beforeListen = ::preparePanel, listening = { listening = it })
+            }
+        }
+        if (!embedded) {
+            val reduced = rememberReduceMotion()
+            AnimatedVisibility(
+                visible = active && panels.drawer, modifier = Modifier.fillMaxSize(),
+                enter = if (reduced) EnterTransition.None else slideInHorizontally(SunaroMotion.enter()) { -it },
+                exit = ExitTransition.None
+            ) {
+                panels.NimDrawer(vm, config, box, busy, ::openPlans, onOpenInfoCenter, onOpenSettings) { jumpTo = it }
             }
         }
         NimCallHost(
             vm = vm,
             connector = connector,
             panels = panels,
-            videoRequested = requestedNimVideo,
-            videoRequestConsumed = { requestedNimVideo = false }
+            videoRequested = panels.requestedNimVideo,
+            videoRequestConsumed = { panels.requestedNimVideo = false }
         ) { summary ->
             if (summary.isNotBlank()) {
                 val last = maxOf(service.state.value.calls.lastOrNull()?.time ?: 0L, pendingCall?.at ?: 0L)

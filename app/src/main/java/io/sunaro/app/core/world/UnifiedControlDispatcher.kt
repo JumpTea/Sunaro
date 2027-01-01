@@ -5,7 +5,6 @@ import io.sunaro.app.R
 import io.sunaro.app.core.actuator.ActionCommand
 import io.sunaro.app.core.actuator.ActuatorHub
 import io.sunaro.app.core.actuator.ActuatorResult
-import io.sunaro.app.core.actuator.ComfortChannel
 import io.sunaro.app.core.brain.ChatLine
 import io.sunaro.app.core.brain.ChatLineKind
 import io.sunaro.app.core.brain.ChatRole
@@ -21,8 +20,6 @@ internal data class SunaroActionDraft(
     val verb: String = "toggle",
     val channel: String = "music",
     val fraction: Float = 0.4f,
-    val warmth: Float = 0.35f,
-    val dim: Float = 0.22f,
     val nodeId: String = "",
     val adapterId: String = "",
     val hour: Int = 8,
@@ -44,7 +41,6 @@ data class ControlDispatchResult(
 class UnifiedControlDispatcher(
     private val worldHub: WorldHub,
     private val actuators: ActuatorHub,
-    private val comfort: ComfortChannel,
     private val tuner: AdaptiveTuner,
     private val habitLog: HabitLogStore,
     private val label: ((Int) -> String)? = null
@@ -118,6 +114,10 @@ class UnifiedControlDispatcher(
         val (actionBodies, cleaned) = splitActions(rawReply)
         val parsedList = actionBodies.mapNotNull { jsonStr ->
             runCatching { CoreJson.decodeFromString(SunaroActionDraft.serializer(), jsonStr) }.getOrNull()
+        }
+
+        if (isRetiredCommand(userText) || parsedList.any { it.kind.equals("comfort", true) }) {
+            return ControlDispatchResult(io.sunaro.app.uiString(R.string.device_control_unavailable))
         }
 
         val nodes = worldHub.nodes.value
@@ -214,20 +214,6 @@ class UnifiedControlDispatcher(
 
     private suspend fun executeAction(action: SunaroActionDraft, nodes: List<PhysicalNode>): String? {
         return when (action.kind.lowercase()) {
-            "comfort" -> {
-                if (action.verb.equals("off", true) || action.verb.equals("reset", true)) {
-                    comfort.reset()
-                    tuner.observeUserManualAction("l1.comfort", "chat_comfort_off")
-                    habitLog.record(HabitKind.MANUAL_CONTROL, "l1.comfort", "对话关闭护眼")
-                    "已执行：关闭护眼暖光蒙版"
-                } else {
-                    comfort.setWarmth(action.warmth.coerceIn(0f, 0.6f))
-                    comfort.setDim(action.dim.coerceIn(0f, 0.7f))
-                    tuner.observeUserManualAction("l1.comfort", "chat_comfort_on")
-                    habitLog.record(HabitKind.MANUAL_CONTROL, "l1.comfort", "对话开启护眼")
-                    "已执行：夜间护眼暖光已开启"
-                }
-            }
             "dnd" -> {
                 val verb = action.verb.lowercase().ifBlank { "priority" }
                 val result = actuators.dispatch(ActionCommand("l1.dnd", verb))
@@ -299,9 +285,6 @@ class UnifiedControlDispatcher(
         if (isControlQuestionOrRefusal(userText)) return null
         val command = userText.trim().trimEnd('。', '！', '!').removePrefix("请").trim().removePrefix("帮我").trim()
         return when (command) {
-            "关闭护眼", "恢复亮度", "关闭护眼模式" -> SunaroActionDraft(kind = "comfort", verb = "off")
-            "打开护眼", "开启护眼", "开启护眼模式", "开启护眼柔光", "开暖光" ->
-                SunaroActionDraft(kind = "comfort", verb = "on", warmth = 0.36f, dim = 0.22f)
             "关闭勿扰", "关闭勿扰模式" -> SunaroActionDraft(kind = "dnd", verb = "off")
             "开启勿扰", "打开勿扰", "开启勿扰模式", "打开勿扰模式" -> SunaroActionDraft(kind = "dnd", verb = "priority")
             "下一首" -> SunaroActionDraft(kind = "media", verb = "next")

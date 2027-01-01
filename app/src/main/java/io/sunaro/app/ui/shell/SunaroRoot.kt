@@ -29,10 +29,8 @@ import io.sunaro.app.core.brain.ChatRole
 import io.sunaro.app.core.brain.ConversationEngine
 import io.sunaro.app.core.evolution.ProposalStatus
 import io.sunaro.app.core.surface.IslandCommand
-import io.sunaro.app.core.surface.LiveIslandSnapshot
 import io.sunaro.app.ui.island.IslandCalls
 import io.sunaro.app.ui.island.LocalIslandCalls
-import io.sunaro.app.ui.island.SunaroDynamicIsland
 import io.sunaro.app.ui.digest.InfoCenterScreen
 import io.sunaro.app.ui.gallery.GalleryScreen
 import io.sunaro.app.ui.home.HomeDrawerContainer
@@ -114,10 +112,15 @@ fun SunaroRoot(
     var welcomeLevel by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(1) }
     val chooseInitiative = io.sunaro.app.ui.letters.rememberInitiativeChoice(vm.core.letters)
     var phase by rememberSaveable {
-        mutableStateOf(initialPhase(launchTarget, config.onboardingCompleted))
+        val ongoing = vm.core.liveCalls.state.value
+        mutableStateOf(when {
+            !config.onboardingCompleted || ongoing == null -> initialPhase(launchTarget, config.onboardingCompleted)
+            ongoing.role == io.sunaro.app.core.live.CallRole.NIM -> ShellPhase.LETTERS
+            else -> ShellPhase.HOME
+        })
     }
     var opening by remember {
-        mutableStateOf(shouldPlayOpening(launcherStart, launchTarget, config))
+        mutableStateOf(vm.core.liveCalls.state.value == null && shouldPlayOpening(launcherStart, launchTarget, config))
     }
     fun saveOpeningPreference(disable: Boolean) {
         vm.updateAppearance { it.copy(playMeetOnLaunch = it.playMeetOnLaunch && !disable, meetHintShown = true) }
@@ -126,6 +129,22 @@ fun SunaroRoot(
     // Keep the originating tab while a tool is open, including Info Center → Mail → Back.
     var navigationCollapsed by rememberSaveable { mutableStateOf(false) }
     var toolsPage by rememberSaveable { mutableStateOf(false) }
+    var toolsOrigin by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    var sidebarOrigin by rememberSaveable { mutableStateOf(ShellPhase.HOME) }
+    var reopenDrawer by rememberSaveable { mutableStateOf(false) }
+    fun openFromSidebar(destination: ShellPhase, fromDrawer: Boolean = true) {
+        sidebarOrigin = phase
+        reopenDrawer = fromDrawer && !toolsPage
+        phase = destination
+    }
+    fun returnFromSidebar() {
+        if (reopenDrawer) {
+            val role = if (sidebarOrigin == ShellPhase.LETTERS) MainTab.NIM else MainTab.HOME
+            vm.homeDrafts.requests.open(role, vm.conversationScope(), ConversationAction.DRAWER)
+        }
+        reopenDrawer = false
+        phase = sidebarOrigin
+    }
     val homeDot = rememberHomeDot(vm, phase == ShellPhase.HOME && !toolsPage)
     val nimDot by remember(vm) {
         vm.core.letters.state.map { it.unread }.distinctUntilChanged()
@@ -162,7 +181,8 @@ fun SunaroRoot(
 
     var pendingDesk by rememberSaveable { mutableStateOf<ShellPhase?>(null) }
     fun resumeFromSetup() {
-        phase = pendingDesk ?: ShellPhase.HOME
+        val destination = pendingDesk
+        if (destination != null) phase = destination else returnFromSidebar()
         pendingDesk = null
     }
 
@@ -188,8 +208,16 @@ fun SunaroRoot(
 
     val island = vm.core.liveIsland
     val calls = remember(vm) { IslandCalls() }
+    androidx.compose.runtime.SideEffect {
+        if (!toolsPage && (phase == ShellPhase.HOME || phase == ShellPhase.LETTERS)) {
+            vm.core.orbReturn.rememberNim(phase == ShellPhase.LETTERS)
+        }
+    }
     fun openTarget(target: String) {
         opening = false
+        vm.homeDrafts.requests.cancel()
+        sidebarOrigin = ShellPhase.HOME
+        reopenDrawer = false
         val destination = deskDestination(target)
         openMorning = target == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_MORNING
         openAgenda = target == io.sunaro.app.core.desk.DeskLaunchContract.TARGET_AGENDA
@@ -214,6 +242,16 @@ fun SunaroRoot(
         if (launchTarget == null) return@LaunchedEffect
         openTarget(launchTarget)
         onLaunchTargetConsumed()
+    }
+    val liveReturn by vm.core.liveCalls.returnTo.collectAsStateWithLifecycle()
+    LaunchedEffect(liveReturn, config.onboardingCompleted) {
+        val target = liveReturn ?: return@LaunchedEffect
+        if (config.onboardingCompleted) {
+            openTarget(if (target.role == io.sunaro.app.core.live.CallRole.NIM)
+                io.sunaro.app.core.desk.DeskLaunchContract.TARGET_LETTERS
+                else io.sunaro.app.core.desk.DeskLaunchContract.TARGET_HOME)
+            vm.core.liveCalls.takeReturn()
+        }
     }
     LaunchedEffect(island, config.onboardingCompleted) {
         island.commands.collect { command ->
@@ -264,11 +302,18 @@ fun SunaroRoot(
             io.sunaro.app.ui.splash.MeetSplash { opening = false }
             return@SunaroTheme
         }
-        val snapshot = island.state.collectAsStateWithLifecycle()
-        val islandActive by remember(snapshot) { derivedStateOf { snapshot.value.active } }
-        val showIsland = coreSettings.dynamicIslandEnabled && config.onboardingCompleted &&
-            phase != ShellPhase.ONBOARDING && islandActive
-        PageDeck(phase, toolsPage, islandVisible = showIsland, homeNotice = {
+        val inputs = rememberConversationInputs(vm)
+        // Only the shell knows the destination while both sides of a transition are composed.
+        val requests = vm.homeDrafts.requests
+        LaunchedEffect(phase, toolsPage, inputs.scope, requests.pending) {
+            val destination = when (phase) {
+                ShellPhase.HOME -> if (toolsPage) MainTab.TOOLS else MainTab.HOME
+                ShellPhase.LETTERS -> MainTab.NIM
+                else -> null
+            }
+            requests.retainFor(destination, vm.conversationScope())
+        }
+        PageDeck(phase, toolsPage, islandVisible = false, homeNotice = {
             if (config.onboardingCompleted && launchTarget == null && !tryLight && appearanceWarning == null) {
                 io.sunaro.app.ui.splash.OpeningHint(
                     pending = openingHintPending && config.playMeetOnLaunch && !config.meetHintShown,
@@ -287,8 +332,10 @@ fun SunaroRoot(
             }
             val navigation = MainNavigation(tab, navigationCollapsed, {
                 navigationCollapsed = !navigationCollapsed
-            }, homeDot = homeDot, nimDot = nimDot) { next ->
+            }, homeDot = homeDot, nimDot = nimDot, toolsOrigin = toolsOrigin) { next ->
                 if (phase == target && (target != ShellPhase.HOME || toolsPage == showingTools)) {
+                    if (next == MainTab.TOOLS && tab != MainTab.TOOLS) toolsOrigin = tab
+                    if (vm.homeDrafts.requests.pending?.tab != next) vm.homeDrafts.requests.cancel()
                     nimQuery = null
                     tryReminder = false
                     showToolGuide = false
@@ -297,6 +344,7 @@ fun SunaroRoot(
                 }
             }
             androidx.compose.runtime.CompositionLocalProvider(
+                LocalConversationInputs provides inputs,
                 LocalNavigation provides navigation, LocalIslandCalls provides calls
             ) {
             when (target) {
@@ -321,6 +369,8 @@ fun SunaroRoot(
                     openAgenda = openAgenda, agendaOpened = { openAgenda = false },
                     openNimCall = openNimCall, nimCallOpened = { openNimCall = false },
                     openNimVideoCall = openNimVideoCall, nimVideoCallOpened = { openNimVideoCall = false },
+                    onOpenSettings = { openWorld = false; openFromSidebar(ShellPhase.SETTINGS) },
+                    onOpenInfoCenter = { openFromSidebar(ShellPhase.INFO_CENTER) },
                     onOpenNotebook = { showTool(ShellPhase.NOTEBOOK) },
                     initialQuery = nimQuery?.first, initialIntent = nimQuery?.second, consumed = { nimQuery = null }) {
                     tryReminder = false
@@ -339,22 +389,28 @@ fun SunaroRoot(
                     showToolGuide = showToolGuide,
                     onToolGuide = { showToolGuide = it },
                     vm = vm,
-                    onOpenSettings = { openWorld = false; phase = ShellPhase.SETTINGS },
-                    onOpenWorld = { openWorld = true; phase = ShellPhase.SETTINGS },
+                    onOpenSettings = { openWorld = false; openFromSidebar(ShellPhase.SETTINGS) },
+                    onOpenWorld = { openWorld = true; openFromSidebar(ShellPhase.SETTINGS, fromDrawer = false) },
                     onOpenNotebook = { showTool(ShellPhase.NOTEBOOK) },
                     onOpenGallery = { showTool(ShellPhase.GALLERY) },
-                    onOpenInfoCenter = { phase = ShellPhase.INFO_CENTER },
+                    onOpenInfoCenter = { openFromSidebar(ShellPhase.INFO_CENTER, fromDrawer = false) },
+                    onOpenSummaryFromDrawer = { openFromSidebar(ShellPhase.INFO_CENTER) },
                     onBrief = { showTool(ShellPhase.BRIEF, it) },
                     onMail = { showTool(ShellPhase.MAIL) },
                 )
                 ShellPhase.BRIEF -> io.sunaro.app.ui.digest.BriefScreen(vm, importText, ::closeTool)
                 ShellPhase.MAIL -> io.sunaro.app.ui.mail.MailAssistant(vm, importText, back = ::closeTool)
-                ShellPhase.INFO_CENTER -> InfoCenterScreen(
-                    onBrief = { showTool(ShellPhase.BRIEF) },
-                    onMail = { showTool(ShellPhase.MAIL) },
-                    vm = vm,
-                    onBack = { phase = ShellPhase.HOME }
-                )
+                ShellPhase.INFO_CENTER -> {
+                    if (LocalPageActive.current) LaunchedEffect(vm) {
+                        vm.homeDrafts.summary.viewed(vm.core.infoBuffer.itemsFlow.value, vm.tunerState.value.pkgImportance)
+                    }
+                    InfoCenterScreen(
+                        onBrief = { showTool(ShellPhase.BRIEF) },
+                        onMail = { showTool(ShellPhase.MAIL) },
+                        vm = vm,
+                        onBack = ::returnFromSidebar
+                    )
+                }
                 ShellPhase.NOTEBOOK -> NotebookScreen(
                     vm = vm,
                     onBack = ::closeTool
@@ -401,18 +457,7 @@ fun SunaroRoot(
                 onBrief = { showTool(ShellPhase.BRIEF, it) },
                 onMail = { showTool(ShellPhase.MAIL, it) }
             )
-            if (showIsland) IslandHost(vm, coreSettings.dynamicIslandEnabled, snapshot)
+            io.sunaro.app.ui.live.LiveCallHost(vm, phase == ShellPhase.HOME && !toolsPage)
         }
-    }
-}
-
-@Composable
-private fun IslandHost(vm: SunaroViewModel, enabled: Boolean, state: State<LiveIslandSnapshot>) {
-    val island = vm.core.liveIsland
-    val snapshot = state.value
-    SunaroDynamicIsland(enabled, snapshot) { command ->
-        val latest = island.state.value
-        if (snapshot.kind == latest.kind && snapshot.launchTarget == latest.launchTarget &&
-            snapshot.startedAtMs == latest.startedAtMs) island.dispatch(command)
     }
 }

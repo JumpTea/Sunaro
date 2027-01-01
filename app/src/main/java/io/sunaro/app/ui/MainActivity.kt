@@ -7,7 +7,6 @@ import android.nfc.NdefMessage
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -15,7 +14,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModelProvider
 import io.sunaro.app.appearance.AppearanceHost
 import io.sunaro.app.R
@@ -23,10 +21,9 @@ import io.sunaro.app.SunaroShortcuts
 import io.sunaro.app.core.connectors.oauth.OAuthCompletion
 import io.sunaro.app.core.desk.DeskLaunchContract
 import io.sunaro.app.core.emanator
+import io.sunaro.app.core.live.LiveOverlay
 import io.sunaro.app.ui.shell.SunaroRoot
 import io.sunaro.app.ui.letters.IncomingNimShare
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val PENDING_OPENING_HINT = "sunaro.pendingOpeningHint"
@@ -35,6 +32,12 @@ class MainActivity : ComponentActivity() {
 
     private var launchTarget by mutableStateOf<String?>(null)
     private var openingHintPending by mutableStateOf(false)
+
+    @androidx.annotation.RequiresApi(29)
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        LiveOverlay.topChanged(this, isTopResumedActivity)
+    }
 
     private fun Intent.isLauncherEntry() = action == Intent.ACTION_MAIN && hasCategory(Intent.CATEGORY_LAUNCHER) &&
         flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 &&
@@ -59,22 +62,6 @@ class MainActivity : ComponentActivity() {
         val launcherStart = launcherEntry && android.animation.ValueAnimator.areAnimatorsEnabled()
         if (savedInstanceState == null) handleIncomingIntent(intent)
         else if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) setIntent(Intent())
-
-        val core = applicationContext.emanator()
-        lifecycleScope.launch {
-            core.comfort.state
-                .map { it.dim }
-                .distinctUntilChanged()
-                .collect { dim ->
-                    val attrs = window.attributes
-                    attrs.screenBrightness = if (dim > 0.01f) {
-                        (0.75f - dim).coerceIn(0.18f, 0.85f)
-                    } else {
-                        WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                    }
-                    window.attributes = attrs
-                }
-        }
 
         setContent {
             SunaroRoot(

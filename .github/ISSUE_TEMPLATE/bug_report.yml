@@ -34,7 +34,7 @@ body:
         - "邮箱 / 日历 / MCP / OAuth / RemotePC 连接器"
         - "Sunaro Live 语音与 Live Vision 视觉"
         - "本地记忆 / Dreaming / 自进化规则"
-        - "手机控制 / 全局护眼 / Home Assistant / MQTT / BLE / NFC"
+        - "手机控制 / 悬浮球 / Home Assistant / MQTT / BLE / NFC"
         - "主题外观 / 角色动画 / 设置与桌面视窗"
         - "构建 / 签名 / 其他"
     validations:

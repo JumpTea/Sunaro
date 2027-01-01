@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_options">Call options</string>
+    <string name="live_lens_flash">Flashlight</string>
+    <string name="live_lens_freeze">Freeze view</string>
+    <string name="live_lens_resume">Resume video</string>
+    <string name="live_lens_paused">View frozen</string>
+    <string name="live_lens_share_still">Add screenshot to chat</string>
+    <string name="live_lens_change">Switch to voice</string>
+    <string name="live_lens_access">Camera preview. Double tap to switch cameras or pinch to zoom.</string>
+</resources>

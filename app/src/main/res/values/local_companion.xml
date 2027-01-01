@@ -5,7 +5,7 @@
     <string name="local_intro">我是 Sunaro 的 AI 助手。</string>
     <string name="local_handoff">可以用 DSH-GO 处理这件事。先看看要交给它的内容。</string>
     <string name="local_offline">我现在只能做本机能处理的事。试试「整理消息」，或在设置里连接 AI。</string>
-    <string name="local_controls">要调整手机，可以直接说「开启护眼」或「关闭勿扰」。</string>
+    <string name="local_controls">可以说「开启勿扰」或「关闭勿扰」。</string>
     <string name="local_controls_safe">没有更改手机设置。</string>
     <string name="local_world">可以直接说「开灯」，也可以先在智能家居里选一盏灯。</string>
     <string name="local_focus">要不要留一段专心的时间？试试「25 分钟后提醒我休息」。</string>

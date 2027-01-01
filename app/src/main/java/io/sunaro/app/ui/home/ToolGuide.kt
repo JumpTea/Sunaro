@@ -46,12 +46,13 @@ internal fun ToolGuide(modifier: Modifier, dismiss: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically)) {
             Text(stringResource(R.string.ui_tool_guide_attach_files_chat), style = MaterialTheme.typography.headlineMedium)
-            Text(stringResource(R.string.ui_tool_guide_tap_at_bottom_left_choose), color = visuals.muted,
+            Text(stringResource(R.string.fusion_tool_guide), color = visuals.muted,
                 style = MaterialTheme.typography.bodyLarge)
             GuideItem(SunaroIcons.Photo, uiString(R.string.ui_tool_guide_analyze_attachments), uiString(R.string.ui_tool_guide_preview_enter_question_tap_send))
+            GuideItem(SunaroIcons.Waveform, stringResource(R.string.fusion_guide), stringResource(R.string.fusion_voice_guide))
             GuideItem(SunaroIcons.Home, uiString(R.string.ui_tool_guide_smart_home), uiString(R.string.ui_tool_guide_connect_devices_nim_apps_confirm))
             GuideItem(SunaroIcons.Sparkle, uiString(R.string.ui_plugin_market_plugin_market), uiString(R.string.ui_tool_guide_try_lighting_template_make_own))
-            GuideItem(SunaroIcons.Chat, uiString(R.string.ui_tool_guide_switch_character), uiString(R.string.ui_tool_guide_tap_name_at_top_home))
+            GuideItem(SunaroIcons.Chat, uiString(R.string.ui_tool_guide_switch_character), stringResource(R.string.fusion_model_guide))
             GuideItem(SunaroIcons.Note, uiString(R.string.ui_tool_guide_notes_gallery), uiString(R.string.ui_tool_guide_capture_ideas_organize_photos))
         }
         Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -60,6 +61,15 @@ internal fun ToolGuide(modifier: Modifier, dismiss: () -> Unit) {
                 tint = MaterialTheme.colorScheme.primary, size = 26.dp)
             Text(stringResource(R.string.ui_tool_guide_give_try), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
+    }
+}
+
+@Composable
+internal fun VoiceExamples(dismiss: () -> Unit) {
+    io.sunaro.app.ui.panels.SunaroSheet(stringResource(R.string.fusion_guide), dismiss) {
+        GuideItem(SunaroIcons.Waveform, stringResource(R.string.fusion_voice), stringResource(R.string.fusion_voice_guide))
+        GuideItem(SunaroIcons.Home, stringResource(R.string.ui_tool_guide_smart_home), stringResource(R.string.fusion_home_guide))
+        GuideItem(SunaroIcons.Mic, stringResource(R.string.fusion_dictation), stringResource(R.string.fusion_dictate_guide))
     }
 }
 

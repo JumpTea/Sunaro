@@ -7,15 +7,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
@@ -32,18 +28,6 @@ import io.sunaro.app.core.letters.VoiceDraft
 import io.sunaro.app.ui.components.glassSurface
 import io.sunaro.app.ui.theme.*
 import kotlinx.coroutines.delay
-
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-internal fun SpeechMic(enabled: Boolean, start: () -> Unit, more: () -> Unit) {
-    Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)
-        .combinedClickable(enabled = enabled, role = Role.Button, onLongClickLabel = uiString(R.string.ui_inline_speech_send_voice_message),
-            onLongClick = more, onClick = start), contentAlignment = Alignment.Center) {
-        SunaroIcon(SunaroIcons.Mic, uiString(R.string.ui_inline_speech_voice_input), size = 22.dp,
-            tint = if (enabled) MaterialTheme.colorScheme.onSecondaryContainer
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = .38f))
-    }
-}
 
 @Composable
 internal fun InlineSpeech(
@@ -120,7 +104,7 @@ internal fun InlineSpeech(
         next.start(context, if (localRetry) SpeechRoute(mandarin = true) else route)
     }
     fun finish(action: VoiceDraft.Action) {
-        if (paused) deliver(session.review(action == VoiceDraft.Action.SEND))
+        if (paused) deliver(session.review())
         else if (session.request(action)) {
             waiting = true
             status = R.string.nim_dictation_processing
@@ -199,9 +183,8 @@ internal fun InlineSpeech(
                 val waveColor = if (paused || waiting) lensSecondary() else lensAccent()
                 val controls = IconButtonDefaults.iconButtonColors(contentColor = c.onSurface)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ finish(VoiceDraft.Action.EDIT) }, modifier = Modifier.size(48.dp),
-                        enabled = !waiting && started, colors = controls) {
-                        SunaroIcon(SunaroIcons.Stop, uiString(R.string.ui_inline_speech_stop_edit), size = 18.dp)
+                    IconButton(::cancel, modifier = Modifier.size(48.dp), colors = controls) {
+                        SunaroIcon(SunaroIcons.Close, stringResource(R.string.setup_cancel), size = 20.dp)
                     }
                     val description = if (paused) uiString(R.string.ui_connected_apps_paused) else stringResource(
                         if ((route.mandarin || localRetry) && status == R.string.nim_dictation_listening)
@@ -225,11 +208,11 @@ internal fun InlineSpeech(
                         SunaroIcon(if (paused) SunaroIcons.Play else SunaroIcons.Pause,
                             if (paused) uiString(R.string.ui_inline_speech_resume_recording) else uiString(R.string.ui_inline_speech_pause_recording), size = 22.dp)
                     }
-                    FilledIconButton({ finish(VoiceDraft.Action.SEND) }, modifier = Modifier.size(48.dp),
+                    FilledIconButton({ finish(VoiceDraft.Action.EDIT) }, modifier = Modifier.size(48.dp),
                         enabled = !waiting && started,
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = visual.materials.ink,
                             contentColor = visual.materials.onInk)) {
-                        SunaroIcon(SunaroIcons.ArrowUp, uiString(R.string.ui_inline_speech_send_transcript), size = SunaroSpace.xxl)
+                        SunaroIcon(SunaroIcons.Check, stringResource(R.string.fusion_voice_only_text), size = SunaroSpace.xxl)
                     }
                 }
             }

@@ -216,7 +216,7 @@ private fun SettingsDestination.icon(): ImageVector = when (this) {
     SettingsDestination.MEMORY -> SunaroIcons.Memory
     SettingsDestination.MAIL -> SunaroIcons.Link
     SettingsDestination.DIGEST -> SunaroIcons.Bell
-    SettingsDestination.COMFORT -> SunaroIcons.Sun
+    SettingsDestination.LIVE_ACTIVITY -> SunaroIcons.Meet
     SettingsDestination.SYSTEM -> SunaroIcons.Settings
     SettingsDestination.WORLD -> SunaroIcons.Home
     SettingsDestination.ADVANCED -> SunaroIcons.Link

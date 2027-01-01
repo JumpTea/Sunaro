@@ -66,6 +66,12 @@ import io.sunaro.app.R
 import io.sunaro.app.core.brain.isTemporaryChat
 import io.sunaro.app.core.brain.Mood
 import io.sunaro.app.ui.shell.HomeDrafts
+import io.sunaro.app.ui.shell.LocalConversationInputs
+import io.sunaro.app.ui.shell.LocalPageActive
+import io.sunaro.app.ui.shell.canOfferLiveCalls
+import io.sunaro.app.ui.components.AttachmentAction
+import io.sunaro.app.ui.components.attachmentPicker
+import io.sunaro.app.ui.panels.SunaroSheet
 import io.sunaro.app.ui.shell.rememberReduceMotion
 import io.sunaro.app.ui.theme.lensAccent
 import io.sunaro.app.ui.theme.lensSecondary
@@ -80,16 +86,12 @@ import io.sunaro.app.ui.theme.SunaroMotion
 import io.sunaro.app.ui.theme.LocalSunaroVisuals
 
 private enum class ComposerTrailingAction {
-    VOICE,
+    VIDEO,
     SEND,
     STOP
 }
 
-/**
- * Floating glass composer capsule:
- * - Shared [lensSurface] material with the floating navigation controls.
- * - Neutral ink trailing circle morphing smoothly between Voice Live, Send, and Stop.
- */
+/** The live dock and ordinary composer share a session-bound editor and attachment tray. */
 @Composable
 internal fun InputBar(
     session: String,
@@ -99,6 +101,7 @@ internal fun InputBar(
     onSend: (String) -> Boolean,
     onStop: () -> Unit,
     onOpenVoiceLive: () -> Unit,
+    onOpenVideo: () -> Unit,
     modifier: Modifier = Modifier,
     voice: HomeVoiceSession? = null,
     guide: Boolean = false,
@@ -111,7 +114,11 @@ internal fun InputBar(
     val temporary = session.isTemporaryChat
     val attachment = attachments?.attached == true
     if (attachments != null) io.sunaro.app.ui.components.AttachmentTray(attachments, modifier)
-    val editor = remember(drafts, session) { drafts.Editor(session) }
+    val picker = if (attachments == null) null else attachmentPicker(attachments, voice)
+    val transient = LocalConversationInputs.current?.takeIf { it.scope.session == session }?.temporary
+    val editor = remember(drafts, session, transient) { drafts.Editor(session, transient) }
+    val page = LocalPageActive.current
+    androidx.compose.runtime.SideEffect { editor.active = page }
     DisposableEffect(editor) { onDispose { editor.close() } }
     val draft = editor.text
 
@@ -120,7 +127,7 @@ internal fun InputBar(
         // The IME may commit its composing span immediately before Send, in the same frame.
         // Editor.submit still checks the live editor, session ownership and duplicate submissions.
         val input = editor.text
-        if (!busy && (input.isNotBlank() || attachment)) {
+        if (editor.active && !busy && (input.isNotBlank() || attachment)) {
             val accepted = if (attachments?.attached == true && input.isBlank() && input == draft) onSend("")
                 else editor.submit(input, onSend)
             if (accepted) {
@@ -144,16 +151,19 @@ internal fun InputBar(
             HomeVoiceDock(live, editor, busy, attachment, onLeadingAction ?: {}, submit, onStop, reduced)
             return@AnimatedContent
         }
-        TextComposer(editor, temporary, busy, attachment, canListen, guide, submit, onSend, onStop,
-            onOpenVoiceLive, onWritingChange, onListening, onLeadingAction)
+        fun canCall() = editor.active && canListen && canOfferLiveCalls(editor.text, attachments?.attached == true, busy)
+        TextComposer(editor, temporary, busy, attachment, canListen, guide, submit, onStop,
+            { if (canCall()) onOpenVoiceLive() }, { if (canCall()) onOpenVideo() },
+            onWritingChange, onListening, onLeadingAction, picker)
     }
 }
 
 @Composable
 private fun TextComposer(
     editor: HomeDrafts.Editor, temporary: Boolean, busy: Boolean, attachment: Boolean, canListen: Boolean,
-    guide: Boolean, submit: () -> Unit, onSend: (String) -> Boolean, onStop: () -> Unit, onOpenVoiceLive: () -> Unit,
-    onWritingChange: (Boolean) -> Unit, onListening: (Boolean) -> Unit, onLeadingAction: (() -> Unit)?
+    guide: Boolean, submit: () -> Unit, onStop: () -> Unit, onOpenVoiceLive: () -> Unit, onOpenVideo: () -> Unit,
+    onWritingChange: (Boolean) -> Unit, onListening: (Boolean) -> Unit, onLeadingAction: (() -> Unit)?,
+    pick: ((AttachmentAction) -> Unit)?
 ) {
     val visuals = LocalSunaroVisuals.current
     val m = visuals.materials
@@ -162,8 +172,8 @@ private fun TextComposer(
     val canSend = (draft.isNotBlank() || attachment) && !busy
     val actionState = when {
         busy -> ComposerTrailingAction.STOP
-        canSend -> ComposerTrailingAction.SEND
-        else -> ComposerTrailingAction.VOICE
+        canOfferLiveCalls(draft, attachment, busy) -> ComposerTrailingAction.VIDEO
+        else -> ComposerTrailingAction.SEND
     }
 
     // Android keeps text focus when Back dismisses the keyboard.
@@ -201,6 +211,30 @@ private fun TextComposer(
     var route by remember(editor) { mutableStateOf<SpeechRoute?>(null) }
     var consent by remember(editor) { mutableStateOf<android.content.ComponentName?>(null) }
     var dictationBase by remember(editor) { mutableStateOf("") }
+    var adding by remember(editor) { mutableStateOf(false) }
+    fun openAddMenu() {
+        if (!editor.active) return
+        tap()
+        if (guide || pick == null) onLeadingAction?.invoke()
+        if (pick != null) {
+            focus.clearFocus()
+            keyboard?.hide()
+            adding = true
+        }
+    }
+    fun startDictation() {
+        if (!editor.active || !canListen || busy || route != null) return
+        adding = false
+        dictationBase = editor.text
+        focus.clearFocus()
+        keyboard?.hide()
+        onListening(true)
+        route = speech.route(context)
+    }
+    if (adding && pick != null) SunaroSheet(stringResource(R.string.fusion_add), { adding = false }) {
+        ComposerAddActions(draft, temporary, pick = { adding = false; pick(it) },
+            dictate = if (canListen && !busy) ::startDictation else null)
+    }
     fun closeVoice() {
         route = null
         dictationBase = ""
@@ -211,7 +245,7 @@ private fun TextComposer(
         closeVoice()
     }
     route?.let { current ->
-        if (busy || attachment || !canListen || guide) {
+        if (busy || !canListen || guide) {
             androidx.compose.runtime.LaunchedEffect(Unit) { closeVoice() }
         } else {
             // InlineSpeech already supplies 8dp above and below the capsule.
@@ -219,15 +253,8 @@ private fun TextComposer(
                 InlineSpeech(current, current.component == null || consent == current.component,
                     { consent = current.component }, ::closeVoice, allowPause = false,
                     appendToDraft = dictationBase.isNotEmpty()) { result ->
-                    if (route === current && !busy && !attachment && canListen) {
-                        val currentText = editor.text
-                        // Append after the user's existing draft; never replace what they already typed.
-                        val combined = appendDictation(currentText, result.text)
-                        val onlyVoice = dictationBase.isEmpty() && currentText.isEmpty()
-                        editor.edit(combined)
-                        // Auto-submit only when the editor started empty and the VoiceDraft
-                        // explicitly allowed sending (it rejects mail confirmation phrases).
-                        if (result.send && onlyVoice) editor.submit(combined, onSend)
+                    if (route === current && !busy && canListen) {
+                        editor.edit(appendDictation(editor.text, result.text))
                     }
                 }
             }
@@ -254,16 +281,16 @@ private fun TextComposer(
                         interactionSource = plusInteraction,
                         indication = null,
                         role = Role.Button,
-                        onClick = { tap(); onLeadingAction() }
+                        onClick = ::openAddMenu
                     )
                     .pressScale(plusInteraction, pressedScale = 0.94f)
                     .clip(CircleShape)
-                    .background(if (guide) MaterialTheme.colorScheme.primary else m.chrome),
+                    .background(if (guide) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent),
                 contentAlignment = Alignment.Center
             ) {
                 SunaroIcon(
                     icon = SunaroIcons.Plus,
-                    contentDescription = stringResource(R.string.cd_attach),
+                    contentDescription = stringResource(R.string.fusion_plus),
                     tint = if (guide) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                     size = SunaroSpace.xxl
                 )
@@ -276,10 +303,8 @@ private fun TextComposer(
         if (guide) {
             Box(
                 modifier = Modifier.weight(1f).align(Alignment.CenterVertically)
-                    .clickable(enabled = onLeadingAction != null, role = Role.Button) {
-                        tap()
-                        onLeadingAction?.invoke()
-                    }.heightIn(min = 48.dp).padding(end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    .clickable(enabled = onLeadingAction != null, role = Role.Button, onClick = ::openAddMenu)
+                    .heightIn(min = 48.dp).padding(end = 6.dp, top = 6.dp, bottom = 6.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Text(stringResource(R.string.home_input_guide), style = MaterialTheme.typography.bodyLarge,
@@ -293,7 +318,8 @@ private fun TextComposer(
             attachment -> uiString(R.string.ui_input_bar_what_would_you_like_know)
             temporary -> stringResource(R.string.home_temporary_hint)
             visuals.nativeMode -> stringResource(R.string.home_native_hint)
-            else -> stringResource(R.string.input_placeholder, name)
+            visuals.persona.isolated -> stringResource(R.string.input_placeholder, name)
+            else -> stringResource(R.string.fusion_hint)
         }
         BasicTextField(
             value = draft,
@@ -329,24 +355,11 @@ private fun TextComposer(
             }
         )
 
-        val showDictation = canListen && !attachment && actionState != ComposerTrailingAction.STOP
-        // Keep dictation available when a draft already exists: the result is appended, not substituted.
-        // A compact gap keeps the 48dp touch target while preserving text width on narrow screens.
-        Spacer(modifier = Modifier.width(if (showDictation) 4.dp else SunaroSpace.sm))
-        if (showDictation) {
-            androidx.compose.material3.IconButton({
-                tap()
-                dictationBase = editor.text
-                focus.clearFocus()
-                keyboard?.hide()
-                onListening(true)
-                route = speech.route(context)
-            }, modifier = Modifier.size(48.dp)) {
-                SunaroIcon(SunaroIcons.Mic, uiString(R.string.ui_input_bar_voice_input_home), size = 22.dp, tint = lensSecondary())
-            }
-        }
+        Spacer(modifier = Modifier.width(4.dp))
+        if (actionState == ComposerTrailingAction.VIDEO) LiveVoiceButton(onOpenVoiceLive)
+        else if (draft.isNotEmpty() && canListen && !busy) AppendDictationButton(::startDictation)
         val actionInteraction = remember { MutableInteractionSource() }
-        val voiceDesc = stringResource(R.string.cd_open_voice_live)
+        val videoDesc = stringResource(R.string.fusion_video)
         val sendDesc = stringResource(R.string.action_send)
         val stopDesc = stringResource(R.string.action_stop)
 
@@ -355,18 +368,19 @@ private fun TextComposer(
                 .size(48.dp)
                 .semantics {
                     contentDescription = when (actionState) {
-                        ComposerTrailingAction.VOICE -> voiceDesc
+                        ComposerTrailingAction.VIDEO -> videoDesc
                         ComposerTrailingAction.SEND -> sendDesc
                         ComposerTrailingAction.STOP -> stopDesc
                     }
                 }
                 .clickable(
+                    enabled = actionState != ComposerTrailingAction.SEND || canSend,
                     interactionSource = actionInteraction,
                     indication = null,
                     role = Role.Button,
                     onClick = {
                         when (actionState) {
-                            ComposerTrailingAction.VOICE -> onOpenVoiceLive()
+                            ComposerTrailingAction.VIDEO -> { tap(); onOpenVideo() }
                             ComposerTrailingAction.SEND -> submit()
                             ComposerTrailingAction.STOP -> {
                                 onStop()
@@ -377,7 +391,7 @@ private fun TextComposer(
                 )
                 .pressScale(actionInteraction, pressedScale = 0.94f)
                 .clip(CircleShape)
-                .background(m.ink),
+                .background(if (actionState == ComposerTrailingAction.SEND && !canSend) m.chrome else m.ink),
             contentAlignment = Alignment.Center
         ) {
             AnimatedContent(
@@ -402,8 +416,8 @@ private fun TextComposer(
                         tint = m.onInk,
                         size = SunaroSpace.xxl
                     )
-                    ComposerTrailingAction.VOICE -> SunaroIcon(
-                        icon = SunaroIcons.Waveform,
+                    ComposerTrailingAction.VIDEO -> SunaroIcon(
+                        icon = SunaroIcons.Camera,
                         contentDescription = null,
                         tint = m.onInk,
                         size = SunaroSpace.xxl

@@ -7,6 +7,9 @@ import io.sunaro.app.core.connectors.*
 import io.sunaro.app.core.connectors.NimConnectorCommands.ConnectorCommand
 import io.sunaro.app.core.connectors.oauth.ConnectorCatalog
 import io.sunaro.app.core.connectors.providers.WorkspaceWriteAction
+import io.sunaro.app.core.connectors.providers.WorkspaceItemKind
+import io.sunaro.app.core.digest.InfoItem
+import io.sunaro.app.core.digest.InboxAccess
 import io.sunaro.app.core.hub.AndroidContextPort
 import io.sunaro.app.core.hub.BusySlot
 import io.sunaro.app.core.letters.*
@@ -23,7 +26,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 
-/** Only reads are performed here. A proposal always ends at a foreground review surface. */
+/** Legacy previews carry no execution authority. Only a bound final user turn may submit. */
 internal class LiveCallCapabilityRouter(
     private val core: EmanatorCore? = null,
     private val mailAccounts: MailAccounts? = core?.mailAccounts,
@@ -34,10 +37,38 @@ internal class LiveCallCapabilityRouter(
     private val calendarSlots: (Long, Long) -> List<BusySlot>? = { _, _ -> null },
     private val clock: () -> Long = System::currentTimeMillis,
     private val zone: ZoneId = ZoneId.systemDefault(),
-    private val timeoutMillis: Long = 10_000L
+    private val timeoutMillis: Long = 10_000L,
+    private val tasks: TaskBoard? = core?.letters?.tasks,
+    private val notices: () -> List<InfoItem> = { core?.infoBuffer?.all().orEmpty() },
+    private val noticeAccess: () -> InboxAccess = { core?.infoBuffer?.currentAccess() ?: InboxAccess() },
+    private val prepareReply: (InfoItem) -> MailReply? = { core?.prepareMailReply?.invoke(it) },
+    internal val openWeChat: () -> Boolean = { false }
 ) {
     constructor(core: EmanatorCore, calendar: AndroidContextPort) :
-        this(core = core, calendarSlots = calendar::calendarSlots)
+        this(core = core, calendarSlots = calendar::calendarSlots, openWeChat = calendar::openWeChat)
+
+    private val shared by lazy {
+        SharedToolRouter(this, mailAccounts, connectorHub, notes, tasks, mailbox, notices, noticeAccess,
+            prepareReply, clock, zone) { revision -> core?.letters?.canAct(revision) != false }
+    }
+
+    fun handlesDirectText(words: String): Boolean = shared.handles(words)
+
+    suspend fun routeDirectText(
+        words: String, cache: LiveCallSessionCache, surface: ToolSurface, turnId: String,
+        unlocked: () -> Boolean, current: () -> Boolean
+    ): LiveCallActionCard {
+        require(surface.modality == null)
+        return routeTurn(words, cache, surface, turnId, unlocked, current) ?: shared.clarify()
+    }
+
+    /** A null result alone may fall through to conversation. The session owns the stable turn ID. */
+    suspend fun routeTurn(
+        words: String, cache: LiveCallSessionCache, surface: ToolSurface, turnId: String,
+        unlocked: () -> Boolean, current: () -> Boolean, observation: String? = null,
+        finalUserInput: Boolean = true, readFrame: (suspend (VisualField) -> String?)? = null
+    ): LiveCallActionCard? = shared.route(words, cache, surface, turnId, unlocked, current, observation,
+        finalUserInput, readFrame)
 
     fun quickCapabilities(): List<Pair<String, String>> = listOf(
         R.string.ui_call_mail to R.string.ui_call_check_mail,
@@ -98,14 +129,30 @@ internal class LiveCallCapabilityRouter(
         return callPreview(raw).takeIf(String::isNotBlank)
     }
 
+    private val cancelSend = Regex(
+        """(?:先|请|还是|暂时)?(?:别|不要|不用|停止|取消|不)(?:再)?(?:发(?:送)?|回(?:复)?)(?:了|出去|这封|这条|邮件|消息|短信)*""" +
+            """|(?:算了|取消|撤销|不发了)|(?:please +)?(?:cancel|abort|do not send|don['’]?t send)(?: +it)?""",
+        RegexOption.IGNORE_CASE
+    )
+
     /** An unavailable tool is a recoverable turn. Do not retry a private command with a chat model. */
     suspend fun routeInCall(
         words: String, cache: LiveCallSessionCache, modality: LiveCallModality,
         observation: String? = null
     ): LiveCallActionCard? = try {
-        route(words, observation, modality, cache) ?: if (core?.controlDispatcher?.hasLocalPlan(words) == true ||
+        if (cancelSend.matches(words.trim().trimEnd('。', '！', '!', '.'))) {
+            cache.clear()
+            card(TASKS_AGENDA, uiString(R.string.ui_call_tools), uiString(R.string.live_precommit_cancelled))
+        } else if (visualFeishu.matches(words.trim())) {
+            // A visual reference is never authority to submit. Even a rejected/newly missing
+            // frame must replace the previous observation before offering an in-text review.
+            cache.lastVisualObservation = null
+            route(words, observation, modality, cache) ?: reviewInText(words)
+        } else shared.interceptUnsafe(words, cache) ?: route(words, observation, modality, cache)
+            ?: if (shared.handles(words)) shared.clarify()
+            else if (core?.controlDispatcher?.hasLocalPlan(words) == true ||
             HomeMailRequest.nim(words) != null || WorkspaceActionParser.parse(words, clock(), zone) != null ||
-            visualFeishu.matches(words.trim()) || composeTo.matches(words.trim()) ||
+            composeTo.matches(words.trim()) ||
             replyEn.matches(words.trim()) || replyZh.matches(words.trim())
         ) reviewInText(words) else null
     } catch (cancel: CancellationException) {
@@ -143,8 +190,12 @@ internal class LiveCallCapabilityRouter(
                 .copy(workspaceProposal = safe)
         }
         val connector = NimConnectorCommands.parseDirect(text)
-        workspaceRead(text, connector, blocked, box.pauseRevision)?.let { return it }
-        val ordinal = readOrdinal(text)
+        workspaceRead(text, connector, blocked, box.pauseRevision, cache)?.let { return it }
+        val ordinal = if (currentRead.matches(text)) cache.rows.indexOfFirst { it === cache.lastMailBody?.first } + 1
+            else readOrdinal(text)
+        if (cache.workspaceMail && (ordinal != null || replyZh.matches(text) || replyEn.matches(text))) {
+            return mailNotice(R.string.live_workspace_thread_unavailable)
+        }
         if (ordinal != null) return readMail(ordinal, cache, blocked)
         val reply = replySelection(text, cache, image)
         if (reply != null) {
@@ -213,10 +264,13 @@ internal class LiveCallCapabilityRouter(
         RegexOption.IGNORE_CASE
     )
 
-    private suspend fun workspaceRead(text: String, cmd: ConnectorCommand?, paused: Boolean, revision: Long): LiveCallActionCard? {
+    private fun workspaceQuery(text: String) =
+        text.removePrefix("@").removePrefix("＠").replaceFirst(readPrefix, "").trim()
+
+    internal fun workspaceApp(text: String, cmd: ConnectorCommand?): HubApp? {
         if ('@' in text.drop(1) || '＠' in text.drop(1) || ':' in text || '：' in text) return null
-        val query = text.removePrefix("@").removePrefix("＠").replaceFirst(readPrefix, "").trim()
-        val app = when (cmd) {
+        val query = workspaceQuery(text)
+        return when (cmd) {
             is ConnectorCommand.WorkspaceRecent -> HubApp.entries.find { it.oauthId == cmd.providerId }
             else -> CapabilityRequests.match(query) as? HubApp ?: HubApp.entries.find { candidate ->
                 candidate.names.any { name ->
@@ -227,6 +281,12 @@ internal class LiveCallCapabilityRouter(
                 }
             }
         }
+    }
+
+    private suspend fun workspaceRead(text: String, cmd: ConnectorCommand?, paused: Boolean, revision: Long,
+        cache: LiveCallSessionCache): LiveCallActionCard? {
+        val query = workspaceQuery(text)
+        val app = workspaceApp(text, cmd)
         val mcp = cmd == ConnectorCommand.McpList || app == HubApp.MCP ||
             query.lowercase() in setOf("mcp列表", "mcp 列表", "mcp服务器", "mcp servers", "mcp list")
         if (mcp || cmd == ConnectorCommand.Overview ||
@@ -241,6 +301,9 @@ internal class LiveCallCapabilityRouter(
                 (listOf(count) + lines).joinToString("\n"), command = text)
         }
         val id = app?.oauthId ?: return null
+        // Switch even if disconnected, paused, revoked or the read fails. An ordinal
+        // must never fall through to a previously selected personal account.
+        if (id == ConnectorCatalog.GOOGLE_GMAIL) cache.selectWorkspaceMail()
         val title = uiString(app.title)
         fun connect() = card(CONNECTOR_CONNECT, title, uiString(R.string.ui_call_connect, title),
             provider = id, command = text)
@@ -258,8 +321,14 @@ internal class LiveCallCapabilityRouter(
             val items = client.listRecentItems(token, 5).getOrThrow()
             check(connected())
             items.take(5).map {
+                check(it.provider.id == id)
                 val detail = (it.title + " · " + it.summary).replace(token, "…")
-                callPreview(detail, 220)
+                val label = when {
+                    it.kind == WorkspaceItemKind.CONVERSATION -> uiString(R.string.tool_conversation_only)
+                    id == ConnectorCatalog.GOOGLE_GMAIL -> uiString(R.string.tool_summary_only)
+                    else -> ""
+                }
+                label + callPreview(detail, 220)
             }
         }
         if (!connected()) return connect()
@@ -285,16 +354,16 @@ internal class LiveCallCapabilityRouter(
             """|(?:please +)?(?:list|check|show(?: me)?|read) +(?:my +)?(?:latest|recent|last|new) +(?:emails?|mail)""",
         RegexOption.IGNORE_CASE
     )
-    private val ordinalRead = Regex("""(?:请)?(?:帮我)?(?:读一下|朗读|读|打开|看看|看一下|查看|看)?(第[0-9零一二三四五六七八九十百两]+封)(?:邮件|信)?""")
+    private val currentRead = Regex("""(?:请)?(?:帮我)?(?:读一下|朗读|读|打开|看看|看一下|查看|看)(?:这封|刚才那封|当前这封)(?:邮件|信)?|(?i)(?:read|open|show) +this +(?:mail|email)""")
     private val englishRead = Regex("""(?:please +)?(?:read|open|show) +(?:the +)?(?:email |mail )?(\d{1,3})(?:st|nd|rd|th)?(?: email| mail)?""", RegexOption.IGNORE_CASE)
 
     /** One-based, exactly as shown. NimConnectors uses zero-based list offsets internally. */
     fun shouldReadMailOrdinal(text: String): Int? = direct(text)?.let(::readOrdinal)
 
     private fun readOrdinal(line: String): Int? {
+        DirectToolIntent.ordinal(line)?.let { return it + 1 }
         englishRead.matchEntire(line)?.let { return it.groupValues[1].toIntOrNull()?.takeIf { n -> n > 0 } }
-        val ref = ordinalRead.matchEntire(line)?.groupValues?.get(1)
-            ?: line.takeIf { it.first().isLetter() && it.first().code < 128 } ?: return null
+        val ref = line.takeIf { it.first().isLetter() && it.first().code < 128 } ?: return null
         return NimConnectors.follow(ref)?.takeUnless { it.reply }?.index?.plus(1)
     }
 
@@ -377,10 +446,10 @@ internal class LiveCallCapabilityRouter(
     private fun mailNotice(message: Int, kind: LiveCallToolKind = MAIL_READ) =
         card(kind, uiString(R.string.ui_call_mail), uiString(message))
 
-    private suspend fun listMail(cache: LiveCallSessionCache, request: HomeMailRequest,
+    internal suspend fun listMail(cache: LiveCallSessionCache, request: HomeMailRequest,
         paused: Boolean, now: Long): LiveCallActionCard? {
-        if (paused) return pausedCard()
         val generation = cache.beginList()
+        if (paused) return pausedCard()
         val accounts = mailAccounts
         val selected = readSafely { accounts?.directory()?.accounts.orEmpty().filter {
             !it.paused && it.incoming == MailCheck.OK
@@ -393,7 +462,7 @@ internal class LiveCallCapabilityRouter(
         if (combined.unavailable.size == selected.size) return mailNotice(R.string.ui_call_mail_failed)
         val rows = (request.period?.let {
             combined.within(it, Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), zone, request.filter)
-        } ?: combined.matches(request.filter)).take(10)
+        } ?: combined.matches(request.filter)).filter { !request.senderOnly || it.fromName(request.filter) }.take(10)
         if (!cache.publish(generation, rows)) return null
         val items = rows.mapIndexed { i, row -> row.preview(i + 1) }
         val summary = if (items.isEmpty()) uiString(R.string.ui_call_no_mail) else
@@ -402,15 +471,22 @@ internal class LiveCallCapabilityRouter(
             .copy(mailRows = items, subtitle = if (combined.unavailable.isNotEmpty()) uiString(R.string.ui_call_partial) else "")
     }
 
-    private suspend fun loadBody(row: AccountHeader, cache: LiveCallSessionCache, paused: Boolean): MailBody? {
+    internal suspend fun loadBody(row: AccountHeader, cache: LiveCallSessionCache, paused: Boolean,
+        remember: Boolean = true): MailBody? {
+        val binding = cache.binding()
+        if (readSafely { mailAccounts?.list()?.contains(row.account) } != true || !cache.matches(binding, row))
+            return null
         cache.lastMailBody?.takeIf { it.first === row }?.let { return it.second }
         if (paused) return null
         val body = readSafely { mailAccounts?.body(row.account, row.header) } ?: return null
-        return body.takeIf { !it.expired && it.check == MailCheck.OK && cache.select(row, it) }
+        return body.takeIf { !it.expired && it.check == MailCheck.OK &&
+            if (remember) cache.select(row, it, binding) else cache.matches(binding, row) }
     }
 
     private suspend fun readMail(index: Int, cache: LiveCallSessionCache, paused: Boolean): LiveCallActionCard {
-        val row = cache.rows.getOrNull(index - 1) ?: return mailNotice(R.string.ui_call_list_first)
+        val row = cache.rows.getOrNull(index - 1)
+        cache.beginRead(row)
+        if (row == null) return mailNotice(R.string.ui_call_list_first)
         val body = loadBody(row, cache, paused)
             ?: return if (paused) pausedCard() else mailNotice(R.string.ui_call_mail_failed)
         val excerpt = callPreview(body.text.orEmpty()).ifBlank { uiString(R.string.ui_call_no_body) }
@@ -472,6 +548,7 @@ internal class LiveCallCapabilityRouter(
                 lines.joinToString("\n").ifBlank { uiString(R.string.ui_brief_empty) }, command = text)
         }
         if (cmd == ConnectorCommand.ProactiveCheck || cmd == ConnectorCommand.WorkflowStatus ||
+            key == "还剩什么" || key == "今天有哪些待办" ||
             NimAgenda.requested(text) || agenda.matches(text)) {
             val follow = connectorHub?.takeUnless { paused }?.let {
                 NimFollowups.requested(it.proactive, box, now, zone)

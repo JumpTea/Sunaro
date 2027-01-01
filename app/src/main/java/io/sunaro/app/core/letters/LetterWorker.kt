@@ -18,12 +18,16 @@ class LetterWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val id = inputData.getString("project")
         val routineId = inputData.getString("routine")
         when {
+            inputData.getBoolean("follow-review", false) -> letters.reviewProjects()
             inputData.getBoolean("page-monitor", false) -> letters.tools.check()
             inputData.getBoolean("mail-part", false) -> {
                 if (!letters.deliverNext() && runAttemptCount == 0) return Result.retry()
             }
             // The scheduler verifies the exact request id. A skipped or claimed slot must not replay.
-            routineId != null -> letters.tools.executeRoutine(routineId, workId = this.id)
+            routineId != null -> {
+                letters.tools.executeRoutine(routineId, workId = this.id)
+                letters.reviewProjects()
+            }
             id != null && id.isNotBlank() -> letters.tasks.run(id)
             runAttemptCount == 0 -> letters.deliver()
         }
@@ -38,6 +42,7 @@ internal interface MailDelivery {
     fun ensure(time: Long) = schedule(time)
     fun task(id: String, at: Long, cloud: Boolean, replace: Boolean = true) {}
     fun monitor(enabled: Boolean) {}
+    fun reviewProjects(at: Long) {}
     fun dismiss()
     fun dismissMail() {}
     fun notifyUser()
@@ -118,6 +123,20 @@ internal class LetterDelivery(private val context: Context) : MailDelivery {
                 .setRequiresBatteryNotLow(true).build())
             .build()
         manager.enqueueUniquePeriodicWork(key, ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    override fun reviewProjects(at: Long) {
+        val work = WorkManager.getInstance(context)
+        val key = "nim-follow-review"
+        if (at <= 0) {
+            work.cancelUniqueWork(key)
+            return
+        }
+        val request = OneTimeWorkRequestBuilder<LetterWorker>()
+            .setInputData(workDataOf("follow-review" to true))
+            .setInitialDelay(delay(at), TimeUnit.MILLISECONDS)
+            .build()
+        work.enqueueUniqueWork(key, ExistingWorkPolicy.REPLACE, request)
     }
 
     override fun dismiss() = manager.cancel(ID)

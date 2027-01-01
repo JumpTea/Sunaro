@@ -26,7 +26,19 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.sunaro.app.core.session.SessionMeta
-import io.sunaro.app.core.session.historyScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import io.sunaro.app.R
+import io.sunaro.app.ui.theme.SunaroIcons
+import io.sunaro.app.ui.theme.lensSecondary
+import io.sunaro.app.ui.shell.ConversationScope
+import io.sunaro.app.ui.shell.LocalNavigation
+import io.sunaro.app.ui.shell.LocalPageActive
+import io.sunaro.app.ui.shell.MainTab
+import io.sunaro.app.ui.shell.conversationScope
 import io.sunaro.app.ui.drawer.DeleteSessionDialog
 import io.sunaro.app.ui.drawer.FullScreenHubDrawer
 import io.sunaro.app.ui.drawer.RenameSessionDialog
@@ -61,6 +73,7 @@ internal fun HomeDrawerContainer(
     onOpenInfoCenter: () -> Unit = {},
     onBrief: (String?) -> Unit = {},
     onMail: () -> Unit = {},
+    onOpenSummaryFromDrawer: () -> Unit = onOpenInfoCenter,
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val allSessions by vm.sessions.collectAsStateWithLifecycle()
@@ -72,14 +85,19 @@ internal fun HomeDrawerContainer(
     ) { io.sunaro.app.ui.settings.AvatarPicker(vm) }
     var showDshGoDetail by remember { mutableStateOf(false) }
     var voice by remember(activeSessionId, settings.persona, settings.cardId) { mutableStateOf(false) }
-    LaunchedEffect(openVoiceLive, openVideoCall) {
-        if (openVoiceLive || openVideoCall) voice = true
+    val page = LocalPageActive.current
+    val navigation = LocalNavigation.current
+    val inTools = navigation?.tab == MainTab.TOOLS
+    val owner = ConversationScope(activeSessionId, settings.persona, settings.cardId)
+    val independent = settings.persona == io.sunaro.app.core.brain.HomePersona.NATIVE
+    var history by remember(owner) { mutableStateOf(false) }
+    var plans by remember(owner) { mutableStateOf(false) }
+    LaunchedEffect(openVoiceLive, openVideoCall, page, inTools) {
+        if (!page || inTools) return@LaunchedEffect
+        if (openVoiceLive || openVideoCall) voice = !independent
         if (openVoiceLive) onVoiceLiveConsumed()
     }
-
-    val independent = settings.persona == io.sunaro.app.core.brain.HomePersona.NATIVE
-    val historyScope = settings.persona.historyScope
-    var searchQuery by remember(settings.persona, settings.cardId) { mutableStateOf("") }
+    var searchQuery by remember(owner) { mutableStateOf("") }
     var panel by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<HomePanel?>(null) }
     androidx.compose.runtime.LaunchedEffect(tryLight) {
         if (tryLight) {
@@ -87,8 +105,8 @@ internal fun HomeDrawerContainer(
             lightOpened()
         }
     }
-    val filteredSessions by androidx.compose.runtime.produceState(allSessions, allSessions, searchQuery, independent, settings.cardId) {
-        if (independent) {
+    val filteredSessions by androidx.compose.runtime.produceState(allSessions, allSessions, searchQuery, owner, history) {
+        if (!owner.history || !history) {
             value = emptyList()
             return@produceState
         }
@@ -107,24 +125,44 @@ internal fun HomeDrawerContainer(
         }
     }
 
-    var renamingMeta by remember(settings.persona, settings.cardId) { mutableStateOf<SessionMeta?>(null) }
-    var deletingMeta by remember(settings.persona, settings.cardId) { mutableStateOf<SessionMeta?>(null) }
-    var sharingMeta by remember(settings.persona, settings.cardId) { mutableStateOf<SessionMeta?>(null) }
+    var renamingMeta by remember(owner) { mutableStateOf<SessionMeta?>(null) }
+    var deletingMeta by remember(owner) { mutableStateOf<SessionMeta?>(null) }
+    var sharingMeta by remember(owner) { mutableStateOf<SessionMeta?>(null) }
 
     val scope = rememberCoroutineScope()
     val progress = remember { DragProgress(scope) }
-    val inTools = io.sunaro.app.ui.shell.LocalNavigation.current?.tab == io.sunaro.app.ui.shell.MainTab.TOOLS
     val showDrawer by remember { derivedStateOf { progress.value > 0.002f } }
     val backEnabled by remember { derivedStateOf { progress.value > 0.05f } }
 
     fun openDrawer() = progress.settle(1f)
     fun closeDrawer() = progress.settle(0f)
-
-    androidx.compose.runtime.LaunchedEffect(showDrawer) {
-        if (!showDrawer) searchQuery = ""
+    fun closeHistory() {
+        history = false
+        searchQuery = ""
+    }
+    LaunchedEffect(page) {
+        if (!page && showDrawer) {
+            progress.grab()
+            progress.move(0f)
+        }
     }
 
-    BackHandler(enabled = backEnabled) {
+    androidx.compose.runtime.LaunchedEffect(showDrawer) {
+        if (!showDrawer) {
+            closeHistory()
+        }
+    }
+
+    BackHandler(enabled = page && backEnabled) {
+        if (history) closeHistory() else closeDrawer()
+    }
+    if (plans && owner.personal) PlanCollection(vm, activeSessionId, dismiss = { plans = false }) { toNim ->
+        plans = false
+        closeDrawer()
+        if (toNim) onLetters()
+    }
+    fun newChat() {
+        if (page && owner.history && owner == vm.conversationScope()) vm.newSession()
         closeDrawer()
     }
 
@@ -173,7 +211,7 @@ internal fun HomeDrawerContainer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (inTools || showToolGuide || voice || panel != null) Modifier else gestureModifier)
+                .then(if (!page || inTools || showToolGuide || voice || plans || panel != null) Modifier else gestureModifier)
         ) {
             // Base layer: HomeScreen with subtle parallax shift as drawer slides over
             Box(
@@ -186,7 +224,7 @@ internal fun HomeDrawerContainer(
             ) {
                 HomeScreen(
                     vm = vm,
-                    covered = showDrawer || models || showDshGoDetail || renamingMeta != null ||
+                    covered = showDrawer || plans || models || showDshGoDetail || renamingMeta != null ||
                         sharingMeta != null || deletingMeta != null,
                     showToolGuide = showToolGuide,
                     dismissGuide = { onToolGuide(false) },
@@ -218,14 +256,57 @@ internal fun HomeDrawerContainer(
 
             // Keep the panel opaque; only the moving edge casts a shadow.
             if (showDrawer) {
-                FullScreenHubDrawer(
-                    brandLabel = "Sunaro",
+                val surface = Modifier.fillMaxSize().graphicsLayer {
+                    val open = progress.value.coerceIn(0f, 1f)
+                    translationX = (open - 1f) * widthPx
+                    shadowElevation = 12.dp.toPx() * (4f * open * (1f - open))
+                }
+                if (!history || !owner.history) ConversationDrawer(
+                    vm = vm, close = ::closeDrawer, modifier = surface,
+                    newChat = if (owner.history) ::newChat else null,
+                    history = if (owner.history) ({ history = true }) else null,
+                    plans = if (owner.personal) ({ plans = true }) else null,
+                    summary = if (owner.personal) ({
+                        if (page && owner == vm.conversationScope()) onOpenSummaryFromDrawer()
+                    }) else null,
+                    features = {
+                        closeDrawer()
+                        if (navigation != null) navigation.select(MainTab.TOOLS)
+                        else panel = HomePanel.TOOLS
+                    },
+                    settings = onOpenSettings
+                ) {
+                    val recent = allSessions.filter(owner::shows).take(3)
+                    if (recent.isNotEmpty()) {
+                        Text(stringResource(R.string.fusion_recent),
+                            Modifier.padding(12.dp).semantics { heading() },
+                            style = MaterialTheme.typography.labelLarge, color = lensSecondary())
+                        recent.forEach { meta ->
+                            DrawerAction(if (meta.pinned) SunaroIcons.Pin else SunaroIcons.Note, meta.title) {
+                                if (page && owner == vm.conversationScope()) vm.switchSession(meta.id)
+                                closeDrawer()
+                            }
+                        }
+                    }
+                    if (independent) DrawerAction(SunaroIcons.Chat, stringResource(R.string.fusion_models)) {
+                        closeDrawer()
+                        models = true
+                    }
+                    DrawerAction(SunaroIcons.Help, stringResource(R.string.drawer_guide)) {
+                        closeDrawer()
+                        onToolGuide(true)
+                    }
+                    if (!owner.history) io.sunaro.app.ui.drawer.DrawerPartner(
+                        installed = dshGoInstalled, showDetails = { showDshGoDetail = true }
+                    )
+                } else FullScreenHubDrawer(
+                    title = stringResource(R.string.fusion_history),
                     profileOnly = independent,
-                    sessions = if (independent) emptyList() else filteredSessions.filter { it.scope == historyScope && it.cardId == settings.cardId },
+                    sessions = filteredSessions.filter(owner::shows),
                     activeSessionId = activeSessionId,
                     searchQuery = searchQuery,
                     onSearchQueryChange = { searchQuery = it },
-                    onClose = ::closeDrawer,
+                    onClose = ::closeHistory,
                     dshGoInstalled = dshGoInstalled,
                     onShowDshGoDetail = {
                         showDshGoDetail = true
@@ -254,17 +335,8 @@ internal fun HomeDrawerContainer(
                         closeDrawer()
                         onOpenSettings()
                     },
-                    onNewSession = {
-                        vm.newSession()
-                        closeDrawer()
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val open = progress.value.coerceIn(0f, 1f)
-                            translationX = (open - 1f) * widthPx
-                            shadowElevation = 12.dp.toPx() * (4f * open * (1f - open))
-                        }
+                    onNewSession = ::newChat,
+                    modifier = surface
                 )
             }
 

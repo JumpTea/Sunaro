@@ -58,7 +58,7 @@ class WorldPlugin : SunaroPlugin {
                 val binding = ctx.worldConfig.current().nfc.bindings.firstOrNull {
                     it.tagId.equals(tagId, ignoreCase = true)
                 }
-                if (binding != null) {
+                if (binding != null && binding.target.isNotBlank() && binding.verb.isNotBlank()) {
                     ctx.actuators.dispatch(
                         ActionCommand(target = binding.target, verb = binding.verb)
                     )

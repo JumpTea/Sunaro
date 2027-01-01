@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_options">通话选项</string>
+    <string name="live_lens_flash">手电筒</string>
+    <string name="live_lens_freeze">定格画面</string>
+    <string name="live_lens_resume">恢复画面</string>
+    <string name="live_lens_paused">画面已定格</string>
+    <string name="live_lens_share_still">保存截图到会话</string>
+    <string name="live_lens_change">切换为语音</string>
+    <string name="live_lens_access">相机预览。双击切换镜头，双指缩放。</string>
+</resources>

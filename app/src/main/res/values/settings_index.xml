@@ -18,8 +18,7 @@
     <string name="desc_memory">跨会话记忆与智能场景</string>
     <string name="item_digest">通知与摘要</string>
     <string name="desc_digest">信息来源、定时整理与转写</string>
-    <string name="item_comfort">护眼与显示</string>
-    <string name="desc_comfort">暖光、亮度与悬浮窗</string>
+    <string name="desc_live_activity">跨应用通话状态、悬浮球与系统助理</string>
     <string name="item_system">声音与触感</string>
     <string name="desc_system">媒体音量、勿扰与振动</string>
     <string name="item_world">智能家居</string>

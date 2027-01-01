@@ -125,13 +125,8 @@ class ReflexEngine(
             if (actuators.dispatch(action.copy(args = enrichedArgs)) is ActuatorResult.Done) {
                 val verbs = completed.getOrPut(action.target) { mutableSetOf() }
                 val verb = action.verb.lowercase()
-                when (action.target) {
-                    "l1.comfort" -> when (verb) {
-                        "reset" -> verbs.clear()
-                        "warm", "dim" -> if ((action.args["level"]?.toFloatOrNull() ?: 0.1f) > 0f)
-                            verbs.add(verb) else verbs.remove(verb)
-                    }
-                    "l1.dnd" -> if (verb in setOf("off", "restore")) verbs.clear() else verbs.add(verb)
+                if (action.target == "l1.dnd") {
+                    if (verb in setOf("off", "restore")) verbs.clear() else verbs.add(verb)
                 }
             }
         }

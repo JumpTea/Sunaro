@@ -37,7 +37,7 @@ internal fun captionAt(text: String, played: Long, total: Long?): String {
  * 24 kHz signed little-endian PCM. Keep a cumulative count per 20 ms window, never audio.
  * The producer can finish before playback drains, giving the player a duration estimate.
  */
-internal class PcmCaptionClock {
+internal class PcmCaptionClock(private val streamingTranscript: Boolean = false) {
     private val window = 480
     private var counts = IntArray(128)
     private var windows = 0
@@ -46,6 +46,25 @@ internal class PcmCaptionClock {
     private var finished = false
     private var lastElapsed = 0
     private var shown = ""
+    private var nextCharacterAt = 0L
+
+    // With no word timings yet, 5 characters/sec is a reasonable starting
+    // pace for Chinese but lags far behind an English speaker. Count played,
+    // non-silent samples per script until we know the actual audio duration.
+    private fun streamingPrefix(text: String, elapsed: Int): String {
+        var end = shown.length
+        while (end < text.length && nextCharacterAt < elapsed) {
+            val code = text.codePointAt(end)
+            if (code in 0xD800..0xDFFF) break
+            end += Character.charCount(code)
+            nextCharacterAt += when {
+                Character.isWhitespace(code) -> 800L
+                code in 0x21..0x024F -> 1_800L
+                else -> 4_800L
+            }
+        }
+        return if (end <= shown.length) shown else text.take(end)
+    }
 
     @Synchronized fun feed(bytes: ByteString) {
         require(bytes.size % 2 == 0)
@@ -90,7 +109,8 @@ internal class PcmCaptionClock {
         // Receiving the final packet during a pause is not a playback event.
         if (elapsed <= lastElapsed && !(finished && pos == windows * window + pending)) return shown
         lastElapsed = elapsed
-        val next = captionAt(text, elapsed.toLong(), duration)
+        val next = if (streamingTranscript && duration == null) streamingPrefix(text, elapsed)
+            else captionAt(text, elapsed.toLong(), duration)
         if (next.length > shown.length) shown = next
         return shown
     }

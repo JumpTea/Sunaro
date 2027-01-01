@@ -6,7 +6,6 @@ import io.sunaro.app.core.device.MemorySchedule
 import android.util.Log
 import io.sunaro.app.core.actuator.Actuator
 import io.sunaro.app.core.actuator.ActuatorHub
-import io.sunaro.app.core.actuator.ComfortChannel
 import io.sunaro.app.core.actuator.L2Bridge
 import io.sunaro.app.core.agent.AgentRegistry
 import io.sunaro.app.core.agent.ExternalAgentBridge
@@ -97,7 +96,6 @@ class EmanatorCore(
     private val appContext: Context,
     initialPlugins: List<SunaroPlugin>,
     initialActuators: List<Actuator>,
-    val comfort: ComfortChannel,
     l2Bridge: L2Bridge,
     initialWorldAdapters: List<WorldAdapter>,
     initialAgentBridges: List<ExternalAgentBridge>,
@@ -111,6 +109,9 @@ class EmanatorCore(
     }
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + coreExceptionHandler)
     val secrets: SecretStore = SecretStore(appContext)
+    internal val liveCalls by lazy {
+        io.sunaro.app.core.live.LiveCalls(appContext.applicationContext as android.app.Application, this)
+    }
     internal val aiName = io.sunaro.app.core.brain.AiDisplayName(store)
     internal val profileBase = UserProfileStore(store)
     internal val behavior = io.sunaro.app.core.letters.BehaviorStore(store)
@@ -188,7 +189,7 @@ class EmanatorCore(
     val titleGenerator: SessionTitleGenerator = SessionTitleGenerator(brain, sessions)
     val dreamer: MemoryDreamer = MemoryDreamer(memory, sessions, habitLog, brain, bus) { settings.current().access }
     internal val memorySchedule = MemorySchedule(settings::current, dreamer::dream)
-    val controlDispatcher: UnifiedControlDispatcher = UnifiedControlDispatcher(world, actuators, comfort, tuner, habitLog) {
+    val controlDispatcher: UnifiedControlDispatcher = UnifiedControlDispatcher(world, actuators, tuner, habitLog) {
         appContext.getString(it)
     }
     private fun notificationAccess(): Boolean = InboxAccess.notificationsAllowed(appContext)
@@ -241,8 +242,7 @@ class EmanatorCore(
         isStreamingEnabled = { settings.current().streamReply }
     )
     init {
-        conversation.onOrdinaryText = { session, text, created ->
-            letters.observe(session, text, created)
+        conversation.onOrdinaryText = { _, text, _ ->
             if (text.length <= 96 && behavior.state.value.replies.enabled && settings.current().access.shares("MAIN")) {
                 scope.launch(Dispatchers.IO) {
                     behavior.update { if (memory.allowsHomeMemory()) it.copy(replies = it.replies.observe(text)) else it }
@@ -250,6 +250,7 @@ class EmanatorCore(
             }
         }
     }
+    internal val orbReturn = io.sunaro.app.core.surface.OrbReturn()
     internal val liveIsland: LiveIslandHub = LiveIslandHub { appContext.getString(it.islandLabel()) }
     val voiceLive: VoiceLiveController = VoiceLiveController(
         appContext = appContext.applicationContext,

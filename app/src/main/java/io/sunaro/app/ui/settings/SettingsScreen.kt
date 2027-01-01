@@ -159,10 +159,7 @@ fun SettingsScreen(vm: SunaroViewModel, onBack: () -> Unit, onOpenThemeGallery: 
                                 vm.core.mailAccounts, vm.core.letters, showTitle = false
                             )
                             SettingsDestination.DIGEST -> DigestAndSourcesSection(vm)
-                            SettingsDestination.COMFORT -> {
-                                ComfortSettings(vm)
-                                DynamicIslandAndOrbSettings(vm)
-                            }
+                            SettingsDestination.LIVE_ACTIVITY -> DynamicIslandAndOrbSettings(vm)
                             SettingsDestination.SYSTEM -> SettingsGroupCard { SystemControlSection(vm) }
                             SettingsDestination.WORLD -> WorldSettingsSection(vm)
                             SettingsDestination.ADVANCED -> PartnerAndAdvancedSection(vm)

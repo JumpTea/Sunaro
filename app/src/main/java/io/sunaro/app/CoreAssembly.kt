@@ -6,8 +6,6 @@ import android.content.Intent
 import io.sunaro.app.core.CoreSettingsRepository
 import io.sunaro.app.core.EmanatorCore
 import io.sunaro.app.core.actuator.CalendarAlarmActuator
-import io.sunaro.app.core.actuator.ComfortActuator
-import io.sunaro.app.core.actuator.ComfortChannel
 import io.sunaro.app.core.actuator.DndActuator
 import io.sunaro.app.core.actuator.HapticsActuator
 import io.sunaro.app.core.actuator.MediaControlActuator
@@ -21,7 +19,6 @@ import io.sunaro.app.core.store.JsonStore
 import io.sunaro.app.plugins.infotap.InfoTapPlugin
 import io.sunaro.app.plugins.world.WorldPlugin
 import io.sunaro.app.surface.island.LiveIslandNotificationPublisher
-import io.sunaro.app.surface.overlay.SystemComfortOverlayController
 import io.sunaro.app.surface.overlay.FloatingOrbController
 import io.sunaro.app.surface.widget.GlanceDeskPublisher
 
@@ -38,17 +35,14 @@ object CoreAssembly {
         val core: EmanatorCore,
         val widgetPublisher: GlanceDeskPublisher,
         val islandPublisher: LiveIslandNotificationPublisher,
-        val overlayController: SystemComfortOverlayController,
         val floatingOrbController: FloatingOrbController
     )
 
-    fun build(context: Context, store: JsonStore): Bundle {
+    fun build(context: Context, store: JsonStore, openAssistant: (Context) -> Boolean = { false }): Bundle {
         val app = context.applicationContext
         val bus = SignalBus()
         val settings = CoreSettingsRepository(store)
-        val comfort = ComfortChannel()
         val widgetPublisher = GlanceDeskPublisher(app)
-        val overlayController = SystemComfortOverlayController(app)
 
         val l2Bridge = ShizukuL2Bridge(
             isEnabledProvider = { settings.current().l2Enabled }
@@ -66,7 +60,6 @@ object CoreAssembly {
         val actuators = listOf(
             VolumeActuator(app),
             DndActuator(app),
-            ComfortActuator(comfort),
             NoticeActuator(bus),
             MediaControlActuator(app),
             CalendarAlarmActuator(app),
@@ -77,7 +70,6 @@ object CoreAssembly {
             appContext = app,
             initialPlugins = plugins,
             initialActuators = actuators,
-            comfort = comfort,
             l2Bridge = l2Bridge,
             initialWorldAdapters = emptyList(),
             initialAgentBridges = listOf(dshGoBridge),
@@ -90,22 +82,16 @@ object CoreAssembly {
         core.prepareMailReply = io.sunaro.app.plugins.infotap.NotificationReply::prepare
         val floatingOrbController = FloatingOrbController(
             context = app,
+            history = core.orbReturn,
             onOpenTarget = { target ->
-                runCatching {
+                val opened = target == DeskLaunchContract.TARGET_VOICE_LIVE &&
+                    runCatching { openAssistant(app) }.getOrDefault(false)
+                if (!opened) runCatching {
                     app.startActivity(
                         DeskLaunchContract.mainIntent(app)
                             .putExtra(DeskLaunchContract.EXTRA_OPEN_TARGET, target)
                             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     )
-                }
-            },
-            onToggleComfort = {
-                val current = comfort.state.value
-                if (current.dim > 0.01f || current.warmth > 0.01f) {
-                    comfort.reset()
-                } else {
-                    comfort.setWarmth(0.30f)
-                    comfort.setDim(0.15f)
                 }
             },
             onDismissedByUser = { settings.update { it.copy(globalFloatingOrbEnabled = false) } }
@@ -114,7 +100,6 @@ object CoreAssembly {
             core = core,
             widgetPublisher = widgetPublisher,
             islandPublisher = LiveIslandNotificationPublisher(app),
-            overlayController = overlayController,
             floatingOrbController = floatingOrbController
         )
     }

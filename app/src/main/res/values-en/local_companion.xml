@@ -6,7 +6,7 @@
     <string name="local_intro">I’m Sunaro’s AI assistant.</string>
     <string name="local_handoff">DSH-GO can help. Review what you’ll share first.</string>
     <string name="local_offline">Only local features are available. Try a message digest or connect AI in Settings.</string>
-    <string name="local_controls">Try “Turn on eye comfort” or “Set volume to 50%”.</string>
+    <string name="local_controls">Try “Set volume to 50%”.</string>
     <string name="local_controls_safe">Phone settings unchanged.</string>
     <string name="local_world">Name your light or choose one in Smart home.</string>
     <string name="local_focus">Need focus time? Try “Remind me in 25 minutes to rest”.</string>

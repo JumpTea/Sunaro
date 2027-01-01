@@ -71,7 +71,7 @@ class FeishuWorkspaceClient(
     ): Result<WorkspaceWriteReceipt> = guarded(token) {
         validateWriteApproval(token, action, approval)
         val resource = when (action) {
-            is WorkspaceWriteAction.FeishuMessage -> sendMessage(token, action)
+            is WorkspaceWriteAction.FeishuMessage -> sendMessage(token, action, approval)
             is WorkspaceWriteAction.FeishuTask -> createTask(token, action)
             is WorkspaceWriteAction.FeishuCalendarEvent -> createEvent(token, action, approval)
             else -> throw ConnectorApprovalException("飞书操作类型无效")
@@ -128,7 +128,8 @@ class FeishuWorkspaceClient(
         return data.obj("event")?.str("event_id") ?: data.str("event_id")
     }
 
-    private suspend fun sendMessage(token: String, message: WorkspaceWriteAction.FeishuMessage): String? {
+    private suspend fun sendMessage(token: String, message: WorkspaceWriteAction.FeishuMessage,
+        approval: WriteApproval): String? {
         val receiveId = requireSafeIdentifier(message.receiveId, "接收方 ID")
         val receiveIdType = message.receiveIdType.trim().lowercase()
         if (receiveIdType !in FEISHU_RECEIVE_ID_TYPES) {
@@ -143,6 +144,7 @@ class FeishuWorkspaceClient(
             put("receive_id", JsonPrimitive(receiveId))
             put("msg_type", JsonPrimitive("text"))
             put("content", JsonPrimitive(content))
+            if (approval.approvalId.matches(Regex("[0-9a-fA-F-]{36}"))) put("uuid", approval.approvalId)
         }
         val url = officialUrl(
             "open-apis", "im", "v1", "messages",

@@ -32,7 +32,11 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
     var onDreamThresholdReached: (() -> Unit)? = null
 
     private val _profile = MutableStateFlow(
-        store.readOrDefault(STORE_NAME, MemoryProfile.serializer()) { MemoryProfile() }
+        store.readOrDefault(STORE_NAME, MemoryProfile.serializer()) { MemoryProfile() }.let { saved ->
+            if ("preference.soft_light" !in saved.traits) saved else
+                saved.copy(traits = saved.traits - "preference.soft_light")
+                    .also { store.write(STORE_NAME, MemoryProfile.serializer(), it) }
+        }
     )
     val profile: StateFlow<MemoryProfile> = _profile.asStateFlow()
 
@@ -107,9 +111,6 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
         }
         if (userText.contains("安静") || userText.contains("累") || userText.contains("勿扰")) {
             reinforceInternal("preference.quiet", "偏好低打扰陪伴", 0.15)
-        }
-        if (userText.contains("暖") || userText.contains("护眼") || userText.contains("暗")) {
-            reinforceInternal("preference.soft_light", "偏好柔和低亮视觉", 0.15)
         }
     }
 
@@ -211,6 +212,8 @@ class MemoryStore(private val store: JsonStore, private val access: () -> io.sun
         var merged = 0
 
         for (incoming in upserts) {
+            // Only editFact may create independently saved evidence. A generated summary cannot self-assign it.
+            if (incoming.sourceScope == "USER") continue
             val summary = incoming.summary.safeSingleLine(MAX_FACT_SUMMARY)
             val norm = normalizeSummary(summary)
             if (norm.isEmpty()) continue

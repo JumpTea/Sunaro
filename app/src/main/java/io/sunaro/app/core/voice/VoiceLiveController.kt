@@ -153,9 +153,7 @@ class VoiceLiveController internal constructor(
     private var forceFinalizeFlag: Boolean = false
 
     internal fun nimSpeechPlan(): LiveSpeechPlan? {
-        val voice = voiceConfig()
-        val duplex = settingsRepo.current().letters.initiativeLevel != 0
-        return LiveSpeechPlan.resolve(voice.copy(fullDuplex = duplex), cloud, account)
+        return LiveSpeechPlan.resolve(effective(voiceConfig()), cloud, account)
     }
 
     internal fun nimSpeaker(plan: LiveSpeechPlan, allowed: () -> Boolean, callAudio: Boolean = false): LiveSpeech {
@@ -202,6 +200,13 @@ class VoiceLiveController internal constructor(
 
     internal fun visionSpeech(plan: LiveSpeechPlan, recording: LiveRecording? = null) =
         CameraSpeech(appContext, plan, cloud, account, recording, homeAudio = true) { plan.matches(visionSpeechPlan()) }
+
+    /** Explicit turn-by-turn fallback. Never open an energy-triggered second microphone. */
+    internal fun ordinarySpeech(plan: LiveSpeechPlan, nim: Boolean, current: () -> Boolean) =
+        CameraSpeech(appContext, plan, cloud, account, null, homeAudio = true, onDeviceOnly = nim,
+            bargeIn = false) {
+            current() && plan.matches(if (nim) nimSpeechPlan() else visionSpeechPlan())
+        }
 
     fun startSession() {
         if (sessionJob?.isActive == true) return

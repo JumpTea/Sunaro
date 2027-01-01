@@ -18,8 +18,7 @@
     <string name="desc_memory">Cross-chat memory and smart scenes</string>
     <string name="item_digest">Notifications and digests</string>
     <string name="desc_digest">Sources, scheduled summaries and transcription</string>
-    <string name="item_comfort">Eye comfort and display</string>
-    <string name="desc_comfort">Warmth, dimming and overlays</string>
+    <string name="desc_live_activity">Call status, floating orb and digital assistant</string>
     <string name="item_system">Sound and haptics</string>
     <string name="desc_system">Media volume, Do Not Disturb and vibration</string>
     <string name="item_world">Smart home</string>

@@ -4,6 +4,7 @@ package io.sunaro.app.core.hub
 import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.provider.CalendarContract
@@ -27,6 +28,13 @@ internal object CalendarRead {
 }
 
 internal class AndroidContextPort(private val app: Context) : ContextPort {
+    /** Open only the launcher. No recipient, message text or draft crosses this boundary. */
+    fun openWeChat(): Boolean = runCatching {
+        val intent = app.packageManager.getLaunchIntentForPackage("com.tencent.mm") ?: return false
+        app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    }.getOrDefault(false)
+
     override val calendarPermission get() = app.checkSelfPermission(Manifest.permission.READ_CALENDAR) ==
         PackageManager.PERMISSION_GRANTED
     override val callPermission get() = app.checkSelfPermission(Manifest.permission.READ_CALL_LOG) ==

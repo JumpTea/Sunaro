@@ -341,6 +341,72 @@ internal class MailAccounts(private val vault: MailVault, private val provider: 
         }
     }
 
+    /** A single live instruction is never a saved draft. Reserve the same account slot as the
+     * editor, re-read the exact original and keep checking the live guard up to SMTP DATA. */
+    internal suspend fun submitDirect(
+        account: MailAccount, mail: MailDraft, operation: String, now: Long,
+        row: AccountHeader?, origin: ReplyOrigin?, reply: Boolean, commit: () -> Boolean, allowed: () -> Boolean
+    ): Delivery = withContext(Dispatchers.IO) {
+        if (!allowed() || account.paused || account.outgoing != MailCheck.OK ||
+            MailService.resolve(account.address) == null || mail.body.isBlank() || mail.multiple ||
+            mail.attachment != null || !mail.validTo || !mail.validSubject || !mail.validBody ||
+            (row == null) != (origin == null) || reply && origin == null) return@withContext Delivery.NOT_SENT
+        val job = currentCoroutineContext().job
+        val reserved = lock.withLock {
+            val entry = records()[account.id] ?: return@withContext Delivery.NOT_SENT
+            if (entry.account != account || pending.containsKey(account.address) ||
+                entry.draft?.let { DraftSlot.read(it).dispatch?.result == Delivery.UNKNOWN } == true ||
+                !allowed()) return@withContext Delivery.NOT_SENT
+            pending[account.address] = job
+            entry
+        }
+        try {
+            fun live() = job.isActive && allowed()
+            if (row != null && origin != null) {
+                if (row.account != account || account.incoming != MailCheck.OK || !origin.current(account, mail.to) ||
+                    !row.header.key.belongsTo(account) || !live()) return@withContext Delivery.NOT_SENT
+                val fresh = try {
+                    provider.body(account, reserved.code, row.header)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    return@withContext Delivery.NOT_SENT
+                }
+                if (!origin.sameMessage(row.replyOrigin(fresh))) return@withContext Delivery.NOT_SENT
+            }
+            val message = MailSubmission(account.address, mail, DispatchRecord(operation, account.version, now),
+                origin.takeIf { reply }, allowed = ::live)
+            val ready = lock.withLock {
+                val active = records()
+                active[account.id] === reserved && pending[account.address] === job &&
+                    (row != null || active.values.count { !it.account.paused && it.account.outgoing == MailCheck.OK } == 1) &&
+                    live() && commit()
+            }
+            if (!ready) return@withContext Delivery.NOT_SENT
+            val result = try {
+                provider.send(message, reserved.code)
+            } catch (cancelled: CancellationException) {
+                ensureActive()
+                Delivery.UNKNOWN
+            } catch (_: Exception) {
+                Delivery.UNKNOWN
+            }
+            if (result != Delivery.UNKNOWN || !live() || account.incoming != MailCheck.OK) return@withContext result
+            // Absence in an IMAP sent folder is not proof of non-delivery.
+            val evidence = try {
+                provider.evidence(account, reserved.code, operation, mail.to)
+            } catch (cancelled: CancellationException) {
+                ensureActive()
+                SentEvidence.UNAVAILABLE
+            } catch (_: Exception) {
+                SentEvidence.UNAVAILABLE
+            }
+            if (evidence == SentEvidence.MATCH) Delivery.CHECKED_SENT else Delivery.UNKNOWN
+        } finally {
+            withContext(NonCancellable) { lock.withLock { pending.remove(account.address, job) } }
+        }
+    }
+
     /** Persist UNKNOWN first. Even a process death after DATA cannot make the old review reusable. */
     suspend fun sendConfirmed(account: MailAccount, expected: DraftSlot,
         allowed: () -> Boolean = { true }): Delivery? = withContext(Dispatchers.IO) {

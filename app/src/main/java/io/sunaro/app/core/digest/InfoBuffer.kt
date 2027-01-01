@@ -97,6 +97,9 @@ class InfoBuffer(private val store: JsonStore, private val accessProvider: (() -
 
     fun all(): List<InfoItem> = _itemsFlow.value.toList()
 
+    /** Tool calls recheck the live grant, even before asynchronous reconciliation has run. */
+    internal fun currentAccess(): InboxAccess = accessProvider?.invoke() ?: InboxAccess()
+
     fun clear(): Boolean = synchronized(lock) { commitLocked(emptyList(), emptySet()) }
 
     private fun bounded(incoming: List<InfoItem>): List<InfoItem> {

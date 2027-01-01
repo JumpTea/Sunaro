@@ -16,12 +16,6 @@ class ActionSuggestion internal constructor(
 internal fun describeAction(a: SunaroActionDraft, nodes: List<PhysicalNode>): ActionSuggestion? {
     var connection: Long? = null
     val label = when (a.kind) {
-        "comfort" -> when (a.verb) {
-            "off", "reset" -> uiString(R.string.ui_device_turn_off_eye_comfort)
-            "on" -> if (a.warmth in 0f..0.6f && a.dim in 0f..0.7f)
-                uiString(R.string.ui_device_warmth_dimming, (a.warmth * 100).toInt(), (a.dim * 100).toInt()) else null
-            else -> null
-        }
         "dnd" -> mapOf("priority" to uiString(R.string.ui_device_priority_notifications_only), "alarms" to uiString(R.string.ui_device_alarms_only), "none" to uiString(R.string.ui_device_total_silence),
             "off" to uiString(R.string.ui_device_turn_off_do_not_disturb), "restore" to uiString(R.string.ui_device_restore_do_not_disturb))[a.verb]
         "media" -> mapOf("pause" to uiString(R.string.ui_device_pause_playback), "play" to uiString(R.string.ui_device_resume_playback), "next" to uiString(R.string.ui_device_next_track),

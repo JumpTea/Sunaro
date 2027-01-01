@@ -49,7 +49,7 @@ class RuleSynthesizer(
             actuators.list(includeL2 = false).forEach { info ->
                 appendLine("- ${info.id} (${info.title}, ready=${info.available})")
             }
-            appendLine("常用动作示例：l1.comfort (warm/dim/reset), l1.dnd (priority/alarms/off), l1.volume (mute/restore/set), l1.media (play_pause/pause), l1.haptics (tick), l1.notice (say)")
+            appendLine("常用动作示例：l1.dnd (priority/alarms/off), l1.volume (mute/restore/set), l1.media (play_pause/pause), l1.haptics (tick), l1.notice (say)")
             appendLine()
 
             val habitText = habitLog.formatForPrompt(35)

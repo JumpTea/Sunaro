@@ -151,7 +151,7 @@ internal object LocalSignals {
 /** Checked before truncation at intake and again on the bounded outbound fields. */
 internal object NoticePrivacy {
     private val sensitive = Regex(
-        """验证码|动态(口令|密码|码)|口令|密码|密钥|秘钥|安全码|授权码|登录码|校验码|提取码|助记词|支付|付款|银行卡|信用卡|借记卡|卡号|转账|收款|交易|扣款|账单|余额|红包|otp|pass(code|word)|one.?time|verif(ication|y)|validat(ion|e)|security.?code|\bcode\b|bearer|token|secret|private.?key|api.?key|auth(entication|orization)|\b(pin|cvv2?|cvc2?)\b|payment|credit.?card|debit.?card|bank|wallet|pay.?code|https?://|www\.|://|[a-z0-9_+/=-]{22,}""",
+        """验证码|动态(口令|密码|码)|口令|密码|密钥|秘钥|安全码|授权码|登录码|校验码|提取码|助记词|支付|付款|银行卡|信用卡|借记卡|卡号|转账|收款|交易|扣款|账单|余额|红包|otp|pass(code|word)|one[\s\p{P}\p{S}]?time|verif(ication|y)|validat(ion|e)|security.?code|\bcode\b|bearer|token|secret|private.?key|api.?key|auth(entication|orization)|\b(pin|cvv2?|cvc2?)\b|payment|credit.?card|debit.?card|bank|wallet|pay.?code|https?://|www\.|://|[a-z0-9_+/=-]{22,}""",
         RegexOption.IGNORE_CASE
     )
     private val digits = Regex("""(?:\p{Nd}[^\p{L}\p{N}:：]*){4}""")

@@ -2,11 +2,13 @@
 package io.sunaro.app.core.letters
 
 /** The clock starts only after the speech recognizer signals readiness. No audio is retained. */
-internal class NimCallLog {
+internal class NimCallLog(video: Boolean = false) {
+    private var usedVideo = video
     private var connected: Long? = null
     private val highlights = ArrayDeque<String>()
     private var finished = false
     val ready get() = connected != null
+    fun videoStarted() { if (!finished) usedVideo = true }
     fun connect(now: Long) {
         if (!finished && !ready) connected = now
     }
@@ -35,7 +37,8 @@ internal class NimCallLog {
     fun finish(now: Long, issue: String? = null): String? {
         if (finished) return null
         finished = true
-        val title = if (ready) "语音通话 · " + duration(now) else "语音通话 · 未接通"
+        val medium = if (usedVideo) "视频通话" else "语音通话"
+        val title = medium + " · " + if (ready) duration(now) else "未接通"
         val detail = when {
             highlights.isNotEmpty() -> "通话重点 · 本机摘录\n" + highlights.joinToString("\n")
             ready -> "没有完整的对话可供总结"

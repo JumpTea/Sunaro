@@ -25,7 +25,6 @@
     <string name="nt_authorize">开启 30 天</string>
     <string name="nt_filter">按应用或内容筛选</string>
     <string name="nt_empty">没有可用记录。请检查信息中心权限或筛选条件。</string>
-    <string name="nt_call">连续语音</string>
     <string name="nt_speaking">正在朗读</string>
     <string name="nt_call_failure">对话已停。请检查离线语音包、模型连接和授权。</string>
     <string name="nt_center">外部工具与网页监测</string>

@@ -8,7 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -21,8 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
 import io.sunaro.app.ui.components.AttachmentAction
-import io.sunaro.app.ui.components.AttachmentTiles
-import io.sunaro.app.core.letters.DictationDraft
+import io.sunaro.app.ui.home.ComposerAddActions
 import io.sunaro.app.core.letters.LetterPolicy
 import io.sunaro.app.core.letters.NimErrand
 import io.sunaro.app.core.letters.TaskKind
@@ -39,22 +38,18 @@ internal fun ComposerProjects(
     temporary: Boolean,
     attach: ((AttachmentAction) -> Unit)?,
     dismiss: () -> Unit,
-    append: (DictationDraft, String) -> Boolean,
     open: (String?) -> Unit,
     quick: (NimErrand) -> Unit,
-    center: () -> Unit, conversation: () -> Unit,
+    center: () -> Unit, record: (() -> Unit)?, dictate: () -> Unit,
     options: () -> Unit
 ) {
-    var dictating by remember { mutableStateOf(false) }
     val tap = rememberActionHaptic()
-    if (dictating) {
-        NimDictationSheet(draft, dismiss, append)
-        return
-    }
     SunaroSheet(stringResource(R.string.nim_inbox_tools), dismiss) {
-        if (attach != null) AttachmentTiles(temporary) { dismiss(); attach(it) }
+        ComposerAddActions(draft, temporary,
+            pick = attach?.let { pick -> { action -> dismiss(); pick(action) } },
+            dictate = dictate,
+            record = record)
         NimToolRow(SunaroIcons.Link, stringResource(R.string.nt_center), onClick = center)
-        if (connected && !paused) NimToolRow(SunaroIcons.Handset, stringResource(R.string.nt_call), onClick = conversation)
         if (!connected && draft.isNotBlank()) Text(stringResource(R.string.nim_local_help),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!paused && !full) {
@@ -74,11 +69,6 @@ internal fun ComposerProjects(
                 tap()
                 quick(NimErrand(TaskKind.CHECKLIST, draft))
             }
-        }
-        ProjectAction(SunaroIcons.Mic, stringResource(R.string.nim_dictation),
-            stringResource(R.string.nim_dictation_summary)) {
-            tap()
-            dictating = true
         }
         if (paused || full) {
             Text(stringResource(if (paused) R.string.task_pause_hint else R.string.task_full))

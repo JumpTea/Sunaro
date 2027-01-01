@@ -3,7 +3,6 @@ package io.sunaro.app.surface.overlay
 
 import kotlin.math.cos
 import kotlin.math.hypot
-import kotlin.math.sin
 
 data class OrbPoint(val x: Float, val y: Float)
 
@@ -88,27 +87,24 @@ object FloatingOrbGeometry {
         val safeRadius = finiteNonNegative(radius)
         val safeItemSize = finiteNonNegative(itemSize)
         val safeCenter = OrbPoint(safeFinite(center.x, 0f), safeFinite(center.y, 0f))
-        val first = when (orbEdge) {
-            OrbEdge.LEFT -> -65f
-            OrbEdge.RIGHT -> 115f
-        }
-        val last = when (orbEdge) {
-            OrbEdge.LEFT -> 65f
-            OrbEdge.RIGHT -> 245f
-        }
-        val step = if (count == 1) 0f else (last - first) / (count - 1)
+        // Fit the fan as one unit. Clamping each button separately stacks targets at corners.
+        val topInset = finiteNonNegative(viewport.topInset)
+        val height = finiteNonNegative(viewport.height) - finiteNonNegative(viewport.bottomInset)
+        val availableMargin = ((height - topInset - safeItemSize * count) / 2f).coerceAtLeast(0f)
+        val safeMargin = minOf(finiteNonNegative(margin), availableMargin)
+        val top = topInset + safeMargin
+        val bottom = (height - safeMargin - safeItemSize).coerceAtLeast(top)
+        val span = if (count == 1) 0f else maxOf(safeItemSize * (count - 1), safeRadius * 1.9f)
+            .coerceAtMost(bottom - top)
+        val start = (safeCenter.y - safeItemSize / 2f - span / 2f).coerceIn(top, maxOf(top, bottom - span))
+        val direction = if (orbEdge == OrbEdge.LEFT) 1f else -1f
         return List(count) { index ->
-            val angle = Math.toRadians((first + step * index).toDouble())
-            val slotCenter = OrbPoint(
-                (safeCenter.x + cos(angle).toFloat() * safeRadius),
-                (safeCenter.y + sin(angle).toFloat() * safeRadius)
-            )
+            val fraction = if (count == 1) 0.5f else index.toFloat() / (count - 1)
+            val angle = Math.toRadians((fraction - 0.5) * 128.0)
+            val offset = maxOf(safeItemSize + finiteNonNegative(margin), cos(angle).toFloat() * safeRadius)
             clampPosition(
-                slotCenter.x - safeItemSize / 2f,
-                slotCenter.y - safeItemSize / 2f,
-                safeItemSize,
-                viewport,
-                margin
+                safeCenter.x + direction * offset - safeItemSize / 2f,
+                start + fraction * span, safeItemSize, viewport, safeMargin
             )
         }
     }

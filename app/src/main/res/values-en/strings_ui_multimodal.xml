@@ -168,7 +168,7 @@
     <string name="ui_sunaro_view_model_failed_change_unconfirmed">%1$s failed · %2$s (change unconfirmed)</string>
     <string name="ui_sunaro_view_model_unavailable_no_action_taken">%1$s unavailable · %2$s (no action taken)</string>
     <string name="ui_sunaro_view_model_grant_required_system_permission">Grant the required system permission</string>
-    <string name="ui_sunaro_view_model_desk_warm_light_tag">Desk warm light tag</string>
+    <string name="ui_nfc_tag">NFC tag</string>
     <string name="ui_sunaro_view_model_phase_b_allow_do_not_disturb_access">Allow Do Not Disturb access</string>
     <string name="ui_sunaro_view_model_phase_c_rule_approved_snapshot_saved_restore">Rule approved and snapshot saved. Restore anytime in Settings.</string>
     <string name="ui_sunaro_view_model_phase_c_rule_proposal_dismissed">Rule proposal dismissed</string>

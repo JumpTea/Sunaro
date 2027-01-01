@@ -9,6 +9,8 @@ import io.sunaro.app.core.world.WorldHub
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 
+internal fun String.isRetiredControl() = trim().equals("l1.comfort", ignoreCase = true)
+
 class ActuatorHub(
     private val bus: SignalBus,
     private val worldHub: WorldHub,
@@ -19,12 +21,12 @@ class ActuatorHub(
     private val actuators = ConcurrentHashMap<String, Actuator>()
 
     init {
-        initialActuators.forEach { actuators[it.id] = it }
+        initialActuators.filterNot { it.id.isRetiredControl() }.forEach { actuators[it.id] = it }
     }
 
     fun register(actuator: Actuator) {
         require(actuator.id.isNotBlank()) { "执行器 id 不能为空" }
-        actuators[actuator.id] = actuator
+        if (!actuator.id.isRetiredControl()) actuators[actuator.id] = actuator
     }
 
     fun get(id: String): Actuator? = actuators[id]

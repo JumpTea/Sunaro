@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.world
 
+import io.sunaro.app.core.actuator.isRetiredControl
 import io.sunaro.app.core.store.JsonStore
 import io.sunaro.app.core.store.SecretStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,8 +83,8 @@ data class BleConfig(
 data class NfcTagBinding(
     val tagId: String,
     val label: String,
-    val target: String = "l1.comfort",
-    val verb: String = "warm"
+    val target: String = "",
+    val verb: String = ""
 )
 
 @Serializable
@@ -103,10 +104,20 @@ data class WorldConfig(
     val defaultLamp: DefaultLamp? = null
 )
 
+private fun WorldConfig.migrated(): WorldConfig {
+    val bindings = nfc.bindings.map { binding ->
+        if (binding.target.isRetiredControl()) binding.copy(target = "", verb = "")
+        else binding
+    }
+    return if (bindings == nfc.bindings) this else copy(nfc = nfc.copy(bindings = bindings))
+}
+
 class WorldConfigRepository(private val store: JsonStore) {
     private val lock = Any()
     private val _config = MutableStateFlow(
-        store.readOrDefault(STORE_NAME, WorldConfig.serializer()) { WorldConfig() }
+        store.readOrDefault(STORE_NAME, WorldConfig.serializer()) { WorldConfig() }.let { saved ->
+            saved.migrated().also { if (it !== saved) store.write(STORE_NAME, WorldConfig.serializer(), it) }
+        }
     )
     val config: StateFlow<WorldConfig> = _config.asStateFlow()
 
@@ -224,7 +235,7 @@ class WorldConfigRepository(private val store: JsonStore) {
 
     fun update(transform: (WorldConfig) -> WorldConfig) = synchronized(lock) {
         val previous = _config.value
-        val next = transform(previous)
+        val next = transform(previous).migrated()
         require(next.homeAssistant == previous.homeAssistant)
         require(next.defaultLamp == previous.defaultLamp)
         require(next.mqtt == previous.mqtt && next.webhook == previous.webhook)

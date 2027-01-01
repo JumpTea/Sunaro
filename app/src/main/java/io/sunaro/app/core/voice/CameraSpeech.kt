@@ -61,6 +61,7 @@ internal class CameraSpeech(
     private val recording: LiveRecording?,
     private val homeAudio: Boolean = false,
     onDeviceOnly: Boolean = false,
+    private val bargeIn: Boolean = true,
     private val allowed: () -> Boolean
 ) : LiveSpeech {
     @Volatile private var capturing = false
@@ -111,7 +112,7 @@ internal class CameraSpeech(
         val spoken = VoiceLiveController.cleanForTts(text)
         if (spoken.isEmpty()) return@coroutineScope
         val began = CompletableDeferred<Unit>()
-        val monitor = if (cfg.fullDuplex) launch {
+        val monitor = if (bargeIn && cfg.fullDuplex) launch {
             began.await()
             if (!closed && recorder.hasRecordPermission()) {
                 recorder.monitorBargeIn({}, carry = pendingPreRoll) { pcm ->

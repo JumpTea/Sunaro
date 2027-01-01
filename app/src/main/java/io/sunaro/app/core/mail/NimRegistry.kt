@@ -58,6 +58,20 @@ internal class NimRegistry(val tools: List<NimConnectorTool>) {
         private val relative = Regex("""^(?:请)?(?:帮我)?(?:给)?(回复|回|打开|看看|查看|读)?(刚才那封|这封|那封|上一封|下一封|最后一封|它)(?:邮件)?(.*)$""", RegexOption.DOT_MATCHES_ALL)
         private val edit = Regex("""^(主题|标题|收件人|正文)?(?:改成|改为|换成|回复说|就说|(?<=主题|标题|正文)写|(?<=收件人|主题|标题|正文)是)[：:，, ]*(.+)$""", RegexOption.DOT_MATCHES_ALL)
         private fun reference(i: NimInput): NimPlan? {
+            if (i.original.isDirectRequest()) {
+                DirectToolIntent.ordinal(i.text.trimEnd('？', '?', '。'))?.let { index ->
+                    return if (i.count > 0 && index !in 0 until i.count) NimPlan.Clarify
+                    else NimPlan.Read(MailFollow(index, false, ""), null)
+                }
+                if (!i.editing && DirectToolIntent.executable(i.original)) {
+                    val reply = DirectToolIntent.mail(i.text)
+                    if (reply != null && reply.reply && reply.person == null && i.window == null &&
+                        DirectToolIntent.literal(reply.body)) {
+                        val index = reply.index ?: i.selected
+                        if (index in 0 until i.count) return NimPlan.Read(MailFollow(index, true, reply.body), null)
+                    }
+                }
+            }
             Regex("""^(?:请)?(?:帮我)?(委婉拒绝|婉拒|谢绝)(第[0-9一二三四五六七八九十两]+封|这封)(?:邮件)?$""")
                 .matchEntire(i.text)?.let { match ->
                     return reference(i.copy(text = "回复" + match.groupValues[2] + "，" + match.groupValues[1]))
@@ -150,7 +164,8 @@ internal class NimRegistry(val tools: List<NimConnectorTool>) {
             },
             NimConnectorTool("calendar.free", "日历", "明天下午三点有空吗？") { i -> i.window?.let { NimPlan.Read(null, it) } },
             NimConnectorTool("tasks.pending", "待办", "还剩什么") {
-                if (it.original.isDirectRequest() && (NimAgenda.requested(it.text) || it.text.trimEnd('?', '？') == "还剩什么"))
+                if (it.original.isDirectRequest() && (NimAgenda.requested(it.text) || it.text.trimEnd('?', '？') in
+                        setOf("还剩什么", "今天有哪些待办")))
                     NimPlan.Agenda else null
             },
             NimConnectorTool("photos.pick", "相册", "选择照片") {

@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -32,7 +33,7 @@ import io.sunaro.app.ui.theme.*
 
 @Composable
 fun FullScreenHubDrawer(
-    brandLabel: String,
+    title: String,
     sessions: List<SessionMeta>,
     activeSessionId: String,
     searchQuery: String,
@@ -62,7 +63,7 @@ fun FullScreenHubDrawer(
     val history = rememberLazyListState()
     val results = rememberLazyListState()
     val groups = remember(sessions) { groupConversations(sessions) }
-    val tools = remember(query) { DrawerTool.entries.filter { it.matches(query) } }
+    val tools = remember(query) { if (query.isEmpty()) emptyList() else DrawerTool.entries.filter { it.matches(query) } }
     val tap = rememberActionHaptic()
     val window = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
@@ -102,12 +103,13 @@ fun FullScreenHubDrawer(
         }
     }
     Column(
-        modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).drawerGlow(!searching)
+        modifier.fillMaxSize().semantics { paneTitle = title }
+            .background(MaterialTheme.colorScheme.background).drawerGlow(!searching)
             .safeDrawingPadding()
             .padding(horizontal = gutter, vertical = if (compact) SunaroSpace.xs else SunaroSpace.sm),
         verticalArrangement = Arrangement.spacedBy(if (compact) SunaroSpace.xs else SunaroSpace.md)
     ) {
-        if (!searching) DrawerHeader(brandLabel, onOpenGuide, onClose)
+        if (!searching) DrawerHeader(title, onClose)
         if (!profileOnly) DrawerSearch(
             value = searchQuery,
             active = searching,
@@ -122,7 +124,15 @@ fun FullScreenHubDrawer(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)
         ) {
-            if (!searching) {
+            // Keep conversations first when browsing. The same shortcuts are
+            // still available on entering the combined tool and chat search.
+            if (searching && query.isEmpty()) {
+                item("tips") {
+                    Text(stringResource(R.string.drawer_search_tips), Modifier.padding(SunaroSpace.sm),
+                        style = MaterialTheme.typography.bodySmall, color = lensSecondary())
+                }
+            }
+            if (profileOnly || searching && query.isEmpty()) {
                 item("shortcuts") {
                     androidx.compose.material3.TextButton(onClick = onOpenModels, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.spirit_title))
@@ -134,12 +144,7 @@ fun FullScreenHubDrawer(
                         showDetails = { tap(); onShowDshGoDetail() }
                     )
                 }
-            } else if (query.isEmpty()) {
-                item("tips") {
-                    Text(stringResource(R.string.drawer_search_tips), Modifier.padding(SunaroSpace.sm),
-                        style = MaterialTheme.typography.bodySmall, color = lensSecondary())
-                }
-            } else {
+            } else if (searching) {
                 if (tools.isNotEmpty()) {
                     item("tools") { SectionTitle(stringResource(R.string.drawer_tools_result, tools.size)) }
                     items(tools, key = { "tool-${it.name}" }) { tool ->

@@ -107,9 +107,21 @@ class SessionRepository(
         }
     }
 
-    /** Serialize a source-dependent enqueue with deletion or replacement of any source. */
-    internal fun ifCurrent(sources: List<SessionMeta>, submit: () -> Unit) = synchronized(lock) {
-        if (sources.all { it.scope == SessionScope.MAIN && getMeta(it.id) === it }) submit()
+    /** Resolve and recheck under one lock. Auto-titling can race the first lookup after a turn. */
+    internal fun withMainSources(sources: List<SessionMeta>, verify: (List<SessionMeta>) -> Unit) = synchronized(lock) {
+        val latest = sources.map { original ->
+            val meta = getMeta(original.id) ?: return@synchronized
+            if (original.scope != SessionScope.MAIN || meta.scope != SessionScope.MAIN ||
+                original.cardId.isNotEmpty() || meta.cardId.isNotEmpty() ||
+                original.createdAt != meta.createdAt) return@synchronized
+            meta
+        }
+        verify(latest)
+    }
+
+    /** Callers without a content check must still match the exact version of each source. */
+    internal fun ifCurrent(sources: List<SessionMeta>, submit: () -> Unit) = withMainSources(sources) { latest ->
+        if (sources.indices.all { latest[it] === sources[it] }) submit()
     }
 
     /** Check under the write lock so a queued snapshot cannot overwrite a newer turn. */

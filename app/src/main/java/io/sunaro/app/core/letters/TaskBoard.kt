@@ -216,11 +216,17 @@ internal class TaskBoard(
     }
 
     /** Each reviewed line is one task. Keep punctuation such as commas inside the line. */
-    suspend fun saveChecklistLines(items: List<String>, allowed: () -> Boolean = { true }): Boolean = withContext(Dispatchers.IO) {
+    suspend fun saveChecklistLines(items: List<String>, allowed: () -> Boolean = { true }): Boolean =
+        saveChecklistWithReceipt(items, appendToNim = true, allowed = allowed) != null
+
+    suspend fun saveChecklistWithReceipt(items: List<String>, appendToNim: Boolean,
+        allowed: () -> Boolean): AgentTaskState? = withContext(Dispatchers.IO) {
         val goal = items.joinToString("\n")
         if (goal.length !in 1..600 || DraftProtocol.pendingItems(goal) != items ||
-            io.sunaro.app.core.mail.quickBlocked(goal) != null) return@withContext false
-        createTask(AgentTaskState(goal, TaskKind.CHECKLIST, clock()), null, receipt = true, allowed = allowed)
+            io.sunaro.app.core.mail.quickBlocked(goal) != null) return@withContext null
+        val task = AgentTaskState(goal, TaskKind.CHECKLIST, clock())
+        if (!createTask(task, null, receipt = true, appendToNim = appendToNim, allowed = allowed)) return@withContext null
+        lock.withLock { load().tasks.singleOrNull { it.id == task.id && it.goal == task.goal } }
     }
 
     suspend fun saveLocalNote(write: () -> String?): String? = withContext(Dispatchers.IO) {
@@ -250,7 +256,8 @@ internal class TaskBoard(
     }
 
     private suspend fun createTask(task: AgentTaskState, offer: ResearchOffer?, receipt: Boolean,
-        follow: Boolean = false, meeting: PendingMeeting? = null, allowed: () -> Boolean = { true }): Boolean = lock.withLock {
+        follow: Boolean = false, meeting: PendingMeeting? = null, appendToNim: Boolean = true,
+        allowed: () -> Boolean = { true }): Boolean = lock.withLock {
         restoreLocked()
         if (!recovered) return false
         val box = load()
@@ -286,7 +293,7 @@ internal class TaskBoard(
                     task.kind == TaskKind.CHECKLIST && !it.handled && now - it.latestReportAt in 0..3000)
             })) return false
         if (!allowed()) return false
-        if (!save(if (receipt) saved.withReceipt(next, now) else saved)) return false
+        if (!save(if (receipt && appendToNim) saved.withReceipt(next, now) else saved)) return false
         if (next.runnable || next.checklistCheckAt > 0) schedule(next)
         true
     }

@@ -22,14 +22,35 @@ import io.sunaro.app.core.letters.*
 import io.sunaro.app.ui.panels.*
 import io.sunaro.app.ui.settings.ProfileBaseEditor
 import io.sunaro.app.ui.shell.SunaroViewModel
+import io.sunaro.app.ui.shell.ConversationAction
 import io.sunaro.app.ui.theme.*
 import io.sunaro.app.core.CoreSettings
 import io.sunaro.app.core.profile.UserProfileBase
 import io.sunaro.app.core.world.PhysicalNode
 import io.sunaro.app.core.world.DiscoveryState
 
+/** Only the unsubmitted text and its skill provenance follow Nim between pages. */
+internal class NimDraft {
+    private var input by mutableStateOf("")
+    var protectedInput by mutableStateOf(false)
+    var draft: String
+        get() = input
+        set(value) = composeDraft(value, false)
+    var skillDraft by mutableStateOf(false)
+        private set
+    fun composeDraft(value: String, skill: Boolean = skillDraft) {
+        input = value
+        skillDraft = skill && value.isNotBlank()
+    }
+
+    fun clearProtected() {
+        if (protectedInput) draft = ""
+        protectedInput = false
+    }
+}
+
 /** Unkeyed UI state shared by the composer and its panels. Keyed grants stay in LettersScreen. */
-internal class LettersPanels {
+internal class LettersPanels(private val composer: NimDraft = NimDraft()) {
     var options by mutableStateOf(false)
     var memories by mutableStateOf(false)
     var showRoutines by mutableStateOf(false)
@@ -41,16 +62,11 @@ internal class LettersPanels {
     var offer by mutableStateOf<ResearchOffer?>(null)
     var activity by mutableStateOf<String?>(null)
     var confirm by mutableStateOf(false)
-    private var input by mutableStateOf("")
     var draft: String
-        get() = input
-        set(value) = composeDraft(value, false)
-    var skillDraft by mutableStateOf(false)
-        private set
-    fun composeDraft(value: String, skill: Boolean = skillDraft) {
-        input = value
-        skillDraft = skill && value.isNotBlank()
-    }
+        get() = composer.draft
+        set(value) { composer.draft = value }
+    val skillDraft get() = composer.skillDraft
+    fun composeDraft(value: String, skill: Boolean = skillDraft) = composer.composeDraft(value, skill)
     fun tryInChat(prompt: String, skill: Boolean = false) {
         if (!discover || draft.isNotBlank()) return
         composeDraft(prompt, skill)
@@ -58,7 +74,36 @@ internal class LettersPanels {
     }
     var voiceMenu by mutableStateOf(false)
     var dictate by mutableStateOf(false)
-    var protectedInput by mutableStateOf(false)
+        private set
+    private var fromVoiceMessage = false
+    var protectedInput: Boolean
+        get() = composer.protectedInput
+        set(value) { composer.protectedInput = value }
+    var inlineDictation by mutableStateOf(false)
+
+    fun beginDictation(fromVoiceMessage: Boolean = false) {
+        tools = false
+        voiceMenu = false
+        this.fromVoiceMessage = fromVoiceMessage
+        inlineDictation = draft.isEmpty() && !fromVoiceMessage
+        dictate = !inlineDictation
+    }
+
+    fun dismissDictation() {
+        dictate = false
+        inlineDictation = false
+        fromVoiceMessage = false
+    }
+
+    fun confirmDictation(session: DictationDraft, words: String, connectorActive: Boolean): Boolean {
+        if (!dictate) return false
+        val amended = session.confirm(draft, words) ?: return false
+        composeDraft(amended)
+        protectedInput = protectedInput || connectorActive || fromVoiceMessage
+        dismissDictation()
+        return true
+    }
+
     var homeWorking by mutableStateOf<Job?>(null)
     var tools by mutableStateOf(false)
     var agenda by mutableStateOf(false)
@@ -68,9 +113,25 @@ internal class LettersPanels {
     var conversation by mutableStateOf(false)
     var collapsed by mutableStateOf(false)
     var manageMail by mutableStateOf(false)
+    var requestedNimVideo by mutableStateOf(false)
+    var drawer by mutableStateOf(false)
+
+    fun openDestination(action: ConversationAction) {
+        drawer = action == ConversationAction.DRAWER
+        when (action) {
+            ConversationAction.DRAWER -> Unit
+            ConversationAction.ACTIVITY -> activity = ""
+            ConversationAction.PROJECTS -> project = ""
+            ConversationAction.VOICE, ConversationAction.VIDEO -> {
+                collapsed = false
+                requestedNimVideo = action == ConversationAction.VIDEO
+                conversation = true
+            }
+        }
+    }
 
     val coversTimeline: Boolean
-        get() = manageMail || center || conversation || options || confirm || memories || agenda ||
+        get() = drawer || voiceMenu || dictate || manageMail || center || conversation || options || confirm || memories || agenda ||
             showMorning || showRoutines || noteDialog != null || editingProfile ||
             project != null || activity != null || tools
 }
@@ -233,21 +294,14 @@ internal fun LettersPanels.lettersSheetsHost(
             onMorning = if (briefs == null) null else { { discover = false; showMorning = true } })
     }
     if (voiceMenu) VoiceMessageSheet({ voiceMenu = false }, {
-        voiceMenu = false
-        dictate = true
+        beginDictation(fromVoiceMessage = true)
     }) { clip ->
         voiceMenu = false
         if (voices.clips.size >= 12) voices.remove(voices.clips.first())
         voices.clips.add(clip)
     }
-    if (dictate) NimDictationSheet(draft, { dictate = false }) { session, words ->
-        val amended = session.confirm(draft, words)
-        if (amended != null) {
-            composeDraft(amended)
-            protectedInput = true
-            dictate = false
-        }
-        amended != null
+    if (dictate) NimDictationSheet(draft, ::dismissDictation) { session, words ->
+        confirmDictation(session, words, connector.active)
     }
     fun closeManageMail() {
         if (!manageMail) return
@@ -264,15 +318,10 @@ internal fun LettersPanels.lettersSheetsHost(
     if (center) ToolCenter(vm, draft) { center = false }
     if (tools) key(config.destination, config.cloudSince) {
         ComposerProjects(draft, box.paused, box.tasks.size >= 24, connected, temporary, attach, dismiss = { tools = false },
-            append = { session, text ->
-                val amended = session.confirm(draft, text)
-                if (amended != null) {
-                    composeDraft(amended)
-                    tools = false
-                }
-                amended != null
-            }, open = ::openProject, quick = { quick(it, draft.isNotBlank()) },
-            center = { tools = false; center = true }, conversation = { tools = false; collapsed = false; conversation = true },
+            open = ::openProject, quick = { quick(it, draft.isNotBlank()) },
+            center = { tools = false; center = true },
+            record = if (attach == null) null else ({ tools = false; voiceMenu = true }),
+            dictate = { beginDictation() },
             options = { tools = false; options = true })
     }
     if (options) SunaroSheet(stringResource(R.string.mail_settings), { options = false }) {

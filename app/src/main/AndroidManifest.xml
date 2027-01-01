@@ -10,7 +10,11 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
-    <!-- Live Vision and speech are independent opt-ins. No background capture service. -->
+    <!-- The camera is foreground-only. A visible user action starts voice, and Android
+         must approve each projection before the service adds the mediaProjection type. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
@@ -20,7 +24,7 @@
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <!-- Optional local busy intervals. Calendar drafts use ACTION_INSERT without write access. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
-    <!-- Opt-in only: used exclusively when user enables cross-app floating warm eye-comfort overlay -->
+    <!-- Optional external live controls and floating shortcut. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Opt-in physical-world adapters (NFC stickers & BLE hardware peripherals) -->
     <uses-permission android:name="android.permission.NFC" />
@@ -47,6 +51,7 @@
         android:required="false" />
 
     <queries>
+        <package android:name="com.tencent.mm" />
         <package android:name="io.github.ccch1mneyyy.dsh_app" />
         <package android:name="io.github.ccch1mneyyy.dsh_app.run" />
         <package android:name="com.dsh.go" />
@@ -138,6 +143,69 @@
                     android:scheme="sunaro" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".surface.live.SunaroLiveService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|mediaProjection"
+            android:stopWithTask="false" />
+        <receiver android:name=".surface.live.LiveNotificationReceiver" android:exported="false" />
+        <activity
+            android:name=".surface.live.LiveActionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Sunaro.Live" />
+        <activity
+            android:name=".surface.live.LiveAssistantActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Sunaro.Live" />
+
+        <service
+            android:name=".surface.live.LiveAssistantService"
+            android:enabled="@bool/live_voice_service"
+            android:exported="true"
+            android:label="@string/live_overlay_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.voice_interaction"
+                android:resource="@xml/live_assistant" />
+        </service>
+        <service
+            android:name=".surface.live.LiveAssistantSessionService"
+            android:enabled="@bool/live_voice_service"
+            android:exported="true"
+            android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <activity
+            android:name=".surface.live.LegacyAssistActivity"
+            android:enabled="@bool/live_legacy_assist"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/live_overlay_name"
+            android:permission="android.permission.BIND_VOICE_INTERACTION"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Sunaro.Live">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <service
+            android:name=".surface.live.LiveQuickTile"
+            android:exported="true"
+            android:icon="@drawable/ic_live_island"
+            android:label="@string/live_overlay_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <service
             android:name="io.sunaro.app.plugins.infotap.NotificationTapService"

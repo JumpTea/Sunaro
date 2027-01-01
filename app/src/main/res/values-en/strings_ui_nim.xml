@@ -10,6 +10,7 @@
     <string name="ui_call_presentation_collapse_call_summary">Collapse call summary</string>
     <string name="ui_call_presentation_view_call_summary">View call summary</string>
     <string name="ui_call_presentation_voice_call">"Voice call  "</string>
+    <string name="ui_call_presentation_video_call">"Video call  "</string>
     <string name="ui_call_presentation_hang_up">Hang up</string>
     <string name="ui_call_presentation_resume">Resume</string>
     <string name="ui_call_presentation_mute">Mute</string>
@@ -520,8 +521,6 @@
     <string name="ui_errand_card_mmm_d_uuuu_hh_mm">MMM d, uuuu HH:mm</string>
     <string name="ui_incoming_nim_share_enter_one_task_per_line">Enter one task per line and confirm to save to Nim.</string>
     <string name="ui_incoming_nim_share_confirm_checklist">Confirm checklist</string>
-    <string name="ui_inline_speech_send_voice_message">Send voice message</string>
-    <string name="ui_inline_speech_voice_input">Voice input</string>
     <string name="ui_inline_speech_back_typing">Back to typing</string>
     <string name="ui_inline_speech_use_local_chinese_dictation">Use local Chinese dictation</string>
     <string name="ui_inline_speech_permission_settings">Permission settings</string>
@@ -531,10 +530,8 @@
     <string name="ui_inline_speech_appends_draft_no_hands_free">Appends to your draft · No hands-free sending</string>
     <string name="ui_inline_speech_transcribing">Transcribing…</string>
     <string name="ui_inline_speech_cloud_dictation">"Cloud dictation · "</string>
-    <string name="ui_inline_speech_stop_edit">Stop and edit</string>
     <string name="ui_inline_speech_resume_recording">Resume recording</string>
     <string name="ui_inline_speech_pause_recording">Pause recording</string>
-    <string name="ui_inline_speech_send_transcript">Send transcript</string>
     <string name="ui_jelly_nudge_nim">Nudge Nim</string>
     <string name="ui_letters_commands_finish_current_confirmation_email_draft">Finish the current confirmation or email draft first. No device action taken.</string>
     <string name="ui_letters_commands_resume_nim_control_devices">Resume Nim to control devices.</string>
@@ -593,7 +590,6 @@
     <string name="ui_letters_screen_nim_mail">Nim · Mail</string>
     <string name="ui_letters_screen_collapse_mail">Collapse mail</string>
     <string name="ui_letters_screen_return_call">Return to call</string>
-    <string name="ui_letters_screen_start_voice_call">Start voice call</string>
     <string name="ui_letters_screen_allow_nim_use">"Allow Nim to use "</string>
     <string name="ui_letters_screen_understand_chat">" to understand this chat"</string>
     <string name="ui_letters_screen_cannot_read_local_inbox_original">Cannot read the local inbox. Original data kept. Clear it in Nim settings to start over.</string>
@@ -1370,8 +1366,7 @@
     <string name="ui_agenda_now">Now</string>
     <string name="ui_agenda_total_prefix">" · Total of "</string>
     <string name="ui_agenda_events_suffix">" events"</string>
-    <string name="ui_device_turn_off_eye_comfort">Turn off eye comfort</string>
-    <string name="ui_device_warmth_dimming">Warmth %1$s%% · Dimming %2$s%%</string>
+    <string name="device_control_unavailable">This action is unavailable. No device was changed.</string>
     <string name="ui_device_priority_notifications_only">Priority notifications only</string>
     <string name="ui_device_alarms_only">Alarms only</string>
     <string name="ui_device_total_silence">Total silence</string>

@@ -46,7 +46,6 @@
     <string name="ui_home_tools_several_lights_share_name_check">发现同名灯具，请核对下方协议、设备 ID 与当前状态后再选择。</string>
     <string name="ui_home_tools_currently">%1$s · %2$s · 当前%3$s</string>
     <string name="ui_input_bar_what_would_you_like_know">想了解这个附件的什么？</string>
-    <string name="ui_input_bar_voice_input_home">主页语音输入</string>
     <string name="ui_plan_collection_saved_plan_cards">"已存入计划卡包  ›"</string>
     <string name="ui_plan_collection_plan_changed_could_not_be">计划已变化或暂时无法保存，请重新核对。</string>
     <string name="ui_plan_collection_create_card">要把这份计划整理成卡片吗？</string>
@@ -130,14 +129,12 @@
     <string name="ui_plugin_market_export_file">导出文件</string>
     <string name="ui_tool_guide_skip">跳过</string>
     <string name="ui_tool_guide_attach_files_chat">为对话添加附件</string>
-    <string name="ui_tool_guide_tap_at_bottom_left_choose">点左下角的 ＋ 选择图片、拍照或添加文档。其他工具在底部的「全部功能」里。</string>
     <string name="ui_tool_guide_analyze_attachments">附件分析</string>
     <string name="ui_tool_guide_preview_enter_question_tap_send">先预览，写下问题，点发送后再分析。</string>
     <string name="ui_tool_guide_smart_home">智能家居</string>
     <string name="ui_tool_guide_connect_devices_nim_apps_confirm">在 Nim 的「应用」里连接设备，确认后再开灯或运行场景。</string>
     <string name="ui_tool_guide_try_lighting_template_make_own">试用灯光模板，也能亲手制作。</string>
     <string name="ui_tool_guide_switch_character">切换角色</string>
-    <string name="ui_tool_guide_tap_name_at_top_home">点主页顶部的名字，选择大肥鱼，或导入自己的角色卡。</string>
     <string name="ui_tool_guide_notes_gallery">笔记与图库</string>
     <string name="ui_tool_guide_capture_ideas_organize_photos">记下灵感，整理照片。</string>
     <string name="ui_tool_guide_give_try">试着点一下</string>

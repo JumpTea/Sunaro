@@ -11,11 +11,13 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.sqrt
@@ -30,13 +32,15 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
     internal fun resetRoute() = detector.reset(newRoute = true)
 
     fun hasRecordPermission(): Boolean =
-        ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        appContext.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     internal class Input(
         val recorder: AudioRecord,
         private val aec: AcousticEchoCanceler?,
         private val ns: NoiseSuppressor?
     ) : AutoCloseable {
+        val echoCancellationEnabled get() = runCatching { aec?.enabled == true }.getOrDefault(false)
+
         override fun close() {
             runCatching { recorder.stop() }
             runCatching { recorder.release() }
@@ -78,6 +82,59 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
             delay(10)
         }
         return AudioRecord.ERROR_DEAD_OBJECT
+    }
+
+    private val continuousLock = Mutex()
+    private val inputGuard = Any()
+    private var continuous: Input? = null
+
+    /** Revoke the device immediately, including during a non-blocking read. */
+    internal fun stopPcm() = synchronized(inputGuard) {
+        continuous?.let { runCatching { it.recorder.stop() } }
+        continuous = null
+    }
+
+    /** Single 16 kHz capture, shared by ASR and live video. No WAV or utterance boundary. */
+    internal suspend fun streamPcm(
+        onStarted: suspend (echoCancellation: Boolean) -> Unit,
+        onPcm: suspend (ByteArray, Float) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        continuousLock.withLock {
+            val input = openInput(FRAME_SAMPLES * 2 * 6) ?: throw java.io.IOException("AudioRecord")
+            val samples = ShortArray(FRAME_SAMPLES)
+            try {
+                synchronized(inputGuard) {
+                    ensureActive()
+                    input.recorder.startRecording()
+                    continuous = input
+                }
+                check(input.recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                onStarted(input.echoCancellationEnabled)
+                var filled = 0
+                var emptyReads = 0
+                while (isActive) {
+                    val read = input.recorder.read(samples, filled, samples.size - filled, AudioRecord.READ_NON_BLOCKING)
+                    ensureActive()
+                    if (read < 0 || !hasRecordPermission()) throw java.io.IOException("AudioRecord read")
+                    if (read == 0) {
+                        if (++emptyReads >= 100) throw java.io.IOException("AudioRecord stalled")
+                        delay(10)
+                        continue
+                    }
+                    emptyReads = 0
+                    filled += read
+                    if (filled < samples.size) continue
+                    val pcm = shortsToLittleEndianBytes(samples, filled)
+                    try { onPcm(pcm, (computeRms(samples, filled) / 6500f).coerceIn(0f, 1f)) }
+                    finally { pcm.fill(0) }
+                    filled = 0
+                }
+            } finally {
+                synchronized(inputGuard) { if (continuous === input) continuous = null }
+                input.close()
+                samples.fill(0)
+            }
+        }
     }
 
     internal suspend fun captureUtterance(

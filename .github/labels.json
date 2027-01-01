@@ -62,7 +62,7 @@
   {
     "name": "area:world-device",
     "color": "0052CC",
-    "description": "设备控制、全局护眼、HA / MQTT / BLE / NFC / Shizuku"
+    "description": "设备控制、悬浮球、HA / MQTT / BLE / NFC / Shizuku"
   },
   {
     "name": "area:ui-theme",

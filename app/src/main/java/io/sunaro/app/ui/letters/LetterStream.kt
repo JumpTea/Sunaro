@@ -34,7 +34,10 @@ import io.sunaro.app.R
 import io.sunaro.app.core.letters.Letter
 import io.sunaro.app.core.letters.Mailbox
 import io.sunaro.app.core.letters.TaskBoard
-import io.sunaro.app.ui.components.glassSurface
+import io.sunaro.app.ui.home.LiveVoiceButton
+import io.sunaro.app.ui.home.AppendDictationButton
+import io.sunaro.app.ui.shell.canOfferLiveCalls
+import io.sunaro.app.ui.shell.LocalPageActive
 import io.sunaro.app.ui.theme.*
 import kotlinx.coroutines.launch
 import io.sunaro.app.core.letters.visibleReceipts
@@ -63,7 +66,9 @@ internal fun ColumnScope.LetterStream(
     stop: ((String) -> Unit)? = null,
     inline: List<InlineTurn> = emptyList(),
     anchor: String? = null,
-    reveal: String? = null
+    reveal: String? = null,
+    jumpTo: Letter? = null,
+    jumped: () -> Unit = {}
 ) {
     val messages = remember(box.messages) { box.messages.visibleReceipts() }
     val arrivals = remember { NimArrivals() }
@@ -106,6 +111,17 @@ internal fun ColumnScope.LetterStream(
     // Local entries live only in Compose and are never appended to Mailbox or model history.
     val timeline = (messages.indices.map { Triple(messages[it].time, keys[it], it) } +
         inline.mapIndexed { i, turn -> Triple(turn.at, turn.key, -i - 1) }).sortedBy { it.first }.asReversed()
+    LaunchedEffect(jumpTo) {
+        if (jumpTo != null) {
+            val target = messages.indexOfFirst { it === jumpTo }.takeIf { it >= 0 } ?: messages.indexOf(jumpTo)
+            val position = timeline.indexOfFirst { it.third == target && target >= 0 }
+            if (position >= 0) {
+                reading = true
+                state.scrollToItem(position)
+            }
+            jumped()
+        }
+    }
     val latest = keys.lastOrNull()
     val newest = timeline.first()
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -117,7 +133,11 @@ internal fun ColumnScope.LetterStream(
     var revealed by remember { mutableStateOf<Pair<String, Long>?>(null) }
     var alignedAnchor by remember { mutableStateOf<Pair<String?, Long>?>(null) }
     LaunchedEffect(anchor, newest.first, newest.second, latest, inline.size, keyboardVisible, viewport, followNewest,
-        receipt, dragging) {
+        receipt, dragging, jumpTo) {
+        if (jumpTo != null) {
+            revealed = receipt
+            return@LaunchedEffect
+        }
         // Reveal the result of an explicit action once, even if it was requested while reading older rows.
         // Ordinary incoming messages still respect the reader's position and an active drag always wins.
         if (receipt != null && receipt != revealed && !dragging) {
@@ -375,12 +395,19 @@ internal fun LetterComposer(
     online: Boolean = true,
     attachment: Boolean = false,
     voice: (() -> Unit)? = null,
+    liveVoice: (() -> Unit)? = null,
+    liveVideo: (() -> Unit)? = null,
+    canListen: Boolean = true,
+    dictate: Boolean = false,
+    dictated: () -> Unit = {},
     beforeListen: () -> Unit = {},
     listening: (Boolean) -> Unit = {}
 ) {
     val visuals = LocalSunaroVisuals.current
     val colors = MaterialTheme.colorScheme
-    val prompt = stringResource(if (online) R.string.mail_prompt else R.string.nim_local_prompt)
+    val prompt = stringResource(if (liveVoice != null) R.string.fusion_nim_hint
+        else if (online) R.string.mail_prompt else R.string.nim_local_prompt)
+    val active = LocalPageActive.current && canListen
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val speechInput = LocalSpeechInput.current
@@ -391,16 +418,23 @@ internal fun LetterComposer(
         route = null
         listening(false)
     }
+    LaunchedEffect(dictate) {
+        if (dictate) {
+            dictated()
+            if (active && !busy && draft.isEmpty() && route == null) {
+                beforeListen()
+                listening(true)
+                route = speechInput.route(context)
+            }
+        }
+    }
     route?.let { current ->
-        if (busy || attachment || draft.isNotEmpty()) {
+        if (!active || busy || draft.isNotEmpty()) {
             LaunchedEffect(Unit) { route = null; listening(false) }
         } else {
             InlineSpeech(current, current.component == null || current.component == consent,
                 { consent = current.component }, { route = null; listening(false) }) { value ->
-                if (route === current && !busy && draft.isEmpty()) {
-                    edit(value.text)
-                    if (value.send) send()
-                }
+                if (active && route === current && !busy && draft.isEmpty()) edit(value.text)
             }
             return
         }
@@ -414,14 +448,14 @@ internal fun LetterComposer(
                 color = if (draft.length >= 600) colors.error else colors.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall)
         }
-        Row(Modifier.fillMaxWidth().glassSurface(visuals.shapes.input)
+        Row(Modifier.fillMaxWidth().lensSurface(visuals.shapes.input)
             .heightIn(min = 60.dp).padding(start = if (tools == null) SunaroSpace.xl else 6.dp,
                 end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (tools != null) {
                 IconButton(tools, Modifier.size(48.dp),
                     colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface)) {
-                    SunaroIcon(SunaroIcons.Plus, stringResource(R.string.nim_compose_tools))
+                    SunaroIcon(SunaroIcons.Plus, stringResource(if (liveVoice != null) R.string.fusion_nim_plus else R.string.nim_compose_tools))
                 }
                 Spacer(Modifier.width(SunaroSpace.xs))
             }
@@ -443,13 +477,17 @@ internal fun LetterComposer(
                         field()
                     }
                 })
-            if (!busy && !attachment && draft.isEmpty() && voice != null) {
-                SpeechMic(!busy, {
-                    beforeListen()
-                    listening(true)
-                    route = speechInput.route(context)
-                }, voice)
-            } else FilledIconButton(send, Modifier.size(48.dp), enabled = !busy && (attachment || draft.isNotBlank()),
+            if (liveVoice != null && liveVideo != null && canOfferLiveCalls(draft, attachment, busy)) {
+                LiveVoiceButton(liveVoice)
+                FilledIconButton(liveVideo, Modifier.size(48.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = visuals.materials.ink,
+                        contentColor = visuals.materials.onInk)) {
+                    SunaroIcon(SunaroIcons.Camera, stringResource(R.string.fusion_video), size = 24.dp)
+                }
+                return@Row
+            }
+            if (draft.isNotEmpty() && !busy && voice != null) AppendDictationButton(voice)
+            FilledIconButton(send, Modifier.size(48.dp), enabled = !busy && (attachment || draft.isNotBlank()),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = visuals.materials.ink, contentColor = visuals.materials.onInk,
                     disabledContainerColor = if (busy) visuals.materials.ink else colors.surfaceContainerHigh,

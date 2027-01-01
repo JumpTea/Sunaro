@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.evolution
 
+import io.sunaro.app.core.actuator.isRetiredControl
 import io.sunaro.app.core.bus.Signal
 import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.bus.Topics
@@ -53,11 +54,13 @@ class HabitLogStore(
     private val store: JsonStore,
     private val bus: SignalBus
 ) {
+    private fun HabitEntry.retired() = kind.retired || topic.startsWith("hw.") || topic.isRetiredControl() ||
+        (kind == HabitKind.USER_OVERRIDE && summary.removePrefix("反向覆盖:").substringBefore('(').isRetiredControl())
+
     private val lock = Any()
     private val _state = MutableStateFlow(
         store.readOrDefault(STORE_NAME, HabitLogState.serializer()) { HabitLogState() }.let { saved ->
-            // Decode older logs without feeding retired sensor events into summaries or proposals.
-            val entries = saved.entries.filterNot { it.kind.retired || it.topic.startsWith("hw.") }
+            val entries = saved.entries.filterNot { it.retired() }
             if (entries.size == saved.entries.size) saved else saved.copy(
                 entries = entries,
                 eventsSinceLastAutoSynthesize = saved.eventsSinceLastAutoSynthesize.coerceIn(0, entries.size)
@@ -83,7 +86,6 @@ class HabitLogStore(
     }
 
     fun record(kind: HabitKind, topic: String, summary: String, countTowardAutoSynthesize: Boolean = true) {
-        if (kind.retired || topic.startsWith("hw.")) return
         val clean = summary.safeSingleLine(MAX_SUMMARY_LENGTH)
         if (clean.isEmpty()) return
         val safeTopic = topic.safeSingleLine(MAX_TOPIC_LENGTH)
@@ -98,6 +100,7 @@ class HabitLogStore(
             hour = hour,
             at = now
         )
+        if (entry.retired()) return
         synchronized(lock) {
             _state.update { cur ->
                 val nextEntries = (cur.entries + entry).takeLast(MAX_ENTRIES)

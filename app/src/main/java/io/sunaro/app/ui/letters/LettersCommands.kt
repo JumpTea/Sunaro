@@ -88,6 +88,11 @@ internal class LettersCommands(
 
     fun handleCapability(text: String): Boolean {
         if (connector.editing || connector.writing || connector.capture != null || box.paused) return false
+        if (io.sunaro.app.core.letters.FollowCommand.parse(text) != null ||
+            io.sunaro.app.core.letters.CrossEntityLookup.requestsHome(text)) {
+            service.send(text)
+            return true
+        }
         val item = vm.chatCapability(text)
             ?.takeUnless { it == io.sunaro.app.core.connectors.DeviceCapability.CALENDAR && connector.calendarPermitted }
             ?: return false
@@ -215,9 +220,8 @@ internal class LettersCommands(
         when (cmd) {
             NimMemoryCommand.MANAGE -> { panels.memories = true; return }
             NimMemoryCommand.EXPLAIN -> {
-                val facts = vm.core.memory.profile.value.facts
                 val audit = NimMemoryAudit.inspect(
-                    box.memory, config, facts, CrossEntityLookup.permitted(settings, box.memory), box.currentGuidance(),
+                    box.memory, config, emptyList(), CrossEntityLookup.permitted(settings, box.memory), box.currentGuidance(),
                     profileBase = if (connected && !box.paused) profileBase else profileBase.copy(
                         sharePolicy = profileBase.sharePolicy.copy(nim = false))
                 )

@@ -18,7 +18,6 @@ import io.sunaro.app.core.CoreSettings
 import io.sunaro.app.core.actuator.ActionCommand
 import io.sunaro.app.core.actuator.ActuatorInfo
 import io.sunaro.app.core.actuator.ActuatorResult
-import io.sunaro.app.core.actuator.ComfortState
 import io.sunaro.app.core.agent.AgentTask
 import io.sunaro.app.core.agent.DshGoBridge
 import io.sunaro.app.core.agent.HandoffResult
@@ -30,7 +29,6 @@ import io.sunaro.app.core.brain.Mood
 import io.sunaro.app.core.bus.Signal
 import io.sunaro.app.core.digest.Digest
 import io.sunaro.app.core.evolution.Feedback
-import io.sunaro.app.core.evolution.HabitKind
 import io.sunaro.app.core.evolution.MemoryProfile
 import io.sunaro.app.core.evolution.RuleBookState
 import io.sunaro.app.core.evolution.TunerState
@@ -90,7 +88,7 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
     val busy: StateFlow<Boolean> = core.conversation.busy
     val brainMode: StateFlow<BrainMode> = core.brain.mode
     val reflexCount: StateFlow<Int> = core.reflex.fireCount
-    val comfort: StateFlow<ComfortState> = core.comfort.state
+    internal val comfort = kotlinx.coroutines.flow.MutableStateFlow(Unit)
     val digest: StateFlow<Digest> = core.digest.digest
     val digestRefreshing: StateFlow<Boolean> = core.digest.refreshing
     val infoCount: StateFlow<Int> = core.infoBuffer.count
@@ -227,11 +225,9 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
 
     fun feedback(paramKey: String?, fb: Feedback) {
         if (!paramKey.isNullOrBlank()) saveRuleChange { core.tuner.feedback(paramKey, fb) }
-        if (fb == Feedback.REJECT_TOO_EAGER) core.comfort.reset()
     }
 
     fun feedbackOnNotice(lineId: String, paramKey: String?, fb: Feedback) {
-        if (fb == Feedback.REJECT_TOO_EAGER) core.comfort.reset()
         if (paramKey.isNullOrBlank()) {
             core.conversation.markNoticeFeedback(lineId, fb.name)
         } else {
@@ -245,38 +241,6 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
         core.conversation.retryLastTurn(lineId, prompt, session)?.let { notice ->
             showBanner(getApplication<Application>().getString(notice))
         }
-    }
-
-    fun setComfortDim(dim: Float) {
-        val prev = core.comfort.state.value.dim
-        core.comfort.setDim(dim)
-        manualComfortSlide(prev, dim, "ui_dim_zero")
-    }
-
-    fun setComfortWarmth(warmth: Float) {
-        val prev = core.comfort.state.value.warmth
-        core.comfort.setWarmth(warmth)
-        manualComfortSlide(prev, warmth, "ui_warm_zero")
-    }
-
-    private fun manualComfortSlide(previous: Float, value: Float, zero: String) {
-        if (previous == value) return
-        val action = when {
-            previous > 0.02f && value <= 0.02f -> zero
-            value > previous -> "ui_comfort_increase"
-            else -> "ui_comfort_adjust"
-        }
-        core.tuner.observeUserManualAction("l1.comfort", action)
-    }
-
-    fun resetComfort() {
-        core.comfort.reset()
-        core.tuner.observeUserManualAction("l1.comfort", "ui_comfort_reset")
-        core.habitLog.record(HabitKind.MANUAL_CONTROL, "l1.comfort", "手动关闭护眼")
-    }
-
-    fun setGlobalComfortOverlay(enabled: Boolean) {
-        core.settings.update { it.copy(globalComfortOverlay = enabled) }
     }
 
     fun actuators(): List<ActuatorInfo> = core.actuators.list(includeL2 = settings.value.showAdvancedTiers)
@@ -459,8 +423,10 @@ class SunaroViewModel(application: Application) : AndroidViewModel(application) 
     fun bindNfcTag(tagId: String, label: String) {
         val cleanId = tagId.trim().ifBlank { return }
         core.worldConfig.update { cur ->
+            val previous = cur.nfc.bindings.firstOrNull { it.tagId.equals(cleanId, true) }
+            val title = label.ifBlank { uiString(R.string.ui_nfc_tag) }
             val updated = cur.nfc.bindings.filterNot { it.tagId.equals(cleanId, true) } +
-                NfcTagBinding(tagId = cleanId, label = label.ifBlank { uiString(R.string.ui_sunaro_view_model_desk_warm_light_tag) })
+                (previous?.copy(label = title) ?: NfcTagBinding(tagId = cleanId, label = title))
             cur.copy(nfc = cur.nfc.copy(bindings = updated))
         }
         refreshWorldNodes()

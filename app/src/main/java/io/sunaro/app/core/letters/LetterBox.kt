@@ -2,6 +2,7 @@
 package io.sunaro.app.core.letters
 
 import io.sunaro.app.R
+import io.sunaro.app.uiString
 import io.sunaro.app.core.CoreSettingsRepository
 import io.sunaro.app.core.withIntelligence
 import io.sunaro.app.core.evolution.MemoryProfile
@@ -81,7 +82,7 @@ internal class LetterBox(
     }
 
     private val requests = LetterRequests(
-        router, state, names, clock, { access }, ::target, ::exists, ::availableFacts
+        router, state, names, clock, { access }, ::target, ::exists
     )
 
     private val initiative = Initiative(lock, ::load, ::save, delivery, clock, { access },
@@ -89,6 +90,11 @@ internal class LetterBox(
 
     val briefings = if (briefReader != null && briefDelivery != null) LocalBriefings(store, settings,
         briefReader, briefDelivery, { state.value }, { !unreadable.value }, clock).also { settings.briefings = it } else null
+
+    val followUp = ProjectFollowUp(lock, ::load, ::save, settings, store, sessions, state, profile,
+        briefings, delivery, clock, { target()?.id }, { !unreadable.value })
+    suspend fun following() = followUp.following()
+    suspend fun reviewProjects() = followUp.review()
 
     val tools = NimTools(lock, ::load, ::save, delivery, { access.notify }, clock,
         access = { access }, authority = authority, scheduler = scheduler, notes = notes, briefings = briefings,
@@ -127,11 +133,26 @@ internal class LetterBox(
     @Volatile private var lookupRevision = 0L
     internal class NimExcerpt(val block: String, val current: () -> Boolean)
 
-    fun forHome(query: String, persona: HomePersona, temporary: Boolean): NimExcerpt? {
+    /** A named, read-only lookup in a call has the same revocation boundary as a written reply. */
+    internal fun homeForCall(query: String): NimExcerpt? {
+        val original = state.value
+        val config = settings.current()
+        val revision = lookupRevision
+        if (unreadable.value || original.paused || config.letters.destination != target()?.id) return null
+        val excerpt = CrossEntityLookup.fromHome(query, config, original.memory, sessions, ::availableFacts) ?: return null
+        return NimExcerpt(excerpt.block) {
+            val latest = state.value
+            revision == lookupRevision && !unreadable.value && !latest.paused &&
+                latest.pauseRevision == original.pauseRevision && latest.memory == original.memory &&
+                config.letters.sameSources(access) && config.letters.destination == target()?.id && excerpt.valid()
+        }
+    }
+
+    fun forHome(query: String, persona: HomePersona, temporary: Boolean, destination: String = access.destination): NimExcerpt? {
         val box = state.value
         val config = settings.current()
         val grant = config.letters
-        if (unreadable.value || grant.destination != target()?.id) return null
+        if (unreadable.value || grant.destination != destination || grant.destination != target()?.id) return null
         val revision = lookupRevision
         val block = CrossEntityLookup.fromNim(query, config, box, persona, temporary) ?: return null
         return NimExcerpt(block) {
@@ -173,6 +194,7 @@ internal class LetterBox(
                 _live.value = null
                 generating?.cancel()
             }
+            followUp.reviewLocked()
             true
         }
     }
@@ -195,7 +217,7 @@ internal class LetterBox(
             if (next.shareHome && !current.shareHome && !settings.current().access.shares("MAIN")) return@withLock false
             if (!next.active(grant) || next.saved.size + next.links.size > 16 ||
                 next.linked(availableFacts()).size != next.links.size) return@withLock false
-            save(box.copy(memory = next))
+            save(box.copy(memory = next)).also { if (it) followUp.reviewLocked() }
         }
     }
 
@@ -264,6 +286,7 @@ internal class LetterBox(
                 }
                 initiative.schedule(next)
                 tasks.syncLocked(next)
+                followUp.reviewLocked()
             }
         }
     }
@@ -285,7 +308,14 @@ internal class LetterBox(
                 store.fileFor("letters").resolveSibling("letters.json.bak").exists())
             if (_unreadable.value) problem.value = true
             val box = stored ?: Mailbox()
-            val checked = box.checkedRoutines(coldStart = true)
+            // Selected files and grants are single-turn capabilities. Never replay a job after process death.
+            val checked = box.checkedRoutines(coldStart = true).let { restored ->
+                if (restored.messages.none { it.comparison.isNotEmpty() }) restored else
+                    restored.copy(messages = restored.messages.map {
+                        if (it.comparison.isBlank()) it else it.copy(
+                            text = uiString(R.string.follow_compare_stopped), comparison = "")
+                    }, unread = true)
+            }
             // Publish only after checking the separate encrypted authority, even if repair cannot be saved.
             if (checked != box && !store.write("letters", Mailbox.serializer(), checked)) problem.value = true
             mutable.value = checked
@@ -309,9 +339,12 @@ internal class LetterBox(
         val reconciled = dispatch.reconcile(previous, box)
         val revision = previous.pauseRevision + if (previous.paused != reconciled.paused) 1 else 0
         val updated = if (reconciled.pauseRevision == revision) reconciled else reconciled.copy(pauseRevision = revision)
-        val persisted = if (updated.messages.none { line -> line.attachments.any { it.temporary } }) updated
+        val persisted = if (updated.messages.none { line ->
+                line.followRevision.isNotBlank() || line.attachments.any { it.temporary }
+            }) updated
             else updated.copy(messages = updated.messages.map { line ->
-                line.copy(attachments = line.attachments.filterNot { it.temporary })
+                if (line.followRevision.isNotBlank()) line.copy(text = uiString(R.string.follow_private))
+                else line.copy(attachments = line.attachments.filterNot { it.temporary })
             })
         val saved = store.write("letters", Mailbox.serializer(), persisted)
         problem.value = !saved
@@ -361,6 +394,7 @@ internal class LetterBox(
                 load().pending?.let { delivery.part(it.due) }
             }
             if (!state.value.paused) briefings?.refresh()
+            launch { followUp.changes.collect { followUp.review() } }
             dispatch.start(scope, state, ::deliverNext)
             tasks.restore()
             combine(sessions.index, settings.settings.map { it.letters to it.access.shares("MAIN") }.distinctUntilChanged(),
@@ -395,7 +429,7 @@ internal class LetterBox(
         }
     }
 
-    private fun homeExists(id: String) = access.watchesHome && !id.isTemporaryChat &&
+    private fun homeExists(id: String) = access.watchesHome && settings.current().access.shares("MAIN") && !id.isTemporaryChat &&
         sessions.getMeta(id)?.let { it.scope == SessionScope.MAIN && it.cardId.isEmpty() } == true
 
     private fun exists(box: Mailbox) = box.source.isEmpty() || homeExists(box.source)
@@ -440,6 +474,7 @@ internal class LetterBox(
                 } else if (access.limit != old.limit || access.uncapped != old.uncapped) {
                     initiative.schedule(load())
                 }
+                followUp.reviewLocked()
             }
         }
     }
@@ -451,6 +486,17 @@ internal class LetterBox(
                 if (box.messages.lastOrNull() != expected) return@withLock
                 if (!box.unread || save(box.copy(unread = false))) delivery.dismiss()
             }
+        }
+    }
+
+    /** Explicit screenshot attachment. Do not submit to a model or the initiative queue. */
+    internal suspend fun attachLiveScreenshot(
+        item: io.sunaro.app.core.vault.SentAttachment, valid: () -> Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val box = load()
+            if (!valid() || unreadable.value || box.paused) return@withLock false
+            save(box.append(listOf(Letter(item.title, now, mine = true, chatOnly = true, attachments = listOf(item)))))
         }
     }
 
@@ -478,27 +524,46 @@ internal class LetterBox(
                 val grantsCleared = authority.clear()
                 val scheduleCleared = scheduler?.clear() != false
                 val briefsCleared = briefings?.clear() != false
+                val projectsCleared = followUp.clearLocked()
                 if (_unreadable.value && store.delete("letters")) _unreadable.value = false
                 val saved = save(Mailbox(day = old.day, attempts = old.attempts, paused = old.paused,
                     lastAttempt = old.lastAttempt))
                 if (saved) store.thumbnails.clear("nim")
                 if (saved) old.tasks.forEach { delivery.task(it.id, 0, it.cloud) }
-                problem.value = !saved || !grantsCleared || !scheduleCleared || !briefsCleared
+                problem.value = !saved || !grantsCleared || !scheduleCleared || !briefsCleared || !projectsCleared
             }
         }
     }
 
     fun observe(id: String, text: String, created: Long) {
-        if (!access.watchesHome || id.isTemporaryChat) return
+        if (!homeExists(id)) return
         scope.launch(Dispatchers.IO) {
-            lock.withLock {
-                val box = load()
-                if (box.paused || !access.allows(id, created) || created < box.received || !homeExists(id)) return@withLock
-                val active = if (box.pending?.sources?.contains(id) == true) box.copy(pending = null) else box
-                val next = if (access.reflects) Reflection.add(active, text, id, created, access)
-                    else LetterPolicy.queue(active, text, id, created, access)
-                if (next != box && save(next)) initiative.schedule(next)
-            }
+            val line = sessions.loadLines(id).singleOrNull {
+                it.text == text && it.createdAt == created && ProjectEvidence.accepts(it)
+            } ?: return@launch
+            observeProject(id, line)
+        }
+    }
+
+    suspend fun observeProject(id: String, line: ChatLine) = withContext(Dispatchers.IO) {
+        if (!homeExists(id) || !ProjectEvidence.accepts(line) || !ProjectEvidence.safe(line.text)) return@withContext
+        val created = line.createdAt
+        val text = line.text
+        if (ProjectEvidence.candidate(text)) {
+            followUp.observe(id, line)
+            return@withContext
+        }
+        if (line.tags["source"] == "voice" || ProjectEvidence.hidden(text)) return@withContext
+        lock.withLock {
+            val box = load()
+            if (box.paused || !access.allows(id, created) || created < box.received || !homeExists(id) ||
+                box.source == id && box.received == created || box.thoughts.any { it.source == id && it.created == created } ||
+                sessions.loadLines(id).none { it.id == line.id && it.text == text &&
+                    it.createdAt == created && ProjectEvidence.accepts(it) }) return@withLock
+            val active = if (box.pending?.sources?.contains(id) == true) box.copy(pending = null) else box
+            val next = if (access.reflects) Reflection.add(active, text, id, created, access)
+                else LetterPolicy.queue(active, text, id, created, access)
+            if (next != box && save(next)) initiative.schedule(next)
         }
     }
 
@@ -543,7 +608,8 @@ internal class LetterBox(
         recipient: ProjectRecipient): String? = requests.writeLetter(instruction, previous, recipient)
 
     suspend fun interpret(text: String, recipient: ProjectRecipient, context: String): AgentIntent? =
-        requests.interpret(text, recipient, context)
+        if (FollowCommand.parse(text) != null || CrossEntityLookup.requestsHome(text)) AgentIntent(AgentTool.CHAT)
+        else requests.interpret(text, recipient, context)
 
     fun continueChat(text: String, recipient: ProjectRecipient, capabilities: String = "",
         profileGeneration: Long? = profileBase?.current?.generation, attachments: AttachmentBatch? = null,
@@ -569,17 +635,47 @@ internal class LetterBox(
         return respond(text, grant, caption, voice = true)
     }
 
+    private val compareMaterials = Regex("""核对|比对|对照|比较|对比|找出差异|\b(?:compare|cross[- ]?check|verify|reconcile)\b""",
+        RegexOption.IGNORE_CASE)
+
+    private fun closeComparison(token: String, answer: String? = null): Boolean {
+        val box = load()
+        val pending = box.messages.singleOrNull { it.comparison == token } ?: return false
+        val result = pending.copy(text = answer ?: uiString(R.string.follow_compare_stopped), comparison = "")
+        val saved = save(box.copy(messages = box.messages.map { if (it === pending) result else it }, unread = true))
+        if (saved && answer != null && access.notify) runCatching { delivery.notifyUser() }
+        return saved
+    }
+
     private suspend fun respond(text: String, initial: LetterAccess,
         caption: (suspend (String) -> Unit)? = null, recipient: ProjectRecipient? = null,
         capabilities: String = "", snapshot: ProfileRequestSnapshot? = null, quote: Boolean = false,
         paused: Boolean = false, voice: Boolean = false, attachments: AttachmentBatch? = null): String? {
         val input = text.trim().take(if (quote) 12500 else 600).dropLastWhile(Char::isHighSurrogate)
+        val comparison = if (attachments != null && !quote && compareMaterials.containsMatchIn(input))
+            java.util.UUID.randomUUID().toString() else null
         return try {
             withContext(Dispatchers.IO) {
                 var answer: String? = null
                 if (!voice) chatIssue.value = null
                 if (recipient != null && ProjectRecipient.from(initial, target()) != recipient) return@withContext null
                 if (initial != access || state.value.paused != paused || input.isEmpty()) return@withContext null
+                val plainQuestion = !quote && attachments == null && !paused
+                val command = if (plainQuestion) FollowCommand.parse(input) else null
+                if (command != null) return@withContext followUp.answerInNim(input, command, initial)
+                val named = plainQuestion && CrossEntityLookup.requestsHome(input)
+                val excerpt = if (!named || voice || unreadable.value || initial.destination != target()?.id) null else {
+                    val book = lock.withLock { load().memory }
+                    CrossEntityLookup.fromHome(input, settings.current(), book, sessions, ::availableFacts)
+                }
+                if (named && excerpt == null) {
+                    val answerText = uiString(R.string.follow_unavailable)
+                    return@withContext lock.withLock {
+                        if (load().paused || initial != access) return@withLock null
+                        val pair = listOf(Letter(input, now, mine = true, chatOnly = true), Letter(answerText, now, chatOnly = true))
+                        answerText.takeIf { save(load().append(pair)) }
+                    }
+                }
                 if (!initial.enabled || initial.cloudSince <= 0 || initial.destination.isEmpty() ||
                     initial.destination != target()?.id) {
                     if (!voice) chatIssue.value = resource(R.string.ui_chat_state_changed)
@@ -587,11 +683,7 @@ internal class LetterBox(
                     return@withContext null
                 }
                 val turn = currentCoroutineContext().job
-                val excerpt = if (voice || quote || paused || attachments != null || unreadable.value) null else {
-                    val book = lock.withLock { load().memory }
-                    CrossEntityLookup.fromHome(input, settings.current(), book, sessions, ::availableFacts)
-                }
-                val noteExcerpt = if (!voice && !quote && !paused && attachments == null && notes != null &&
+                val noteExcerpt = if (!voice && !named && plainQuestion && notes != null &&
                     NoteContinuity.isCloudRetrievalEnabled(
                         effectiveRoutineTier(initial),
                         initial.destination.isNotBlank(),
@@ -610,7 +702,10 @@ internal class LetterBox(
                     val prior = load()
                     if (!current()) return@withContext null
                     val previews = attachments?.previews(store.thumbnails, "nim").orEmpty()
-                    val next = prior.withIncomingLetter(initial, input, time, chatOnly, previews)
+                    val incoming = prior.withIncomingLetter(initial, input, time, chatOnly, previews)
+                    val next = if (comparison == null || attachments == null) incoming else incoming.append(listOf(
+                        Letter(uiString(R.string.follow_compare_pending, attachments.count), time, chatOnly = true,
+                            comparison = comparison)))
                     if (!current() || !save(next)) {
                         store.thumbnails.remove(previews)
                         return@withContext null
@@ -663,7 +758,7 @@ internal class LetterBox(
                         withContext(ProfileDispatch(destination) { submit -> authorized(submit) }) {
                             if (!current()) null
                             else if (attachments == null) requests.generate(initial, pending, false, update, capabilities, block, chatError)
-                            else requests.analyze(attachments, input, initial, update, ::current)
+                            else requests.analyze(attachments, input, initial, update, ::current, comparison != null)
                         }
                     } finally {
                         revoke.cancel()
@@ -674,8 +769,14 @@ internal class LetterBox(
                         chatIssue.value = failure ?: resource(R.string.ui_chat_state_changed)
                         return@withLock
                     }
-                    if (!current() || load().messages.lastOrNull { it.mine } != pending.messages.lastOrNull() ||
+                    if (!current() || load().messages.lastOrNull { it.mine } != pending.messages.lastOrNull { it.mine } ||
                         load().workGuidance != pending.workGuidance || load().memory != pending.memory) return@withLock
+                    if (comparison != null && attachments != null) {
+                        val content = result?.lines?.joinToString("\n")?.takeIf { it.isNotBlank() } ?: return@withLock
+                        val complete = uiString(R.string.follow_compare_sources, attachments.count) + "\n\n" + content
+                        authorized { if (closeComparison(comparison, complete)) answer = complete }
+                        return@withLock
+                    }
                     if (result == null || result.lines.isEmpty()) {
                         if (!voice) chatIssue.value = failure ?: resource(R.string.ui_chat_incomplete)
                         problem.value = true
@@ -683,9 +784,9 @@ internal class LetterBox(
                     }
                     if (personalTurn) {
                         authorized {
-                            val reply = PersonalReply(
-                                time, result.lines.joinToString("\n"), snapshot?.generation, initial, excerpt, noteExcerpt
-                            )
+                            val label = if (excerpt == null) "" else uiString(R.string.follow_from_home) + "\n"
+                            val reply = PersonalReply(time, label + result.lines.joinToString("\n"),
+                                snapshot?.generation, initial, excerpt, noteExcerpt)
                             _live.value = null
                             personal.update { old ->
                                 (old.filter { it.generation == reply.generation && it.at != reply.at &&
@@ -719,9 +820,18 @@ internal class LetterBox(
                 chatIssue.value = resource(R.string.ui_chat_state_changed)
             throw e
         } finally {
-            withContext(NonCancellable) { lock.withLock { generating = null } }
-            _live.value = null
-            busy.value = false
+            // Returning from IO can itself deliver cancellation. Always release the UI and the next turn.
+            try {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    lock.withLock {
+                        generating = null
+                        if (comparison != null) closeComparison(comparison)
+                    }
+                }
+            } finally {
+                _live.value = null
+                busy.value = false
+            }
         }
     }
 

@@ -1,16 +1,15 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.ui.shell
 
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import io.sunaro.app.core.brain.isTemporaryChat
 import io.sunaro.app.core.brain.HomePersona
 import io.sunaro.app.core.vault.VaultEntry
 
 /** Main-thread UI state, scoped to the activity ViewModel. Never part of saved state or history. */
 internal class HomeDrafts(private val activeSession: () -> String) {
+    val requests = ConversationRequests()
+    val summary = SummaryAttention()
     private val entries = mutableStateMapOf<String, String>()
 
     // The tools page and chat are distinct compositions. Hand off one reference, never file bytes.
@@ -32,28 +31,31 @@ internal class HomeDrafts(private val activeSession: () -> String) {
     operator fun get(session: String): String = entries[session].orEmpty()
 
     /** One live input field. A disposed keyboard connection must stay invalid even after A → B → A. */
-    inner class Editor(private val session: String) {
+    inner class Editor(private val session: String, temporaryInput: TemporaryInput? = null) {
         private var closed = false
-        private var transientText by mutableStateOf("")
-        private val temporary = session.isTemporaryChat
-        val text: String get() = if (temporary) transientText else get(session)
+        var active = true
+            get() = field && !closed && session == activeSession()
+        private var transient = if (session.isTemporaryChat) temporaryInput ?: TemporaryInput() else null
+        // Closing releases a temporary buffer. Ordinary drafts belong to their session.
+        val text: String get() = transient?.text ?: get(session)
 
         fun edit(value: String) {
-            if (closed || session != activeSession()) return
-            if (temporary) transientText = value else edit(session, value)
+            if (!active) return
+            val local = transient
+            if (local == null) edit(session, value) else local.text = value
         }
 
         fun submit(displayed: String, accept: (String) -> Boolean): Boolean {
-            if (closed || session != activeSession()) return false
-            if (!temporary) return submit(session, displayed, accept)
-            if (displayed.isBlank() || transientText != displayed || !accept(displayed.trim())) return false
-            if (transientText == displayed) transientText = ""
+            if (!active) return false
+            val local = transient ?: return submit(session, displayed, accept)
+            if (displayed.isBlank() || local.text != displayed || !accept(displayed.trim())) return false
+            if (local.text == displayed) local.text = ""
             return true
         }
 
         fun close() {
             closed = true
-            transientText = ""
+            transient = null
         }
     }
 

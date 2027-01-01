@@ -26,6 +26,14 @@ internal fun extractMorningMail(row: AccountHeader, body: MailBody, received: Lo
             val kind = if (change.kind == MeetingChangeKind.CANCEL) BriefAction.CANCEL else BriefAction.MOVE
             add(MorningItem(source, header.uid, stamp, kind, change.title, now, change.oldStart,
                 change.newStart, received = received))
+        } else if (change == null) {
+            projectDateChange(header.subject, text, received, zone)?.let { (name, oldDay, newDay) ->
+                add(MorningItem(source, header.uid, stamp, BriefAction.MOVE, name, now, received = received,
+                    oldDay = oldDay, newDay = newDay))
+            }
+            registrationAnnouncement(text)?.let { announcement ->
+                add(MorningItem(source, header.uid, stamp, BriefAction.TODO, announcement, now, received = received))
+            }
         }
         MailChecklist.extract(text).distinct().forEach { action ->
             add(MorningItem(source, header.uid, stamp, BriefAction.TODO, action, now, received = received))
@@ -167,6 +175,9 @@ internal class AndroidBriefReader(private val context: Context, private val mail
         if (!allowed()) return null
         // Seven days govern discovery. A saved suggestion has its own expiry from extraction.
         val fresh = extractMorningMail(row, body, item.received, item.at) ?: return null
-        return BriefOriginal(item, row, body).takeIf { fresh.any { it.key == item.key && it.start == item.start && it.old == item.old } }
+        return BriefOriginal(item, row, body).takeIf { fresh.any {
+            it.key == item.key && it.start == item.start && it.old == item.old &&
+                it.oldDay == item.oldDay && it.newDay == item.newDay
+        } }
     }
 }

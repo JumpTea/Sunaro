@@ -91,7 +91,9 @@ internal data class Letter(val text: String, val time: Long, val mine: Boolean =
     val chatOnly: Boolean = false,
     // Only the final bubble of a regular text response identifies its originating question.
     val textReplyTo: Long? = null,
-    val attachments: List<io.sunaro.app.core.vault.SentAttachment> = emptyList())
+    val attachments: List<io.sunaro.app.core.vault.SentAttachment> = emptyList(),
+    val followRevision: String = "",
+    val comparison: String = "")
 
 @Serializable
 internal data class NimCallRecord(val time: Long, val summary: String)

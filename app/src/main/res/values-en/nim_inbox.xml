@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
 <resources>
-    <string name="nim_inbox_unread">Unread messages</string>
-    <string name="nim_inbox_read">No unread messages</string>
 </resources>

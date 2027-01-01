@@ -45,19 +45,15 @@ internal fun shortcutColumns(widthDp: Float, fontScale: Float): Int {
 }
 
 @Composable
-internal fun DrawerHeader(brand: String, guide: () -> Unit, close: () -> Unit) {
+internal fun DrawerHeader(title: String, close: () -> Unit) {
     val tap = rememberActionHaptic()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(brand.replace("|", "").trim().ifEmpty { stringResource(R.string.app_name) }
-            .replaceFirstChar { it.uppercaseChar() },
+        ChromeIconButton(SunaroIcons.Back, stringResource(R.string.fusion_drawer_back),
+            { tap(); close() }, size = 48.dp, iconSize = 22.dp, container = Color.Transparent)
+        Text(title,
             Modifier.weight(1f).semantics { heading() },
             maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
-        ChromeIconButton(SunaroIcons.Help, stringResource(R.string.drawer_guide),
-            { tap(); guide() }, size = 48.dp, iconSize = 22.dp, container = Color.Transparent)
-        ChromeIconButton(SunaroIcons.Close, stringResource(R.string.cd_dismiss),
-            { tap(); close() }, modifier = Modifier.lensSurface(CircleShape),
-            size = 48.dp, iconSize = 24.dp, container = Color.Transparent)
+            style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
     }
 }
 

@@ -11,7 +11,6 @@
     <string name="rule_modify">调整 · %1$s</string>
     <string name="rule_pause">暂停 · %1$s</string>
     <string name="rule_wake">启用 · %1$s</string>
-    <string name="rule_comfort">护眼</string>
     <string name="rule_dnd">勿扰</string>
     <string name="rule_volume">音量</string>
     <string name="rule_notice">提示</string>

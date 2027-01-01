@@ -89,6 +89,7 @@ internal fun VoiceSettingsSection(vm: SunaroViewModel) {
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionTitle(stringResource(R.string.section_voice_live))
+        LiveAccountSettings(vm)
         io.sunaro.app.ui.onboarding.AccountVoiceOption(vm)
 
         // 1. ASR Vendor & Config

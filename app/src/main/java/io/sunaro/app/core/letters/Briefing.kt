@@ -54,7 +54,9 @@ internal data class MorningItem(
     val source: String, val ref: Long, val stamp: String, val kind: BriefAction, val label: String,
     val at: Long, val old: Long? = null, val start: Long? = null, val end: Long? = null,
     val done: Boolean = false, val busy: Boolean = false, val occurrence: Long = 0L,
-    val received: Long = 0L
+    val received: Long = 0L,
+    // Date-only changes never acquire an invented appointment time or a calendar write handle.
+    val oldDay: Long? = null, val newDay: Long? = null
 ) {
     val key get() = briefingDigest(source, ref, occurrence, stamp, kind, label)
     val important get() = kind == BriefAction.MOVE || kind == BriefAction.CANCEL

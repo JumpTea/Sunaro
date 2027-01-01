@@ -150,7 +150,8 @@ internal class ConversationPrompts(
         val snapshot: ProfileRequestSnapshot,
         val stillValid: () -> Boolean,
         val dispatch: kotlin.coroutines.CoroutineContext,
-        val promptBlock: String = snapshot.block
+        val promptBlock: String = snapshot.block,
+        val hasNimExcerpt: Boolean = false
     )
 
     fun turnProfile(
@@ -161,7 +162,7 @@ internal class ConversationPrompts(
         val destination = profileDestination(viaAccount)
         val base = profileSnapshotFor(persona, temporary || voice, selectedCard, destination)
         val shared = if (persona == HomePersona.DEFAULT && !temporary && !voice && destination.isNotBlank() &&
-            profileStore != null) nim?.forHome(query, persona, temporary) else null
+            profileStore != null) nim?.forHome(query, persona, temporary, destination) else null
         val expression = behavior?.value?.home?.takeIf { destination.isNotBlank() && profileStore != null }
         val style = expression?.snippet(persona, temporary, voice).orEmpty()
         val learned = if (expression != null && persona == HomePersona.DEFAULT && !temporary && !voice &&
@@ -192,7 +193,7 @@ internal class ConversationPrompts(
             if (shared == null) checked() else nim?.withGrantLock(::checked)
         }
         val block = if (custom || style.isEmpty()) profileSnap.block else profileSnap.block + "\n" + style
-        return TurnProfile(profileSnap, ::profileStillValid, dispatch, block + learned)
+        return TurnProfile(profileSnap, ::profileStillValid, dispatch, block + learned, shared != null)
     }
 
     private fun profileSnapshotFor(
@@ -383,12 +384,12 @@ internal class ConversationReply(private val text: String, private val bus: Sign
 
     fun project(
         lines: List<ChatLine>, userId: String, replyId: String, finalText: String,
-        localOnly: Boolean, planEligible: Boolean, sessionId: String
+        localOnly: Boolean, planEligible: Boolean, sessionId: String, localQuestion: Boolean = false
     ): List<ChatLine> = lines.map { line ->
         // Offline and failed account turns stay visible, but a switch to an
         // independent API must not silently replay its unsent question.
         if (line.id == userId) {
-            return@map if (offlineReply || errorOccurred) line else line.copy(tags = line.tags - "localOnly")
+            return@map if (offlineReply || errorOccurred || localQuestion) line else line.copy(tags = line.tags - "localOnly")
         }
         if (line.id != replyId) return@map line
         val reply = line.copy(text = finalText)

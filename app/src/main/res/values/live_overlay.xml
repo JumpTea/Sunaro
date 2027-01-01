@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="live_overlay_name">Sunaro Live</string>
+    <string name="live_overlay_channel">实时通话与屏幕共享</string>
+    <string name="live_overlay_unavailable">通知与悬浮窗均不可用。请返回 Sunaro 控制通话。</string>
+    <string name="live_overlay_mic_lost">麦克风权限已撤销，通话已结束。</string>
+    <string name="live_overlay_mic_needed">允许使用麦克风后才能开始通话。</string>
+    <string name="live_overlay_connect">正在连接</string>
+    <string name="live_overlay_listen">语音中</string>
+    <string name="live_overlay_paused">锁屏已暂停，麦克风和共享已关闭</string>
+    <string name="live_overlay_video_paused">视频已暂停</string>
+    <string name="live_overlay_muted">已静音</string>
+    <string name="live_overlay_mute">静音</string>
+    <string name="live_overlay_unmute">开麦</string>
+    <string name="live_overlay_end">挂断</string>
+    <string name="live_overlay_return">回到原通话</string>
+    <string name="live_overlay_expand">展开通话控制</string>
+    <string name="live_overlay_collapse">收起面板，通话继续</string>
+    <string name="live_overlay_share">共享屏幕</string>
+    <string name="live_overlay_stop">停止共享</string>
+    <string name="live_overlay_sharing">共享中</string>
+    <string name="live_overlay_share_notice">仅共享本次系统授权的画面</string>
+    <string name="live_overlay_idle_notice">当前未共享屏幕</string>
+    <string name="live_overlay_request">继续授权</string>
+    <string name="live_overlay_allow_share">请在 Android 中选择共享范围</string>
+    <string name="live_overlay_allow_snapshot">仅截取一张图，作为原会话的本地附件</string>
+    <string name="live_overlay_requested">正在等待系统授权</string>
+    <string name="live_overlay_single">正在截取一张图</string>
+    <string name="live_overlay_projection_failed">无法开始取屏。请回到通话后重试。</string>
+    <string name="live_overlay_no_frame">暂时看不到这个画面。可以直接描述页面。</string>
+    <string name="live_overlay_start_failed">暂时无法启动通话。请回到 Sunaro 查看权限与实时服务。</string>
+    <string name="live_overlay_action_failed">请回到 Sunaro 继续。</string>
+    <string name="live_overlay_assistant_title">Sunaro 实时助理</string>
+    <string name="live_overlay_stop_capture">取消取屏</string>
+</resources>

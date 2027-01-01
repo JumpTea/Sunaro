@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import io.sunaro.app.R
+import io.sunaro.app.core.brain.ConversationEngine
 import io.sunaro.app.ui.fx.pressScale
 import io.sunaro.app.ui.theme.*
 import kotlinx.coroutines.delay
@@ -75,13 +76,35 @@ internal fun EmptyGreeting(
     cardGreeting: String,
     temporary: Boolean,
     keyboard: Boolean,
-    notice: (@Composable () -> Unit)? = null
+    inCall: Boolean = false,
+    notice: (@Composable () -> Unit)? = null,
+    conversation: ConversationEngine? = null,
+    session: String = "",
+    openingActive: Boolean = false,
+    openingBlocked: Boolean = false,
+    openingDraftEmpty: () -> Boolean = { false }
 ) {
     val visuals = LocalSunaroVisuals.current
     val scroll = rememberScrollState()
     val avatarInteraction = remember { MutableInteractionSource() }
+    val isolated = visuals.persona.isolated
+    val suggestion = rememberProjectSuggestion(conversation, session, openingActive,
+        openingBlocked || keyboard || temporary || isolated, openingDraftEmpty)
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (maxHeight < 48.dp) return@BoxWithConstraints
+        if (suggestion != null) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight)
+                    .padding(vertical = SunaroSpace.sm),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                notice?.invoke()
+                Spacer(Modifier.weight(1f))
+                ProjectOpeningCard(suggestion)
+                Spacer(Modifier.weight(1f))
+            }
+            return@BoxWithConstraints
+        }
         val font = LocalDensity.current.fontScale
         val layout = GreetingLayout.forSpace(maxWidth.value, maxHeight.value, font)
         val compact = layout != GreetingLayout.EXPANDED
@@ -89,7 +112,7 @@ internal fun EmptyGreeting(
         val halo = GreetingLayout.haloDp(maxHeight.value, keyboard, compact).dp
             .coerceAtMost(if (roomy || temporary) maxHeight else 84.dp)
         val showAvatar = visuals.persona.isolated && (layout.avatar || keyboard && maxHeight >= 170.dp)
-        val actions = !temporary && !keyboard
+        val actions = !temporary && !keyboard && !isolated && !inCall
         val gutter = if (maxWidth < 350.dp) SunaroSpace.lg else SunaroSpace.gutter
         // Short landscape windows already have a gap below the header.
         val topInset = if (actions && !layout.fullHint) 0.dp else SunaroSpace.sm
@@ -123,7 +146,7 @@ internal fun EmptyGreeting(
                     val sub = when {
                         temporary -> stringResource(R.string.history_temporary_help)
                         cardGreeting.isNotBlank() -> cardGreeting
-                        infoCount > 0 -> stringResource(R.string.life_quiet, infoCount)
+                        !isolated && infoCount > 0 -> stringResource(R.string.life_quiet, infoCount)
                         else -> stringResource(R.string.life_talk)
                     }
                     Text(

@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.evolution
 
+import io.sunaro.app.core.actuator.isRetiredControl
 import io.sunaro.app.core.reflex.ReflexRule
 import io.sunaro.app.core.reflex.RuleState
 import io.sunaro.app.core.store.JsonStore
@@ -27,29 +28,40 @@ data class RuleBookState(
  */
 class RuleBook(private val store: JsonStore) {
 
-    private fun RuleBookState.withoutRetiredTriggers(): RuleBookState {
-        fun ReflexRule.retired() = topic.startsWith("hw.")
-        if (rules.none { it.retired() } && snapshots.none { it.rules.any { rule -> rule.retired() } } &&
-            proposals.none { it.patches.any { patch -> patch.rule?.retired() == true } }) return this
-        val kept = rules.filterNot { it.retired() }
-        val removedIds = (rules + snapshots.flatMap { it.rules }).filter { it.retired() }
-            .map { it.id }.toSet() - kept.map { it.id }.toSet()
-        return copy(
-            rules = kept,
-            proposals = proposals.filterNot { proposal ->
-                proposal.patches.any { it.rule?.retired() == true || it.ruleId in removedIds }
-            },
-            snapshots = snapshots.mapNotNull { snapshot ->
-                val safe = snapshot.rules.filterNot { it.retired() }
-                if (safe.isEmpty() && snapshot.rules.isNotEmpty()) null else snapshot.copy(rules = safe)
+    private fun ReflexRule.migrated(): ReflexRule? {
+        if (topic.startsWith("hw.")) return null
+        if (actions.none { it.target.isRetiredControl() }) return this
+        val kept = actions.filterNot { it.target.isRetiredControl() }
+        return if (kept.isEmpty()) null else copy(actions = kept)
+    }
+
+    private fun RuleBookState.migrated(): RuleBookState {
+        val removedIds = mutableSetOf<String>()
+        fun retain(rule: ReflexRule): ReflexRule? = rule.migrated().also {
+            if (it == null) removedIds.add(rule.id)
+        }
+        val kept = rules.mapNotNull(::retain)
+        val history = snapshots.mapNotNull { snapshot ->
+            val safe = snapshot.rules.mapNotNull(::retain)
+            if (safe.isEmpty() && snapshot.rules.isNotEmpty()) null else snapshot.copy(rules = safe)
+        }
+        removedIds.removeAll(kept.map { it.id })
+        // Keep unrelated actions within a rule, but never approve just part of a proposed bundle.
+        fun retainProposal(proposal: RuleProposal): RuleProposal? {
+            val patches = proposal.patches.map { patch ->
+                if (patch.ruleId in removedIds) return null
+                val rule = patch.rule ?: return@map patch
+                patch.copy(rule = rule.migrated() ?: return null)
             }
-        )
+            return proposal.copy(patches = patches)
+        }
+        return copy(rules = kept, proposals = proposals.mapNotNull(::retainProposal), snapshots = history)
     }
 
     private val lock = Any()
     private val _state = MutableStateFlow(
         store.readOrDefault(STORE_NAME, RuleBookState.serializer()) { RuleBookState() }.let { saved ->
-            saved.withoutRetiredTriggers().also { clean ->
+            saved.migrated().also { clean ->
                 if (clean != saved) store.write(STORE_NAME, RuleBookState.serializer(), clean)
             }
         }
@@ -61,7 +73,7 @@ class RuleBook(private val store: JsonStore) {
     fun seedIfEmpty(factoryRules: List<ReflexRule>): Unit = synchronized(lock) {
         val current = _state.value
         if (current.seeded || factoryRules.isEmpty()) return
-        val uniqueRules = factoryRules.filterNot { it.topic.startsWith("hw.") }.distinctBy { it.id }
+        val uniqueRules = factoryRules.mapNotNull { it.migrated() }.distinctBy { it.id }
         if (uniqueRules.isEmpty()) return
         val snapshot = RuleSnapshot(
             version = 1,
@@ -234,7 +246,7 @@ class RuleBook(private val store: JsonStore) {
     }
 
     private fun validL1Target(target: String): Boolean {
-        if (!target.startsWith("l1.")) return false
+        if (!target.startsWith("l1.") || target.isRetiredControl()) return false
         val actuator = target.substring(3)
         if (actuator.isBlank() || target.contains("..")) return false
         return actuator.all { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }

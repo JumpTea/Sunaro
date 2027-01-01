@@ -74,10 +74,14 @@ class BriefWorker(context: Context, parameters: WorkerParameters) : CoroutineWor
         when {
             purge > 0 -> briefs.reconcile()
             !active -> briefs.reconcile(boundary = due <= 0 && retryDay <= 0)
-            retryDay > 0 -> if (briefs.deliver(retryDay, retry = true)) return Result.retry()
+            retryDay > 0 -> if (briefs.deliver(retryDay, retry = true)) {
+                box.reviewProjects()
+                return Result.retry()
+            }
             due > 0 -> briefs.deliver(due, retry = false)
             else -> briefs.reconcile(boundary = true)
         }
+        box.reviewProjects()
         return Result.success()
     }
 }

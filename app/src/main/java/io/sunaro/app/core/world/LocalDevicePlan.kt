@@ -18,15 +18,8 @@ private val volumeRequest = Regex("""(?:set|change) (?:the )?(?:media )?volume t
 internal fun englishSystemPlan(text: String): SunaroActionDraft? {
     if (text.length > 80 || text.hasUnsafeTextChars()) return null
     val command = text.trim().lowercase().removePrefix("please ").trimEnd('.', '!')
-    volumeRequest.matchEntire(command)?.let {
-        return SunaroActionDraft(kind = "volume", verb = "set", channel = "music", fraction = it.groupValues[1].toInt() / 100f)
-    }
-    return when (command) {
-        "turn on eye comfort", "turn on eye comfort mode", "enable eye comfort" ->
-            SunaroActionDraft(kind = "comfort", verb = "on", warmth = 0.36f, dim = 0.22f)
-        "turn off eye comfort", "turn off eye comfort mode", "disable eye comfort" ->
-            SunaroActionDraft(kind = "comfort", verb = "off")
-        else -> null
+    return volumeRequest.matchEntire(command)?.let {
+        SunaroActionDraft(kind = "volume", verb = "set", channel = "music", fraction = it.groupValues[1].toInt() / 100f)
     }
 }
 

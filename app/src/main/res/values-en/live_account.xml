@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_service">Realtime audio and video</string>
+    <string name="live_service_pick">Set up realtime service</string>
+    <string name="live_service_missing">This service has no continuous two-way media connection. Set up a realtime service or use a standard call.</string>
+    <string name="live_standard">Standard call</string>
+    <string name="live_standard_desc">Replies in turns. Video uses a frame when you ask.</string>
+    <string name="live_service_summary">Qwen Omni · %1$s · %2$s</string>
+    <string name="live_service_notice">Saving enables Chat and Nim to send audio to Qwen Omni and speech recognition in your chosen Model Studio workspace. Video and screen frames are sent when enabled. Calls may include language and style preferences. Chat may include the last two regular exchanges in this conversation. Written answers and requested visual extracts use this workspace too. Charges may apply.</string>
+    <string name="live_workspace">Workspace ID</string>
+    <string name="live_secret">API key for this workspace</string>
+    <string name="live_region_bj">Beijing</string>
+    <string name="live_region_sg">Singapore</string>
+    <string name="live_unchanged">Key saved securely. Leave blank to keep it.</string>
+    <string name="live_mode_smart">Smart duplex</string>
+    <string name="live_mode_full">Full duplex</string>
+    <string name="live_mode_half">Half duplex</string>
+    <string name="live_voice_mode">Voice mode</string>
+    <string name="live_voice_mode_hint">Smart mode checks headphones and echo cancellation. Say “switch to full duplex” during a call. Live video always uses full duplex.</string>
+    <string name="live_voice_name">Voice</string>
+    <string name="live_account_save">Save and enable</string>
+    <string name="live_account_forget">Disable and remove key</string>
+    <string name="live_account_error">Could not save. Check the workspace, region and key.</string>
+    <string name="live_account_cancel">Cancel</string>
+    <string name="live_account_change">Change</string>
+    <string name="live_service_error_auth">The service declined the connection. Check the workspace, region and key.</string>
+    <string name="live_service_error_quota">The live channel is busy or its buffer is full. The call stopped.</string>
+    <string name="live_service_error_protocol">The realtime service did not provide the required audio, captions or sentence controls.</string>
+    <string name="live_service_error_mic">Audio unavailable. Check microphone permission and audio output.</string>
+    <string name="live_service_error_net">Realtime connection lost. Actions with unknown results will not be retried.</string>
+    <string name="live_call_retry">Reconnect</string>
+    <string name="live_context">Include language and style. Only Chat includes up to two recent exchanges from this conversation.</string>
+</resources>

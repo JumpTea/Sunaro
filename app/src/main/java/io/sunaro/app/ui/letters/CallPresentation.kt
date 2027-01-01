@@ -59,16 +59,17 @@ internal fun Ringback(connecting: Boolean) {
 
 @Composable
 internal fun CallReceipt(summary: String) {
-    val lines = remember(summary) { summary.lines().filter { it.isNotBlank() } }
+    val lines = remember(summary) { visibleCallLines(summary) }
+    val video = lines.firstOrNull()?.startsWith("视频通话 · ") == true
     val duration = lines.firstOrNull()?.substringAfter(" · ") ?: return
     val details = lines.drop(1).filterNot { it == "通话重点 · 本机摘录" }
     var open by remember(summary) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val muted = colors.onSurfaceVariant
-    val incomplete = details.isEmpty() || details.first() == "没有完整的对话可供总结"
+    val incomplete = details.isEmpty() || lines.getOrNull(1) != "通话重点 · 本机摘录"
     val issue = when {
         duration == "未接通" -> details.firstOrNull()
-        incomplete -> details.getOrNull(1)
+        incomplete -> details.firstOrNull()
         else -> null
     }
     val (pill, ink) = when {
@@ -88,8 +89,9 @@ internal fun CallReceipt(summary: String) {
                 .padding(horizontal = 15.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                SunaroIcon(SunaroIcons.Handset, null, size = 15.dp, tint = ink)
-                Text(stringResource(R.string.ui_call_presentation_voice_call) + duration, color = ink, style = MaterialTheme.typography.labelLarge)
+                SunaroIcon(if (video) SunaroIcons.Camera else SunaroIcons.Handset, null, size = 15.dp, tint = ink)
+                val label = if (video) R.string.ui_call_presentation_video_call else R.string.ui_call_presentation_voice_call
+                Text(stringResource(label) + duration, color = ink, style = MaterialTheme.typography.labelLarge)
             }
         }
         val headline = callHeadline(lines)
@@ -98,6 +100,12 @@ internal fun CallReceipt(summary: String) {
             maxLines = if (open) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
     }
 }
+
+/** Keep the duration and any actual issue. An empty summary is not a disclosure button. */
+internal fun visibleCallLines(summary: String): List<String> = summary.lineSequence()
+    .filter { it.isNotBlank() }
+    .filterIndexed { index, line -> index != 1 || line != "没有完整的对话可供总结" }
+    .toList()
 
 /** Support the existing local call records without rewriting or uploading transcripts. */
 internal fun callHeadline(lines: List<String>): String? {

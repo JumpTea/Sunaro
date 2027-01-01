@@ -10,6 +10,7 @@
     <string name="ui_call_presentation_collapse_call_summary">收起通话摘要</string>
     <string name="ui_call_presentation_view_call_summary">查看通话摘要</string>
     <string name="ui_call_presentation_voice_call">"语音通话  "</string>
+    <string name="ui_call_presentation_video_call">"视频通话  "</string>
     <string name="ui_call_presentation_hang_up">挂断</string>
     <string name="ui_call_presentation_resume">恢复</string>
     <string name="ui_call_presentation_mute">静音</string>
@@ -520,8 +521,6 @@
     <string name="ui_errand_card_mmm_d_uuuu_hh_mm">uuuu年M月d日 HH:mm</string>
     <string name="ui_incoming_nim_share_enter_one_task_per_line">每行一件待办，确认后保存到 Nim 待办清单。</string>
     <string name="ui_incoming_nim_share_confirm_checklist">确认保存清单</string>
-    <string name="ui_inline_speech_send_voice_message">发送语音消息</string>
-    <string name="ui_inline_speech_voice_input">语音输入</string>
     <string name="ui_inline_speech_back_typing">返回输入</string>
     <string name="ui_inline_speech_use_local_chinese_dictation">改用本机中文听写</string>
     <string name="ui_inline_speech_permission_settings">权限设置</string>
@@ -531,10 +530,8 @@
     <string name="ui_inline_speech_appends_draft_no_hands_free">将追加到草稿末尾 · 不会自动发送</string>
     <string name="ui_inline_speech_transcribing">正在转写…</string>
     <string name="ui_inline_speech_cloud_dictation">"云端听写 · "</string>
-    <string name="ui_inline_speech_stop_edit">停止并编辑</string>
     <string name="ui_inline_speech_resume_recording">继续录音</string>
     <string name="ui_inline_speech_pause_recording">暂停录音</string>
-    <string name="ui_inline_speech_send_transcript">发送转写文字</string>
     <string name="ui_jelly_nudge_nim">逗逗 Nim</string>
     <string name="ui_letters_commands_finish_current_confirmation_email_draft">请先处理当前确认或邮件草稿，未操作设备。</string>
     <string name="ui_letters_commands_resume_nim_control_devices">Nim 已暂停，恢复后再操作设备。</string>
@@ -593,7 +590,6 @@
     <string name="ui_letters_screen_nim_mail">Nim · 邮件</string>
     <string name="ui_letters_screen_collapse_mail">收起邮件</string>
     <string name="ui_letters_screen_return_call">返回通话</string>
-    <string name="ui_letters_screen_start_voice_call">发起语音通话</string>
     <string name="ui_letters_screen_allow_nim_use">"允许 Nim 使用 "</string>
     <string name="ui_letters_screen_understand_chat">" 理解对话"</string>
     <string name="ui_letters_screen_cannot_read_local_inbox_original">无法读取本机信箱，原件已保留。可在 Nim 设置中清空后重新使用。</string>
@@ -1370,8 +1366,7 @@
     <string name="ui_agenda_now">现在</string>
     <string name="ui_agenda_total_prefix">" 等 "</string>
     <string name="ui_agenda_events_suffix">" 项"</string>
-    <string name="ui_device_turn_off_eye_comfort">关闭护眼</string>
-    <string name="ui_device_warmth_dimming">暖光 %1$s%% · 降亮 %2$s%%</string>
+    <string name="device_control_unavailable">这项操作不可用，未操作设备。</string>
     <string name="ui_device_priority_notifications_only">仅优先通知</string>
     <string name="ui_device_alarms_only">仅闹钟</string>
     <string name="ui_device_total_silence">完全勿扰</string>

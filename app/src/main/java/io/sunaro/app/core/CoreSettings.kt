@@ -74,7 +74,6 @@ data class CoreSettings(
     val persona: io.sunaro.app.core.brain.HomePersona = io.sunaro.app.core.brain.HomePersona.DEFAULT,
     val showAdvancedTiers: Boolean = false,
     val l2Enabled: Boolean = false,
-    val globalComfortOverlay: Boolean = false,
     val access: AccessOptions = AccessOptions(),
     val modelHintSeen: Boolean = false,
     // Only an explicit choice in Settings enables media capture.

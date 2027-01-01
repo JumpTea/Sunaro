@@ -139,7 +139,9 @@ internal object NimMemoryAudit {
         )
     }
 
-    fun formatExplanation(audit: MemoryAudit): String {
+    // The management panel can inspect authorized links. An unqualified memory question stays in Nim.
+    fun formatExplanation(source: MemoryAudit): String {
+        val audit = source.copy(items = source.items.filterNot { it.shared })
         val basePrefix = audit.profileBase?.takeIf { it.enabled }?.let { view ->
             buildString {
                 append("全局用户画像底座（仅个人基础设定 · 仅由你手动维护，不含对话或任务记忆）")
@@ -175,7 +177,6 @@ internal object NimMemoryAudit {
         }
         val sharingTag = when {
             audit.shareHome -> " · 已开启主页偏好共享"
-            audit.items.any { it.shared } -> " · 含手动共享项"
             else -> ""
         }
         return basePrefix + buildString {
@@ -187,7 +188,6 @@ internal object NimMemoryAudit {
             audit.items.take(16).forEach { item ->
                 append("\n• ${item.text}")
                 append("\n  来源：${item.origin} · 用于：${item.taskScope}")
-                if (item.shared) append(" · 可撤销共享")
             }
             if (audit.pendingSuggestions.isNotEmpty()) {
                 append("\n另有 ${audit.pendingSuggestions.size} 条待确认学习建议，可在「管理记忆」核对或忽略。")

@@ -59,7 +59,6 @@
     <string name="section_package">Theme Backup</string>
     <string name="toggle_breathing">Ambient breathing glow</string>
     <string name="toggle_breathing_subtitle">Subtle mood-tinted glow along screen edges</string>
-    <string name="home_pending">View %1$d pending items</string>
     <string name="speed_calm">Calm</string>
     <string name="speed_balanced">Balanced</string>
     <string name="speed_lively">Lively</string>
@@ -98,12 +97,6 @@
     <string name="action_open_notif_settings">Allow notification summaries</string>
     <string name="action_request_call_log">Allow missed call alerts</string>
     <string name="hint_call_log_granted">Call summaries enabled (local redacted counts only)</string>
-    <string name="hint_comfort_reset">Turn off eye comfort</string>
-    <string name="label_comfort_warmth">Night warmth</string>
-    <string name="label_comfort_dim">Dimming strength</string>
-    <string name="toggle_global_overlay">System-wide eye comfort overlay</string>
-    <string name="toggle_global_overlay_subtitle">Keep a warm, touch-through overlay outside Sunaro</string>
-    <string name="action_grant_overlay_perm">Allow display over other apps</string>
     <string name="toggle_bg_digest">Power-efficient scheduled digests</string>
     <string name="toggle_bg_digest_subtitle">WorkManager silently refreshes the widget when battery is sufficient</string>
     <string name="interval_15m">15 minutes</string>
@@ -137,9 +130,9 @@
     <string name="toggle_ble_subtitle">Find paired BLE devices and send characteristic commands</string>
     <string name="action_grant_ble">Allow Bluetooth connections</string>
     <string name="toggle_nfc_enable">Enable NFC tag scenes</string>
-    <string name="toggle_nfc_subtitle">Tap a tag containing sunaro://nfc/ID to activate warm lighting</string>
+    <string name="toggle_nfc_subtitle">Tap a tag containing sunaro://nfc/ID. Only tags with a linked action will run it.</string>
     <string name="hint_nfc_tag_id">Tag ID (e.g. night_desk)</string>
-    <string name="hint_nfc_label">Scene name (e.g. Warm desk light)</string>
+    <string name="hint_nfc_label">Tag name (e.g. Desk)</string>
     <string name="action_bind_nfc">Link tag</string>
     <string name="label_discovered_nodes">%1$d devices found</string>
     <string name="action_refresh_nodes">Refresh devices</string>
@@ -208,7 +201,6 @@
     <string name="theme_dark_only">Always dark</string>
     <string name="theme_light_only">Always light</string>
     <string name="cd_open_drawer">Chats and tools</string>
-    <string name="cd_open_digest">Open digest</string>
     <string name="cd_dismiss">Close</string>
     <string name="cd_attach">Add attachment</string>
     <string name="greeting_morning">Good morning</string>

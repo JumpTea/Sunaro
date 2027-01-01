@@ -12,7 +12,6 @@
     <string name="rule_modify">Changed · %1$s</string>
     <string name="rule_pause">Paused · %1$s</string>
     <string name="rule_wake">Enabled · %1$s</string>
-    <string name="rule_comfort">Eye comfort</string>
     <string name="rule_dnd">Do Not Disturb</string>
     <string name="rule_volume">Volume</string>
     <string name="rule_notice">Hint</string>

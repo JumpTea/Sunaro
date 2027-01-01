@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_precommit_cancelled">已停止本次未提交的操作。已提交的内容无法撤回。</string>
+    <string name="live_workspace_thread_unavailable">刚才查的是 Gmail 摘要，无法在这里读取正文或回复原邮件。</string>
+</resources>

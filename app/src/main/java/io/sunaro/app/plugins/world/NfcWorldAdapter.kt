@@ -53,7 +53,8 @@ class NfcWorldAdapter(
                     "nfc" to hwState,
                     "target" to binding.target,
                     "verb" to binding.verb,
-                    "action" to "${binding.target}:${binding.verb}"
+                    "action" to if (binding.target.isBlank() || binding.verb.isBlank()) ""
+                        else "${binding.target}:${binding.verb}"
                 )
             )
         }

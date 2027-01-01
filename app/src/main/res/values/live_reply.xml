@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_reply_interrupted">已中断</string>
+    <string name="live_reply_detail_error">详细回答未完成。可以说「继续写」。</string>
+    <string name="live_reply_no_detail">这次通话还没有中断的详答。</string>
+    <string name="live_reply_screen">屏幕截图</string>
+    <string name="live_reply_empty">暂时无法完成，请稍后再试。</string>
+    <string name="live_reply_audio_error">本次语音中断，可继续查看文字。</string>
+</resources>

@@ -25,10 +25,10 @@ internal object NotificationReply {
     fun prepare(item: InfoItem): MailReply? {
         if (Build.VERSION.SDK_INT < 31) return null
         val snapshot = runCatching { lookup(item) }.getOrNull() ?: return null
-        return MailReply(item, MailReply.channel(item)) { text ->
+        return MailReply.guarded(item) { text, allowed ->
             val live = runCatching { lookup(item) }.getOrNull()
-            if (live != snapshot || !reserve(item.id)) MailReplyResult.EXPIRED
-            else submit(live, text)
+            if (live != snapshot || !allowed() || !reserve(item.id)) MailReplyResult.EXPIRED
+            else submit(live, text, allowed)
         }
     }
 
@@ -47,7 +47,8 @@ internal object NotificationReply {
     @RequiresApi(31)
     private fun lookup(item: InfoItem): Target? {
         val service = NotificationTapService.listener() ?: return null
-        if (service.getSystemService(KeyguardManager::class.java).isDeviceLocked) return null
+        val guard = service.getSystemService(KeyguardManager::class.java) ?: return null
+        if (guard.isDeviceLocked || guard.isKeyguardLocked) return null
         val core = service.applicationContext.emanator()
         val items = core.infoBuffer.itemsFlow.value
         val tool = MailReply.channel(item)
@@ -91,12 +92,13 @@ internal object NotificationReply {
         return Target(intent, input.resultKey)
     }
 
-    private fun submit(target: Target, body: String): MailReplyResult {
+    private fun submit(target: Target, body: String, allowed: () -> Boolean): MailReplyResult {
         val service = NotificationTapService.listener() ?: return MailReplyResult.EXPIRED
         return try {
             val intent = Intent()
             val input = RemoteInput.Builder(target.key).build()
             RemoteInput.addResultsToIntent(arrayOf(input), intent, Bundle().apply { putCharSequence(target.key, body) })
+            if (!allowed()) return MailReplyResult.EXPIRED
             target.action.send(service, 0, intent)
             MailReplyResult.HANDED_OFF
         } catch (_: PendingIntent.CanceledException) {

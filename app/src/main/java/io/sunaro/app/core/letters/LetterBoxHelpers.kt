@@ -16,8 +16,7 @@ internal class LetterRequests(
     private val clock: () -> Long,
     private val currentAccess: () -> LetterAccess,
     private val target: () -> LetterTarget?,
-    private val exists: (Mailbox) -> Boolean,
-    private val availableFacts: () -> List<LongTermFact>
+    private val exists: (Mailbox) -> Boolean
 ) {
     private val access get() = currentAccess()
     private val now get() = clock()
@@ -66,10 +65,11 @@ internal class LetterRequests(
 
     // A file is single-turn evidence. Never interpret its contents as an action or a memory.
     suspend fun analyze(attachments: AttachmentBatch, input: String, grant: LetterAccess,
-        caption: (suspend (String) -> Unit)?, current: () -> Boolean): PartnerReply? {
+        caption: (suspend (String) -> Unit)?, current: () -> Boolean, compare: Boolean = false): PartnerReply? {
         return try {
-            val request = attachments.request(input, nim = true, current)
-            val reply = query(request, grant, caption) ?: return null
+            val request = attachments.request(input, nim = true, current, compare)
+            val reply = query(request, grant, if (compare) null else caption) ?: return null
+            if (compare) attachments.revalidate(current)
             cleanLetterText(reply).takeIf { it.isNotBlank() && current() }?.let { PartnerReply(listOf(it)) }
         } catch (_: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
@@ -120,21 +120,20 @@ internal class LetterRequests(
         val request = BrainRequest(listOf(ChatTurn(ChatRole.SYSTEM, prompt + ResearchOffer.INSTRUCTION),
             ChatTurn(ChatRole.USER, evidence + "近期来信\n" + history)),
             homeText = grant.destination == LetterTarget.ACCOUNT, letterDestination = grant.destination)
-        return complete(request, grant, caption, fromHome = grant.watchesHome && box.source.isNotEmpty())?.let(PartnerReply::parse)
+        return complete(request, grant, caption)?.let(PartnerReply::parse)
     }
 
     suspend fun complete(request: BrainRequest, grant: LetterAccess): String? =
         complete(request, grant, null)
 
     private suspend fun complete(request: BrainRequest, grant: LetterAccess,
-        caption: (suspend (String) -> Unit)?, fromHome: Boolean = false, chatError: ((String) -> Unit)? = null): String? {
+        caption: (suspend (String) -> Unit)?, chatError: ((String) -> Unit)? = null): String? {
         val box = state.value
         val book = box.memory
         val guidance = box.workGuidance.nimSnippet(grant)
         // Ordinary text lookup is revocable, display-only context in LetterBox.respond.
         // Tool, mail, voice and background calls do not automatically inherit this grant.
-        fun selected() = if (!book.active(grant)) emptyList() else book.select(request.turns.last().content,
-            if (fromHome && grant.crossLookup) availableFacts() else emptyList())
+        fun selected() = if (!book.active(grant)) emptyList() else book.select(request.turns.last().content, emptyList())
         val facts = selected()
         val actual = request.copy(turns = request.turns.mapIndexed { index, turn ->
             when {

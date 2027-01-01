@@ -1,6 +1,7 @@
 // Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b).
 package io.sunaro.app.core.evolution
 
+import io.sunaro.app.core.actuator.isRetiredControl
 import io.sunaro.app.core.bus.Signal
 import io.sunaro.app.core.bus.SignalBus
 import io.sunaro.app.core.bus.Topics
@@ -57,7 +58,6 @@ private data class RecentReflexFire(
     val target: String,
     val paramKey: String?,
     val firedAt: Long,
-    val verbs: Set<String>,
     val stillActive: () -> Boolean
 )
 
@@ -75,7 +75,11 @@ class AdaptiveTuner(
     private val manualAt = mutableMapOf<String, Long>()
 
     private val _state = MutableStateFlow(
-        sanitizeState(store.readOrDefault(STORE_NAME, TunerState.serializer()) { TunerState() })
+        store.readOrDefault(STORE_NAME, TunerState.serializer()) { TunerState() }.let { saved ->
+            sanitizeState(saved).also { clean ->
+                if (clean.overrides != saved.overrides) store.write(STORE_NAME, TunerState.serializer(), clean)
+            }
+        }
     )
     val state: StateFlow<TunerState> = _state.asStateFlow()
 
@@ -198,7 +202,7 @@ class AdaptiveTuner(
         if (!_state.value.automaticAdjustment) return
         val now = elapsedMs()
         targets.forEach { target ->
-            if (target != "l1.comfort" && target != "l1.dnd") return@forEach
+            if (target != "l1.dnd") return@forEach
             recentFires.remove(target)
             val applied = verbs[target]
             if (applied != null && (applied.isEmpty() || manuallyControlled(target))) return@forEach
@@ -207,7 +211,6 @@ class AdaptiveTuner(
                 target = target,
                 paramKey = paramKey,
                 firedAt = now,
-                verbs = applied.orEmpty(),
                 stillActive = stillActive
             )
         }
@@ -217,14 +220,11 @@ class AdaptiveTuner(
         // A second tap or another adjustment alone does not establish a reversal.
         val reversed = when (userAction) {
             "user_disabled" -> true
-            "chat_comfort_off", "ui_comfort_zero", "ui_comfort_reset",
-            "ui_dim_zero", "ui_warm_zero" -> target == "l1.comfort"
             "chat_dnd_off", "chat_dnd_restore", "ui_dnd_off", "ui_dnd_restore" -> target == "l1.dnd"
             else -> false
         }
         val (event, updatedParam) = synchronized(lock) {
             if (!reversed && !when (target) {
-                    "l1.comfort" -> userAction in setOf("ui_comfort_increase", "ui_comfort_adjust", "chat_comfort_on")
                     "l1.dnd" -> userAction.startsWith("ui_dnd_") || userAction.startsWith("chat_dnd_")
                     "l1.volume" -> userAction.startsWith("ui_volume_") || userAction.startsWith("chat_volume_")
                     else -> false
@@ -234,12 +234,9 @@ class AdaptiveTuner(
             if (manualAt.size > MAX_MANUAL_TARGETS) {
                 manualAt.entries.minByOrNull { it.value }?.let { manualAt.remove(it.key) }
             }
-            if (userAction == "ui_comfort_adjust") return null
             val fire = recentFires.remove(target) ?: return null
             if (!reversed || !_state.value.automaticAdjustment || !fire.stillActive() ||
                 !withinWindow(elapsed, fire.firedAt)) return null
-            if (userAction == "ui_dim_zero" && "dim" !in fire.verbs ||
-                userAction == "ui_warm_zero" && "warm" !in fire.verbs) return null
             val now = System.currentTimeMillis()
             val ev = OverrideEvent(
                 ruleId = fire.ruleId,
@@ -331,7 +328,7 @@ class AdaptiveTuner(
         return state.copy(
             params = state.params.mapValues { sanitizeParam(it.value) },
             pkgImportance = cleanWeights,
-            overrides = state.overrides.takeLast(MAX_OVERRIDES)
+            overrides = state.overrides.filterNot { it.target.isRetiredControl() }.takeLast(MAX_OVERRIDES)
         )
     }
 

@@ -1,7 +1,6 @@
 <!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
 <resources>
     <string name="nim_dictation">本机听写</string>
-    <string name="nim_dictation_summary">说一句，核对文字后追加到草稿</string>
     <string name="nim_dictation_notice">由 %1$s 听写。录音不会保存在 Sunaro，追加只会修改草稿。</string>
     <string name="nim_dictation_unavailable">需要 Android 12 及以上，并且系统支持设备端语音识别。当前无法使用，可继续打字。</string>
     <string name="nim_dictation_permission">允许使用麦克风</string>

@@ -3,9 +3,7 @@ package io.sunaro.app.ui.home
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,7 +37,11 @@ private val ReasoningEffort.hintId get() = when (this) {
 }
 
 @Composable
-internal fun HomeModelPill(vm: SunaroViewModel, compact: Boolean) {
+internal fun HomeModelPill(
+    vm: SunaroViewModel,
+    onOpenModels: () -> Unit,
+    header: @Composable (String, () -> Unit) -> Unit
+) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val book by vm.core.nativeProfiles.book.collectAsStateWithLifecycle()
     val signedIn by vm.core.deepSeekChat.signedIn.collectAsStateWithLifecycle()
@@ -60,41 +62,23 @@ internal fun HomeModelPill(vm: SunaroViewModel, compact: Boolean) {
     }
     val effort = native?.config?.reasoningEffort ?: brain.reasoningEffort
     val badge = if (effort == ReasoningEffort.DEFAULT) "" else stringResource(effort.titleId)
-    val label = stringResource(R.string.ui_model_switch, "$name $badge".trim())
+    val label = "$name $badge".trim()
     var open by remember(settings.persona, brain.endpoint) { mutableStateOf(false) }
     val tap = rememberActionHaptic()
-    Box {
-        Row(Modifier.lensSurface(SunaroRadius.Pill)
-            .clickable(role = Role.Button) { tap(); open = true }
-            .semantics { contentDescription = label }
-            .padding(horizontal = if (compact) 10.dp else 12.dp, vertical = 4.dp).heightIn(min = 48.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!compact && visuals.persona.isolated) PersonalPortrait(visuals.persona, Modifier.size(26.dp))
-            Text(name, Modifier.weight(1f, fill = false),
-                style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (badge.isNotEmpty()) Text(badge, style = MaterialTheme.typography.labelSmall,
-                color = lensSecondary(), maxLines = 1, softWrap = false)
-            SunaroIcon(SunaroIcons.ChevronDown, null, Modifier.rotate(if (open) 180f else 0f),
-                tint = lensSecondary(), size = 16.dp)
-        }
-        if (!open) return@Box
+    header(label) { open = true }
+    if (open) {
         val models by produceState(emptyList<String>(), brain.endpoint, mode) {
             value = vm.core.brain.availableModels()
         }
         var levels by remember { mutableStateOf(false) }
-        val scroll = rememberScrollState()
-        LaunchedEffect(levels, scroll.maxValue) {
-            if (levels && scroll.maxValue != Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue)
-        }
         fun select(model: String?, profile: String? = null) {
             tap()
             open = false
             vm.switchHomeModel(brain, model, profile)
         }
-        DropdownMenu(true, { open = false }, Modifier.width(288.dp), scrollState = scroll,
-            shape = SunaroRadius.Lg, containerColor = visuals.materials.card, tonalElevation = 0.dp) {
-            Column(Modifier.heightIn(max = 336.dp).verticalScroll(rememberScrollState())) {
+        io.sunaro.app.ui.panels.SunaroSheet(stringResource(R.string.fusion_model_title), { open = false }) {
+            Text(stringResource(R.string.fusion_source), style = MaterialTheme.typography.labelLarge, color = lensSecondary())
+            Column {
                 if (signedIn) Choice("DeepSeek", stringResource(R.string.ui_model_account) + " · " + VisionTarget.FLASH,
                     account) { select(null) }
                 if (configured) Choice(apiTitle, if (apiTitle == brain.model) stringResource(R.string.ui_model_api)
@@ -110,9 +94,11 @@ internal fun HomeModelPill(vm: SunaroViewModel, compact: Boolean) {
                 }
             }
             HorizontalDivider(thickness = .5.dp, color = visuals.materials.hairline)
+            Text(stringResource(R.string.fusion_preference), style = MaterialTheme.typography.labelLarge, color = lensSecondary())
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { levels = !levels }
                 .heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.ui_model_level), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(effort.titleId), style = MaterialTheme.typography.bodySmall, color = lensSecondary())
                 SunaroIcon(SunaroIcons.ChevronDown, null, Modifier.rotate(if (levels) 180f else 0f), size = 16.dp)
             }
             if (levels) for (option in ReasoningEffort.entries) {
@@ -121,6 +107,18 @@ internal fun HomeModelPill(vm: SunaroViewModel, compact: Boolean) {
                     vm.setReasoningEffort(option)
                     open = false
                 }
+            }
+            Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                tap()
+                open = false
+                onOpenModels()
+            }.heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.fusion_models), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.fusion_using_role, visuals.chatLabel), color = lensSecondary(),
+                        style = MaterialTheme.typography.bodySmall, overflow = TextOverflow.Ellipsis, maxLines = 1)
+                }
+                SunaroIcon(SunaroIcons.ChevronRight, null, size = 16.dp)
             }
         }
     }

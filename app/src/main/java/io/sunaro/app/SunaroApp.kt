@@ -3,15 +3,26 @@ package io.sunaro.app
 
 import android.app.Application
 import android.content.Context
+import android.content.res.Configuration
+import androidx.compose.ui.graphics.toArgb
 import io.sunaro.app.appearance.AppearanceHost
 import io.sunaro.app.appearance.AppearanceRepository
-import io.sunaro.app.appearance.ColorMath
 import io.sunaro.app.appearance.ThemeMode
 import io.sunaro.app.core.CoreHost
 import io.sunaro.app.core.EmanatorCore
 import io.sunaro.app.core.store.JsonStore
-import io.sunaro.app.core.surface.LiveIslandSnapshot
+import io.sunaro.app.core.surface.IslandActivityKind
+import io.sunaro.app.core.surface.OrbEnvironment
+import io.sunaro.app.core.surface.publicNonCall
+import io.sunaro.app.surface.overlay.OrbPalette
+import io.sunaro.app.surface.overlay.OrbPresentation
+import io.sunaro.app.core.live.LiveOverlay
+import io.sunaro.app.ui.theme.sunaroColorScheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -34,79 +45,81 @@ class SunaroApp : Application(), CoreHost, AppearanceHost {
     override lateinit var core: EmanatorCore
         private set
 
-    private data class OverlaySyncKey(
-        val comfort: io.sunaro.app.core.actuator.ComfortState,
-        val globalOverlay: Boolean,
-        val comfortTintHex: String,
-        val backgroundHex: String
-    )
+    private val environment = MutableStateFlow(OrbEnvironment(visible = true, locked = true, live = false))
+    private val configuration = MutableStateFlow(Configuration())
+    private var overlayBinding: Job? = null
+    private var assistant: (Context) -> Boolean = { false }
+    internal var openAssistantSettings: (Context) -> Boolean = { false }
+        private set
 
-    private data class FloatingOrbSyncKey(
-        val enabled: Boolean,
-        val edgeSnap: Boolean,
-        val idleOpacity: Float,
-        val accentArgb: Int,
-        val isDark: Boolean,
-        val comfortActive: Boolean,
-        val island: LiveIslandSnapshot
-    )
+    internal fun bindLiveOverlay(
+        state: Flow<OrbEnvironment>,
+        openAssistant: (Context) -> Boolean,
+        openSettings: (Context) -> Boolean
+    ) {
+        assistant = openAssistant
+        openAssistantSettings = openSettings
+        overlayBinding?.cancel()
+        overlayBinding = core.scope.launch(Dispatchers.Main.immediate) {
+            state.collect { environment.value = it }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        UiStrings.initialize(withAppLanguage().resources)
+        configuration.value = Configuration(newConfig)
+    }
 
     override fun onCreate() {
         super.onCreate()
-        UiStrings.initialize(resources)
+        UiStrings.initialize(withAppLanguage().resources)
         store = JsonStore(this)
-        val bundle = CoreAssembly.build(this, store)
+        configuration.value = Configuration(resources.configuration)
+        val bundle = CoreAssembly.build(this, store) { assistant(it) }
         core = bundle.core
         appearance = AppearanceRepository(store, persistScope = core.scope)
         core.start()
+        core.liveCalls.install()
+        bindLiveOverlay(
+            LiveOverlay.state.map { state ->
+                OrbEnvironment(visible = state.visible, locked = state.locked, live = state.call != null)
+            },
+            LiveOverlay::openAssistant,
+            LiveOverlay::openAssistantSettings
+        )
         io.sunaro.app.surface.SunaroShortcuts.sync(this)
 
-        core.scope.launch {
-            combine(
-                core.settings.settings,
-                core.liveIsland.state,
-                appearance.config,
-                core.comfort.state
-            ) { settingsState, islandState, appearanceState, comfortState ->
+        core.scope.launch(Dispatchers.Main.immediate) {
+            val colors = combine(appearance.config, configuration) { config, device ->
                 val preset = appearance.activePreset()
-                val systemDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-                    android.content.res.Configuration.UI_MODE_NIGHT_YES
-                FloatingOrbSyncKey(
-                    enabled = settingsState.globalFloatingOrbEnabled,
-                    edgeSnap = settingsState.floatingOrbEdgeSnap,
-                    idleOpacity = settingsState.floatingOrbIdleOpacity,
-                    accentArgb = ColorMath.parseHex(preset.palette.accent, 0xFFFFB547L).toInt(),
-                    isDark = when (preset.mode) {
-                        ThemeMode.DARK -> true
-                        ThemeMode.LIGHT -> false
-                        ThemeMode.SYSTEM -> systemDark
-                    },
-                    comfortActive = comfortState.dim > 0.01f || comfortState.warmth > 0.01f,
-                    island = islandState
-                )
-            }.distinctUntilChanged().collect { key ->
-                bundle.floatingOrbController.sync(
-                    enabled = key.enabled,
-                    edgeSnap = key.edgeSnap,
-                    idleOpacity = key.idleOpacity,
-                    accentArgb = key.accentArgb,
-                    isDark = key.isDark,
-                    comfortActive = key.comfortActive,
-                    island = key.island
-                )
+                val dark = when (preset.mode) {
+                    ThemeMode.DARK -> true
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.SYSTEM -> device.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                }
+                val scheme = sunaroColorScheme(this@SunaroApp, preset, config, dark)
+                OrbPalette(scheme.background.toArgb(), scheme.surface.toArgb(), scheme.onSurface.toArgb(),
+                    scheme.tertiary.toArgb(), scheme.error.toArgb())
             }
+            val pending = core.liveIsland.state.map {
+                it.satellite != null || it.kind == IslandActivityKind.WORKFLOW_PENDING
+            }.distinctUntilChanged()
+            combine(core.settings.settings, colors, pending, environment) { settings, palette, badge, status ->
+                OrbPresentation(
+                    enabled = settings.globalFloatingOrbEnabled,
+                    edgeSnap = settings.floatingOrbEdgeSnap,
+                    idleOpacity = settings.floatingOrbIdleOpacity,
+                    palette = palette,
+                    environment = status,
+                    pending = badge
+                )
+            }.collect(bundle.floatingOrbController::sync)
         }
 
-        // Audio levels, captions and the on-screen clock must never trigger a system repost.
+        // Never repost a call, audio level, caption or clock through the ordinary publisher.
         core.scope.launch {
-            val publicActivity = core.liveIsland.state.map { snapshot ->
-                LiveIslandSnapshot(
-                    active = snapshot.active,
-                    kind = snapshot.kind,
-                    safeLockscreenTitle = snapshot.safeLockscreenTitle,
-                    launchTarget = snapshot.launchTarget
-                )
-            }.distinctUntilChanged()
+            val publicActivity = core.liveIsland.state.map { it.publicNonCall() }.distinctUntilChanged()
             combine(
                 core.settings.settings.map { it.dynamicIslandEnabled }.distinctUntilChanged(),
                 publicActivity, ::Pair
@@ -119,32 +132,6 @@ class SunaroApp : Application(), CoreHost, AppearanceHost {
                 delay(350L)
                 bundle.widgetPublisher.refreshOnly()
             }
-        }
-
-        // Keep opt-in global floating eye-comfort overlay synchronized with state & theme palette
-        core.scope.launch {
-            combine(
-                core.comfort.state,
-                core.settings.settings,
-                appearance.config
-            ) { comfortState, settingsState, _ ->
-                val preset = appearance.activePreset()
-                OverlaySyncKey(
-                    comfort = comfortState,
-                    globalOverlay = settingsState.globalComfortOverlay,
-                    comfortTintHex = preset.palette.comfortTint,
-                    backgroundHex = preset.palette.background
-                )
-            }
-                .distinctUntilChanged()
-                .collect { key ->
-                    bundle.overlayController.sync(
-                        globalEnabled = key.globalOverlay,
-                        comfort = key.comfort,
-                        comfortTintHex = key.comfortTintHex,
-                        backgroundHex = key.backgroundHex
-                    )
-                }
         }
     }
 }

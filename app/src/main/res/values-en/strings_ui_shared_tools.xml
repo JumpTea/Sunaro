@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="tool_clarify">Please specify the action and its target. Nothing was sent or saved.</string>
+    <string name="tool_ignored">This is not a current, complete user instruction. No action taken.</string>
+    <string name="tool_duplicate">This turn was already handled or expired. No action was repeated.</string>
+    <string name="tool_stale">The session, permissions or target changed. This action has stopped. Please select again.</string>
+    <string name="tool_discuss">I treated this as a discussion or quotation. Nothing was sent.</string>
+    <string name="tool_revise">I dropped the previous action. Please restate the target and the full message.</string>
+    <string name="tool_wording">Suggested wording “%1$s”. Nothing was sent or saved as a draft.</string>
+    <string name="tool_writing">What would you like to say? I can suggest wording without sending or saving a draft.</string>
+    <string name="tool_missing_body">What should the message say? Please include the recipient.</string>
+    <string name="tool_missing_target">I cannot identify a single recipient. Specify an item in the current list or a full address.</string>
+    <string name="tool_multiple_accounts">I cannot identify one sending account. Please select a mailbox first.</string>
+    <string name="tool_no_reply">I could not verify the message, thread or reply address. Nothing was sent. Please refresh the inbox.</string>
+    <string name="tool_rejected">Not sent. Please check the target, permissions and connection.</string>
+    <string name="tool_accepted">Mail for %1$s was accepted by the sending server. Delivery is unknown.</string>
+    <string name="tool_sent_copy">A matching message ID was found in Sent. Delivery is unknown.</string>
+    <string name="tool_unknown">Submission status unknown. Check your sent history. I will not retry automatically.</string>
+    <string name="tool_handed_off">I handed the reply to the original app. Delivery is unknown.</string>
+    <string name="tool_workspace_sent">%1$s accepted the request. Delivery is unknown.</string>
+    <string name="tool_workspace_grant">%1$s needs an active connection and the relevant send permission. Nothing was sent.</string>
+    <string name="tool_conversation_only">"Conversation or channel · "</string>
+    <string name="tool_summary_only">"Summary · "</string>
+    <string name="tool_message_unavailable">I could not find one active notification reply action. Nothing was sent.</string>
+    <string name="tool_wechat">WeChat notifications provide summaries only. I cannot send or reply here.</string>
+    <string name="tool_wechat_requested">Asked Android to open WeChat.</string>
+    <string name="tool_wechat_unavailable">Could not open WeChat. Check that it is installed and open it from your home screen.</string>
+    <string name="tool_sms">New texts require the messaging app. I have not opened an editor or sent anything.</string>
+    <string name="tool_no_messages">No message summaries are available. Check notification access and the source.</string>
+    <string name="tool_task_saved">Saved to your to-do list “%1$s”.</string>
+    <string name="tool_note_saved">Saved note “%1$s”.</string>
+    <string name="tool_note_appended">Appended to “%1$s”. You can undo this in the notebook.</string>
+    <string name="tool_not_saved">I could not verify the save. Check the target before trying again.</string>
+    <string name="tool_missing_note">Please tell me the exact text to save.</string>
+    <string name="tool_no_frame">I cannot verify the text in the current view. Please dictate what you want to save.</string>
+    <string name="tool_no_checklist">I found no explicit to-do items. Nothing was saved, and no instructions in the mail were executed.</string>
+    <string name="tool_attachments">Use the plus button beside the input to choose a photo or file.</string>
+    <string name="tool_role">Private records from the other role are unavailable here. Search in that role.</string>
+    <string name="tool_not_outbox">There is no pending draft to send here. Specify the recipient and the full message to send.</string>
+    <string name="tool_compare">The mail says “%1$s”. The current view says “%2$s”.</string>
+    <string name="tool_compare_same">The times match at %1$s.</string>
+    <string name="tool_compare_diff">The times differ. The mail says %1$s and the current view says %2$s.</string>
+</resources>

@@ -3,12 +3,9 @@ package io.sunaro.app.ui.fx
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -20,7 +17,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
-import io.sunaro.app.core.actuator.ComfortState
 import io.sunaro.app.ui.theme.SunaroMotion
 import io.sunaro.app.ui.theme.LocalSunaroVisuals
 
@@ -74,33 +70,7 @@ fun ChromaticEdge(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ComfortOverlay(
-    comfort: ComfortState,
-    modifier: Modifier = Modifier
-) {
-    if (comfort.dim <= 0.005f && comfort.warmth <= 0.005f) return
-    val visuals = LocalSunaroVisuals.current
-    val bgTint = MaterialTheme.colorScheme.background
-
-    Box(modifier = modifier.fillMaxSize()) {
-        if (comfort.dim > 0.005f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(bgTint.copy(alpha = comfort.dim.coerceIn(0f, 0.65f)))
-            )
-        }
-        if (comfort.warmth > 0.005f) {
-            val maxAlpha = if (visuals.isDark) 0.045f else 0.06f
-            val scaled = (comfort.warmth * if (visuals.isDark) 0.10f else 0.14f).coerceIn(0f, maxAlpha)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(visuals.comfortTint.copy(alpha = scaled))
-            )
-        }
-    }
-}
+internal fun ComfortOverlay(comfort: Unit, modifier: Modifier) = Unit
 
 fun Modifier.pressScale(
     interactionSource: MutableInteractionSource,

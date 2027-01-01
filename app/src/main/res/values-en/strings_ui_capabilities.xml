@@ -218,7 +218,7 @@
     <string name="nav_expand">Expand navigation</string>
     <string name="nav_collapse">Collapse navigation</string>
     <string name="ui_cap_cross_lookup">Let Home and Nim look up context</string>
-    <string name="ui_cap_cross_info">Home and Nim keep separate memories. Each can find relevant chats and confirmed preferences on this device and send excerpts to the current model.</string>
+    <string name="ui_cap_cross_info">Name Chat or Nim in a lookup request to search relevant chats and confirmed preferences on this device. Only relevant excerpts go to the current model as read-only context.</string>
     <string name="ui_cap_home_learning">Learn how to reply from explicit, lasting requests in regular Home chats. Turning this off clears learned preferences.</string>
     <string name="ui_cap_timezone">Time zone · %1$s</string>
     <string-array name="home_expression_labels">
@@ -236,7 +236,7 @@
         <item>No emoji</item>
         <item>Use emoji occasionally</item>
     </string-array>
-    <string name="ui_cap_cross_boundary">Home and Nim keep separate memories. With context lookup on, they can refer to relevant chats and confirmed preferences. Extra AIs, Whale, imported characters and temporary chats are excluded.</string>
+    <string name="ui_cap_cross_boundary">Default Chat and Nim share a profile and keep separate memories. Name the other role for a read-only lookup. Project tracking requires separate permission to follow ordinary Chat. Extra AIs, Whale, imported characters and temporary chats are excluded.</string>
     <string name="ui_seek_response_timeout">DeepSeek timed out. Try again later.</string>
     <string name="ui_seek_unreachable">Cannot reach DeepSeek. Check your connection.</string>
     <string name="ui_seek_expired">Your DeepSeek session expired. Sign in again.</string>
@@ -248,7 +248,6 @@
     <string name="ui_seek_incomplete">DeepSeek could not complete the request.</string>
     <string name="ui_chat_state_changed">The chat settings changed. Send your message again.</string>
     <string name="ui_chat_incomplete">The reply was incomplete. Try again.</string>
-    <string name="ui_nav_new_activity">New activity</string>
     <string name="ui_workspace_todo">To-do</string>
     <string name="ui_workspace_task">Create task</string>
     <string name="ui_workspace_event">Create event</string>

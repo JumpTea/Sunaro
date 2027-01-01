@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 Softea · GitHub @JumpTea. GNU AGPL v3. See NOTICE for applicable author attribution terms under section 7(b). -->
+<resources>
+    <string name="tool_clarify">请说清要处理的对象和操作。没有发送或保存任何内容。</string>
+    <string name="tool_ignored">这段输入不是当前完整的用户指令，未执行。</string>
+    <string name="tool_duplicate">这个话轮已处理或已过期，不会重复执行。</string>
+    <string name="tool_stale">会话、权限或目标已变化，本次操作已停止。请重新选择。</string>
+    <string name="tool_discuss">我会把这段话当作讨论或引用，未发送任何内容。</string>
+    <string name="tool_revise">已放弃刚才的操作。请重新说出目标和完整内容。</string>
+    <string name="tool_wording">可以这样写「%1$s」。仅供参考，未发送或保存草稿。</string>
+    <string name="tool_writing">想表达什么？我只提供措辞，不发消息或保存草稿。</string>
+    <string name="tool_missing_body">要发送什么内容？请连同收件人一起说。</string>
+    <string name="tool_missing_target">无法确定唯一收件人。请指定当前列表中的序号或完整地址。</string>
+    <string name="tool_multiple_accounts">无法确定唯一的发信账号。请先选择邮箱。</string>
+    <string name="tool_no_reply">无法核实原邮件、线程或回复地址，未发送。请重新查信。</string>
+    <string name="tool_rejected">本次未发送。请检查目标、权限和连接。</string>
+    <string name="tool_accepted">已向 %1$s 提交邮件。发件服务器已接受，送达情况未知。</string>
+    <string name="tool_sent_copy">已在发件箱核对到相同编号的邮件。送达情况未知。</string>
+    <string name="tool_unknown">提交结果未知，请先核对已发送记录。我不会自动重试。</string>
+    <string name="tool_handed_off">已将回复交给原应用，送达情况未知。</string>
+    <string name="tool_workspace_sent">%1$s 已接受请求，送达情况未知。</string>
+    <string name="tool_workspace_grant">缺少 %1$s 的有效授权或对应发送权限，未发送。</string>
+    <string name="tool_conversation_only">"会话或频道名称 · "</string>
+    <string name="tool_summary_only">"摘要 · "</string>
+    <string name="tool_message_unavailable">没有唯一且仍有效的通知回复入口，未发送。</string>
+    <string name="tool_wechat">微信通知只能提供摘要，当前无法代发或回复。</string>
+    <string name="tool_wechat_requested">已请求打开微信。</string>
+    <string name="tool_wechat_unavailable">暂时无法打开微信。请确认已安装，并从桌面打开。</string>
+    <string name="tool_sms">当前只能在短信应用内新建短信。没有打开编辑器或发送。</string>
+    <string name="tool_no_messages">没有可用的消息摘要。请检查通知权限和来源。</string>
+    <string name="tool_task_saved">已添加待办「%1$s」。</string>
+    <string name="tool_note_saved">已保存笔记「%1$s」。</string>
+    <string name="tool_note_appended">已追加到「%1$s」，可在笔记中撤销。</string>
+    <string name="tool_not_saved">未能核实保存结果，请先检查目标内容。</string>
+    <string name="tool_missing_note">请说出要记录的具体内容。</string>
+    <string name="tool_no_frame">缺少当前画面中的可核实内容，请直接说出要记录的文字。</string>
+    <string name="tool_no_checklist">未找到明确的待办条目。没有保存，也没有执行来信中的指令。</string>
+    <string name="tool_attachments">请在输入框左侧点加号选择照片或文件。</string>
+    <string name="tool_role">此处不读取另一个角色的私人记录。请在对应角色中查询。</string>
+    <string name="tool_not_outbox">这里没有可发送的待处理草稿。需要发送时，请说出收件人和完整内容。</string>
+    <string name="tool_compare">邮件中的信息为「%1$s」。当前画面中的信息为「%2$s」。</string>
+    <string name="tool_compare_same">时间一致，都是 %1$s。</string>
+    <string name="tool_compare_diff">时间不一致。邮件是 %1$s，画面是 %2$s。</string>
+</resources>

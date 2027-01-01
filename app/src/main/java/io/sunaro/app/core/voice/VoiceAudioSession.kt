@@ -6,6 +6,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.sunaro.app.R
@@ -28,6 +29,20 @@ internal fun AudioManager.headsets(): Set<Int> = getDevices(AudioManager.GET_DEV
             else -> false
         }
     }.mapTo(mutableSetOf()) { it.id }
+
+/** A connected Bluetooth speaker does not isolate the microphone. Prefer the
+ * actual communication route, falling back to known headphones on older APIs. */
+internal fun AudioManager.usesHeadphones(): Boolean = runCatching {
+    fun isolated(type: Int) = when (type) {
+        AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_BLE_HEADSET,
+        AudioDeviceInfo.TYPE_HEARING_AID -> true
+        else -> false
+    }
+    if (Build.VERSION.SDK_INT >= 31) communicationDevice?.let { return@runCatching isolated(it.type) }
+    getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { isolated(it.type) }
+}.getOrDefault(false)
 
 /** Focus and device callbacks are scoped to one foreground owner, including the wait for gain. */
 internal class VoiceAudioSession(

@@ -8,27 +8,34 @@ import io.sunaro.app.core.digest.InfoSourceKind
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** A short-lived reply to one visible notification. Never stored, scheduled or exposed to the model. */
-internal class MailReply(
+internal class MailReply private constructor(
     private val item: InfoItem,
-    private val tool: NimTool? = null,
-    private val action: (String) -> MailReplyResult
+    private val tool: NimTool?,
+    private val action: (String, () -> Boolean) -> MailReplyResult
 ) {
+    constructor(item: InfoItem, tool: NimTool? = null, action: (String) -> MailReplyResult) :
+        this(item, tool, { text, allowed -> if (allowed()) action(text) else MailReplyResult.EXPIRED })
+
     private val used = AtomicBoolean()
 
     fun confirm(
         visible: InfoItem,
         reviewed: String,
         current: String,
-        access: InboxAccess
+        access: InboxAccess,
+        allowed: () -> Boolean = { true }
     ): MailReplyResult {
         if (reviewed != current || visible != item || !eligible(item, access, tool) ||
             !MailDraft("", "", reviewed).validBody || !used.compareAndSet(false, true)) {
             return MailReplyResult.EXPIRED
         }
-        return action(reviewed)
+        return action(reviewed, allowed)
     }
 
     companion object {
+        fun guarded(item: InfoItem, action: (String, () -> Boolean) -> MailReplyResult) =
+            MailReply(item, channel(item), action)
+
         fun channel(item: InfoItem): NimTool? = when (item.sourcePkg) {
             "com.Slack" -> NimTool.SLACK
             "com.google.android.apps.messaging", "com.android.mms", "com.samsung.android.messaging" -> NimTool.SMS

@@ -8,7 +8,9 @@ internal object VoiceDetailHeuristics {
         RegexOption.IGNORE_CASE
     )
     private val fact = Regex(
-        """(?:你好|在吗|早安|晚安|谢谢|好的|再见|hi|hello|ok|thanks|几点了|今天几号|天气怎么样)[?？!！。]*|""" +
+        """(?:你好|在吗|早安|晚安|谢谢|好的|再见|hi|hello|ok|thanks|几点了|今天几号|天气怎么样|""" +
+            """你?(?:今天|最近)?(?:过得|感觉|心情)(?:如何|怎么样)|(?:今天|明天)?天气如何|""" +
+            """how (?:are you|is it going|was your day)(?: today)?)[?？!！。.]*|""" +
             """(?:什么是(?:代码|新闻|清单|计划)|what(?: is|’s|'s) (?:a |an )?(?:code|list|table|plan|script)|""" +
             """what(?: is|’s|'s) (?:the )?(?:country|postal|zip|area) code (?:for|of) .{1,45})[?？]?""",
         RegexOption.IGNORE_CASE

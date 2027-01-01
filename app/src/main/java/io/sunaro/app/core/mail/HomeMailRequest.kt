@@ -6,9 +6,11 @@ import io.sunaro.app.core.brain.AgentIntent
 /** Explicit local requests only. Never infer recipients, credentials or consent from free text. */
 internal class HomeMailRequest private constructor(val filter: String, val invalid: Boolean,
     val period: MailPeriod? = null, val compose: MailDraft? = null, val replyText: String? = null,
-    val invalidDraft: Boolean = false, val person: String = "", val instruction: String = "") {
+    val invalidDraft: Boolean = false, val person: String = "", val instruction: String = "",
+    val senderOnly: Boolean = false) {
     companion object {
         fun inbox(period: MailPeriod? = null) = HomeMailRequest("", false, period)
+        internal fun sender(name: String, period: MailPeriod?) = HomeMailRequest(name, false, period, senderOnly = true)
         fun newLetter(address: String = "") = HomeMailRequest("", false, compose = MailDraft(address, "", ""))
 
         private val exact = setOf("查收件箱", "查看收件箱", "看看最近邮件", "查看最近邮件", "合并查看邮件", "查邮件", "搜索邮件", "/mail")
@@ -29,6 +31,7 @@ internal class HomeMailRequest private constructor(val filter: String, val inval
             }
             if (text in setOf("查信", "查邮箱", "看看邮箱", "查看邮箱", "查一下邮箱", "查看邮件", "看看邮件", "看看新邮件", "有新邮件吗", "查一下邮件"))
                 return HomeMailRequest("", false)
+            if (input.none(Char::isISOControl)) DirectToolIntent.inbox(text)?.let { return it }
             // Keep English punctuation and controls intact until intent validation.
             return when (text.firstOrNull()) {
                 in 'A'..'Z', in 'a'..'z' -> english(input)

@@ -78,6 +78,8 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 
 **Pre-Alpha limitations.** These are development features. Live mail delivery, background automation, remote devices and voice quality still need testing across providers and phones. Use test data and review actions before enabling them.
 
+Switch between Chat and Nim at the top. Tap the selected Chat label for model and thinking settings. The drawer holds history, plans and message summaries. Use **+** for attachments or dictation. Chat acts on request. With permission, Nim can also track ongoing projects. The two share a user profile and keep separate private memories. Explicit cross-lookups are read-only.
+
 ### 1. Proactive Personal Agent · Nim
 - **Project Boards & Continuous Follow-Ups**: Organize clues, checklists, notes, and source materials per project to track progress and pending decisions, surfacing only meaningful project updates while suppressing unchanged items and preserving sources and last progress.
 - **Adjustable Initiative & Local Advance Reminders**: Tune proactivity levels; parse natural-language schedules and compute exact advance trigger times on-device.
@@ -94,14 +96,14 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 
 ### 3. Open Connector Ecosystem · Mail, MCP & Cross-Device
 - **App connectors** — Work with email, calendars, tasks, notes and more. The connector catalog includes Feishu, DingTalk, Google Workspace (Gmail / Calendar / Drive), WeCom, Slack, Notion, GitHub and Linear. Each connected service explicitly lists its read scope, foreground-confirmed write actions, and re-authorization state; self-host the stateless OAuth broker template in [tools/oauth-broker](tools/oauth-broker/README.md) with zero secrets in the APK.
-- **Unified Inbox & Calendar**: Direct QQ / 163 / IMAP & SMTP mail, thread previews, trip itinerary extraction, calendar availability checks, and confirmation-gated draft replies.
+- **Mail and messages.** Read mail, check calendars or reply. While unlocked, a direct send request with a unique recipient, account, supported channel and explicit content can submit once without another confirmation. Asking for wording only gives a suggestion. If delivery is uncertain, check sent items before trying again.
 - **MCP & OAuth Connectors**: Built-in MCP client & registry, OAuth PKCE session management, and collaborative workflows.
 - **Cross-Device Bridges**: Remote PC bridge, ProxyMail identity support, end-to-end device sync with reconnect task-fingerprint reconciliation (merging progress, preventing duplicate creation, and filtering sensitive payloads via `SyncPrivacyFilter`), and opt-in drawer handoff to [DSH-GO](https://github.com/ccch1mneyyy/dsh-Go).
 
-### 4. Full-Duplex Voice & Live Vision · Sunaro Live
-- **Full-Duplex Barge-In**: You can interrupt spoken replies on supported devices. Echo cancellation and latency vary by device and provider.
-- **Flexible Voice Routing & Offline Fallback**: Combine DeepSeek, OpenAI-compatible (including Realtime TTS), or native Android / verified offline Mandarin speech models with seamless fallback, mid-utterance self-correction, fail-closed guards for unclear speech, and one-tap call-to-text confirmation handoff.
-- **Live Camera Vision**: Open the camera on demand during voice sessions to inspect subjects and ask follow-up questions.
+### 4. Sunaro Live voice and video (in development)
+- **Getting started.** Tap voice or video. Realtime calls need a separate Alibaba Cloud Model Studio workspace, region and key with Qwen Omni realtime and streaming recognition enabled. Detailed replies and visual extraction use a text and vision model in the same workspace. Charges may apply. If unavailable, adjust the settings or choose a turn-based standard call with on-demand images.
+- **Talking over a reply.** Realtime video uses full duplex. Voice can adapt to headphones and echo cancellation. Say “switch to full duplex”, “switch to half duplex” or “switch to smart duplex”. In full duplex the microphone stays active during playback. A finalized, complete utterance interrupts the reply. Noise and pauses can affect detection. Chat keeps spoken captions and detailed answers together in the conversation. Say “continue writing” after interrupting a detailed answer. Nim has a dedicated call screen.
+- **Camera and screen.** The phone streams sampled images while the camera or authorized screen sharing is active. The assistant returns audio and captions. Collapsing the panel keeps sharing active. Leaving the app pauses the camera. Return through the Sunaro Live overlay or notification. Locking pauses speech and ends screen sharing. If Android keeps the call alive, unlocking resumes voice automatically. Restart the camera or share again manually.
 - **Smart Gallery & Local AI Notebook**: On-device photo/video search (Android 14+ partial access), critique and memory stories, plus a local Markdown notebook with offline and AI writing proposals.
 
 ### 5. Local Memory & 3-Layer Self-Evolution (Dreaming)
@@ -110,7 +112,7 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 - **Rule review and rollback**. Inspect proposed automations, review their source, and restore earlier versions.
 
 ### 6. Phone Controls & Physical World
-- **System Controls & Cross-App Eye-Comfort**: Multi-channel volume, DND modes, global media controls, haptics, and a touch-transparent warm eye-comfort overlay.
+- **System controls** include multi-channel volume, Do Not Disturb, media controls and haptics. To use the optional floating orb, open **Settings → Live activity and floating orb** and allow display over other apps. Outside Sunaro, tap the orb to return to the conversation or open a shortcut. During a call, Sunaro Live takes its place.
 - **Optional L2 Extension**: Hidden by default; optional Shizuku bridge for power users.
 - **Smart home**. Open Nim → Apps → Smart Home to manage Home Assistant, MQTT, webhooks, BLE and NFC. Ask Nim to list devices (with status, protocol, ID, and duplicate notices) or turn on a light, disambiguate duplicate lights, refuse offline/read-only targets, confirm the action, and verify reported state read-back.
 
@@ -147,7 +149,7 @@ Sunaro uses a **single Gradle module (`:app`) with strict unidirectional package
 flowchart TD
     Root["Composition Root · SunaroApp / CoreAssembly"]
     UI["ui/ · Jetpack Compose Screens, Settings, Chat, Voice, Gallery & Notebook"]
-    Surface["surface/ · Glance Desk Widget + Cross-App Eye-Comfort Overlay"]
+    Surface["surface/ · Glance Desk Widget + Live Activity + Floating Orb"]
     Plugins["plugins/* · InfoTap / World (HA·MQTT·Webhook·BLE·NFC)"]
     Appearance["appearance/ · Serializable Themes & Dynamic Visual Engine"]
     Core["core/ · EmanatorCore Pure Engine (Zero Compose)<br/>SignalBus · Reflex · Nim · Connectors (Mail/MCP/OAuth/RemotePC/Sync) · Live Voice/Vision · Dreaming · SecretStore"]

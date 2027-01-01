@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="live_reply_interrupted">Interrupted</string>
+    <string name="live_reply_detail_error">The detailed answer stopped. Say “continue writing” to resume.</string>
+    <string name="live_reply_no_detail">There is no interrupted written answer in this call.</string>
+    <string name="live_reply_screen">Screenshot</string>
+    <string name="live_reply_empty">Could not complete this request. Try again later.</string>
+    <string name="live_reply_audio_error">Audio stopped for this reply. You can keep reading.</string>
+</resources>

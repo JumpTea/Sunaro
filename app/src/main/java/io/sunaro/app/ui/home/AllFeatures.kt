@@ -29,6 +29,9 @@ import androidx.compose.ui.unit.dp
 import io.sunaro.app.R
 import io.sunaro.app.core.store.JsonStore
 import io.sunaro.app.ui.shell.MainPage
+import io.sunaro.app.ui.shell.MainTab
+import io.sunaro.app.ui.shell.ConversationScope
+import io.sunaro.app.ui.shell.LocalPageActive
 import io.sunaro.app.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -38,18 +41,21 @@ import kotlinx.serialization.builtins.serializer
 import java.util.Locale
 
 internal enum class Feature(@param:StringRes val title: Int, @param:StringRes val detail: Int) {
-    VIDEO_CALL(R.string.feature_video_call_title, R.string.feature_video_call_detail),
+    HOME(R.string.item_world, R.string.house_discover),
+    ACTIVITY(R.string.fusion_activity, R.string.fusion_activity_detail),
+    PROJECTS(R.string.fusion_projects, R.string.fusion_projects_detail),
+    INFO(R.string.fusion_summary, R.string.ui_features_info),
+    PLANS(R.string.ui_home_tools_plan_cards, R.string.ui_home_tools_browse_plans_quote_them_home),
+    GUIDE(R.string.fusion_guide, R.string.fusion_guide_detail),
+    VIDEO_CALL(R.string.fusion_video, R.string.fusion_video_detail),
     BRIEF(R.string.brief_title, R.string.brief_manual),
     MAIL(R.string.brief_mails, R.string.brief_mail_hint),
-    HOME(R.string.item_world, R.string.house_discover),
-    PLANS(R.string.ui_home_tools_plan_cards, R.string.ui_home_tools_browse_plans_quote_them_home),
     NOTES(R.string.home_tools_notes, R.string.home_tools_notes_info),
     GALLERY(R.string.home_tools_gallery, R.string.home_tools_gallery_info),
     VAULT(R.string.ui_vault_title, R.string.ui_vault_tile_summary),
     HISTORY(R.string.history_open, R.string.history_tool_note),
     TEMPORARY(R.string.history_temporary, R.string.history_temporary_hint),
     MARKET(R.string.drawer_market, R.string.home_tools_market_info),
-    INFO(R.string.info_center_title, R.string.ui_features_info),
     SETTINGS(R.string.settings_title, R.string.ui_features_settings);
 
     val icon: ImageVector get() = when (this) {
@@ -57,6 +63,9 @@ internal enum class Feature(@param:StringRes val title: Int, @param:StringRes va
         BRIEF -> SunaroIcons.Note
         MAIL -> SunaroIcons.Envelope
         HOME -> SunaroIcons.Home
+        ACTIVITY -> SunaroIcons.Check
+        PROJECTS -> SunaroIcons.NavNim
+        GUIDE -> SunaroIcons.Waveform
         PLANS -> SunaroIcons.Plans
         NOTES -> SunaroIcons.Memory
         GALLERY -> SunaroIcons.Photo
@@ -119,18 +128,25 @@ private fun featureCatalog(temporary: Boolean, deviceCount: Int): List<FeatureTe
                 feature == Feature.HOME && deviceCount > 0 -> R.string.house_devices
                 else -> feature.detail
             }
+            val previous = when (feature) {
+                Feature.VIDEO_CALL -> R.string.feature_video_call_title
+                Feature.INFO -> R.string.info_center_title
+                else -> null
+            }
+            val aliases = previous?.let { "\n" + context.getString(it) + "\n" + alt.getString(it) }.orEmpty()
             FeatureText(feature, context.getString(title), context.getString(detail, deviceCount),
-                alt.getString(title) + "\n" + alt.getString(detail, deviceCount))
+                alt.getString(title) + "\n" + alt.getString(detail, deviceCount) + aliases)
         }
     }
 }
 
 @Composable
 internal fun AllFeatures(
-    store: JsonStore, deviceCount: Int, temporary: Boolean, plansEnabled: Boolean,
-    native: Boolean, busy: Boolean, showBar: Boolean, open: (Feature) -> Unit
+    store: JsonStore, deviceCount: Int, temporary: Boolean, owner: ConversationScope, origin: MainTab,
+    busy: Boolean, canClose: Boolean, back: () -> Unit, open: (Feature) -> Unit
 ) {
-    val catalog = featureCatalog(temporary, deviceCount)
+    val catalog = featureCatalog(temporary, deviceCount).filter { owner.allows(it.feature, origin) }
+    val active = LocalPageActive.current
     val favorites = remember(store) { FeaturePins(store) }
     var pins by remember(favorites) { mutableStateOf(emptySet<String>()) }
     var failed by remember { mutableStateOf(false) }
@@ -143,11 +159,16 @@ internal fun AllFeatures(
     val matches = remember(query, pins, catalog) { catalog.matching(query, pins) }
     val state = rememberLazyGridState()
     val materials = LocalSunaroVisuals.current.materials
-    MainPage(showBar, Modifier.background(MaterialTheme.colorScheme.surface)) { composer ->
+    MainPage {
         val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         Column(Modifier.fillMaxSize().padding(horizontal = if (typing) SunaroSpace.md else SunaroSpace.gutter)) {
-            if (!typing) Text(stringResource(R.string.ui_home_screen_all_tools), style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(vertical = SunaroSpace.md).semantics { heading() })
+            if (!typing) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.ui_home_screen_all_tools), style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f).semantics { heading() })
+                IconButton(back, Modifier.size(48.dp), enabled = canClose && active) {
+                    SunaroIcon(SunaroIcons.Close, stringResource(R.string.fusion_drawer_back))
+                }
+            }
             if (!typing || failed || matches.isEmpty()) Text(stringResource(when {
                 failed -> R.string.ui_features_pin_error
                 matches.isEmpty() -> R.string.ui_features_no_results
@@ -155,22 +176,23 @@ internal fun AllFeatures(
             }), Modifier.padding(vertical = SunaroSpace.sm).semantics { liveRegion = LiveRegionMode.Polite },
                 color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
-            LazyVerticalGrid(FeatureGrid, Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = 720.dp), state = state,
+            val density = LocalDensity.current
+            val width = with(density) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
+            val columns = if (width < 600.dp * density.fontScale.coerceAtLeast(1f)) GridCells.Fixed(1) else FeatureGrid
+            LazyVerticalGrid(columns, Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = 720.dp), state = state,
                 contentPadding = PaddingValues(top = SunaroSpace.xs, bottom = SunaroSpace.xl),
                 verticalArrangement = Arrangement.spacedBy(SunaroSpace.md),
                 horizontalArrangement = Arrangement.spacedBy(SunaroSpace.md)) {
                 items(matches, key = { it.feature.name }) { item ->
                     val feature = item.feature
                     val unavailable = when {
-                        feature == Feature.PLANS && !plansEnabled || feature == Feature.TEMPORARY && native ->
-                            stringResource(R.string.ui_features_regular)
                         feature == Feature.TEMPORARY && busy -> stringResource(R.string.ui_features_wait)
                         else -> null
                     }
                     FeatureCard(item, feature.name in pins, unavailable, open = {
                         tap()
                         focus.clearFocus()
-                        open(feature)
+                        if (active && canClose) open(feature)
                     }, pin = {
                         tap()
                         scope.launch {
@@ -187,7 +209,7 @@ internal fun AllFeatures(
             OutlinedTextField(query, {
                 query = it
                 state.requestScrollToItem(0)
-            }, composer.fillMaxWidth().padding(top = SunaroSpace.sm, bottom = if (typing) SunaroSpace.md else SunaroSpace.sm).heightIn(min = 56.dp),
+            }, Modifier.fillMaxWidth().padding(top = SunaroSpace.sm, bottom = if (typing) SunaroSpace.md else SunaroSpace.sm).heightIn(min = 56.dp),
                 singleLine = true, shape = SunaroRadius.Pill,
                 leadingIcon = { SunaroIcon(SunaroIcons.Search, null, size = 20.dp) },
                 placeholder = { Text(stringResource(R.string.ui_features_search)) },
@@ -210,21 +232,20 @@ private fun FeatureCard(item: FeatureText, pinned: Boolean, unavailable: String?
     val materials = LocalSunaroVisuals.current.materials
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val ink = if (unavailable == null) materials.ink else muted
-    Column(Modifier.fillMaxWidth().clip(SunaroRadius.Md)
-        .background(materials.card).border(.5.dp, materials.hairline, SunaroRadius.Md)
+    Row(Modifier.fillMaxWidth().clip(SunaroRadius.Md)
         .semantics { contentDescription = item.title }
         .combinedClickable(enabled = unavailable == null, role = Role.Button, onClick = open,
             onLongClickLabel = stringResource(if (pinned) R.string.ui_features_unpin else R.string.ui_features_pin),
             onLongClick = pin)
-        .padding(SunaroSpace.md), verticalArrangement = Arrangement.spacedBy(SunaroSpace.xs)) {
-        Row(Modifier.fillMaxWidth().padding(bottom = SunaroSpace.xs),
-            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            SunaroIcon(item.feature.icon, null, tint = ink, size = 22.dp)
-            if (pinned) SunaroIcon(SunaroIcons.Pin, stringResource(R.string.ui_features_pinned),
-                tint = ink, size = 16.dp)
+        .heightIn(min = 56.dp).padding(horizontal = SunaroSpace.sm, vertical = SunaroSpace.xs),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(SunaroSpace.md)) {
+        SunaroIcon(item.feature.icon, null, tint = ink, size = 22.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(item.title, Modifier.clearAndSetSemantics { }, color = ink, style = MaterialTheme.typography.bodyLarge)
+            Text(unavailable ?: item.detail, style = MaterialTheme.typography.bodySmall, color = muted,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Text(item.title, Modifier.clearAndSetSemantics { }, color = ink, style = MaterialTheme.typography.titleSmall)
-        Text(unavailable ?: item.detail, style = MaterialTheme.typography.bodySmall, color = muted,
-            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (pinned) SunaroIcon(SunaroIcons.Pin, stringResource(R.string.ui_features_pinned), tint = ink, size = 16.dp)
+        else SunaroIcon(SunaroIcons.ChevronRight, null, tint = muted, size = 16.dp)
     }
 }

@@ -198,12 +198,29 @@ private const val homePunctuation = "，,。．.！!、：:；;“”‘’\"'�
 
 private fun String.trimHomeEdges() = trim { it.isWhitespace() || it in homePunctuation }
 
+// A restored utterance must not be redirected to a similarly named real device.
+private val retiredEnglishCommand = Regex(
+    """(?:please )?(?:turn on|turn off|enable|disable) eye comfort(?: mode)?""",
+    RegexOption.IGNORE_CASE
+)
+
+internal fun isRetiredCommand(text: String): Boolean {
+    val request = text.normalizedDeviceName().trimHomeEdges().removePrefix("能不能帮我").trimHomeEdges()
+        .removePrefix("请").trimHomeEdges().removePrefix("麻烦").trimHomeEdges()
+        .removePrefix("帮我").trimHomeEdges()
+    if (request == "开暖光" || request == "恢复亮度" || retiredEnglishCommand.matches(request)) return true
+    return when (request.homeCommand()?.target) {
+        "护眼", "护眼模式", "护眼柔光" -> true
+        else -> false
+    }
+}
+
 internal fun normalizedHomeCommand(text: String): String? {
     if (text.hasUnsafeTextChars()) return null
     val input = text.normalizedDeviceName().trimHomeEdges()
     // Only the complete polite prefix is a request. Keep explicit questions and refusals blocked.
     val request = input.removePrefix("能不能帮我").trimHomeEdges()
-    if (isQuestionOrRefusal(request)) return null
+    if (isQuestionOrRefusal(request) || isRetiredCommand(request)) return null
     return request.removePrefix("请").trimHomeEdges()
         .removePrefix("麻烦").trimHomeEdges()
         .removePrefix("帮我").trimHomeEdges()

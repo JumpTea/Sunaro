@@ -168,7 +168,7 @@
     <string name="ui_sunaro_view_model_failed_change_unconfirmed">%1$s 失败：%2$s（未确认变更）</string>
     <string name="ui_sunaro_view_model_unavailable_no_action_taken">%1$s 暂不可用：%2$s（未执行）</string>
     <string name="ui_sunaro_view_model_grant_required_system_permission">需要开启对应系统权限</string>
-    <string name="ui_sunaro_view_model_desk_warm_light_tag">桌面暖光贴纸</string>
+    <string name="ui_nfc_tag">NFC 贴纸</string>
     <string name="ui_sunaro_view_model_phase_b_allow_do_not_disturb_access">需要开启勿扰权限</string>
     <string name="ui_sunaro_view_model_phase_c_rule_approved_snapshot_saved_restore">已批准规则提案并创建快照，可随时在设置中回滚</string>
     <string name="ui_sunaro_view_model_phase_c_rule_proposal_dismissed">已忽略该规则提案</string>
