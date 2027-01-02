@@ -4,6 +4,8 @@ package io.sunaro.app.core.live
 import io.sunaro.app.core.brain.BrowserSignIn
 import io.sunaro.app.core.voice.NoSpeechDetected
 import io.sunaro.app.core.voice.SpokenPrefix
+import io.sunaro.app.core.voice.VoiceAudioRecorder
+import io.sunaro.app.core.voice.VoiceConfig
 import io.sunaro.app.core.voice.VoiceLiveController
 import java.io.IOException
 import org.junit.Assert.assertEquals
@@ -107,5 +109,53 @@ class StandardMediaFixTest {
             standardListenFault(IllegalStateException("mic failed"))
         )
         assertNull(LiveRecovery().retryAfter(LiveEvent.Fault.Reason.FOCUS, 0))
+    }
+
+    @Test fun liveUserCaptionFollowsListeningTranscribingAndActiveReplyPhases() {
+        val label = "正在识别你的话语…"
+        val base = CallState("c1", CallRole.CHAT, "s1", video = false, camera = false, realtime = false,
+            phase = CallPhase.LISTENING)
+        assertEquals("", base.liveUserCaption(label))
+        assertEquals("你好", base.copy(partial = "你好").liveUserCaption(label))
+        assertEquals(label, base.copy(transcribing = true).liveUserCaption(label))
+        assertEquals("你好", base.copy(partial = "你好", transcribing = true).liveUserCaption(label))
+        assertEquals("帮我总结", base.copy(phase = CallPhase.THINKING, question = "帮我总结").liveUserCaption(label))
+        assertEquals("帮我总结", base.copy(phase = CallPhase.SPEAKING, question = "帮我总结").liveUserCaption(label))
+        assertEquals("帮我总结", base.copy(phase = CallPhase.WRITING, question = "帮我总结").liveUserCaption(label))
+        assertEquals("", base.copy(muted = true, partial = "你好", question = "帮我总结").liveUserCaption(label))
+        assertEquals("", base.copy(locked = true, partial = "你好", question = "帮我总结").liveUserCaption(label))
+        assertEquals("", base.copy(phase = CallPhase.PAUSED, partial = "你好", transcribing = true).liveUserCaption(label))
+        assertFalse(base.copy(transcribing = true).suspendMedia(CallPhase.PAUSED, "focus").transcribing)
+        assertFalse(base.copy(transcribing = true).lock().transcribing)
+    }
+
+    @Test fun smartDuplexAndPreRollShortConversionMatchExpectations() {
+        val smart = VoiceConfig(smartDuplex = true, fullDuplex = false)
+        assertTrue(VoiceLiveController.effectiveDuplex(smart, headphones = true, aec = false).fullDuplex)
+        assertTrue(VoiceLiveController.effectiveDuplex(smart, headphones = false, aec = true).fullDuplex)
+        assertFalse(VoiceLiveController.effectiveDuplex(smart, headphones = false, aec = false).fullDuplex)
+        val manualFull = VoiceConfig(smartDuplex = false, fullDuplex = true)
+        assertTrue(VoiceLiveController.effectiveDuplex(manualFull, headphones = false, aec = false).fullDuplex)
+        val manualHalf = VoiceConfig(smartDuplex = false, fullDuplex = false)
+        assertFalse(VoiceLiveController.effectiveDuplex(manualHalf, headphones = true, aec = true).fullDuplex)
+
+        val pcm = byteArrayOf(0x00, 0x01, 0xFF.toByte(), 0x7F, 0x00, 0x80.toByte(), 0x34, 0x12, 0x7F)
+        val shorts = VoiceAudioRecorder.littleEndianBytesToShorts(pcm)
+        assertEquals(4, shorts.size)
+        assertEquals(256.toShort(), shorts[0])
+        assertEquals(32767.toShort(), shorts[1])
+        assertEquals((-32768).toShort(), shorts[2])
+        assertEquals(0x1234.toShort(), shorts[3])
+    }
+
+    @Test fun bargeInInterruptionKeepsSpokenPrefixAndDropsLateTokens() {
+        val frames = mutableListOf<ReplyFrame>()
+        val reply = LiveReply(expand = false, render = frames::add)
+        reply.heard("好的，我")
+        reply.interrupt()
+        reply.heard("好的，我来帮你查一下", finished = true)
+        assertEquals("好的，我", frames.last().caption)
+        assertTrue(frames.last().interrupted)
+        assertTrue(frames.last().complete)
     }
 }

@@ -142,7 +142,8 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
         onEnergy: (Float) -> Unit,
         forceSendCheck: () -> Boolean,
         initialPcm: ByteArray? = null,
-        runningInput: Input? = null
+        runningInput: Input? = null,
+        onSpeechFrame: (ShortArray, Int) -> Unit = { _, _ -> }
     ): ByteArray? = withContext(Dispatchers.IO) {
         if (!hasRecordPermission()) return@withContext null
         val input = runningInput ?: openInput(FRAME_SAMPLES * 2 * 4) ?: return@withContext null
@@ -162,7 +163,10 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
         try {
             if (runningInput == null) recorder.startRecording()
             if (interrupted) {
-                pcmOut.write(checkNotNull(initialPcm))
+                val seed = checkNotNull(initialPcm)
+                pcmOut.write(seed)
+                val shorts = littleEndianBytesToShorts(seed)
+                if (shorts.isNotEmpty()) onSpeechFrame(shorts, shorts.size)
                 onSpeechStarted()
             }
             while (isActive) {
@@ -183,12 +187,16 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
                         onSpeechStarted()
                         speechStartMs = now
                         lastVoiceMs = now
-                        pcmOut.write(preRoll.snapshot())
+                        val preRollSnap = preRoll.snapshot()
+                        val shorts = littleEndianBytesToShorts(preRollSnap)
+                        if (shorts.isNotEmpty()) onSpeechFrame(shorts, shorts.size)
+                        pcmOut.write(preRollSnap)
                         preRoll.clear()
                     } else if (forceSendCheck() || (now - sessionStartMs > IDLE_TIMEOUT_MS)) {
                         break
                     }
                 } else {
+                    onSpeechFrame(buf, read)
                     pcmOut.write(frameBytes)
                     quietBytes = if (rms < 120f) quietBytes + frameBytes.size else 0
                     if (rms >= SPEECH_CONTINUE_RMS) {
@@ -323,6 +331,17 @@ class VoiceAudioRecorder(private val appContext: Context, private val onSpeechSt
     }
 
     companion object {
+        internal fun littleEndianBytesToShorts(bytes: ByteArray): ShortArray {
+            val count = bytes.size / 2
+            val out = ShortArray(count)
+            for (i in 0 until count) {
+                val lo = bytes[i * 2].toInt() and 0xFF
+                val hi = bytes[i * 2 + 1].toInt()
+                out[i] = ((hi shl 8) or lo).toShort()
+            }
+            return out
+        }
+
         // Keep 200 ms after the last non-quiet frame, including low volume word endings.
         internal fun payloadBytes(size: Int, quietBytes: Int): Int {
             val trim = (quietBytes.toLong() - SAMPLE_RATE.toLong() * 2L / 5L).coerceAtLeast(0L)

@@ -156,8 +156,10 @@ import java.util.Locale
             style = MaterialTheme.typography.bodySmall, color = visuals.muted, maxLines = 3,
             overflow = TextOverflow.Ellipsis)
         if (call.sharing) SharingControl(calls)
-        HomeLiveCaption(call.partial, !call.muted && !call.locked, reduced)
+        val userCaption = call.liveUserCaption(stringResource(R.string.voice_live_phase_transcribing))
+        HomeLiveCaption(userCaption, !call.muted && !call.locked, reduced)
         if (typing && !call.locked) LiveEditor(calls, call) { typing = false }
+        val canInterrupt = !call.locked && (call.phase == CallPhase.SPEAKING || call.phase == CallPhase.THINKING)
         Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().clip(RoundedCornerShape(36.dp))
             .background(material.glass.copy(alpha = .95f))
             .border(1.dp, material.hairline, RoundedCornerShape(36.dp)).padding(5.dp),
@@ -165,11 +167,14 @@ import java.util.Locale
             CameraButton(calls, call, compact = true)
             Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
                 .clickable(enabled = call.connected, role = Role.Button,
-                    onClickLabel = stringResource(R.string.live_call_type)) { typing = !typing },
+                    onClickLabel = stringResource(if (canInterrupt && !typing) R.string.live_interrupt else R.string.live_call_type)) {
+                    if (canInterrupt && !typing) calls.interrupt() else typing = !typing
+                },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 SunaroIcon(SunaroIcons.Waveform, null, tint = material.ink, size = 20.dp)
                 Spacer(Modifier.width(6.dp))
-                Text(callStatus(call), color = material.ink, style = MaterialTheme.typography.bodyMedium,
+                Text(if (canInterrupt && !typing) stringResource(R.string.live_interrupt) else callStatus(call),
+                    color = material.ink, style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             MicrophoneButton(calls, call, compact = true)

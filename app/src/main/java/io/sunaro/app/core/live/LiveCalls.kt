@@ -308,8 +308,20 @@ internal class LiveCalls(private val app: Application, private val core: Emanato
                 change(id) { it.copy(partial = text, level = energy) }
             }
 
+            override fun transcribing(active: Boolean) {
+                if (allowed()) change(id) { it.copy(transcribing = active) }
+            }
+
             override fun heard(turn: SpokenTurn) {
                 if (allowed()) conversation?.submit(turn, typed = false)
+            }
+
+            override fun interrupted() {
+                if (!allowed()) return
+                conversation?.interruptTurn()
+                change(id) {
+                    it.copy(phase = CallPhase.LISTENING, partial = "", transcribing = false, level = 0f, hint = "")
+                }
             }
 
             override fun caption(text: String, finished: Boolean) {
@@ -383,6 +395,18 @@ internal class LiveCalls(private val app: Application, private val core: Emanato
     internal fun stopSpeaking() {
         live?.interrupt()
         regular?.interrupt()
+    }
+
+    fun interrupt() {
+        val call = current.value ?: return
+        if (!call.connected || !allowed(call.id)) return
+        if (call.phase != CallPhase.SPEAKING && call.phase != CallPhase.THINKING && call.phase != CallPhase.WRITING) return
+        stopSpeaking()
+        conversation?.interruptTurn()
+        change(call.id) {
+            it.copy(phase = CallPhase.LISTENING, partial = "", transcribing = false, level = 0f, hint = "")
+        }
+        resumeListening()
     }
     internal fun answer(id: String) { live?.answer(id) }
     internal fun speak(text: String, personal: Boolean) {

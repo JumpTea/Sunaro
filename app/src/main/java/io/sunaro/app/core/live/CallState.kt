@@ -30,7 +30,8 @@ internal data class CallState(
     val editSuggestion: String? = null,
     val level: Float = 0f,
     val card: LiveCallActionCard? = null,
-    val problem: CallProblem? = null
+    val problem: CallProblem? = null,
+    val transcribing: Boolean = false
 ) {
     val connected get() = when (phase) {
         CallPhase.LISTENING, CallPhase.THINKING, CallPhase.SPEAKING, CallPhase.WRITING -> true
@@ -46,12 +47,22 @@ internal data class CallOffer(val request: StartCall, val problem: CallProblem, 
 /** No media is restored by background navigation, except the microphone after unlock. */
 internal fun CallState.background() = copy(camera = false, level = 0f)
 internal fun CallState.lock() = background().copy(locked = true, phase = CallPhase.PAUSED, editSuggestion = null,
-    sharing = false, question = "", partial = "", caption = "", detail = "", hint = "", card = null)
+    sharing = false, question = "", partial = "", caption = "", detail = "", hint = "", card = null,
+    transcribing = false)
 internal fun CallState.unlock() = if (!locked) this else copy(locked = false, phase = CallPhase.CONNECTING)
 internal fun CallState.suspendMedia(phase: CallPhase, hint: String) = if (locked) this else copy(
     phase = phase, partial = "", level = 0f, question = "", caption = "", detail = "",
-    card = null, editSuggestion = null, hint = hint
+    card = null, editSuggestion = null, hint = hint, transcribing = false
 )
+
+internal fun CallState.liveUserCaption(transcribingLabel: String): String = when {
+    locked || muted || !connected -> ""
+    partial.isNotBlank() -> partial
+    transcribing -> transcribingLabel
+    phase in setOf(CallPhase.THINKING, CallPhase.SPEAKING, CallPhase.WRITING) &&
+        question.isNotBlank() -> question
+    else -> ""
+}
 
 internal fun CallState.status() = LiveCallStatus(
     id, muted, videoPaused,

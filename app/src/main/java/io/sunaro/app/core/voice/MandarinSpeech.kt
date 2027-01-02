@@ -178,6 +178,59 @@ internal object MandarinSpeech {
     private fun words(json: String, key: String = "text") =
         JSONObject(json).optString(key).trim().replace(separator, "")
 
+    suspend fun streamPreview(
+        context: Context,
+        frames: kotlinx.coroutines.channels.ReceiveChannel<ShortArray>,
+        onPartial: (String) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        val lang = runCatching { context.resources.configuration.locales[0].language }.getOrNull()
+        if (lang != "zh") return@withContext
+        if (!input.tryLock()) return@withContext
+        val startGeneration = synchronized(retireLock) {
+            retire?.cancel()
+            retire = null
+            generation
+        }
+        try {
+            val model = loaded ?: Model(unpack(context).absolutePath).also { loaded = it }
+            ensureActive()
+            Recognizer(model, RATE.toFloat()).use { decoder ->
+                val committed = StringBuilder()
+                var last = ""
+                for (chunk in frames) {
+                    ensureActive()
+                    if (chunk.isEmpty()) continue
+                    if (decoder.acceptWaveForm(chunk, chunk.size)) {
+                        val part = words(decoder.result)
+                        if (part.isNotEmpty()) committed.append(part)
+                    }
+                    val next = (committed.toString() + words(decoder.partialResult, "partial")).trim()
+                    if (next.isNotEmpty() && next != last) {
+                        last = next
+                        withContext(Dispatchers.Main.immediate) { onPartial(next) }
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Local preview is best-effort only; never disrupt cloud ASR capture.
+        } finally {
+            synchronized(retireLock) {
+                if (generation == startGeneration) {
+                    retire = lifetime.launch {
+                        delay(RETIRE_DELAY_MS)
+                        input.withLock {
+                            ensureActive()
+                            closeModel()
+                        }
+                    }
+                }
+            }
+            input.unlock()
+        }
+    }
+
     suspend fun transcribe(context: Context, samples: ShortArray): String = decode(context) { decoder ->
         val result = StringBuilder()
         var cursor = 0

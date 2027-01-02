@@ -67,7 +67,7 @@ internal class LiveTurns(
         val words = turn.text.trim()
         val control = liveControl(words)
         change { it.copy(phase = CallPhase.LISTENING, question = "", partial = "", caption = "",
-            hint = "", detail = "", card = null) }
+            hint = "", detail = "", card = null, transcribing = false) }
         if (liveMode(words) != null) {
             calls.switchMode(words)
             calls.resumeListening()
@@ -398,6 +398,11 @@ internal class LiveTurns(
     fun suspendCall() {
         finishPending()
         if (!nim) core.conversation.clearLivePrivate(call.session)
+    }
+
+    fun interruptTurn() {
+        finishPending()
+        local = false
     }
 
     override fun close() {

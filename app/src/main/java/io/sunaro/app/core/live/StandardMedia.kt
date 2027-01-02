@@ -23,16 +23,27 @@ internal class StandardMedia(
     private val focusState = MutableStateFlow(VoiceLiveState())
     private val local = SunaroNativeSpeech(app, communication = true, onDeviceOnly = true)
     private val audio = app.getSystemService(AudioManager::class.java)!!
+    private val bargeInRecorder = VoiceAudioRecorder(app)
+    private val preRollScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val sharedPreRoll = PendingPreRoll<VoiceAudioRecorder.Input>(preRollScope)
     private val device = Mutex()
     private var scope: CoroutineScope? = null
     private var input: Job? = null
     private var output: Job? = null
+    private var bargeInJob: Job? = null
     private var microphone: CameraSpeech? = null
     private var player: CameraSpeech? = null
+    private var duplex = false
     private var playing = false
     private var muted = false
     private var closed = false
     private var sequence = 0L
+
+    private fun resolveDuplex(): Boolean {
+        val headphones = audio.usesHeadphones()
+        val aec = runCatching { android.media.audiofx.AcousticEchoCanceler.isAvailable() }.getOrDefault(false)
+        return VoiceLiveController.effectiveDuplex(plan.config, headphones, aec).fullDuplex
+    }
 
     suspend fun run() = withContext(Dispatchers.Main.immediate + CallAudioScope) {
         try {
@@ -44,7 +55,9 @@ internal class StandardMedia(
                     if (!events.allowed() || closed) return@coroutineScope
                     scope = this
                     try {
-                        events.connected(false)
+                        bargeInRecorder.resetRoute()
+                        duplex = resolveDuplex()
+                        events.connected(duplex)
                         listen()
                         awaitCancellation()
                     } finally { pause() }
@@ -68,39 +81,59 @@ internal class StandardMedia(
     private fun listen() {
         val active = scope ?: return
         if (!valid() || muted || playing || input?.isActive == true) return
+        stopBargeIn()
         input = active.launch {
             try {
                 device.withLock {
-                    val speech = voice.ordinarySpeech(plan, nim, ::valid)
+                    val speech = voice.ordinarySpeech(
+                        plan,
+                        nim,
+                        sharedPreRoll = sharedPreRoll,
+                        previewSpeech = true,
+                        current = ::valid
+                    )
                     microphone = speech
                     try {
                         var text = ""
                         var energy = 0f
                         while (isActive && valid() && !muted && !playing) {
                             val id = UUID.randomUUID().toString()
-                            val line = speech.listen({ level ->
-                                active.launch {
-                                    if (valid() && microphone === speech && !muted && !playing) {
-                                        energy = level
-                                        events.preview(text, energy)
+                            val line = speech.listen(
+                                level = { level ->
+                                    active.launch {
+                                        if (valid() && microphone === speech && !muted && !playing) {
+                                            energy = level
+                                            events.preview(text, energy)
+                                        }
+                                    }
+                                },
+                                partial = { partial ->
+                                    active.launch {
+                                        if (valid() && microphone === speech && !muted && !playing) {
+                                            text = partial
+                                            events.preview(text, energy)
+                                        }
+                                    }
+                                },
+                                onTranscribing = { busy ->
+                                    active.launch {
+                                        if (valid() && microphone === speech && !muted && !playing) {
+                                            events.transcribing(busy)
+                                        }
                                     }
                                 }
-                            }, { partial ->
-                                active.launch {
-                                    if (valid() && microphone === speech && !muted && !playing) {
-                                        text = partial
-                                        events.preview(text, energy)
-                                    }
-                                }
-                            })
+                            )
                             ensureActive()
                             if (line.isNullOrBlank()) {
                                 text = ""
+                                events.transcribing(false)
+                                events.preview("", 0f)
                                 delay(140)
                                 continue
                             }
                             if (valid() && !muted) {
                                 playing = true
+                                events.transcribing(false)
                                 events.preview("", 0f)
                                 events.heard(SpokenTurn(id, line))
                             }
@@ -119,9 +152,65 @@ internal class StandardMedia(
         }
     }
 
+    private fun startBargeIn(seq: Long) {
+        val active = scope ?: return
+        if (!duplex || muted || !valid() || !playing || sequence != seq) return
+        if (bargeInJob?.isActive == true || !bargeInRecorder.hasRecordPermission()) return
+        bargeInJob = active.launch {
+            bargeInRecorder.monitorBargeIn(
+                onEnergy = { level ->
+                    active.launch {
+                        if (valid() && playing && !muted && sequence == seq) events.preview("", level)
+                    }
+                },
+                carry = sharedPreRoll
+            ) { pcm ->
+                if (valid() && playing && !muted && sequence == seq) {
+                    sharedPreRoll.store(pcm, plan.config)
+                    if (!valid() || !playing || muted || sequence != seq) {
+                        sharedPreRoll.clear()
+                    } else {
+                        // Dispatched after monitorBargeIn calls carry.retain(pcm, input).
+                        active.launch { handleBargeIn(seq) }
+                    }
+                } else {
+                    pcm.fill(0)
+                }
+            }
+        }
+    }
+
+    private fun handleBargeIn(seq: Long) {
+        if (!valid() || !playing || muted || sequence != seq) {
+            sharedPreRoll.clear()
+            return
+        }
+        stopBargeIn()
+        sequence++
+        output?.cancel()
+        output = null
+        local.stopPlayback()
+        player?.close()
+        player = null
+        playing = false
+        events.interrupted()
+        resume()
+    }
+
+    private fun stopBargeIn() {
+        bargeInJob?.cancel()
+        bargeInJob = null
+    }
+
     fun mute(value: Boolean) {
         muted = value
-        if (!value) listen() else stopInput()
+        if (!value) {
+            if (playing) startBargeIn(sequence) else listen()
+        } else {
+            stopInput()
+            stopBargeIn()
+            sharedPreRoll.clear()
+        }
     }
 
     private fun stopInput() {
@@ -132,6 +221,8 @@ internal class StandardMedia(
     }
 
     fun interrupt() {
+        stopBargeIn()
+        sharedPreRoll.clear()
         sequence++
         output?.cancel()
         output = null
@@ -156,13 +247,16 @@ internal class StandardMedia(
             try {
                 val report: (String) -> Unit = { value ->
                     active.launch {
-                        if (valid() && sequence == seq && playing) events.caption(value, false)
+                        if (valid() && sequence == seq && playing) {
+                            events.caption(value, false)
+                            startBargeIn(seq)
+                        }
                     }
                 }
                 if (personal) {
                     if (!local.readLocally(words, report) && valid() && seq == sequence) events.silent()
                 } else {
-                    val speech = voice.ordinarySpeech(plan, nim, ::valid)
+                    val speech = voice.ordinarySpeech(plan, nim, previewSpeech = false, current = ::valid)
                     player = speech
                     try {
                         speech.speak(words, report) {}
@@ -176,6 +270,7 @@ internal class StandardMedia(
             } catch (_: Exception) {
                 // Keep the written reply available on a device without TTS.
             } finally {
+                if (sequence == seq) stopBargeIn()
                 if (sequence == seq && valid()) {
                     events.caption(words, true)
                     resume()
@@ -189,7 +284,7 @@ internal class StandardMedia(
         val seq = ++sequence
         stopInput()
         playing = true
-        val speech = voice.ordinarySpeech(plan, nim) { valid() && current() }
+        val speech = voice.ordinarySpeech(plan, nim, previewSpeech = false) { valid() && current() }
         player = speech
         val spoken = StringBuilder()
         try {
@@ -199,7 +294,10 @@ internal class StandardMedia(
                 val prefix = spoken.toString() + segment.lead
                 speech.speak(segment.spoken, { chunk ->
                     active.launch {
-                        if (valid() && current() && seq == sequence) events.caption(prefix + chunk, false)
+                        if (valid() && current() && seq == sequence) {
+                            events.caption(prefix + chunk, false)
+                            startBargeIn(seq)
+                        }
                     }
                 }) {}
                 if (!valid() || !current() || sequence != seq) return
@@ -210,6 +308,7 @@ internal class StandardMedia(
                 events.caption(spoken.toString(), true)
             }
         } finally {
+            if (sequence == seq) stopBargeIn()
             if (player === speech) player = null
             speech.close()
             if (current() && valid() && sequence == seq) resume()
@@ -226,6 +325,8 @@ internal class StandardMedia(
         closed = true
         scope?.cancel()
         pause()
+        sharedPreRoll.clear()
+        preRollScope.cancel()
         local.releaseAll()
     }
 }

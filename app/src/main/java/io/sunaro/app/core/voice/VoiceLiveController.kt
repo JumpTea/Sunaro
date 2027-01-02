@@ -201,12 +201,23 @@ class VoiceLiveController internal constructor(
     internal fun visionSpeech(plan: LiveSpeechPlan, recording: LiveRecording? = null) =
         CameraSpeech(appContext, plan, cloud, account, recording, homeAudio = true) { plan.matches(visionSpeechPlan()) }
 
-    /** Explicit turn-by-turn fallback. Never open an energy-triggered second microphone. */
-    internal fun ordinarySpeech(plan: LiveSpeechPlan, nim: Boolean, current: () -> Boolean) =
-        CameraSpeech(appContext, plan, cloud, account, null, homeAudio = true, onDeviceOnly = nim,
-            bargeIn = false) {
-            current() && plan.matches(if (nim) nimSpeechPlan() else visionSpeechPlan())
-        }
+    /** Explicit turn-by-turn fallback. Barge-in is owned by the caller when smart/full duplex is active. */
+    internal fun ordinarySpeech(
+        plan: LiveSpeechPlan,
+        nim: Boolean,
+        sharedPreRoll: PendingPreRoll<VoiceAudioRecorder.Input>? = null,
+        previewSpeech: Boolean = true,
+        current: () -> Boolean
+    ) = CameraSpeech(
+        appContext, plan, cloud, account, null,
+        homeAudio = true,
+        onDeviceOnly = nim,
+        bargeIn = false,
+        sharedPreRoll = sharedPreRoll,
+        previewSpeech = previewSpeech
+    ) {
+        current() && plan.matches(if (nim) nimSpeechPlan() else visionSpeechPlan())
+    }
 
     fun startSession() {
         if (sessionJob?.isActive == true) return

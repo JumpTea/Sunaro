@@ -15,9 +15,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -28,12 +31,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import io.sunaro.app.R
 import io.sunaro.app.core.live.*
 import io.sunaro.app.core.brain.MoodTagParser
 import io.sunaro.app.ui.components.SimpleMarkdownView
 import io.sunaro.app.ui.home.HomeLiveCaption
+import io.sunaro.app.ui.letters.DotCallAvatar
+import io.sunaro.app.ui.letters.rememberCallPalette
 import io.sunaro.app.ui.shell.SunaroViewModel
 import io.sunaro.app.ui.shell.rememberReduceMotion
 import io.sunaro.app.ui.theme.*
@@ -41,11 +47,15 @@ import io.sunaro.app.ui.vision.LiveCamera
 
 @Composable internal fun FullCall(vm: SunaroViewModel, call: CallState) {
     val calls = vm.core.liveCalls
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val nimShape = settings.letters.shape
     val theme = LocalSunaroVisuals.current
     val m = theme.materials
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val foreground = lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     val camera = call.camera && foreground && call.connected && !call.locked
+    val nimVoice = call.role == CallRole.NIM && !camera
+    val callPalette = if (nimVoice) rememberCallPalette() else null
     var lens by remember(call.id) { mutableStateOf<LiveCamera?>(null) }
     var menu by remember(call.id) { mutableStateOf(false) }
     var typing by remember(call.id) { mutableStateOf(false) }
@@ -68,9 +78,34 @@ import io.sunaro.app.ui.vision.LiveCamera
         }
     }
     val role = stringResource(if (call.role == CallRole.CHAT) R.string.live_call_chat else R.string.live_call_nim)
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-        .background(Brush.linearGradient(listOf(theme.edgeA.copy(alpha = .15f), Color.Transparent,
-            theme.edgeB.copy(alpha = .17f)))).clickable(enabled = true, indication = null,
+    val rootModifier = if (callPalette != null) {
+        val dark = theme.isDark
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(
+                0f to callPalette.start, 0.46f to callPalette.middle, 1f to callPalette.bottom
+            ))
+            .drawBehind {
+                if (size.minDimension <= 0f) return@drawBehind
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(callPalette.glow.copy(alpha = if (dark) 0.16f else 0.24f),
+                            callPalette.glow.copy(alpha = 0f)),
+                        center = Offset(size.width * 0.34f, size.height * 0.22f),
+                        radius = size.minDimension * 0.82f
+                    )
+                )
+                val veil = if (callPalette.ink.luminance() > 0.5f) Color.Black else Color.White
+                drawRect(Brush.verticalGradient(
+                    0f to veil.copy(alpha = 0.12f), 0.36f to veil.copy(alpha = 0.04f),
+                    1f to veil.copy(alpha = 0.24f)
+                ))
+            }
+    } else {
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .background(Brush.linearGradient(listOf(theme.edgeA.copy(alpha = .15f), Color.Transparent,
+                theme.edgeB.copy(alpha = .17f))))
+    }
+    Box(rootModifier.clickable(enabled = true, indication = null,
             interactionSource = null) { if (typing) typing = false }.semantics { isTraversalGroup = true }) {
         if (camera) key(call.id, call.front) {
             Preview(calls, call, frozen, { lens = it }) { menu = true }
@@ -85,16 +120,25 @@ import io.sunaro.app.ui.vision.LiveCamera
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Box {
-                val bg = if (camera) m.glass.copy(alpha = .9f) else Color.Transparent
+                val bg = when {
+                    callPalette != null -> callPalette.control
+                    camera -> m.glass.copy(alpha = .9f)
+                    else -> Color.Transparent
+                }
+                val headerInk = callPalette?.controlInk ?: m.ink
+                val headerBorder = if (callPalette != null) {
+                    Modifier.border(1.dp, callPalette.controlEdge, CircleShape)
+                } else Modifier
                 Row(Modifier.padding(top = 8.dp).heightIn(min = 48.dp).clip(CircleShape).background(bg)
+                    .then(headerBorder)
                     .clickable(enabled = call.connected, onClickLabel = stringResource(R.string.live_options)) { menu = true }
                     .padding(horizontal = 15.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     Box(Modifier.size(7.dp).background(if (call.connected) theme.telemetry else theme.muted, CircleShape))
-                    Text(role, fontWeight = FontWeight.Medium, color = m.ink, maxLines = 1)
-                    LiveTime(call, m.ink.copy(alpha = .74f))
-                    SunaroIcon(SunaroIcons.ChevronDown, null, size = 16.dp, tint = m.ink.copy(alpha = .7f))
+                    Text(role, fontWeight = FontWeight.Medium, color = headerInk, maxLines = 1)
+                    LiveTime(call, headerInk.copy(alpha = .78f))
+                    SunaroIcon(SunaroIcons.ChevronDown, null, size = 16.dp, tint = headerInk.copy(alpha = .72f))
                 }
                 DropdownMenu(expanded = menu && call.connected, onDismissRequest = { menu = false }) {
                     if (call.video) {
@@ -136,30 +180,57 @@ import io.sunaro.app.ui.vision.LiveCamera
                     }
                 } else if (!camera && !typing) {
                     val available = maxHeight
+                    val titleInk = callPalette?.ink ?: m.ink
+                    val statusInk = callPalette?.ink?.copy(alpha = .86f) ?: theme.muted
+                    val canInterrupt = !call.locked && (call.phase == CallPhase.SPEAKING || call.phase == CallPhase.THINKING)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (available >= 180.dp) {
-                            val second = theme.edgeB
-                            Box(Modifier.sizeIn(maxWidth = 210.dp, maxHeight = minOf(210.dp, available * .52f))
-                                .fillMaxWidth(.54f).aspectRatio(1f)
-                                .background(Brush.radialGradient(listOf(theme.edgeA.copy(alpha = .32f),
-                                    second.copy(alpha = .12f), Color.Transparent)), CircleShape),
-                                contentAlignment = Alignment.Center) {
-                                val amplitude = if (reduced) 0f else call.level.coerceIn(0f, 1f)
-                                Box(Modifier.fillMaxSize(.56f + amplitude * .07f).clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(m.glass.copy(alpha = .98f),
-                                        second.copy(alpha = .31f)))).border(1.dp, m.specular, CircleShape),
+                            if (callPalette != null) {
+                                DotCallAvatar(
+                                    shape = nimShape,
+                                    active = call.connected && !call.locked && !call.muted,
+                                    connecting = call.phase == CallPhase.CONNECTING,
+                                    diameter = minOf(208.dp, maxOf(108.dp, available * .52f)),
+                                    palette = callPalette,
+                                    ambient = theme.microFx.breathingGlow && !reduced
+                                )
+                            } else {
+                                val second = theme.edgeB
+                                Box(Modifier.sizeIn(maxWidth = 210.dp, maxHeight = minOf(210.dp, available * .52f))
+                                    .fillMaxWidth(.54f).aspectRatio(1f)
+                                    .background(Brush.radialGradient(listOf(theme.edgeA.copy(alpha = .32f),
+                                        second.copy(alpha = .12f), Color.Transparent)), CircleShape),
                                     contentAlignment = Alignment.Center) {
-                                    SunaroIcon(if (call.role == CallRole.NIM) SunaroIcons.NavNim else SunaroIcons.Waveform,
-                                        null, size = 44.dp, tint = m.ink)
+                                    val amplitude = if (reduced) 0f else call.level.coerceIn(0f, 1f)
+                                    Box(Modifier.fillMaxSize(.56f + amplitude * .07f).clip(CircleShape)
+                                        .background(Brush.linearGradient(listOf(m.glass.copy(alpha = .98f),
+                                            second.copy(alpha = .31f)))).border(1.dp, m.specular, CircleShape),
+                                        contentAlignment = Alignment.Center) {
+                                        SunaroIcon(if (call.role == CallRole.NIM) SunaroIcons.NavNim else SunaroIcons.Waveform,
+                                            null, size = 44.dp, tint = m.ink)
+                                    }
                                 }
                             }
                         }
                         if (available >= 100.dp) {
                             Text(if (call.videoPaused) stringResource(R.string.live_call_camera_paused) else role,
-                                style = MaterialTheme.typography.headlineSmall, color = m.ink)
+                                style = MaterialTheme.typography.headlineSmall, color = titleInk)
                             Spacer(Modifier.height(10.dp))
                         }
-                        Text(callStatus(call), style = MaterialTheme.typography.bodyMedium, color = theme.muted)
+                        val statusLabel = if (canInterrupt) {
+                            callStatus(call) + " · " + stringResource(R.string.live_interrupt)
+                        } else {
+                            callStatus(call)
+                        }
+                        Text(statusLabel,
+                            modifier = if (canInterrupt) {
+                                Modifier.clip(CircleShape)
+                                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.live_interrupt)) {
+                                        calls.interrupt()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            } else Modifier,
+                            style = MaterialTheme.typography.bodyMedium, color = statusInk)
                     }
                 }
             }
@@ -175,7 +246,8 @@ import io.sunaro.app.ui.vision.LiveCamera
                     color = m.ink, maxLines = if (short) 1 else 3, overflow = TextOverflow.Ellipsis)
             }
             if (call.sharing) SharingControl(calls)
-            HomeLiveCaption(call.partial, !call.muted && !call.locked, reduced)
+            val userCaption = call.liveUserCaption(stringResource(R.string.voice_live_phase_transcribing))
+            HomeLiveCaption(userCaption, !call.muted && !call.locked, reduced)
             if (typing && !call.locked) LiveEditor(calls, call) { typing = false }
             else {
                 Row(Modifier.widthIn(max = 570.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp))

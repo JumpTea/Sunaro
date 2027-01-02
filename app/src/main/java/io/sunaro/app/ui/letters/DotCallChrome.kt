@@ -348,7 +348,7 @@ private fun CallIdentity(palette: CallPalette, shape: Int, active: Boolean, conn
 }
 
 @Composable
-private fun DotCallAvatar(shape: Int, active: Boolean, connecting: Boolean, diameter: Dp,
+internal fun DotCallAvatar(shape: Int, active: Boolean, connecting: Boolean, diameter: Dp,
     palette: CallPalette, ambient: Boolean) {
     val animate = active && ambient
     val wave = if (animate) {

@@ -16,7 +16,9 @@ internal interface LiveMediaEvents {
     fun duplexChanged(duplex: Boolean)
     fun reconnecting()
     fun preview(text: String, energy: Float)
+    fun transcribing(active: Boolean) {}
     fun heard(turn: SpokenTurn)
+    fun interrupted() {}
     fun caption(text: String, finished: Boolean)
     fun speechFailed()
     fun unavailable(reason: Reason)
