@@ -100,8 +100,12 @@ internal class CameraSpeech(
             currentCoroutineContext().ensureActive()
             check(!closed && recorder.hasRecordPermission() && allowed())
             recording?.sound(wav, "wav", input = true)
-            return if (cfg.accountVoice) checkNotNull(account).recognize(wav)
-            else cloud.transcribe(wav, cfg).getOrThrow()
+            return try {
+                if (cfg.accountVoice) checkNotNull(account).recognize(wav)
+                else cloud.transcribe(wav, cfg).getOrThrow()
+            } catch (_: NoSpeechDetected) {
+                null
+            }
         } finally {
             wav.fill(0)
         }

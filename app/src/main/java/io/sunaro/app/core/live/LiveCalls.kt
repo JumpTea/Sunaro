@@ -327,6 +327,7 @@ internal class LiveCalls(private val app: Application, private val core: Emanato
                     LiveEvent.Fault.Reason.AUTHORIZATION -> CallProblem.AUTH
                     LiveEvent.Fault.Reason.OVERLOAD -> CallProblem.CAPACITY
                     LiveEvent.Fault.Reason.AUDIO -> CallProblem.AUDIO
+                    LiveEvent.Fault.Reason.FOCUS -> CallProblem.FOCUS
                     else -> CallProblem.PROTOCOL
                 })
             }

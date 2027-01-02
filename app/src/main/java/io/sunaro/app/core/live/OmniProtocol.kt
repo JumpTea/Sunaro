@@ -37,7 +37,7 @@ internal sealed interface LiveEvent {
     data object Ready : LiveEvent
     data class RecognitionReady(val generation: Long) : LiveEvent
     data class Fault(val reason: Reason) : LiveEvent {
-        enum class Reason { NETWORK, AUTHORIZATION, INCOMPATIBLE, OVERLOAD, AUDIO, RECOGNITION, PROTOCOL }
+        enum class Reason { NETWORK, AUTHORIZATION, INCOMPATIBLE, OVERLOAD, AUDIO, RECOGNITION, PROTOCOL, FOCUS }
     }
     data class Onset(val id: String) : LiveEvent
     data class Preview(val id: String, val text: String) : LiveEvent {

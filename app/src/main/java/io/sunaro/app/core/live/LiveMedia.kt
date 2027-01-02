@@ -77,11 +77,13 @@ internal class LiveMedia(
                     }
                 }
             }
-            if (!closed && isActive) fail(Reason.AUDIO)
+            if (!closed && isActive && events.allowed()) {
+                fail(if (focus.value.paused) Reason.FOCUS else Reason.AUDIO)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            fail(Reason.AUDIO)
+            if (events.allowed()) fail(Reason.AUDIO)
         } finally {
             disconnect()
             owner = null

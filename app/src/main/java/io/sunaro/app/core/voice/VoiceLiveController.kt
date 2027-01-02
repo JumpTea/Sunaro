@@ -432,6 +432,7 @@ class VoiceLiveController internal constructor(
             return try {
                 checkNotNull(account).recognize(wav)
             } catch (e: CancellationException) { throw e }
+            catch (_: NoSpeechDetected) { null }
             catch (_: Exception) {
                 feedback.update { it.copy(paused = true, statusHint = "账号听写失败，已暂停，未切换其他服务") }
                 null
@@ -439,6 +440,7 @@ class VoiceLiveController internal constructor(
         }
         val res = cloud.transcribe(wav, cfg)
         return res.getOrElse { err ->
+            if (err is NoSpeechDetected) return null
             if (cfg.autoFallbackSystem) {
                 feedback.update { it.copy(statusHint = "云端听写暂不可用，已回退系统听写") }
                 listenViaSystem().getOrNull()

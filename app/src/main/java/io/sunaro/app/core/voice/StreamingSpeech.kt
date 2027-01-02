@@ -65,7 +65,7 @@ internal class SpokenPrefix {
             stop >= 0 -> stop + 1
             // Feed an initial Chinese phrase without waiting for a long first sentence.
             text.isEmpty() && tail.length >= 9 && tail.take(9).all { it in '一'..'鿿' } -> 8
-            tail.length >= 18 -> tail.length - 1
+            tail.length >= 18 -> tail.indexOfLast { it == ' ' }.takeIf { it > 0 }?.plus(1) ?: (tail.length - 1)
             else -> 0
         }
         val part = tail.take(count).dropLastWhile { it.isHighSurrogate() }

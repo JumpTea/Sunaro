@@ -81,7 +81,7 @@ class VoiceCloudClient internal constructor(
                 }
                 val root = CoreJson.parseToJsonElement(body).jsonObject
                 val recognized = root["text"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                if (recognized.isEmpty()) error("未识别到有效语音")
+                if (recognized.isEmpty()) throw NoSpeechDetected("未识别到有效语音")
                 recognized
             }
             Result.success(text)

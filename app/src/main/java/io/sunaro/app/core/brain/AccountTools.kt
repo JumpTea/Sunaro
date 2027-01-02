@@ -2,6 +2,7 @@
 package io.sunaro.app.core.brain
 
 import io.sunaro.app.core.store.CoreJson
+import io.sunaro.app.core.voice.NoSpeechDetected
 import kotlinx.serialization.json.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -48,7 +49,7 @@ internal suspend fun DeepSeekChat.recognize(wav: ByteArray): String {
     return tool(AccountTool.ASR, body) {
         val result = CoreJson.parseToJsonElement(it.peekBody(65536).string()).jsonObject
         result["text"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
-            ?: error("未听清，请再说一次")
+            ?: throw NoSpeechDetected("未听清，请再说一次")
     }
 }
 

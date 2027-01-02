@@ -3,7 +3,9 @@ package io.sunaro.app.core.live
 
 import android.content.Context
 import android.media.AudioManager
+import io.sunaro.app.core.brain.BrowserSignIn
 import io.sunaro.app.core.voice.*
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,11 +50,16 @@ internal class StandardMedia(
                     } finally { pause() }
                 }
             }
-            if (!closed && isActive) events.unavailable(LiveEvent.Fault.Reason.AUDIO)
+            if (!closed && isActive && events.allowed()) {
+                events.unavailable(
+                    if (focusState.value.paused) LiveEvent.Fault.Reason.FOCUS
+                    else LiveEvent.Fault.Reason.AUDIO
+                )
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            if (!closed) events.unavailable(LiveEvent.Fault.Reason.AUDIO)
+            if (!closed && events.allowed()) events.unavailable(LiveEvent.Fault.Reason.AUDIO)
         }
     }
 
@@ -106,8 +113,8 @@ internal class StandardMedia(
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                if (isActive && valid()) events.unavailable(LiveEvent.Fault.Reason.AUDIO)
+            } catch (error: Exception) {
+                if (isActive && valid()) events.unavailable(standardListenFault(error))
             }
         }
     }
@@ -188,17 +195,20 @@ internal class StandardMedia(
         try {
             for (part in segments) {
                 if (!current() || !valid() || sequence != seq) return
-                val prefix = spoken.toString()
-                speech.speak(part, { chunk ->
+                val segment = prepareSegment(part) ?: continue
+                val prefix = spoken.toString() + segment.lead
+                speech.speak(segment.spoken, { chunk ->
                     active.launch {
                         if (valid() && current() && seq == sequence) events.caption(prefix + chunk, false)
                     }
                 }) {}
                 if (!valid() || !current() || sequence != seq) return
-                spoken.append(part)
+                spoken.append(segment.lead).append(segment.spoken).append(segment.trail)
                 events.caption(spoken.toString(), false)
             }
-            if (spoken.isNotEmpty() && current() && valid()) events.caption(spoken.toString(), true)
+            if (spoken.isNotEmpty() && current() && valid() && sequence == seq) {
+                events.caption(spoken.toString(), true)
+            }
         } finally {
             if (player === speech) player = null
             speech.close()
@@ -217,5 +227,26 @@ internal class StandardMedia(
         scope?.cancel()
         pause()
         local.releaseAll()
+    }
+}
+
+internal data class PreparedSegment(val lead: String, val spoken: String, val trail: String)
+
+internal fun prepareSegment(part: String): PreparedSegment? {
+    val cleaned = VoiceLiveController.cleanForTts(VoiceLiveController.cleanForTts(part))
+    if (cleaned.isEmpty()) return null
+    val lead = part.takeWhile { it.isWhitespace() }
+    val trail = part.takeLastWhile { it.isWhitespace() }
+    return PreparedSegment(lead, cleaned, trail)
+}
+
+internal fun standardListenFault(error: Throwable): LiveEvent.Fault.Reason {
+    val msg = error.message.orEmpty()
+    return when {
+        error is BrowserSignIn.Denied ||
+            "HTTP 401" in msg || "HTTP 403" in msg -> LiveEvent.Fault.Reason.AUTHORIZATION
+        "HTTP 429" in msg -> LiveEvent.Fault.Reason.OVERLOAD
+        error is IOException -> LiveEvent.Fault.Reason.NETWORK
+        else -> LiveEvent.Fault.Reason.AUDIO
     }
 }
