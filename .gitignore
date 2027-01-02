@@ -63,3 +63,7 @@ build/outputs/bundle/
 .windsurf/
 .codex/
 **/ic_*_author_avatar.jpg
+
+# Python cache
+__pycache__/
+*.py[cod]

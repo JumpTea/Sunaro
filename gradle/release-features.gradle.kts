@@ -16,7 +16,7 @@ fun verifySunaroFeatures(apk: File) {
         "gallery_story_preview", "gallery_story_save_btn", "gallery_review_title", "gallery_review_index",
         "gallery_local_chip", "gallery_reselect", "nim_remind_notify", "hub_review", "hub_save_confirmation",
         "gallery_viewer_close", "gallery_select_hint", "notebook_skills_sheet_title", "notebook_body_help",
-        "drawer_search_hint", "settings_refined_search", "cd_open_voice_live", "nim_memory_undo"
+        "drawer_search_hint", "settings_refined_search", "fusion_voice", "fusion_video", "nim_memory_undo"
     )
     val missing = mutableListOf<String>()
     ZipFile(apk).use { zip ->

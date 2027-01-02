@@ -13,7 +13,7 @@ Each component remains subject to its own copyright and license terms:
    Copyright (C) JetBrains s.r.o. and Kotlin Programming Language contributors
    License: Apache License 2.0 (see Apache-2.0.txt)
 
-3. OkHttp & OkHttp-SSE (4.12.0)
+3. OkHttp & OkHttp-SSE (4.12.1)
    Copyright (C) Square, Inc.
    License: Apache License 2.0 (see Apache-2.0.txt)
 
