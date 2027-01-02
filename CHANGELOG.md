@@ -1,8 +1,8 @@
 # Changelog · 更新日志
 
-Sunaro 采用 **CalVer 年历版本体系（`YY.MINOR-stage.BUILD`）**，当前处于早期开发阶段（`Dev (Pre-Alpha) → Alpha → Beta → RC → Stable`）。
+Sunaro 采用 **CalVer 年历版本体系（`YY.MINOR-stage.BUILD`）**，当前处于 Alpha 阶段（`Pre-Alpha → Alpha → Beta → RC → Stable`）。
 
-## 开发中 · 尚未发布
+## `27.1-alpha.1` — Alpha（实时音视频、工作区连接器与多 AI 体验）
 
 - 首页顶部切换 Chat 和 Nim。语音和视频各自一键进入，附件与听写归入「＋」，历史、计划和消息摘要进入侧栏。新会话可按授权显示一张项目建议，点击后在当前会话展开。
 - Sunaro Live 可连接独立配置的实时音视频服务，支持整句打断、同步字幕、复杂问题展开详答、共享屏幕与跨应用通话。锁屏暂停语音并结束共享，解锁后仅恢复语音。普通通话按轮响应。

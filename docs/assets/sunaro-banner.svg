@@ -69,6 +69,6 @@
     <text x="345" y="20" text-anchor="middle" fill="#E6E1EC">Local-First</text>
 
     <rect x="416" y="0" width="136" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.08" stroke="#FFFFFF" stroke-opacity="0.22"/>
-    <text x="484" y="20" text-anchor="middle" fill="#E6E1EC">CalVer 26.1-dev.26</text>
+    <text x="484" y="20" text-anchor="middle" fill="#E6E1EC">CalVer 27.1</text>
   </g>
 </svg>

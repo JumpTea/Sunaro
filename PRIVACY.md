@@ -1,4 +1,4 @@
-# Privacy in Sunaro Dev
+# Privacy in Sunaro
 
 You can try a Nim checklist or write a note without connecting an account. Grant access only for the features you choose. Android settings and available permissions vary by device.
 
@@ -27,8 +27,8 @@ You can try a Nim checklist or write a note without connecting an account. Grant
 
 ## How to limit access
 
-Open **Android Settings → Apps → Sunaro Dev → Permissions** to review microphone, camera, calendar, call log, media and nearby device permissions. Also check notification access, display over other apps and Do Not Disturb access in Android's special access settings. Turning off Sunaro notifications alone does not revoke its ability to read notifications.
+Open **Android Settings → Apps → Sunaro → Permissions** to review microphone, camera, calendar, call log, media and nearby device permissions. Also check notification access, display over other apps and Do Not Disturb access in Android's special access settings. Turning off Sunaro notifications alone does not revoke its ability to read notifications.
 
-Sunaro Dev and Sunaro Test have separate app storage. To stop a test, disable its rule and revoke permissions. Revoke external account access with the provider as well. Clearing app storage removes local settings and history and cannot retract messages or delete copies held by other services.
+Sunaro and Sunaro Test have separate app storage. To stop a test, disable its rule and revoke permissions. Revoke external account access with the provider as well. Clearing app storage removes local settings and history and cannot retract messages or delete copies held by other services.
 
 Redact account names, messages, tokens, screenshots and logs from reports. Follow [SECURITY.md](SECURITY.md) for private disclosures.

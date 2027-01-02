@@ -4,8 +4,8 @@
 
 <br/>
 
-[![Stage](https://img.shields.io/badge/Stage-Dev%20%C2%B7%20Pre--Alpha-F59E56?style=for-the-badge)](ROADMAP.md)
-[![CalVer](https://img.shields.io/badge/CalVer-26.1--dev.28-8B7CF6?style=for-the-badge)](ROADMAP.md)
+[![Stage](https://img.shields.io/badge/Stage-Alpha-F59E56?style=for-the-badge)](CHANGELOG.md)
+[![CalVer](https://img.shields.io/badge/CalVer-27.1--alpha.1-8B7CF6?style=for-the-badge)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#开发环境与构建)
 [![Stack](https://img.shields.io/badge/Kotlin%20%2B%20Compose-Native-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](#技术架构与核心依赖)
 [![License](https://img.shields.io/badge/License-GNU%20AGPL--3.0-blue?style=for-the-badge)](LICENSE)
@@ -27,7 +27,7 @@ Nim 是 Sunaro 内置的个人智能体（Personal Agent）。通过应用连接
 ---
 
 > [!WARNING]
-> **首次开源 · 开发中（Dev · Pre-Alpha）**
+> **Alpha 阶段（早期公开测试）**
 > 本次主要面向开发者和参与测试的贡献者。核心流程仍在调整，暂不建议用于重要日常任务。连接邮箱、日历和设备时，请使用测试账号并提前备份。
 
 > **特别推荐 · Chimney 的 [DSH-GO](https://github.com/ccch1mneyyy/dsh-Go)**
@@ -36,7 +36,7 @@ Nim 是 Sunaro 内置的个人智能体（Personal Agent）。通过应用连接
 >
 > 两个项目独立开发，也可以搭配使用。需要用终端或远程开发时，你可以从 Sunaro 侧栏打开 DSH-GO，也可以在对话中出现转交提示时，把任务交给它。
 
-[项目愿景与开源宣言](#项目愿景与开源宣言) · [核心差异化](#核心差异化为什么是-sunaro) · [试一个任务](#试一个任务) · [全景能力](#全景能力) · [APK 下载](#apk-下载与预发布) · [模型与 API](#模型与-api-配置指引) · [技术架构与依赖](#技术架构与核心依赖) · [构建与测试](#开发环境与构建) · [路线图](#calver-版本与-roadmap) · [FAQ](#常见问题faq) · [参与共建](#参与共建与社区渠道) · [开源许可](#开源范围许可与致谢)
+[项目愿景与开源宣言](#项目愿景与开源宣言) · [核心差异化](#核心差异化为什么是-sunaro) · [试一个任务](#试一个任务) · [全景能力](#全景能力) · [APK 下载](#apk-下载与预发布) · [模型与 API](#模型与-api-配置指引) · [技术架构与依赖](#技术架构与核心依赖) · [构建与测试](#开发环境与构建) · [版本体系](#calver-版本体系) · [FAQ](#常见问题faq) · [参与共建](#参与共建与社区渠道) · [开源许可](#开源范围许可与致谢)
 
 ---
 
@@ -121,7 +121,7 @@ Nim 是 Sunaro 内置的个人智能体（Personal Agent）。通过应用连接
 ## APK 下载与预发布
 
 - **运行环境**：Android 8.0（API 26）及以上，无需 Root、无需电脑、无需 ADB。
-- **只需安装 Sunaro Dev**。它是首次开源提供的开发版（Pre-Alpha）。「Sunaro Test」仅供开发者并装验证，无需额外下载。
+- **只需安装 Sunaro**。它是 Alpha 阶段版本。「Sunaro Test」仅供开发者并装验证，无需额外下载。
 - 在 [Releases](https://github.com/JumpTea/Sunaro/releases) 选择版本，下载 APK 并对照该版本附带的校验值核对。体验[尚未发布的改动](CHANGELOG.md)时，可按下文从源码构建。
 
 > [!TIP]
@@ -189,8 +189,8 @@ flowchart TD
 
 | 渠道 | 应用名称 | CalVer 版本 | 应用 ID |
 |---|---|---|---|
-| `dev` | Sunaro Dev | `26.1-dev.28` | `io.sunaro.app` |
-| `test (optional)` | Sunaro Test | `26.1-dev.28-test` | `io.sunaro.app.preview` |
+| `alpha` | Sunaro | `27.1-alpha.1` | `io.sunaro.app` |
+| `test (optional)` | Sunaro Test | `27.1-alpha.1-test` | `io.sunaro.app.preview` |
 
 源码构建版与发行包均内置两张头像和 DSH-GO 标志，首次离线打开即可显示。抽屉和详情页各自拥有固定的内置图标，与配套应用是否安装无关。详见[素材说明](ASSETS.md)。
 
@@ -208,9 +208,9 @@ sh ./gradlew :app:assembleDebug -PsunaroPreview=true
 
 ---
 
-## CalVer 版本与 Roadmap
+## CalVer 版本体系
 
-Sunaro 沿用 **CalVer 年历版本体系（`YY.MINOR-stage.BUILD`）**，按 **`Dev → Alpha → Beta → RC → Stable`** 稳步推进。完整阶段规划与验收标准详见 **[ROADMAP.md](ROADMAP.md)**。其中 26 表示 2026 年，1 是年内第一个版本系列，dev.28 是第 28 次开发迭代。
+Sunaro 沿用 **CalVer 年历版本体系（`YY.MINOR-stage.BUILD`）**，按 **`Pre-Alpha → Alpha → Beta → RC → Stable`** 稳步推进。版本变更详见 **[CHANGELOG.md](CHANGELOG.md)**。其中 27 表示 2027 年，1 是年内第一个版本系列，`alpha.1` 是第一个 Alpha 版本。
 
 ---
 
@@ -223,7 +223,7 @@ Sunaro 沿用 **CalVer 年历版本体系（`YY.MINOR-stage.BUILD`）**，按 **
 </details>
 
 <details>
-<summary><strong>2. Sunaro Dev 和 Sunaro Test可以同时安装吗？</strong></summary>
+<summary><strong>2. Sunaro 和 Sunaro Test 可以同时安装吗？</strong></summary>
 
 可以。两者分别使用 `io.sunaro.app` 与 `io.sunaro.app.preview`，本地会话、记忆与授权完全独立。但请避免在两个应用里同时开启相同的后台自动任务，以免重复提醒或重复触发动作。
 </details>
@@ -276,4 +276,4 @@ Android 要求同包名覆盖升级必须使用同一签名证书。自行源码
 
 感谢 Chimney 和所有支持 Sunaro 的开源项目与贡献者。
 
-Copyright © 2026 **Softea** · [GitHub @JumpTea](https://github.com/JumpTea).
+Copyright © 2026-2027 **Softea** · [GitHub @JumpTea](https://github.com/JumpTea).

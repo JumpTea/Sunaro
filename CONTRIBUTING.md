@@ -13,7 +13,7 @@ CI runs tests and builds. With maintainer approval, a public PR diff labeled `re
 
 ## 贡献方式
 
-1. **反馈问题（Bug Report）**：通过 GitHub Issues 提交，附带应用版本（如 `26.1-dev.26`）、Android 版本、设备型号、复现步骤与预期/实际结果。
+1. **反馈问题（Bug Report）**：通过 GitHub Issues 提交，附带应用版本（如 `27.1-alpha.1`）、Android 版本、设备型号、复现步骤与预期/实际结果。
 2. **提出想法（Feature Request & Discussions）**：在 Issues 提交功能需求，或在 GitHub Discussions 交流使用场景、设计构想与使用经验。
 3. **提交代码与文档（Pull Request）**：修复 Bug、补全单元测试、改进中英文文档或按照架构规范扩展连接器/能力。
 

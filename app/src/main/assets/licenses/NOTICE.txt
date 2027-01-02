@@ -1,5 +1,5 @@
 Sunaro
-Copyright © 2026 Softea
+Copyright © 2026-2027 Softea
 Original author / 原作者 — Softea · GitHub @JumpTea
 
 Sunaro 的自有核心代码依据 GNU Affero General Public License 第 3 版（AGPL-3.0）提供。你可以根据该许可使用、修改和再分发。软件按现状提供，在适用法律允许的范围内不提供任何担保。完整许可见 LICENSE，在应用内可从「设置 → 作者与关于 → 开源许可与署名」查看。
@@ -8,7 +8,7 @@ Sunaro 的自有核心代码依据 GNU Affero General Public License 第 3 版�
 
 本条款仅适用于 Softea 有权授权、且通过源码声明引用本文件的原创内容。分发包含这些内容的原版或修改版时，无论采用源码还是可执行形式，均须在相关材料或含有这些材料的作品所显示的适当法律声明中保留以下合理署名。
 
-Sunaro — Copyright © 2026 Softea · GitHub @JumpTea.
+Sunaro — Copyright © 2026-2027 Softea · GitHub @JumpTea.
 
 该署名不表示原作者认可衍生版本。修改者可以另列自己的贡献。第三方内容及其他贡献者的独立贡献不因本声明而改变权属。保留原有第三方声明。
 
@@ -16,7 +16,7 @@ Preservation of attribution under GNU AGPL version 3, section 7(b)
 
 For original material that Softea is authorized to license and whose source files reference this notice, anyone conveying that material in source or executable form, with or without modifications, must preserve the following reasonable attribution in the material or in the Appropriate Legal Notices displayed by works containing it.
 
-Sunaro — Copyright © 2026 Softea · GitHub @JumpTea.
+Sunaro — Copyright © 2026-2027 Softea · GitHub @JumpTea.
 
 This attribution does not imply endorsement. Contributors may identify their own contributions. This term does not claim ownership of third-party material or independent contributions by others.
 

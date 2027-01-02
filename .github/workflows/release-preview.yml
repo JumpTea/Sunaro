@@ -1,4 +1,4 @@
-name: Sunaro Dev signed pre-release draft
+name: Sunaro signed pre-release draft
 on:
   workflow_dispatch:
 permissions:

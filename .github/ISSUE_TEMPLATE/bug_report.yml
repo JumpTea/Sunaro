@@ -12,8 +12,8 @@ body:
     attributes:
       label: 应用渠道与版本（CalVer）
       options:
-        - "Sunaro Test (io.sunaro.app.preview · 26.1-dev.26-test)"
-        - "Sunaro Dev (io.sunaro.app · 26.1-dev.26)"
+        - "Sunaro (io.sunaro.app · 27.1-alpha.1)"
+        - "Sunaro Test (io.sunaro.app.preview · 27.1-alpha.1-test)"
         - "自行从源码编译"
     validations:
       required: true

@@ -105,6 +105,11 @@
     "description": "Maintainer intent only. Does not enable merging."
   },
   {
+    "name": "stage:alpha",
+    "color": "F59E56",
+    "description": "关联 Alpha 公开测试阶段"
+  },
+  {
     "name": "stage:pre-alpha",
     "color": "F9D0C4",
     "description": "关联 Pre-Alpha 开发阶段"

@@ -121,8 +121,8 @@ android {
         manifestPlaceholders["appLabel"] = "@string/app_label_dev"
         buildConfigField("boolean", "PREVIEW", "false")
         publicOAuthDefaults.forEach { (name, value) -> buildConfigField("String", name, "\"$value\"") }
-        versionCode = 260138
-        versionName = "26.1-dev.28"
+        versionCode = 270101
+        versionName = "27.1-alpha.1"
     }
 
     signingConfigs {

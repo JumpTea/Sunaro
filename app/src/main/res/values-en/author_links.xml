@@ -8,8 +8,8 @@
     <string name="author_about_title">About Sunaro and contributors</string>
     <string name="author_about_tagline">Android intelligence hub · Nim connects apps to coordinate mail, calendars and notes</string>
     <string name="author_about_version_fmt">CalVer %1$s</string>
-    <string name="author_about_build_channel_official">Sunaro Test · Pre-Alpha</string>
-    <string name="author_about_build_channel_dev">Sunaro Dev · Pre-Alpha</string>
+    <string name="author_about_build_channel_official">Sunaro Test · Alpha</string>
+    <string name="author_about_build_channel_dev">Sunaro · Alpha</string>
     <string name="author_about_founder_title">Original founder</string>
     <string name="author_about_founder_body">Softea · GitHub @JumpTea</string>
     <string name="author_about_contributors_title">Contributors and thanks</string>

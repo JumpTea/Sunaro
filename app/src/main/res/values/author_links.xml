@@ -7,8 +7,8 @@
     <string name="author_about_title">关于 Sunaro 与贡献者</string>
     <string name="author_about_tagline">Android 移动端智能中枢 · Nim 个人智能体通过应用连接器协同处理邮件、日历与笔记</string>
     <string name="author_about_version_fmt">CalVer 版本 %1$s</string>
-    <string name="author_about_build_channel_official">Sunaro Test · Pre-Alpha</string>
-    <string name="author_about_build_channel_dev">Sunaro Dev · Pre-Alpha</string>
+    <string name="author_about_build_channel_official">Sunaro Test · Alpha</string>
+    <string name="author_about_build_channel_dev">Sunaro · Alpha</string>
     <string name="author_about_founder_title">原始创始人</string>
     <string name="author_about_founder_body">Softea · GitHub @JumpTea</string>
     <string name="author_about_contributors_title">后续贡献者与致谢</string>

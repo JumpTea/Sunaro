@@ -1,13 +1,13 @@
-name: 开发版反馈 · Dev Feedback
-description: 分享 Sunaro Dev 首次开源的上手体验、卡点与改进建议
+name: Alpha 反馈 · Alpha Feedback
+description: 分享 Sunaro Alpha 的上手体验、卡点与改进建议
 title: "[Feedback]: "
-labels: ["type:feedback", "stage:pre-alpha"]
+labels: ["type:feedback", "stage:alpha"]
 body:
   - type: input
     id: env
     attributes:
       label: 设备与版本
-      placeholder: "例如：Android 14 · Sunaro Dev 26.1-dev.26"
+      placeholder: "例如：Android 15 · Sunaro 27.1-alpha.1"
     validations:
       required: true
   - type: textarea

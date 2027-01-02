@@ -1,7 +1,7 @@
 # Repository setup
 
 **About**
-Sunaro is a native Android mobile intelligence hub. Nim, its personal agent, connects email, calendars and notes in one conversation. Local-first tools, configurable AI and optional automation. Pre-Alpha.
+Sunaro is a native Android mobile intelligence hub. Nim, its personal agent, connects email, calendars and notes in one conversation. Local-first tools, configurable AI and optional automation. Alpha.
 
 **Topics**
 `android` `kotlin` `jetpack-compose` `personal-agent` `app-connectors` `automation` `local-first` `voice-assistant`

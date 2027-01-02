@@ -4,8 +4,8 @@
 
 <br/>
 
-[![Stage](https://img.shields.io/badge/Stage-Dev%20%C2%B7%20Pre--Alpha-F59E56?style=for-the-badge)](ROADMAP.md)
-[![CalVer](https://img.shields.io/badge/CalVer-26.1--dev.28-8B7CF6?style=for-the-badge)](ROADMAP.md)
+[![Stage](https://img.shields.io/badge/Stage-Alpha-F59E56?style=for-the-badge)](CHANGELOG.md)
+[![CalVer](https://img.shields.io/badge/CalVer-27.1--alpha.1-8B7CF6?style=for-the-badge)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#build--test)
 [![Stack](https://img.shields.io/badge/Kotlin%20%2B%20Compose-Native-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](#architecture--dependencies)
 [![License](https://img.shields.io/badge/License-GNU%20AGPL--3.0-blue?style=for-the-badge)](LICENSE)
@@ -27,7 +27,7 @@ Nim is Sunaro’s built-in Personal Agent. With app connectors, Nim can help you
 ---
 
 > [!WARNING]
-> **First open-source release · Dev (Pre-Alpha)**
+> **Alpha release**
 > Intended for developers and contributors testing early features. Use test accounts and back up data before trying connected actions.
 
 > **We recommend [DSH-GO by Chimney](https://github.com/ccch1mneyyy/dsh-Go)**
@@ -36,7 +36,7 @@ Nim is Sunaro’s built-in Personal Agent. With app connectors, Nim can help you
 >
 > The two projects are independent, but you can use them together. Open DSH-GO from Sunaro’s sidebar for terminal or remote development work, or hand off a task when the option appears in chat.
 
-[Vision & Manifesto](#vision--open-source-manifesto) · [Why Sunaro](#why-sunaro-core-differentiation) · [Try it](#try-a-workflow) · [Capabilities](#capabilities) · [APK Pre-release](#apk-download--pre-release) · [Model & API](#model--api-configuration) · [Architecture & Stack](#architecture--dependencies) · [Build & Test](#build--test) · [Roadmap](#calver--roadmap) · [FAQ](#faq) · [Contributing](#contributing--community) · [License & Credits](#open-source-scope-licensing--credits)
+[Vision & Manifesto](#vision--open-source-manifesto) · [Why Sunaro](#why-sunaro-core-differentiation) · [Try it](#try-a-workflow) · [Capabilities](#capabilities) · [APK Pre-release](#apk-download--pre-release) · [Model & API](#model--api-configuration) · [Architecture & Stack](#architecture--dependencies) · [Build & Test](#build--test) · [CalVer](#calver-versioning) · [FAQ](#faq) · [Contributing](#contributing--community) · [License & Credits](#open-source-scope-licensing--credits)
 
 ---
 
@@ -76,7 +76,7 @@ Personal AI is evolving rapidly: commercial ecosystems bring polished cloud inte
 
 ## Capabilities
 
-**Pre-Alpha limitations.** These are development features. Live mail delivery, background automation, remote devices and voice quality still need testing across providers and phones. Use test data and review actions before enabling them.
+**Alpha limitations.** These are development features. Live mail delivery, background automation, remote devices and voice quality still need testing across providers and phones. Use test data and review actions before enabling them.
 
 Switch between Chat and Nim at the top. Tap the selected Chat label for model and thinking settings. The drawer holds history, plans and message summaries. Use **+** for attachments or dictation. Chat acts on request. With permission, Nim can also track ongoing projects. The two share a user profile and keep separate private memories. Explicit cross-lookups are read-only.
 
@@ -121,7 +121,7 @@ Switch between Chat and Nim at the top. Tap the selected Chat label for model an
 ## APK Download & Pre-release
 
 - **Requirements**: Android 8.0 (API 26) or higher — no Root, PC, or ADB required.
-- **Install Sunaro Dev only.** This is a Pre-Alpha build. The optional side-by-side test app is for developers and is built from source.
+- **Install Sunaro only.** This is an Alpha build. The optional side-by-side test app is for developers and is built from source.
 - Choose a build from [Releases](https://github.com/JumpTea/Sunaro/releases) and verify the APK against the checksum attached to that release. For [unreleased changes](CHANGELOG.md), build from source using the instructions below.
 
 > [!TIP]
@@ -189,8 +189,8 @@ flowchart TD
 
 | Channel | App Name | CalVer Version | Application ID |
 |---|---|---|---|
-| `dev` | Sunaro Dev | `26.1-dev.28` | `io.sunaro.app` |
-| `test (optional)` | Sunaro Test | `26.1-dev.28-test` | `io.sunaro.app.preview` |
+| `alpha` | Sunaro | `27.1-alpha.1` | `io.sunaro.app` |
+| `test (optional)` | Sunaro Test | `27.1-alpha.1-test` | `io.sunaro.app.preview` |
 
 Source builds and release APKs bundle both profile pictures and the DSH-GO logo for offline display. The drawer and details each have a fixed bundled icon, independent of companion installation. See [asset notices](ASSETS.md).
 
@@ -208,9 +208,9 @@ sh ./gradlew :app:assembleDebug -PsunaroPreview=true
 
 ---
 
-## CalVer & Roadmap
+## CalVer Versioning
 
-Sunaro uses **Calendar Versioning (`YY.MINOR-stage.BUILD`)** progressing through **`Dev → Alpha → Beta → RC → Stable`**. See **[ROADMAP.md](ROADMAP.md)** for full milestones and verification goals. The first two numbers denote the year and the release series within that year. Dev 28 is development iteration 28.
+Sunaro uses **Calendar Versioning (`YY.MINOR-stage.BUILD`)** progressing through **`Pre-Alpha → Alpha → Beta → RC → Stable`**. See **[CHANGELOG.md](CHANGELOG.md)** for release history and changes. The first two numbers denote the year and the release series within that year. `27.1-alpha.1` is the first Alpha release of 2027.
 
 ---
 
@@ -223,7 +223,7 @@ No. Sunaro runs natively on stock Android 8+ without Root, PC, or ADB. Tap *"Sta
 </details>
 
 <details>
-<summary><strong>2. Can Sunaro Dev and Sunaro Test be installed side by side?</strong></summary>
+<summary><strong>2. Can Sunaro and Sunaro Test be installed side by side?</strong></summary>
 
 Yes. They use distinct Application IDs (`io.sunaro.app` and `io.sunaro.app.preview`) with completely isolated local data. Just avoid enabling identical background automations in both builds simultaneously.
 </details>
@@ -276,4 +276,4 @@ Please review our **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)** before participat
 
 Our thanks to Chimney and the open-source projects and contributors behind Sunaro.
 
-Copyright © 2026 **Softea** · [GitHub @JumpTea](https://github.com/JumpTea).
+Copyright © 2026-2027 **Softea** · [GitHub @JumpTea](https://github.com/JumpTea).
